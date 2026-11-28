@@ -80,7 +80,7 @@ Max bid is **margin-driven**, not a percent of market:
 ```
 bidForMargin(market, mf, ctx) = npOf(market, ctx) / (1 + mf)      // ctx = saleCtx(card, cond): condition, year, set, language, game, sealed
 npOf(m, ctx)  = saleOf(m, ctx).net
-saleOf(m,ctx) = list = sheetList(m, ctx)                         // the Pull Sheet's list price for that card and condition
+saleOf(m,ctx) = list = market x 1.04 (LIST_UP), or sheetList(m, ctx) with settings "bids assume the card sells at" = sheet
                 net  = regular, or Direct for NM/LP English Pokemon singles listed $2.50+ (settings "sale channel")
 mf            = getNum("tgtmargin",10)/100   // "target margin %" setting; Derek runs 10%
 ```
@@ -108,7 +108,7 @@ $23.94)", `saleLine`). The old `listmarkup` setting is gone. Every caller passes
 (stats `np`), `rowCtx` for stats rows, `{zh:true}` for Chinese copies (regular, no era), `saleCtx(it, "sealed", {tiers})` for
 sealed; phone pills pass `saleCtx(card, cond)`. Bids rose on most cards (the markup is 1.10-1.40 vs the old 1.04, plus the era
 premium: Lugia Neo Genesis $1,300 NM $1,016 -> $1,255, Pikachu Crown Zenith $32.91 $25 -> $30); cheap NM / LP cards that would
-go Direct can drop (Nidorina Jungle LP $1 -> $0). `node scripts/pricing-check.js`: 1,500 cases against engine.js, the spec's
+go Direct can drop (Nidorina Jungle LP $1 -> $0). Default list is market +4% since 2026-11-21 (Derek, live: "fossil holo Raichu mkt is 31 and it told me to bid 31"): the sheet price is an ask (x1.20 markup x1.10 WOTC = $40.92 on a $31 card), not what a card reliably sells for, so bids reached ~100% of market. `listBasis()` reads `cfg-listbasis` ("mkt" default, "sheet" = `sheetList`); the channel fees, cliffs and Direct rules apply either way. The Lugia / Pikachu numbers above are the sheet basis. `node scripts/pricing-check.js`: 1,500 cases against engine.js, the spec's
 cases and channel table, era boundaries, the CSV reader on the spec's shape, feed validation.
 
 Never net less by asking more (Derek, 2026-11-25, Bulbasaur 064/063 JP: "this looks non sensible", NM mkt $5.13 b/e $3.35
