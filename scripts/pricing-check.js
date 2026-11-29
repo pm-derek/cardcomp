@@ -64,5 +64,18 @@ ok(A.pricingOK(S) && same && S.built === "2026-11-20 17:50", "CSV reader: the sp
 ok(!A.pricingOK(Object.assign({}, S, { format: "x" })) && !A.pricingOK(Object.assign({}, S, { markup: [] })) && !A.pricingOK(Object.assign({}, S, { markup: [[1, 4]] })) && !A.pricingOK(Object.assign({}, S, { setting: Object.assign({}, S.setting, { dl_cap_x: 5 }) })),
   "a feed with the wrong format, no markup, a markup out of 0.5-3 or dl_cap_x out of 1-3 is refused");
 ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign({}, S, { built: "2026-11-01" }), "older") && A.P.src === "test", "newest valid copy wins; an older one does not replace it");
+// 7. a played market at or above the condition above it (Gholdengo ex PAR 252, 2026-11-29: NM $27.30, LP $28.55, LP sold $24)
+{ const g = (a2, b2) => { const i = html.indexOf(a2), j = html.indexOf(b2, i); return html.slice(i, j); }, now = Date.now(), d = 86400000;
+  const cx = { console, Date, $: () => null, CONDS: ["NM", "LP", "MP", "HP", "DMG"], LIVE: {}, LIVE_MAX_DAYS: 60, liveKey: (p, k, c) => p + "|" + c, LIVE_STORE: {
+    "1|NM": { r: 1.0349, m: 27.3, nm: 26.38, src: "market", at: now, ls: { p: 26.67, at: now - d }, n: 4, sv: 5 },
+    "1|LP": { r: 1.0823, m: 28.55, nm: 26.38, src: "market", at: now, ls: { p: 24, at: now - d }, n: 1, lc: 9, lo: 26.67, sv: 5 },
+    "2|NM": { r: 1, m: 20, nm: 20, src: "market", at: now, sv: 5, n: 3, ls: { p: 20, at: now - d } },
+    "2|LP": { r: 1.05, m: 21, nm: 20, src: "market", at: now, sv: 5, n: 1, ls: { p: 21, at: now - 40 * d } },
+    "3|NM": { r: 1, m: 20, nm: 20, src: "market", at: now, sv: 5, n: 3, ls: { p: 20, at: now - d } },
+    "3|LP": { r: 0.95, m: 19, nm: 20, src: "market", at: now, sv: 5, n: 2, ls: { p: 19, at: now - d } } } };
+  vm.createContext(cx); vm.runInContext(g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices;", cx);
+  const p1 = cx.CP(26.38, "Holofoil", 2023, 1), p2 = cx.CP(20, "Holofoil", 2023, 2), p3 = cx.CP(20, "Holofoil", 2023, 3);
+  ok(Math.abs(p1[0].atc - 27.3) < 0.01 && p1[1].atc === 24 && p1[1].cap && Math.abs(p2[1].atc - 17) < 0.01 && Math.abs(p3[1].atc - 19) < 0.01 && !p3[1].cap,
+    `played market over the condition above is not used: Gholdengo LP $${p1[1].atc.toFixed(2)} (last sale, NM $${p1[0].atc.toFixed(2)}); old sale -> NM x 85% $${p2[1].atc.toFixed(2)}; an LP read under NM kept ($${p3[1].atc.toFixed(2)})`); }
 
 console.log(bad ? bad + " FAILED" : "all ok");
