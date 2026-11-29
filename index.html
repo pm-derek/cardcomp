@@ -3604,12 +3604,12 @@ function condDetail(o){
   else if(lv && lv.sv>0) parts.push(`no ${cond} sale in last ${lv.sv}`);
   let how;
   if(stale) how=stale.capped ? "est. = cheapest listed" : `est. NM×${sh}`;
-  else if(cap) how=`est. capped at ${cap.cond}`;
+  else if(cap) how=`TCG over ${cap.cond}: est. ${cap.sold?"= last sale":`NM×${sh}${dv?` ×${dv.k.toFixed(2)} (${dv.cond})`:""}`}`;
   else if(lv && lv.src==="low") how=atc>=lo-0.005 ? `est. = listing, under NM×${sh}` : `est. NM×${sh}${dv?` ×${dv.k.toFixed(2)} (${dv.cond})`:""}, under listing`;
   else if(lv) how="est. = TCG";
   else if(dv) how=`est. NM×${sh} ×${dv.k.toFixed(2)} (${dv.cond})`;
   else how=cond==="NM" ? "est. = TCG" : `est. NM×${sh}`;
-  if(atc<pre-0.005 && !cap) how+=`, capped at ${aboveC}`;
+  if(atc<pre-0.005) how+=`, capped at ${aboveC}`;
   parts.push(how);
   const warn=(tm>0 && Math.abs(atc/tm-1)>0.25) || (tm>0 && lo>0 && (lo/tm>2 || lo/tm<0.5));
   return `<span class="cdet${warn?" warn":""}">${warn?"⚠ ":""}${parts.join(" · ")}</span>`;
@@ -3618,6 +3618,14 @@ function condDetail(o){
 // conditions, consistent by condition"). One source for the condition grid, the phone's condition buttons, and the
 // open card's top bid table / result tiles (which bid NM): TCGplayer's read for that condition when there is one,
 // else NM x the condition's usual share, with the cascade and caps below.
+// A played condition whose TCGplayer market is at or above the condition above it (Gholdengo ex PAR 252, 2026-11-29: NM
+// $27.30, LP $28.55, MP $30.13, so LP and MP were capped at NM and bid the same; Derek: "why are NM and LP the same?
+// happens to multiple cards") is a thin market: 336 of 1,544 stored LP reads, 198 of them with no LP sale among the
+// printing's last 25. Such a read is not used: the row is priced from that condition's last sale when it is under the
+// condition above and at most 30 days old (Gholdengo LP sold $24), else NM x its usual share, still capped at the
+// condition above. It never anchors the cascade (Charizard 30th CC, 2026-10-23: MP $153.92 over LP $145.60 had been capped
+// at LP).
+const INV_SALE_DAYS=30;
 function condPrices(base, key, year, pid){
   let anchor=null, prevP=Infinity, prevC="";
   return CONDS.map(cond=>{
@@ -3627,7 +3635,11 @@ function condPrices(base, key, year, pid){
     // estimate and never raises it, and only market reads set the cascade for the conditions below.
     if(lv && lv.src==="low"){ const est=anchor&&tierP>0 ? tierP*anchor.k : tierP; atc=est>0 ? Math.min(est, lv.price) : lv.price; if(anchor && est<lv.price) dv=anchor; }
     else if(lv && (stale=staleMarket(lv, anchor&&tierP>0 ? tierP*anchor.k : tierP))){ atc=stale.price; }
-    else if(lv){ atc=lv.price; if(atc>prevP){ cap={cond:prevC, read:atc}; atc=prevP; } if(tierP>0) anchor={cond, k:atc/tierP, pct:base>0?atc/base:0, usual:base>0?tierP/base:0}; }
+    else if(lv && lv.price>=prevP-0.005){   // inverted: this condition's market at or above the one above it
+      const est=anchor&&tierP>0 ? tierP*anchor.k : tierP, s=lv.ls, sold=s && s.p>0 && s.p<prevP-0.005 && Date.now()-s.at<=INV_SALE_DAYS*86400000 ? s.p : 0;
+      atc=sold || est; cap={cond:prevC, read:lv.price, sold, est};
+      if(!sold && anchor && tierP>0) dv=anchor; }
+    else if(lv){ atc=lv.price; if(tierP>0) anchor={cond, k:atc/tierP, pct:base>0?atc/base:0, usual:base>0?tierP/base:0}; }
     else if(anchor && tierP>0){ atc=tierP*anchor.k; dv=anchor; }
     else atc=tierP;
     const pre=atc, aboveC=prevC;
@@ -3648,14 +3660,14 @@ function condGridHTML(prices, key, mf, year, pid, card){
   // Cascade (Derek, 2026-10-20: "if I update LP, MP and below should change intuitively"): a verified condition sets
   // a factor vs its usual share of NM, and the unverified conditions below it move by the same factor ("≈ from LP").
   // An unverified condition is never priced above the one above it; verified prices are shown as read.
-  // A verified price above the condition above it is capped too (Charizard 30th CC: MP market $153.92 over LP $145.60,
-  // so MP bid more than LP): a thin or stale market for the worse condition never buys it for more ("≤LP" tag).
+  // A verified price at or above the condition above it (Charizard 30th CC: MP market $153.92 over LP $145.60; Gholdengo
+  // PAR 252: LP $28.55 over NM $27.30) is a thin market: priced from that condition's last sale, else NM x its share.
   const rows=condPrices(base, key, year, pid).map(({cond, lv, tierP, atc, dv, cap, stale, pre, aboveC})=>{
     const sc=saleCtx(card, cond), so=saleOf(atc, sc), bid=bidForMargin(atc, card ? speedOf(card, atc, cond).margin : mf, sc), np=so.net, wb=wholeBid(bid, np), net=np-(wb>=1?wb:bid);   // each condition row: its own price and speed; sends / nets the whole-dollar bid
     const col=COND_COLORS[cond], ncol=net>0?"var(--green)":"var(--red)";
     const cu=tcgProductUrl(pid, key, cond);
     const clab=cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="see ${cond} listings for this printing on TCGplayer" style="color:${col}">${cond} <span class="carr">\u2197</span></a>`:cond;
-    return `<span class="c" style="color:${col}">${clab}</span><span class="mk">${cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="${stale?`${cond} market $${lv.m.toFixed(2)} has no ${cond} sale behind it ${stale.why}, so it is priced from NM: ${cond} usually sells at ${base>0?Math.round(stale.est/base*100):"?"}% of NM = $${stale.est.toFixed(2)}${stale.capped?`, capped at the cheapest ${cond} listed ($${lv.lo.toFixed(2)})`:""}${lv.lc!=null?`. ${lv.lc} listed`:""}`:cap?`${cond} market on TCGplayer is $${cap.read.toFixed(2)}, above ${cap.cond} at $${atc.toFixed(2)} (thin or stale ${cond} sales), so ${cond} is priced at ${cap.cond}. Verified ${liveAgo(lv.days)}`:lv&&lv.src==="low"?`no ${cond} market price on TCGplayer ${liveAgo(lv.days)}, lowest listing $${lv.m.toFixed(2)}: the price here is the lower of that and the estimate`:lv?`verified on TCGplayer ${liveAgo(lv.days)}: ${cond} $${lv.m.toFixed(2)} market when NM was $${(lv.nm||0).toFixed(2)}; applied to today's NM${lv.ls?`. Last ${cond} sale $${lv.ls.p.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:""}${lv.lc!=null?`. ${lv.lc} listed${lv.lo?` from $${lv.lo.toFixed(2)}`:""}`:""}`:dv?`scaled from your verified ${dv.cond}: it sells at ${Math.round(dv.pct*100)}% of NM vs the usual ${Math.round(dv.usual*100)}%, so ${cond} moves by the same factor (x${dv.k.toFixed(2)}). Tap to see ${cond} listings on TCGplayer`:`see ${cond} listings on TCGplayer`}" style="color:${lv&&lv.src!=="low"&&!cap&&!stale&&lv.days<=7?'var(--gold)':'inherit'}">${dv||stale?"≈":""}$${atc.toFixed(2)}${stale?`<sup style="color:var(--faint);font-size:8px"> ${stale.capped?"listed":"NM"}</sup>`:cap?`<sup style="color:var(--faint);font-size:8px"> ≤${cap.cond}</sup>`:lv&&lv.src==="low"?`<sup style="color:var(--faint);font-size:8px"> listed $${lv.price.toFixed(0)}</sup>`:lv?`<sup style="color:${lv.days<=7?'var(--gold)':'var(--faint)'};font-size:8px"> ✓${liveAge(lv.days)}</sup>`:dv?`<sup style="color:var(--faint);font-size:8px"> ${dv.cond}</sup>`:''}</a>`:`${dv?"≈":""}$${atc.toFixed(2)}`}</span><span class="bd cpy" data-bid="${wb>=1?wb:bid.toFixed(2)}" data-exact="${bid.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="sends $${wb>=1?wb:bid.toFixed(2)}: exact max $${bid.toFixed(2)}, ${wb>bid?"rounded up (keeps 75%+ of the profit)":"rounded down"}" style="color:${col}">${wb>=1?`$${wb}<small style="font-size:11px;font-weight:500;opacity:.55;margin-left:6px">${bid.toFixed(2)}</small>`:`$${bid.toFixed(2)}`}</span><span class="pc">${pctMkt(wb>=1?wb:bid,atc)}</span><span class="mg" style="color:${ncol}">+$${net.toFixed(2)}</span><button class="cadd" data-cond="${cond}" title="add ${cond} to cart">+ add</button>${condDetail({cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low:pr&&pr.low})}`;
+    return `<span class="c" style="color:${col}">${clab}</span><span class="mk">${cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="${stale?`${cond} market $${lv.m.toFixed(2)} has no ${cond} sale behind it ${stale.why}, so it is priced from NM: ${cond} usually sells at ${base>0?Math.round(stale.est/base*100):"?"}% of NM = $${stale.est.toFixed(2)}${stale.capped?`, capped at the cheapest ${cond} listed ($${lv.lo.toFixed(2)})`:""}${lv.lc!=null?`. ${lv.lc} listed`:""}`:cap?`${cond} market on TCGplayer is $${lv.m.toFixed(2)}, at or above ${cap.cond} (thin ${cond} market), so it is not used: ${cap.sold?`priced at the last ${cond} sale, $${cap.sold.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:`${cond} usually sells at ${base>0?Math.round(tierP/base*100):"?"}% of NM${dv?` (x${dv.k.toFixed(2)} from ${dv.cond})`:""}`}${atc<pre-0.005?`, capped at ${aboveC}`:""}. Verified ${liveAgo(lv.days)}`:lv&&lv.src==="low"?`no ${cond} market price on TCGplayer ${liveAgo(lv.days)}, lowest listing $${lv.m.toFixed(2)}: the price here is the lower of that and the estimate`:lv?`verified on TCGplayer ${liveAgo(lv.days)}: ${cond} $${lv.m.toFixed(2)} market when NM was $${(lv.nm||0).toFixed(2)}; applied to today's NM${lv.ls?`. Last ${cond} sale $${lv.ls.p.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:""}${lv.lc!=null?`. ${lv.lc} listed${lv.lo?` from $${lv.lo.toFixed(2)}`:""}`:""}`:dv?`scaled from your verified ${dv.cond}: it sells at ${Math.round(dv.pct*100)}% of NM vs the usual ${Math.round(dv.usual*100)}%, so ${cond} moves by the same factor (x${dv.k.toFixed(2)}). Tap to see ${cond} listings on TCGplayer`:`see ${cond} listings on TCGplayer`}" style="color:${lv&&lv.src!=="low"&&!cap&&!stale&&lv.days<=7?'var(--gold)':'inherit'}">${dv||stale||cap?"≈":""}$${atc.toFixed(2)}${stale?`<sup style="color:var(--faint);font-size:8px"> ${stale.capped?"listed":"NM"}</sup>`:cap?`<sup style="color:var(--faint);font-size:8px"> ${cap.sold?"sold":dv?dv.cond:"NM"}</sup>`:lv&&lv.src==="low"?`<sup style="color:var(--faint);font-size:8px"> listed $${lv.price.toFixed(0)}</sup>`:lv?`<sup style="color:${lv.days<=7?'var(--gold)':'var(--faint)'};font-size:8px"> ✓${liveAge(lv.days)}</sup>`:dv?`<sup style="color:var(--faint);font-size:8px"> ${dv.cond}</sup>`:''}</a>`:`${dv?"≈":""}$${atc.toFixed(2)}`}</span><span class="bd cpy" data-bid="${wb>=1?wb:bid.toFixed(2)}" data-exact="${bid.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="sends $${wb>=1?wb:bid.toFixed(2)}: exact max $${bid.toFixed(2)}, ${wb>bid?"rounded up (keeps 75%+ of the profit)":"rounded down"}" style="color:${col}">${wb>=1?`$${wb}<small style="font-size:11px;font-weight:500;opacity:.55;margin-left:6px">${bid.toFixed(2)}</small>`:`$${bid.toFixed(2)}`}</span><span class="pc">${pctMkt(wb>=1?wb:bid,atc)}</span><span class="mg" style="color:${ncol}">+$${net.toFixed(2)}</span><button class="cadd" data-cond="${cond}" title="add ${cond} to cart">+ add</button>${condDetail({cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low:pr&&pr.low})}`;
   }).join("");
   return `<span class="c h">cond</span><span class="mk h" title="the price bids use: TCGplayer's market when it holds up, else our estimate (the line under each row says which)">est.</span><span class="bd h">max bid</span><span class="pc h">% mkt</span><span class="mg h">net</span><span class="h hadd"></span>${rows}`;
 }
