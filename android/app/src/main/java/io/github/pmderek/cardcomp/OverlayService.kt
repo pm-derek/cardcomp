@@ -559,6 +559,29 @@ class OverlayService : Service() {
         }
     }
 
+    // Scan state on the bubble (Derek, 2026-11-30: "use the scan button to indicate state"): read = READING (taps restart the
+    // scan in the page), check = CHECK (an answer is up and may still change; a tap starts a new scan), done = DONE for 1.3 s,
+    // again = AGAIN until a tap or 8 s, idle = READ. CHECK is not "reading": a tap there goes straight to a new read.
+    private val scanIdle = Runnable { val b = bubble; if (b != null && readingSince == 0L && b.mode != ReadButton.Mode.OFF) b.setMode(ReadButton.Mode.IDLE); bubbleIdle() }
+    private fun setScan(st: String) {
+        val b = bubble ?: return
+        main.removeCallbacks(scanIdle)
+        when (st) {
+            "read" -> setReading(true)
+            "idle" -> { setReading(false); b.setMode(if (capture?.running != true) ReadButton.Mode.OFF else ReadButton.Mode.IDLE) }
+            else -> {
+                main.removeCallbacks(readTimeout); readingSince = 0L
+                if (capture?.running != true) { b.setMode(ReadButton.Mode.OFF); return }
+                when (st) {
+                    "check" -> { b.setMode(ReadButton.Mode.CHECK); main.postDelayed(scanIdle, 20000) }
+                    "done" -> { b.setMode(ReadButton.Mode.DONE); main.postDelayed(scanIdle, 1300) }
+                    "again" -> { b.setMode(ReadButton.Mode.AGAIN); main.postDelayed(scanIdle, 8000) }
+                    else -> bubbleIdle()
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- actions
     private fun readNow(src: String) {
         if (web == null) return
@@ -657,6 +680,9 @@ class OverlayService : Service() {
                 if (o.has("model") && !o.isNull("model")) prefs.model = o.getString("model")
             } catch (_: Exception) {}
         }
+
+        /** the page's scan state (bridge 0.16+): read / check / done / again / idle; the bubble shows it */
+        @JavascriptInterface fun scan(st: String) { main.post { setScan(st) } }
 
         /** the page's read state: true when a read starts (also automatic ones), false when its reply is in or it failed */
         @JavascriptInterface fun reading(on: Boolean) { main.post { if (on != (readingSince > 0)) setReading(on) } }
