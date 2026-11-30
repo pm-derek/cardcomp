@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.0";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.1";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -666,8 +666,15 @@
     "#phonecard{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--ink)}" +
     // B2 (Derek, 2026-11-30: "option 2, the image stays large, the module smaller, all prices by scrolling"): picture left, name /
     // set / state beside it with a row of 36 px buttons, the condition tiles in one sideways row under both
-    "#phonebar .pc{display:flex;gap:8px;align-items:stretch;padding:3px 0 0}" +
-    "#phonebar .pimg{flex:none;width:86px;height:120px;border-radius:6px;overflow:hidden;background:var(--panel2)}" +
+    // B2, tightened (Derek, 2026-11-30, first live look: "the dialog is now taller; move Growlithe, Sandstorm, 1/16
+    // somewhere else; highlight whether the printing is normal, holo or reverse"): the picture with NM / LP / MP / HP beside
+    // it in two rows (swipe for DMG), name / set / state on one line with the buttons under them, the printing as a badge
+    // on the picture
+    "#phonebar .pc{display:flex;gap:7px;align-items:flex-start;padding:3px 0 0}" +
+    "#phonebar .pimg{flex:none;width:82px;height:115px;border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
+    "#phonebar .pbadge{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
+    "#phonebar .pbadge.holo{background:var(--gold)}#phonebar .pbadge.rev{background:var(--blue)}#phonebar .pbadge.non{background:#c9d1da}#phonebar .pbadge.ed{background:#ff9e4a}#phonebar .pbadge.sh{background:#c39bff}#phonebar .pbadge.ball{background:var(--green)}" +
+    "#phonebar .pbadge.off{box-shadow:inset 0 0 0 2px var(--red)}" +
     "#phonebar .pimg img,#phonebar .pkim img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}" +
     "#phonepeek{padding:2px 0 8px}#phonepeek img{display:block;width:100%;max-width:360px;margin:0 auto;aspect-ratio:63/88;object-fit:contain;border-radius:10px;background:var(--panel2)}" +
     "#phonebar .pimg img{width:100%;height:100%;object-fit:contain;display:block}" +
@@ -678,6 +685,11 @@
     "#phonebar .pf{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonebar .pf i{font-style:normal;color:var(--gold);font-weight:700}" +
     "#phonebar .pf i.ok{color:var(--gold)}#phonebar .pf i.no{color:var(--faint);text-decoration:line-through}#phonebar .pf i.wt{color:var(--faint);animation:tgp 1s ease-in-out infinite alternate}@keyframes tgp{from{opacity:1}to{opacity:.35}}" +
     "#phonebar .ph{display:flex;align-items:center;gap:3px;height:36px;margin-top:auto}" +
+    "#phonebar .pi{display:flex;align-items:center;gap:4px;margin-top:5px;min-width:0}" +
+    "#phonebar .pt{flex:1;min-width:0;line-height:1.2;padding:0 2px}#phonebar .pt b{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#phonebar .pt span{display:block;font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonebar .pt i{font-style:normal;font-weight:700;color:var(--gold)}" +
+    "#phonebar .pt i.no{color:var(--faint);text-decoration:line-through}#phonebar .pt i.wt{color:var(--faint);animation:tgp 1s ease-in-out infinite alternate}" +
+    "#phonebar .pi .st{flex:none;width:34px;height:36px}#phonebar .pi .lg{flex:none;width:40px}" +
     "#phonebar .pk .ph,#phonebar .pe .ph{margin-top:0;height:30px}" +
     "#phonebar .tg{flex:1;min-width:0;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:2px}#phonebar .tg i{font-style:normal;margin-right:5px;color:var(--gold)}" +
     "#phonebar .tg i.ok{color:var(--green);font-weight:700}#phonebar .tg i.no{color:var(--faint);text-decoration:line-through}#phonebar .tg i.wt{color:var(--faint);animation:tgp 1s ease-in-out infinite alternate}@keyframes tgp{from{opacity:1}to{opacity:.35}}" +
@@ -700,6 +712,10 @@
     "#phonebar .pmiss{font-size:10.5px;color:var(--red);line-height:1.2;margin:1px 0}" +
     // condition pills: a sideways scroller, about two at a time; swipe for MP / HP / DMG
     "#phonebar .prow{display:flex;gap:5px;margin-top:6px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:1px}" +
+    // the tiles beside the picture: two rows, two columns in sight, DMG in the third column
+    "#phonebar .pc>.prow{flex:1;min-width:0;margin-top:0;display:grid;grid-template-rows:repeat(2,56px);grid-auto-flow:column;grid-auto-columns:calc((100% - 5px) / 2);gap:3px 5px;padding-bottom:0}" +
+    "#phonebar .pc>.prow .pb{height:56px;flex:none}#phonebar .pc>.prow .pb small{line-height:1.1}" +
+    "#phonebar .pc>.prow.zp{grid-auto-columns:100%}" +
     "#phonebar .prow::-webkit-scrollbar{display:none}" +
     "#phonebar .pb{flex:0 0 70px;min-width:0;overflow:hidden;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;height:66px;border:1.5px solid var(--gold);border-radius:9px;background:rgba(245,179,1,.10);line-height:1.1;cursor:pointer;padding:0 2px;box-sizing:border-box}" +
     "#phonebar .pb em{font-style:normal;font-size:11px;font-weight:800}#phonebar .pb em sup{font-size:8px;color:var(--gold);margin-left:2px;vertical-align:2px}" +
@@ -712,6 +728,8 @@
     "#phonebar .zl.z1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}" +
     "#phonebar .prow.zp .pb em{color:var(--gold)}#phonebar .prow.zp .pb.alt{border-style:dashed;background:none}#phonebar .prow.zp .pb.alt em,#phonebar .prow.zp .pb.alt b{color:var(--dim)}" +
     "#phonebar .prow.dim .pb{opacity:.45;border-style:dashed}#phonebar .pb.wait{opacity:.55}#phonebar .pb.fl{background:var(--green);border-color:var(--green)}#phonebar .pb.fl b{color:#000;font-size:12px}#phonebar .pb.fl em,#phonebar .pb.fl small{color:#000!important}" +
+    "#phonebar .pks{flex:0 0 52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px dashed var(--line);border-radius:7px;cursor:pointer;color:var(--dim);font-size:10px}#phonebar .pks b{font-size:18px}" +
+    "#phonebar .pki .pkz{color:var(--gold);font-weight:700}" +
     "#phonebar .pk{padding:3px 0 2px}#phonebar .pkh{font-size:10.5px;color:var(--dim)}#phonebar .pkh b{color:var(--gold);font-size:12px;margin-right:4px}" +
     "#phonebar .pkrow{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:3px 0 1px;scroll-snap-type:x proximity}#phonebar .pkrow::-webkit-scrollbar{display:none}" +
     "#phonebar .pki{flex:0 0 74px;width:74px;min-width:0;overflow:hidden;box-sizing:border-box;scroll-snap-align:start;display:flex;flex-direction:column;gap:1px;cursor:pointer;border:1.5px solid var(--line);border-radius:7px;padding:3px}" +
@@ -797,7 +815,8 @@
   // shows the likely cards to pick from, best guess first; picking one prices it (≡ goes back to the choices).
   const fromRead = () => /·\s*auto\s*$/.test((($("#status") || {}).textContent || "").trim());
   const sureCard = (c) => !!c && c.classList.contains("autosug") && (c.classList.contains("byboth") || !!c.querySelector(".autobadge.strong"));
-  const needPick = () => MODE === "card" && fromRead() && CUR < 0 && !PICKED && !sureCard($("#results .card.autosug"));
+  let SHOW_PICK = false;   // ≡: the likely cards as pictures, whatever the read said (Derek picks one; replaces the ‹ › steps)
+  const needPick = () => MODE === "card" && (SHOW_PICK || (fromRead() && CUR < 0 && !PICKED && !sureCard($("#results .card.autosug"))));
   function wrap() {
     if (wrapEl && wrapEl.isConnected) return wrapEl;
     const sr = $(".searchrow"); if (!sr) return null;
@@ -1030,26 +1049,28 @@
     // how fresh the condition prices are: the TCGplayer read of this printing and its age (Derek: "make sure the prices have
     // been recently updated"); pulsing while it runs, struck through when it failed (usual condition shares then)
     const fo = fpid && FAST_OK[fpid], fresh = fo ? (fo.ok ? `<i class="ok" title="every condition read from TCGplayer">✓ TCG ${ago(fo.at)}</i>` : '<i class="no" title="TCGplayer read failed: usual condition shares">TCG</i>') : fpid && FAST_AUTO[Object.keys(FAST_AUTO).find((k) => k.startsWith(fpid + "|")) || ""] ? '<i class="wt" title="reading every condition on TCGplayer">TCG…</i>' : "";
-    const pf = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", printing && pks.length < 2 ? esc(printing) : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
     const lotC = lotCond();
+    // the printing the bids are for, on the picture: Holo gold, Reverse blue, Non-holo light, 1st Ed orange, Shadowless purple,
+    // Ball patterns green; ✓ = the scan saw this finish, a red edge = the scan saw another one (the chips: dashed gold)
+    const selK = pk ? pk.dataset.k : Object.keys(r.px || {})[0] || "";
+    const bl = selK ? printLabels(pks.length ? pks.map((c) => c.dataset.k) : Object.keys(r.px || {}))[selK] : null;
+    const bcls = !bl ? "" : /Reverse/.test(bl.t) ? "rev" : /Non-holo/.test(bl.t) ? "non" : /1st/.test(bl.t) ? "ed" : /Shadowless|Shdl/.test(bl.t) ? "sh" : /Ball/.test(bl.t) ? "ball" : /Holo|Unlimited|Unl/.test(bl.t) ? "holo" : "";
+    const badge = bl ? `<span class="pbadge ${bcls}${readK && readK !== selK ? " off" : ""}" title="${esc(printing || selK)}${readK ? (readK === selK ? ": the finish the scan saw" : ": the scan saw " + esc(typeof prettyPrinting === "function" ? prettyPrinting(readK) : readK)) : ""}">${esc(bl.t.toUpperCase())}${readK === selK ? " ✓" : ""}</span>` : "";
+    const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</div>` +
-        `<div class="pmain">` +
-          `<div class="pn"><b>${esc(r.n)}</b><span>${esc(r.s)} · #${esc(r.num)}</span></div>` +
-          (pf ? `<div class="pf">${pf}</div>` : "") +
-          `<div class="ph">` + langBtn(r) +
-            (n > 1 && i >= 0 ? `<span class="st" data-t="prev" title="previous card">&#8249;</span><span class="st" data-t="next" title="next card">&#8250;</span>` : "") +
-            (!FORCE_ID && (PICKED || (fromRead() && !sureCard($("#results .card.autosug")) && MODE === "card")) ? `<span class="st" data-t="choices" title="back to the likely cards">&#8801;</span>` : "") +
-            `<span class="st" data-t="search" title="search">&#128269;</span>` + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "") +
-          `</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${badge}</div>` +
+        `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
+          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}</em>` +
+            `<b class="${sz.trim()}">${esc(bt)}</b>` +
+            `<small><i>mkt</i>${x.mkt > 0 ? money(x.mkt) : "–"}</small><small><i>b/e</i>${esc(beOf(x.mkt, typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined))}</small></span>`; }).join("") +
         `</div>` +
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
-      `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
-        return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}</em>` +
-          `<b class="${sz.trim()}">${esc(bt)}</b>` +
-          `<small><i>mkt</i>${x.mkt > 0 ? money(x.mkt) : "–"}</small><small><i>b/e</i>${esc(beOf(x.mkt, typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined))}</small></span>`; }).join("") +
+      `<div class="pi">` + langBtn(r) +
+        `<div class="pn pt"><b>${esc(r.n)}</b><span>${esc(r.s)} · #${esc(r.num)}${state ? " · " + state : ""}</span></div>` +
+        (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
+        `<span class="st" data-t="search" title="search">&#128269;</span>` + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "") +
       `</div>` + pchips;
     if (el.innerHTML !== html) {
       const pr0 = el.querySelector(".prow"), sx = pr0 ? pr0.scrollLeft : 0, same = el.dataset.id === r.id, lotNew = el.dataset.lot !== (lotC || "");
@@ -1106,30 +1127,30 @@
     let html;
     if (ZH_PICK) {
       const c = zhById(ZH_PICK), one = ZH_ONE[ZH_PICK] || {}, res = one.res, img = c && typeof imgOf === "function" ? imgOf(c) : "";
-      let body;
-      if (!res) body = `<div class="zl"><small>checking Chinese sales and listings for this card…</small></div>`;
+      let body, pk0 = null;
+      if (!res) body = "";
       else if (!res.ok) body = `<div class="zl"><small class="bad">Chinese price: ${esc((res.errs || [])[0] || "failed")}</small></div>`;
       else {
         const pk = typeof zhPick === "function" ? zhPick(res) : null, est = pk && pk.use ? (pk.use === "sold" ? pk.sold.est : pk.list.est) : 0, b = est ? zhBidOf(est) : 0;
+        pk0 = { pk, b };
         // one line each (the pills below carry the averages): the prices they come from
-        body = (b ? zhPills(pk) : `<div class="zl"><small>nothing Chinese on TCGplayer for this card</small></div>`) +   // the bids first, in the tile row
+        body = (b ? "" : `<div class="zl"><small>nothing Chinese on TCGplayer for this card</small></div>`) +   // the bids sit beside the picture
           (pk && pk.sold ? `<div class="zl z1${pk.use === "sold" ? " on" : ""}"><b>sold</b> <small>${(pk.soldL || res.sold).slice(0, 3).map((x) => `${zm(x.p)} ${day(x.at)}`).join(" · ")}${pk.sold.capped ? ` · capped at listed ${zm(pk.sold.est)}: asks are lower` : ""}</small></div>` : `<div class="zl z1"><small>no Chinese sale in the recent sales</small></div>`) +
           (res.other && res.other.length ? `<div class="zl"><small>${res.other.length} left out: another card of the same Chinese set (${esc([...new Set(res.other.map((o) => o.num))].slice(0, 3).join(", "))})</small></div>` : "") +
           (pk && pk.list ? `<div class="zl z1${pk.use === "listed" ? " on" : ""}"><b>listed</b> <small>${pk.list.all.map(zm).join(" · ")}</small></div>` : `<div class="zl z1"><small>no Chinese listing right now</small></div>`) +
           (typeof zhRefHTML === "function" ? `<div class="zl">${zhRefHTML(res, est, "small")}</div>` : "");   // EN / JP market: CN above JP means the CN comps are off
       }
-      html = `<div class="pc"><div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</div><div class="pmain">` +
-        `<div class="pn"><b>${esc(c ? c.n : ZH_PICK)}</b><span>中 Chinese copy · ${esc(c ? c.s : "")} · #${esc(c ? c.num : "")}${c && (c.lang || "en") === "jp" ? " · JP" : ""}</span></div>` +
-        `<div class="pf">${res && res.ok ? `${res.sold.length} sold · ${res.hits.length} listed` : res ? "" : '<i class="wt">checking TCGplayer…</i>'}</div>` +
-        `<div class="ph">${c ? langBtn(c, "zh") : ""}${ZH_FROM === "lang" ? "" : `<span class="st" data-t="zhback" title="back to the cards">&#8801;</span>`}${tools}</div>` +
-        `</div></div>` + body;
+      const pills = res && res.ok && pk0 && pk0.b ? zhPills(pk0.pk) : `<div class="prow zp"><span class="pb wait"><em>中</em><b>…</b><small>${res ? "nothing Chinese" : "checking"}</small></span></div>`;
+      html = `<div class="pc"><div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}<span class="pbadge holo">中 CHINESE</span></div>${pills}</div>` +
+        `<div class="pi">${c ? langBtn(c, "zh") : ""}<div class="pn pt"><b>${esc(c ? c.n : ZH_PICK)}</b><span>${esc(c ? c.s : "")} · #${esc(c ? c.num : "")}${c && (c.lang || "en") === "jp" ? " · JP" : ""}${res && res.ok ? ` · ${res.sold.length} sold · ${res.hits.length} listed` : res ? "" : ' · <i class="wt">checking TCGplayer…</i>'}</span></div>` +
+        `${ZH_FROM === "lang" ? "" : `<span class="st" data-t="zhback" title="back to the cards">&#8801;</span>`}${tools}</div>` + body;
     } else {
       const items = ids.slice(0, 8).map((id) => {
         const c = zhById(id), img = typeof imgOf === "function" ? imgOf(c) : "";
         return `<span class="pki" data-t="zhpick" data-id="${esc(id)}"><span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
-          `<em>${esc(c.n)}</em><small>${esc(c.s)} #${esc(c.num)}${(c.lang || "en") === "jp" ? " JP" : ""}</small></span>`;
+          `<em>${esc(c.n)}</em><small>${esc(c.s)} #${esc(c.num)}${(c.lang || "en") === "jp" ? " JP" : ""}</small><small class="pkz">中 price</small></span>`;
       }).join("");
-      html = `<div class="pk"><div class="ph"><span class="tg pkh"><b>中 Which card?</b> tap it for its Chinese price</span>${tools}</div><div class="pkrow">${items}</div></div>`;
+      html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
     }
     if (el.innerHTML !== html) {
       el.innerHTML = html; el.dataset.id = "";
@@ -1156,11 +1177,11 @@
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
         `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small></span>`;
     }).join("");
-    const html = `<div class="pk"><div class="ph"><span class="tg pkh"><b>Which card?</b> read ${esc(read)}</span>${tools}</div><div class="pkrow">${items}</div></div>`;
+    const html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
     if (el.innerHTML !== html) {
       el.innerHTML = html; el.dataset.id = "";
       el.querySelectorAll('[data-t="pick"]').forEach((x) => { x.onclick = (e) => { e.preventDefault(); e.stopPropagation(); touched();
-        const i = cands().findIndex((c) => c.dataset.id === x.dataset.id); if (i >= 0) { CUR = i; PICKED = true; paintBar(); } }; });
+        const i = cands().findIndex((c) => c.dataset.id === x.dataset.id); if (i >= 0) { CUR = i; PICKED = true; SHOW_PICK = false; FORCE_ID = null; paintBar(); } }; });
       const sx = el.querySelector('[data-t="search"]'); if (sx) sx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} setMode("list"); const q = $("#q"); if (q) { q.focus(); q.select(); } };
     }
   }
@@ -1180,7 +1201,7 @@
     });
     on("toggle", () => setMode(MODE === "card" ? "list" : "card"));
     on("lang", (x) => { if (!x.classList.contains("one")) langTo(x.dataset.id, x.dataset.to); });
-    on("choices", () => { touched(); CUR = -1; PICKED = false; paintBar(); });
+    on("choices", () => { touched(); SHOW_PICK = true; paintBar(); });
     // focusable window first: Chromium holds focus events in an unfocused window, so the box would never take the keyboard
     on("search", () => { TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} setMode("list"); const q = $("#q"); if (q) { q.focus(); q.select(); } });
     const list = cands(), i = list.indexOf(card), n = list.length;
@@ -1259,7 +1280,7 @@
   const results = $("#results");
   const mo = new MutationObserver((recs) => {
     if (recs.some((x) => x.type === "childList" && x.target === results)) {   // new results: back to the best guess / the picker
-      CUR = -1; OPENED = null;
+      CUR = -1; OPENED = null; SHOW_PICK = false;
       if (OWN_RENDER) OWN_RENDER = false; else { PICKED = false; FORCE_ID = null; }
     }
     clearTimeout(barTimer); barTimer = setTimeout(paintBar, 120);

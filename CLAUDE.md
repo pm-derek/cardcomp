@@ -304,11 +304,15 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
 
 <!-- RECOG-BEGIN: auto-recognition experiment, removed by scripts/strip-recog.js -->
 - Phone small card B2 (Derek, 2026-11-30, sketches in the "CardComp phone card sketches" canvas: "option 2, the image stays
-  large, the module smaller, all prices by scrolling"; bridge 0.16.0): picture 86 x 120 left; beside it the name (2 lines),
-  set and number, a state line ("1/16 · guess · ✓ TCG 2m": candidate, printing when there is one, read tag, the TCGplayer read
-  of this printing and its age, pulsing while it runs, struck through when it failed) and a row of 36 px buttons (language,
-  ‹ ›, ≡ back to the choices, 🔍); the condition tiles (70 x 66, NM to DMG, bid / mkt / b/e) in one sideways row under both,
-  big bids in a smaller font, the printing buttons under them. The condition the live Whatnot lot says (its seller line,
+  large, the module smaller, all prices by scrolling"; bridge 0.16.x). After the first live look ("the dialog is now taller;
+  move Growlithe, Sandstorm, 1/16 somewhere else; highlight whether the printing is normal, holo or reverse; the Which card
+  section can go, I know what to do"): picture 82 x 115 with the printing as a badge on it (HOLO gold, REVERSE blue,
+  NON-HOLO light, 1ST ED orange, SHADOWLESS purple, BALL green; ✓ = the finish the scan saw, red edge = the scan saw another;
+  中 CHINESE in the Chinese view); NM / LP / MP / HP beside it in two rows (56 px tiles: bid / mkt / b/e, big bids in a
+  smaller font), DMG in a third column by swiping; under them one row: language button, name with "set · #num · 1/16 ·
+  guess · ✓ TCG 2m" (the TCGplayer read of this printing and its age), ≡, 🔍; the printing buttons last. 213 px tall at a
+  250 px panel. ‹ › are gone: ≡ always shows the likely cards as pictures (`SHOW_PICK`) and a tap prices one. The pickers have
+  no "Which card?" header; 🔍 is the last tile of their row. The condition the live Whatnot lot says (its seller line,
   `lotCond()`, followed while the lot runs) is the solid tile, marked "lot", and scrolled into sight.
 - Language button (Derek: "one tap to Japanese, another to Chinese, another back to English, starting on the detected
   language"): EN -> JP -> 中 -> EN, the dots are the stops this card has. JP = the twin `zhCandsOne` already pairs for the

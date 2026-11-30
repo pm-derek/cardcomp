@@ -250,10 +250,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const auto2 = (await calls()).filter((x) => x.n === "http" && /tcgplayer/.test(x.a[1])).length;
   const fr = await page.evaluate(() => typeof FAST_REQ !== "undefined" && FAST_REQ && FAST_REQ.pid);
   ok(auto1 > 0 && auto2 === auto1 && !!fr, `background read of every condition for the card shown, once (${auto1} requests, product ${fr}); repaint adds none`);
-  // step through the candidates
-  const step = await page.evaluate(() => { const a = document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent; document.querySelector('#phonebar [data-t="next"]').click(); return new Promise((r) => setTimeout(() => r([a, document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent, ((document.querySelector("#phonebar .pf") || {}).textContent || "").split(" · ")[0]]), 50)); });
-  ok(step[0] !== step[1] && step[2] === "2/" + r2.n, `› steps to the next candidate: ${step[1]} (${step[2]})`);
-  await page.evaluate(() => document.querySelector('#phonebar [data-t="prev"]').click());
+  // ≡ shows the likely cards as pictures (replaced the ‹ › steps, Derek 2026-11-30: the name had no room); a tap prices that one
+  const nm0 = await page.evaluate(() => document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent);
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="choices"]').click()); await page.waitForTimeout(150);
+  const pk2 = await page.evaluate(() => ({ n: document.querySelectorAll("#phonebar .pki").length, search: !!document.querySelector('#phonebar .pks[data-t="search"]'), head: !!document.querySelector("#phonebar .pkh") }));
+  await page.evaluate(() => document.querySelectorAll("#phonebar .pki")[1].click()); await page.waitForTimeout(150);
+  const step = await page.evaluate(() => [document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent, (/\b(\d+\/\d+)\b/.exec((document.querySelector("#phonebar .pn span") || {}).textContent || "") || [])[1]]);
+  ok(pk2.n > 1 && pk2.search && !pk2.head && step[0] !== nm0 && /^\d+\/\d+$/.test(step[1] || ""), `≡ shows ${pk2.n} likely cards (no "Which card?" header, 🔍 at the end); the tapped one is priced: ${step[0]}`);
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="choices"]').click()); await page.waitForTimeout(150);
+  await page.evaluate(() => document.querySelectorAll("#phonebar .pki")[0].click()); await page.waitForTimeout(150);
   // list mode: the 🔍 button (the name and picture no longer open it, Derek 2026-11-04)
   await page.evaluate(() => document.querySelector('#phonebar [data-t="search"]').click());
   const lm = await page.evaluate(() => ({ list: document.body.classList.contains("ph-list") || document.body.classList.contains("ph-typing"), res: getComputedStyle(document.querySelector("#results")).display !== "none", q: getComputedStyle(document.querySelector("#q")).display !== "none" }));
@@ -376,7 +381,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.waitForTimeout(300);
   zv.tap = await page.evaluate(() => LAST_TAP && { id: LAST_TAP.id, n: LAST_TAP.n, m: LAST_TAP.condMarket, zh: LAST_TAP.zh });
   const nb = (await calls()).filter((x) => x.n === "bid");
-  ok(/checking Chinese sales and listings for this card/.test(zw) && zv.calls.length === 1 && zv.calls[0][0] === zids[1], "tap a card: only that card is looked up (" + JSON.stringify(zv.calls) + ")");
+  ok(/checking/.test(zw) && zv.calls.length === 1 && zv.calls[0][0] === zids[1], "tap a card: only that card is looked up (" + JSON.stringify(zv.calls) + ")");
   const zpl = await page.evaluate(() => Array.from(document.querySelectorAll("#phonebar .prow.zp .pb")).map((x) => ({ t: x.textContent, alt: x.classList.contains("alt") })));
   ok(zpl.length === 2 && /SOLD/.test(zpl[0].t) && !zpl[0].alt && zpl[1].alt && zpl.every((x) => /mkt\$[\d.]+b\/e\$\d+\.\d\d/.test(x.t)), "Chinese bids as pills like the conditions: sold first (used), listed dashed, each bid / mkt / b/e: " + zpl.map((x) => x.t).join(" | "));
   ok(/sold\s*\$12\.00 [A-Z][a-z]{2} \d/.test(zv.t) && /(EN|JP) \$[\d.]+/.test(zv.t) && /listed\s*\$14\.00 · \$15\.00/.test(zv.t) && /mkt\$12\.42/.test(zv.t) && /mkt\$14\.50/.test(zv.t) && zv.bid && zv.bid.zh === zids[1] && zv.bid.mkt === "12.42" && zv.tap && zv.tap.id === zids[1] && zv.tap.m === 12.42 && /^中 /.test(zv.tap.n) && nb.length === nb0 + 1 && nb[nb.length - 1].a[0] === zv.bid.bid, `its Chinese sales, listings and bid $${zv.bid && zv.bid.bid} (sent, labeled as the Chinese copy at $12.42, newest sale weighted most: ${JSON.stringify(zv.tap)})`);
@@ -659,10 +664,10 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     return { id: c.id, n: c.n };
   });
   await page.waitForTimeout(700);
-  const lgAt = () => page.evaluate(() => ({ lg: (document.querySelector("#phonebar .lg b") || {}).textContent, dots: (document.querySelector("#phonebar .lg i") || {}).textContent, set: (document.querySelector("#phonebar .pn span") || {}).textContent, n: (document.querySelector("#phonebar .pn b") || {}).textContent }));
+  const lgAt = () => page.evaluate(() => ({ lg: (document.querySelector("#phonebar .lg b") || {}).textContent, dots: (document.querySelector("#phonebar .lg i") || {}).textContent, set: (document.querySelector("#phonebar .pn span") || {}).textContent + " " + ((document.querySelector("#phonebar .pbadge") || {}).textContent || ""), n: (document.querySelector("#phonebar .pn b") || {}).textContent }));
   const lgClick = async () => { await page.evaluate(() => document.querySelector("#phonebar .lg").click()); await page.waitForTimeout(700); return lgAt(); };
   const l1 = await lgAt(), l2 = await lgClick(), l3 = await lgClick(), l4 = await lgClick();
-  ok(lg0 && l1.lg === "EN" && l1.dots === "●○○" && l2.lg === "JP" && l2.dots === "○●○" && !/Surging Sparks/i.test(l2.set) && l3.lg === "中" && /中 Chinese copy/.test(l3.set) && l4.lg === "EN" && /Surging Sparks/i.test(l4.set),
+  ok(lg0 && l1.lg === "EN" && l1.dots === "●○○" && l2.lg === "JP" && l2.dots === "○●○" && !/Surging Sparks/i.test(l2.set) && l3.lg === "中" && /中 CHINESE/.test(l3.set) && l4.lg === "EN" && /Surging Sparks/i.test(l4.set),
     `language button (${lg0 && lg0.n}): ${[l1, l2, l3, l4].map((x) => x.lg + " " + x.set).join(" -> ")}`);
   await page.screenshot({ path: path.join(OUT, "phone-card-lang.png") });
   // the full view, lean: no reading lines, no + add; "details" shows them
