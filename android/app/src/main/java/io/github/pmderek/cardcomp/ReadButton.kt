@@ -26,11 +26,14 @@ import kotlin.math.sin
  *  - IDLE     gold viewfinder with a resting scan line, "READ"
  *  - READING  a scan line sweeps the viewfinder, a gold comet circles the ring, "READING" (a ping on start)
  *  - OFF      the screen capture is gone: red, a play mark, the ring breathes, "START"
+ *  - CHECK    an answer is up but may still change (closer read, picture match, prices): a slow arc, "CHECK"
+ *  - DONE     the scan settled on a card: green, a check mark, "DONE" (the service puts it back to IDLE)
+ *  - AGAIN    the scan found nothing: red, the ring breathes, "AGAIN" (Derek, 2026-11-30: state on the scan button)
  *  - flash    the copied bid, large, "COPIED", for a moment
  * Pressing squishes it to 90%. Animates only while something moves.
  */
 class ReadButton(ctx: Context) : View(ctx) {
-    enum class Mode { IDLE, READING, OFF }
+    enum class Mode { IDLE, READING, OFF, CHECK, DONE, AGAIN }
 
     var mode = Mode.IDLE
         private set
@@ -47,6 +50,8 @@ class ReadButton(ctx: Context) : View(ctx) {
     private val gold = Color.parseColor("#f5b301")
     private val goldHi = Color.parseColor("#ffd65c")
     private val red = Color.parseColor("#ff6b6b")
+    private val green = Color.parseColor("#5fd6a0")
+    private val check = Path()
 
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -87,7 +92,10 @@ class ReadButton(ctx: Context) : View(ctx) {
         mode = m
         modeAt = SystemClock.uptimeMillis()
         if (m == Mode.READING) { pingAt = modeAt; flashTxt = null }
-        contentDescription = when (m) { Mode.IDLE -> "read the card on screen"; Mode.READING -> "reading"; Mode.OFF -> "start screen capture" }
+        contentDescription = when (m) {
+            Mode.IDLE -> "read the card on screen"; Mode.READING -> "reading"; Mode.OFF -> "start screen capture"
+            Mode.CHECK -> "checking the answer, tap to scan again"; Mode.DONE -> "done"; Mode.AGAIN -> "nothing found, tap to scan again"
+        }
         kick()
     }
 
@@ -132,12 +140,13 @@ class ReadButton(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val t = now()
         val sec = (t - modeAt) / 1000f
-        val accent = if (mode == Mode.OFF) red else gold
+        val accent = when (mode) { Mode.OFF, Mode.AGAIN -> red; Mode.DONE -> green; else -> gold }
 
         c.drawCircle(cx, cy + dp(1.2f), r + dp(3f), halo)
         c.drawCircle(cx, cy, r, disc)
         if (mode == Mode.READING) { tint.color = Color.argb(46, 245, 179, 1); c.drawCircle(cx, cy, r, tint) }
-        if (mode == Mode.OFF) { tint.color = Color.argb(30, 255, 107, 107); c.drawCircle(cx, cy, r, tint) }
+        if (mode == Mode.OFF || mode == Mode.AGAIN) { tint.color = Color.argb(30, 255, 107, 107); c.drawCircle(cx, cy, r, tint) }
+        if (mode == Mode.DONE) { tint.color = Color.argb(46, 95, 214, 160); c.drawCircle(cx, cy, r, tint) }
 
         // top gloss
         gloss.alpha = 26
@@ -149,7 +158,9 @@ class ReadButton(ctx: Context) : View(ctx) {
         ring.alpha = when (mode) {
             Mode.IDLE -> 255
             Mode.READING -> 70
-            Mode.OFF -> (120 + 135 * (0.5f + 0.5f * sin(sec * 2f * PI.toFloat() / 1.6f))).toInt()
+            Mode.OFF, Mode.AGAIN -> (120 + 135 * (0.5f + 0.5f * sin(sec * 2f * PI.toFloat() / 1.6f))).toInt()
+            Mode.CHECK -> 110
+            Mode.DONE -> 255
         }
         c.drawCircle(cx, cy, r - dp(1f), ring)
 
@@ -164,6 +175,14 @@ class ReadButton(ctx: Context) : View(ctx) {
             c.drawCircle(cx + (r - dp(1f)), cy, dp(1.9f), dot)
             c.restore()
         }
+        // checking: a short gold arc going round slowly (the answer may still change)
+        if (mode == Mode.CHECK) {
+            val ang = (sec * 160f) % 360f
+            comet.strokeWidth = dp(2.6f)
+            comet.shader = null
+            comet.color = gold
+            c.drawArc(oval, ang - 90f, 70f, false, comet)
+        }
 
         val ft = flashTxt
         if (ft != null && t < flashUntil) {
@@ -171,7 +190,7 @@ class ReadButton(ctx: Context) : View(ctx) {
         } else {
             flashTxt = null
             drawViewfinder(c, accent, sec)
-            drawLabel(c, when (mode) { Mode.IDLE -> "READ"; Mode.READING -> "READING"; Mode.OFF -> "START" }, accent)
+            drawLabel(c, when (mode) { Mode.IDLE -> "READ"; Mode.READING -> "READING"; Mode.OFF -> "START"; Mode.CHECK -> "CHECK"; Mode.DONE -> "DONE"; Mode.AGAIN -> "AGAIN" }, accent)
         }
 
         // ping when a read starts
@@ -198,11 +217,11 @@ class ReadButton(ctx: Context) : View(ctx) {
         bracket.strokeWidth = dp(2f)
         bracket.color = accent
         bracket.alpha = if (mode == Mode.READING) (200 + 55 * (0.5f + 0.5f * sin(sec * 9f))).toInt() else 255
-        c.drawPath(path, bracket)
+        if (mode != Mode.DONE) c.drawPath(path, bracket)
 
         val inset = dp(2.6f)
         when (mode) {
-            Mode.IDLE -> {
+            Mode.IDLE, Mode.CHECK, Mode.AGAIN -> {
                 scan.color = accent; scan.alpha = 120; scan.strokeWidth = dp(1.3f)
                 c.drawLine(l + inset, vy, rt - inset, vy, scan)
             }
@@ -231,6 +250,13 @@ class ReadButton(ctx: Context) : View(ctx) {
                 play.moveTo(vx - s * 0.7f, vy - s); play.lineTo(vx + s, vy); play.lineTo(vx - s * 0.7f, vy + s); play.close()
                 fillP.color = accent
                 c.drawPath(play, fillP)
+            }
+            Mode.DONE -> {
+                val s = dp(5.5f)
+                check.reset()
+                check.moveTo(vx - s, vy); check.lineTo(vx - s * 0.3f, vy + s * 0.7f); check.lineTo(vx + s, vy - s * 0.7f)
+                bracket.strokeWidth = dp(2.6f); bracket.alpha = 255
+                c.drawPath(check, bracket)
             }
         }
     }

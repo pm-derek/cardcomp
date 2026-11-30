@@ -55,6 +55,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       setCfg(j) { rec("setCfg", [j]); },
       grab(req) { rec("grab", [req]); window.__lastReq = req; return "ok"; },
       reading(on) { rec("reading", [on]); },
+      scan(st) { rec("scan", [st]); },
       bid(a, n) { rec("bid", [a, n]); return JSON.stringify({ ok: false, why: "copied" }); },
       open(u) { rec("open", [u]); },
       focus(w) { rec("focus", [w]); },
@@ -133,21 +134,31 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.waitForTimeout(100);
   let c = await calls();
   ok(c.some((x) => x.n === "grab"), "bubble -> Android.grab");
-  // one read at a time: a second tap while reading grabs nothing and says so; the card dims under the reading bar
+  // a double tap counts once; the card's edge pulses gold and the bubble says read (no status bar: Derek, 2026-11-30)
   await page.evaluate(() => window.__phone.readNow("bubble"));
   await page.waitForTimeout(250);
-  const rb = await page.evaluate(() => ({ grabs: window.__calls.filter((x) => x.n === "grab").length, bar: (document.querySelector("#phoneread") || {}).textContent || "",
-    still: document.querySelector("#phoneread").classList.contains("still"), dim: document.querySelector("#phonecard").classList.contains("reading"), busy: window.__calls.filter((x) => x.n === "reading").map((x) => x.a[0]).join() }));
-  ok(rb.grabs === 1 && /still reading, one tap is enough/.test(rb.bar) && rb.still && rb.dim && rb.busy === "true", "second tap while reading: no second read, bar says so: " + rb.bar + " (app told: " + rb.busy + ")");
+  const rb = await page.evaluate(() => ({ grabs: window.__calls.filter((x) => x.n === "grab").length, cls: document.querySelector("#phonecard").className,
+    bar: !!document.querySelector("#phoneread"), scan: window.__calls.filter((x) => x.n === "scan").map((x) => x.a[0]).join() }));
+  ok(rb.grabs === 1 && /sc-read/.test(rb.cls) && /reading/.test(rb.cls) && !rb.bar && rb.scan === "read", "double tap counts once: one picture, the card's edge pulses gold, no bar, bubble told: " + rb.scan);
   await page.screenshot({ path: path.join(OUT, "phone-reading.png") });
+  // tapped at the wrong moment: a tap during the scan drops it and takes a new picture; the dropped scan's frame goes nowhere
+  const old = await page.evaluate(() => window.__lastReq);
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.__phone.stillReading());   // what the app calls for a READ tap during a scan
+  await page.waitForTimeout(100);
+  const rr = await page.evaluate((o) => { const n = window.__calls.filter((x) => x.n === "grab").length; const now = window.__lastReq; window.__phone.frame(o, "data:image/jpeg;base64,", 10, 10); return { n, now, cls: document.querySelector("#phonecard").className }; }, old);
+  ok(rr.n === 2 && rr.now !== old && /sc-read/.test(rr.cls), "a tap during the scan: a new picture (" + rr.now + " after " + old + "), the old frame ignored, still reading");
   await page.evaluate(() => {
     const cv = document.createElement("canvas"); cv.width = 64; cv.height = 96; const g = cv.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(0, 0, 64, 96);
     window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560);
   });
   await page.waitForFunction(() => document.querySelectorAll("#results .card").length > 0, null, { timeout: 10000 });
   await page.waitForTimeout(500);
-  const ra = await page.evaluate(() => ({ bar: (document.querySelector("#phoneread") || {}).className, dim: document.querySelector("#phonecard").classList.contains("reading"), last: window.__calls.filter((x) => x.n === "reading").map((x) => x.a[0]).pop() }));
-  ok(!ra.bar && !ra.dim && ra.last === false, "reply in: bar gone, card back, app told the read is done");
+  const ra = await page.evaluate(() => ({ dim: document.querySelector("#phonecard").classList.contains("reading"), st: window.__phone.scanState() }));
+  ok(!ra.dim && ra.st !== "read", "reply in: card back, scan state " + ra.st);
+  await page.waitForFunction(() => window.__phone.scanState() === "idle", null, { timeout: 20000 }).catch(() => {});
+  const sq = await page.evaluate(() => window.__calls.filter((x) => x.n === "scan").map((x) => x.a[0]).join(" "));
+  ok(/read check .*done idle$/.test(sq) || /read done idle$/.test(sq), "scan states on the bubble: " + sq);
   // not sure (a best guess, no picture agreement): the likely cards to pick from, no pricing yet
   const pk = await page.evaluate(() => ({ items: document.querySelectorAll("#phonebar .pki").length, first: (document.querySelector("#phonebar .pki em") || {}).textContent, guess: !!document.querySelector("#phonebar .pki.g"), priced: !!document.querySelector("#phonebar .pb"), head: (document.querySelector("#phonebar .pkh") || {}).textContent }));
   ok(pk.items > 1 && pk.guess && !pk.priced && /charizard/i.test(pk.first), `unsure read: ${pk.items} likely cards to pick, best guess first (${pk.first}), no pricing yet · "${(pk.head || "").trim()}"`);
@@ -202,14 +213,14 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(tapPic.cls === mode0 && !tapPic.peek, "single tap on the card picture or name: stays on the small card, nothing opens (" + mode0 + ")");
   ok(held && held.w > 150 && held.cls === mode0 && after.cls === mode0 && !after.peek, `double-tap the card picture: shown large (${held && Math.round(held.w)} px, ${held && held.src}), a tap hides it, no full view`);
   const h2 = await fit();
-  ok(h2 > 100 && h2 < 178, "small card with a result: card picture + condition pills + printing buttons, " + h2 + " css px tall at 250 px wide");
+  ok(h2 > 150 && h2 < 260, "small card with a result (B2): big picture, name and buttons beside it, condition tiles under, printing buttons, " + h2 + " css px tall at 250 px wide");
   const rows = await page.evaluate(() => Array.from(document.querySelectorAll("#phonebar .pb")).map((r) => { const sm = r.querySelectorAll("small"); return { c: r.dataset.c, bid: r.querySelector("b").textContent.trim(), px: sm[0].textContent.replace("mkt", "").trim(), be: sm[1].textContent.replace("b/e", "").trim() }; }));
-  ok(rows.length === 5 && rows[4].c === "DMG" && rows.every((x) => /^\$\d+$/.test(x.bid) && /^\$[\d,.]+$/.test(x.px)), "condition pills NM to DMG mirror the grid: " + rows.map((x) => `${x.c} ${x.bid} (mkt ${x.px}, b/e ${x.be})`).join(" | "));
+  ok(rows.length === 5 && rows[4].c === "DMG" && rows.every((x) => /^\$[\d,]+$/.test(x.bid) && /^\$[\d,.]+$/.test(x.px)), "condition pills NM to DMG mirror the grid: " + rows.map((x) => `${x.c} ${x.bid} (mkt ${x.px}, b/e ${x.be})`).join(" | "));
   const beOK = await page.evaluate((rows) => rows.every((x) => { const m = +x.px.replace(/[$,]/g, ""), be = bidForProfit(m, 0, saleCtx(BY_ID.get(document.querySelector("#results .card.open").dataset.id), x.c)), shown = +x.be.replace(/[$,]/g, "");   // mkt of $100+ shows no cents, so allow $1 of rounding there
     return (m >= 100 ? Math.abs(shown - be) <= 1.5 : x.be === "$" + be.toFixed(2)) && shown >= +x.bid.slice(1).replace(/,/g, ""); }), rows);
   ok(beOK, "break-even on each pill = the app's bidForProfit(price, 0) (fees only, same as the open card) with cents, never below the suggested bid: " + rows.map((x) => x.be).join(" "));
   const gridNM = await page.evaluate(() => { const b = document.querySelector("#results .card.open .condgrid .bd.cpy[data-cond='NM']"); return b ? b.dataset.bid : ""; });   // what a grid tap sends (whole dollars, rounded up when that keeps 75%+ of the profit)
-  ok(gridNM && rows[0].bid === "$" + gridNM, "NM pill sends what the full grid's NM sends: $" + gridNM);
+  ok(gridNM && rows[0].bid.replace(/,/g, "") === "$" + gridNM, "NM pill sends what the full grid's NM sends: $" + gridNM);
   // one NM break-even everywhere (Derek, 2026-11-02: "break-even should be the price where I make $0, consistent by
   // condition"): the open card's top table, the result tile and the NM pill, before and after a verified NM read
   const beAll = async () => page.evaluate(() => {
@@ -230,7 +241,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(chk[0] && chk[1] && be1.mkt < be0.mkt, `NM break-even is one number on the top table, the tile and the NM pill, also after a verified NM read: ${JSON.stringify(be0)} -> ${JSON.stringify(be1)}`);
   await page.screenshot({ path: path.join(OUT, "phone-card.png") });
   const scr = await page.evaluate(() => { const p = document.querySelector("#phonebar .prow"); const vis = Array.from(p.children).filter((b) => b.getBoundingClientRect().right <= p.getBoundingClientRect().right + 1).length; p.scrollLeft = 9999; return { vis, scrolls: p.scrollLeft > 0 }; });
-  ok(scr.vis === 2 && scr.scrolls, `pills scroll sideways: ${scr.vis} fully visible, swipe for the rest`);
+  ok(scr.vis >= 3 && scr.vis < 5 && scr.scrolls, `condition tiles scroll sideways: ${scr.vis} fully visible, swipe for the rest`);
   await page.evaluate(() => { document.querySelector("#phonebar .prow").scrollLeft = 0; });
   // the background TCGplayer read: started by itself for the card shown, once
   await page.waitForTimeout(900);
@@ -240,7 +251,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const fr = await page.evaluate(() => typeof FAST_REQ !== "undefined" && FAST_REQ && FAST_REQ.pid);
   ok(auto1 > 0 && auto2 === auto1 && !!fr, `background read of every condition for the card shown, once (${auto1} requests, product ${fr}); repaint adds none`);
   // step through the candidates
-  const step = await page.evaluate(() => { const a = document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent; document.querySelector('#phonebar [data-t="next"]').click(); return new Promise((r) => setTimeout(() => r([a, document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent, (document.querySelector("#phonebar .sn") || {}).textContent]), 50)); });
+  const step = await page.evaluate(() => { const a = document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent; document.querySelector('#phonebar [data-t="next"]').click(); return new Promise((r) => setTimeout(() => r([a, document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent, ((document.querySelector("#phonebar .pf") || {}).textContent || "").split(" · ")[0]]), 50)); });
   ok(step[0] !== step[1] && step[2] === "2/" + r2.n, `› steps to the next candidate: ${step[1]} (${step[2]})`);
   await page.evaluate(() => document.querySelector('#phonebar [data-t="prev"]').click());
   // list mode: the 🔍 button (the name and picture no longer open it, Derek 2026-11-04)
@@ -277,7 +288,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.waitForTimeout(300);
   const lpBid = (await calls()).slice(b3).find((x) => x.n === "bid");
   const lpTap = await page.evaluate(() => LAST_TAP && LAST_TAP.cond);
-  ok(lpBid && lpTap === "LP" && rows[1].bid === "$" + lpBid.a[0], `LP bid button sends the grid's LP bid, labelled LP: $${lpBid && lpBid.a[0]} (${lpTap})`);
+  ok(lpBid && lpTap === "LP" && rows[1].bid.replace(/,/g, "") === "$" + lpBid.a[0], `LP bid button sends the grid's LP bid, labelled LP: $${lpBid && lpBid.a[0]} (${lpTap})`);
   await page.waitForTimeout(2700);
 
   console.log("3b. picture match, clipboard, long press");
@@ -310,11 +321,11 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.waitForTimeout(100);
   await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 64; cv.height = 96; cv.getContext("2d").fillRect(0, 0, 64, 96); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560); });
   await page.waitForTimeout(800);
-  const sp = await page.evaluate(() => ({ cls: document.querySelector("#phonecard").className, bar: document.querySelector("#phoneread").textContent, dim: getComputedStyle(document.querySelector("#phonebar")).opacity, imgs: window.__calls.filter((x) => x.n === "img").length }));
-  ok(/partial/.test(sp.cls) && +sp.dim === 1 && /found Pikachu 58\/102, checking the rest/.test(sp.bar) && sp.imgs > img0, `at the partial reading the card is usable and photos are downloading (${sp.imgs - img0} so far, bar: ${sp.bar})`);
+  const sp = await page.evaluate(() => ({ cls: document.querySelector("#phonecard").className, dim: getComputedStyle(document.querySelector("#phonebar")).opacity, imgs: window.__calls.filter((x) => x.n === "img").length }));
+  ok(/partial/.test(sp.cls) && /sc-check/.test(sp.cls) && +sp.dim === 1 && sp.imgs > img0, `at the partial reading the card is usable (edge breathes: check) and photos are downloading (${sp.imgs - img0} so far)`);
   await page.waitForTimeout(1500);
-  const sf = await page.evaluate(() => ({ bar: document.querySelector("#phoneread").className, cls: document.querySelector("#phonecard").className }));
-  ok(!sf.bar && !/reading/.test(sf.cls), "full reply: bar gone");
+  const sf = await page.evaluate(() => ({ cls: document.querySelector("#phonecard").className }));
+  ok(!/reading/.test(sf.cls), "full reply: no longer reading (" + sf.cls + ")");
   await page.evaluate(() => { window.recogRead = window.__rr; });
 
   console.log("3d. Chinese copy price on the phone: TCGplayer requests through the app, price + bid on the small card");
@@ -399,8 +410,8 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   // Android ended the capture (screen switching): reading state clears, the note says to tap start on the bubble
   await page.waitForTimeout(8200);
   await page.evaluate(() => window.__phone.captureLost()); await page.waitForTimeout(250);
-  const cl = await page.evaluate(() => ({ st: (document.querySelector("#phonestat") || {}).textContent || "", rd: !!document.querySelector("#phoneread:not([hidden])") && getComputedStyle(document.querySelector("#phoneread")).display !== "none" }));
-  ok(/tap start on the bubble/i.test(cl.st) && !cl.rd, "capture lost: reading bar gone, note says tap start on the bubble: " + cl.st);
+  const cl = await page.evaluate(() => ({ st: (document.querySelector("#phonestat") || {}).textContent || "", rd: /sc-read|reading/.test(document.querySelector("#phonecard").className) }));
+  ok(/tap start on the bubble/i.test(cl.st) && !cl.rd, "capture lost: not reading, note says tap start on the bubble: " + cl.st);
 
   console.log("4. keyboard rule");
   const b4 = (await calls()).length;
@@ -630,6 +641,40 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.evaluate(() => document.querySelector('#phonebar [data-t="search"]').click()); await page.waitForTimeout(100);
   await page.evaluate(() => { window.__phone.outside(); window.__phone.blur(); }); await page.waitForTimeout(300);
   ok(await page.evaluate(() => window.__phone.mode()) === "card", "a touch outside while typing: back to the small card too");
+
+  console.log("10. B2 small card: the lot's condition tile, the language button, the lean full view");
+  const lp160 = (t) => live(160, 2, t, "x_bidder", 3).map((x) => x.t === "Mint" ? Object.assign({}, x, { t: "Lightly Played • Card" }) : x);
+  await feed(lp160("00:09")); await page.waitForTimeout(1200); await feed(lp160("00:08"));   // a new title counts once it holds 1 s
+  await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "charizard 4/102"; run("charizard 4/102"); window.__phone.setMode("card"); });
+  await page.waitForTimeout(900);
+  const lt = await page.evaluate(() => { const t = document.querySelector("#phonebar .pb.lot"); return t ? { c: t.dataset.c, em: t.querySelector("em").textContent } : null; });
+  const lotNow = await page.evaluate(() => window.__phone.lotNow());
+  ok(lt && lt.c === "LP" && /lot/.test(lt.em), "the Whatnot lot says Lightly Played: the LP tile is the solid one: " + JSON.stringify(lt) + " " + JSON.stringify(lotNow));
+  await feed(sold(160, 3, "x_bidder")); await page.waitForTimeout(3200);
+  // the language button: EN -> JP (the Japanese twin) -> 中 (Chinese copy price) -> EN
+  const lg0 = await page.evaluate(() => {
+    const c = CARDS.find((x) => (x.lang || "en") === "en" && (x.game || "pkmn") === "pkmn" && !x.sealed && x.pid && /surging sparks/i.test(x.s) && zhCandsOne(x).some((y) => y.lang === "jp"));
+    if (!c) return null;
+    const q = document.querySelector("#q"); q.value = c.n; render([Object.assign({}, c, { score: 1 })], false, true); window.__phone.setMode("card");
+    return { id: c.id, n: c.n };
+  });
+  await page.waitForTimeout(700);
+  const lgAt = () => page.evaluate(() => ({ lg: (document.querySelector("#phonebar .lg b") || {}).textContent, dots: (document.querySelector("#phonebar .lg i") || {}).textContent, set: (document.querySelector("#phonebar .pn span") || {}).textContent, n: (document.querySelector("#phonebar .pn b") || {}).textContent }));
+  const lgClick = async () => { await page.evaluate(() => document.querySelector("#phonebar .lg").click()); await page.waitForTimeout(700); return lgAt(); };
+  const l1 = await lgAt(), l2 = await lgClick(), l3 = await lgClick(), l4 = await lgClick();
+  ok(lg0 && l1.lg === "EN" && l1.dots === "●○○" && l2.lg === "JP" && l2.dots === "○●○" && !/Surging Sparks/i.test(l2.set) && l3.lg === "中" && /中 Chinese copy/.test(l3.set) && l4.lg === "EN" && /Surging Sparks/i.test(l4.set),
+    `language button (${lg0 && lg0.n}): ${[l1, l2, l3, l4].map((x) => x.lg + " " + x.set).join(" -> ")}`);
+  await page.screenshot({ path: path.join(OUT, "phone-card-lang.png") });
+  // the full view, lean: no reading lines, no + add; "details" shows them
+  await page.evaluate(() => window.__phone.setMode("list")); await page.waitForTimeout(500);
+  const fv = await page.evaluate(() => { const g = document.querySelector("#results .card.open .condgrid"); if (!g) return null; const vis = (sel) => Array.from(g.querySelectorAll(sel)).filter((x) => getComputedStyle(x).display !== "none").length;
+    return { det: vis(".cdet:not(.warn)"), add: vis(".cadd"), btn: !!document.querySelector("#results .card.open .phdet"), mb: getComputedStyle(document.querySelector("#results .card.open .maxbid")).display }; });
+  await page.screenshot({ path: path.join(OUT, "phone-full-lean.png"), fullPage: true });
+  await page.evaluate(() => document.querySelector("#results .card.open .phdet").click()); await page.waitForTimeout(200);
+  const fv2 = await page.evaluate(() => Array.from(document.querySelectorAll("#results .card.open .condgrid .cdet")).filter((x) => getComputedStyle(x).display !== "none").length);
+  await page.evaluate(() => document.querySelector("#results .card.open .phdet").click()); await page.waitForTimeout(100);
+  ok(fv && fv.det === 0 && fv.add === 0 && fv.btn && fv.mb === "none" && fv2 > 0, `full view lean: reading lines ${fv && fv.det}, + add ${fv && fv.add}, bid table ${fv && fv.mb}; details shows ${fv2} lines`);
+  await page.evaluate(() => window.__phone.setMode("card")); await page.waitForTimeout(300);
 
   console.log("5. links");
   const b5 = (await calls()).length;
