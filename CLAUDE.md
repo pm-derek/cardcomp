@@ -328,6 +328,10 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   called for a tap during a read since 0.14, so this works on the installed APK); within 0.7 s it is a double tap and
   counts once; a dropped scan's replies are ignored (`GEN`). The bubble shows CHECK / DONE / AGAIN through `Android.scan`
   (needs the new APK; older ones keep READ / READING through `Android.reading`). The gold "reading" bar is gone.
+- Screen reader off (Derek, 2026-11-30, right after the CHECK / DONE app update: "tapping prices no longer puts the price in
+  Custom"; the read journal showed no lot and no seller from 00:43 on, so Android had turned the Accessibility service off with
+  the update): bids were only copied and nothing said so. Now a red line on the small card while `cfg().reader` is false
+  ("Custom fill is OFF ... Settings › Accessibility › CardComp"), checked on every paint and every 10 s.
 - Full view, lean on the phone: one line a condition (condition, price with its ✓ age, max bid, net), no "+ add" (no cart on
   the phone) and no % column; the reading line under each row, the NM bid table, speed and sale lines show under "details ▾"
   (`body.ph-det`); a row whose estimate is far from TCGplayer's market keeps its amber line. phone-check section 10.

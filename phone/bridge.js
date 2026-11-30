@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.1";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.2";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1231,6 +1231,11 @@
       out.push(`<div class="pzh"><span>中 ${esc(txt)}</span>${zb ? `<button data-t="zhbid">${esc(zb.textContent.trim())}</button>` : ""}</div>`);
     } else if (am && /chinese/i.test(am.textContent || "") && typeof window.zhLookup === "function" && fromRead()) out.push(`<div class="pzh"><span>中 Chinese card: checking Chinese copy prices on TCGplayer…</span></div>`);
     if (WARN && WARN.until > Date.now()) out.unshift(`<div class="pwarn">${esc(WARN.txt)}</div>`);
+    // The screen reader (Android Accessibility) is off: bids are only copied, never entered in Custom, and no lot is read
+    // (Derek, 2026-11-30: "tapping prices no longer puts the price in Custom", right after an app update: Android had turned
+    // the service off, and nothing said so). Checked on every paint and every 10 s.
+    let rd = true; try { rd = cfg().reader !== false; } catch (_) {}
+    if (!rd) out.unshift(`<div class="pwarn">⚠ Custom fill is OFF: the CardComp screen reader is off (an app update can switch it off). Settings › Accessibility › CardComp: turn it on. Bids are only copied until then.</div>`);
     const html = [...new Set(out)].join("");
     if (al.innerHTML !== html) {
       al.innerHTML = html;
@@ -1239,6 +1244,7 @@
       sizeSoon();
     }
   }
+  setInterval(() => { try { paintAlerts(); sizeSoon(); } catch (_) {} }, 10000);   // the screen reader can go off without any page event
   { const ls = $("#lotstrip"); if (ls) new MutationObserver(() => paintAlerts()).observe(ls, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] }); }
   // the auto line is rebuilt on every paint (#automsg is replaced): watch its container, which auto-ui creates once
   { const watchLine = () => { const al = $("#autoline"); if (!al) return setTimeout(watchLine, 1000); new MutationObserver(() => paintAlerts()).observe(al, { childList: true, subtree: true, characterData: true }); paintAlerts(); }; watchLine(); }

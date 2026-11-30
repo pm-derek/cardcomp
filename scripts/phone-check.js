@@ -50,7 +50,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const rec = (n, a) => { calls.push({ n, a: Array.from(a).map((x) => (typeof x === "string" && x.length > 80 ? x.slice(0, 40) + "…" : x)) }); };
     window.__calls = calls;
     window.Android = {
-      cfg() { rec("cfg", []); return JSON.stringify({ ver: "0.1.0", build: "test", model: "sonnet", mode: window.__mode || "manual", hasKey: true, hasToken: false, reader: true, capture: true, w: 1080, h: 2340 }); },
+      cfg() { rec("cfg", []); return JSON.stringify({ ver: "0.1.0", build: "test", model: "sonnet", mode: window.__mode || "manual", hasKey: true, hasToken: false, reader: window.__reader !== false, capture: true, w: 1080, h: 2340 }); },
       key(n) { rec("key", [n]); return n === "anthropic" ? "sk-ant-test" : ""; },
       setCfg(j) { rec("setCfg", [j]); },
       grab(req) { rec("grab", [req]); window.__lastReq = req; return "ok"; },
@@ -680,6 +680,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.evaluate(() => document.querySelector("#results .card.open .phdet").click()); await page.waitForTimeout(100);
   ok(fv && fv.det === 0 && fv.add === 0 && fv.btn && fv.mb === "none" && fv2 > 0, `full view lean: reading lines ${fv && fv.det}, + add ${fv && fv.add}, bid table ${fv && fv.mb}; details shows ${fv2} lines`);
   await page.evaluate(() => window.__phone.setMode("card")); await page.waitForTimeout(300);
+
+  // the screen reader off (an app update can switch it off): a loud line on the small card, gone when it is back
+  await page.evaluate(() => { window.__reader = false; }); await page.waitForTimeout(10300);
+  const ro = await page.evaluate(() => (document.querySelector("#phonealert .pwarn") || {}).textContent || "");
+  await page.evaluate(() => { window.__reader = true; }); await page.waitForTimeout(10300);
+  const rb2 = await page.evaluate(() => !!Array.from(document.querySelectorAll("#phonealert .pwarn")).find((x) => /Custom fill is OFF/.test(x.textContent)));
+  ok(/Custom fill is OFF/.test(ro) && !rb2, "screen reader off: the small card says Custom fill is off and how to turn it on; gone once it is back");
 
   console.log("5. links");
   const b5 = (await calls()).length;
