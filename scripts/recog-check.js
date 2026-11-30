@@ -190,6 +190,16 @@ async function appPage(browser, base, blockRecog) {
     return { crobat: one({ name: "Crobat G LV.44", stamp: "30th" }), arceus: one({ name: "Arceus LV.100", number: "AR7" }), giratina: one({ name: "Giratina LV.70", number: "28", total: "127" }), zacian: one({ name: "Zacian LV.X" }) }; });
   ok(lvr.crobat.n > 0 && /^Crobat G$/.test(lvr.crobat.top) && /^Arceus\|Arceus\|AR7$/.test(lvr.arceus.sug) && /^Giratina[^|]*\|[^|]*\|28$/.test(lvr.giratina.topAt) && /Zacian LV\.X/.test(lvr.zacian.sug),
     "a scanned level is dropped (Crobat G LV.44 -> " + lvr.crobat.top + " (" + lvr.crobat.n + "), Arceus LV.100 AR7 -> " + lvr.arceus.sug + ", Giratina LV.70 28/127 -> " + lvr.giratina.topAt + "); LV.X kept (" + lvr.zacian.sug + ")");
+  // the level picks the card when the number is missed (Derek, 2026-11-30, Mew Secret Wonders LV.40: 4 scans, no pick).
+  // data.json carries lv only after the next ingest: the check sets Mew's (pokemon-tcg-data dp3-15, level 40) and puts it back
+  const lvp = await app.evaluate(() => {
+    const mew = BY_ID.get("dp3-15"), keep = mew && mew.lv; if (!mew) return null; mew.lv = "40";
+    const one = (r) => { const m = autoMatch(Object.assign({ language: "en", rarity: "Holo Rare", finish: "holo" }, r), { short: 1080, model: "claude-sonnet-5-5" }); return { kind: m.kind, st: m.strength, sug: m.suggestion, pr: m.printing }; };
+    const out = { noNum: one({ name: "Mew LV.40" }), badNum: one({ name: "Mew LV.40", number: "19", total: "132", finish: "reverse holo" }), noLv: one({ name: "Mew" }), wrongLv: one({ name: "Mew LV.41" }) };
+    if (keep == null) delete mew.lv; else mew.lv = keep;
+    return out; });
+  ok(lvp && lvp.noNum.kind === "level" && lvp.noNum.st === "strong" && lvp.noNum.sug === "dp3-15" && lvp.badNum.sug === "dp3-15" && lvp.badNum.pr === "Reverse Holofoil" && lvp.noLv.sug !== "dp3-15" && lvp.wrongLv.kind !== "level",
+    "the level picks the card: Mew LV.40, no number -> " + (lvp && lvp.noNum.sug + " " + lvp.noNum.st) + "; read 19/132 reverse -> " + (lvp && lvp.badNum.sug + " " + lvp.badNum.pr) + "; no level -> " + (lvp && lvp.noLv.kind) + "; LV.41 -> " + (lvp && lvp.wrongLv.kind));
   await without.close(); await app.close();
 
   // ---------- 3. strip ----------

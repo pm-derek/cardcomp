@@ -46,7 +46,7 @@ Shadowless: a TCGCSV `"... (Shadowless)"` group folds onto its base card as `"Sh
 
 ```
 { id, n:name, s:set, c:setCode, y:year, o:groupRecency, num, r:rarity,
-  hp?, t?:[types], st?:[subtypes], atk?, img?, lang?:"jp" (missing = "en"), game:"pkmn"|"lorcana"|"onepiece",
+  hp?, t?:[types], st?:[subtypes], atk?, img?, lang?:"jp" (missing = "en"), game:"pkmn"|"lorcana"|"onepiece", lv?:"40" (printed level, 2007-2010),
   px:{ "<printing>": {m:marketOrMid, l:low} }, pid:tcgplayerProductId,
   sealed:true?, kind:"<sealed type>"?,
   d7?, d30?:<% change>, ps?:"<YYYY-MM-DD last real price>" }
@@ -439,6 +439,17 @@ LV.100", "Mewtwo LV.51", "Shinx LV.7") and no catalog name carries it, so all 9 
 text in `queryText`); LV.X stays. Replay: Arceus LV.100 AR7 exact strong, Giratina LV.70 28/127 exact, Crobat G LV.44 the
 30th Classic Collection copy, Exeggutor / Mewtwo / Shinx their printings listed. Typed searches already dropped it.
 The recog-check Fomantis fixture (me5-85) fell under the $1.50 floor on 2026-11-18 and was swapped for Pikachu ex 238/191.
+Levels pick the card (Derek, 2026-11-30, Mew Secret Wonders LV.40: "scan struggles with these lvl cards"; 4 scans, the tiny
+number missed or misread as 19/132, 42 Mew printings, the picture match chose Southern Islands): the level is printed large,
+the number tiny, and name + level is one card in 94% of 2007-2010 cards (1,234 combinations over 1,327 cards). ingest.js keeps
+pokemon-tcg-data's `level` on joined cards as `lv`; the prompt keeps a printed level in the name ("Mew LV.40");
+`autoMatch` keeps the level it drops from the name (`read.level`, `levelOf`) and, when no number matched exactly, picks by it
+(`byLevel`, kind "level": strong when one card has that name and level and the name is sure, else narrowed by the other
+clues); an exact number whose card lacks the level read loses to a card that has it (Expedition Mew #19 vs Mew LV.40). A
+sure level pick is treated like a sure number (✓ on the line, no picture match, a sure picture never overrides it). A level
+no card of that name has is ignored and named. Sweep with the levels set: every leveled card read as name + level and no
+number, right 160 -> 1,105 of 1,182, 1,011 strong, 0 strong and wrong. Check script: "the level picks the card". Needs the
+next ingest run for `lv` in data.json.
 Rules: a strong suggestion is never the wrong card; no closest-by-name fallback; never open a card or bid.
 Any new hook line in an existing file gets the `RECOG` tag.
 
