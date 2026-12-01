@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.3";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.4";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -674,7 +674,7 @@
     "#phonebar .pimg{flex:none;width:82px;height:115px;border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
-    "#phonebar .pbadge.sh{letter-spacing:0}" +
+    "#phonebar .pbadge.sh,#phonebar .pbadge.long{letter-spacing:0}#phonebar .pbadge.long{font-size:9px}" +
     "#phonebar .pbadge{font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
     "#phonebar .pbadge.holo{background:var(--gold)}#phonebar .pbadge.rev{background:var(--blue)}#phonebar .pbadge.non{background:#c9d1da}#phonebar .pbadge.ed{background:#ff9e4a}#phonebar .pbadge.sh{background:#c39bff}#phonebar .pbadge.ball{background:var(--green)}" +
     "#phonebar .pbadge.off{box-shadow:inset 0 0 0 2px var(--red)}" +
@@ -918,7 +918,14 @@
     return out;
   }
   // a printing key in two parts: the edition (only when the card has 1st Edition / Shadowless printings) and the finish
-  function printParts(k, keys) {
+  // The holo kind lives in the product name, not the printing (Derek, 2026-12-01: "if it's a specific type of holo, like Cosmos
+  // or Cracked Ice, I want to see that"): 260 names say Cosmos Holo, 88 Cracked Ice, 180 Mirror Holo(foil), a few Water Web /
+  // Sheen / Line / Tinsel / Sparkle, and ball / energy / Team Rocket patterns. The name's kind replaces a plain finish.
+  const HOLO_KINDS = [[/\breverse cosmos\b/i, "REVERSE COSMOS", "rev"], [/\bcosmos\b/i, "COSMOS HOLO", "holo"], [/\bcracked ice\b/i, "CRACKED ICE", "holo"],
+    [/\bmirror\b/i, "MIRROR HOLO", "rev"], [/\bwater web\b/i, "WATER WEB", "holo"], [/\bsheen holo\b/i, "SHEEN HOLO", "holo"], [/\bline holo\b/i, "LINE HOLO", "holo"],
+    [/\btinsel holo\b/i, "TINSEL HOLO", "holo"], [/\bsparkle holo\b/i, "SPARKLE HOLO", "holo"], [/\blove ball pattern\b/i, "LOVE BALL", "ball"], [/\bfriend ball pattern\b/i, "FRIEND BALL", "ball"],
+    [/\benergy symbol pattern\b/i, "ENERGY PATTERN", "ball"], [/\bteam rocket pattern\b/i, "ROCKET PATTERN", "ball"], [/\bnon[- ]holo\b/i, "NON-HOLO", "non"]];
+  function printParts(k, keys, name) {
     const s = String(k).toLowerCase(), eds = keys.some((x) => /1st|shadowless/i.test(x));
     let ed = "", edC = "";
     if (/shadowless/.test(s)) { ed = "SHADOWLESS"; edC = "sh"; if (/1st/.test(s)) { ed = ["SHADOWLESS", "1ST ED"]; edC = ["sh", "ed"]; } }
@@ -931,6 +938,7 @@
     else if (/holo/.test(s)) { fi = "HOLO"; fiC = "holo"; }
     else if (/foil/.test(s)) { fi = "FOIL"; fiC = "holo"; }
     else { fi = "NON-HOLO"; fiC = "non"; }
+    if (name && /^(HOLO|NON-HOLO|FOIL|REVERSE HOLO)$/.test(fi)) for (const [rx, t, c] of HOLO_KINDS) if (rx.test(name)) { if (fi !== "REVERSE HOLO" || c === "rev") { fi = t; fiC = c; } break; }
     return { ed, edC, fi, fiC };
   }
   P.printParts = printParts;   // tests
@@ -1077,10 +1085,10 @@
     // NON-HOLO light, POKÉ / MASTER BALL green, FOIL gold for other games). ✓ = the scan saw this printing, a red edge = it saw
     // another one (that chip is dashed gold). Not on sealed.
     const selK = pk ? pk.dataset.k : Object.keys(r.px || {})[0] || "";
-    const pp0 = selK && !r.sealed ? printParts(selK, pks.length ? pks.map((c) => c.dataset.k) : Object.keys(r.px || {})) : null;
+    const pp0 = selK && !r.sealed ? printParts(selK, pks.length ? pks.map((c) => c.dataset.k) : Object.keys(r.px || {}), r.n) : null;
     const badge = pp0 ? `<span class="pbadges${readK && readK !== selK ? " off" : ""}" title="${esc(printing || selK)}${readK ? (readK === selK ? ": the printing the scan saw" : ": the scan saw " + esc(typeof prettyPrinting === "function" ? prettyPrinting(readK) : readK)) : ""}">` +
       (readK && readK !== selK ? (() => { const q = printParts(readK, Object.keys(r.px || {})); return `<span class="pbadge miss">scan saw ${esc([].concat(q.ed || []).concat(q.fi === "REVERSE HOLO" ? "REVERSE" : q.fi).join(" ").toLowerCase())}</span>`; })() : "") +
-      [].concat(pp0.ed || []).map((t, k) => `<span class="pbadge ${[].concat(pp0.edC)[k]}">${esc(t)}</span>`).join("") + `<span class="pbadge ${pp0.fiC}">${esc(pp0.fi)}${readK === selK ? " ✓" : ""}</span></span>` : "";
+      [].concat(pp0.ed || []).map((t, k) => `<span class="pbadge ${[].concat(pp0.edC)[k]}">${esc(t)}</span>`).join("") + `<span class="pbadge ${pp0.fiC}${pp0.fi.length > 11 ? " long" : ""}">${esc(pp0.fi)}${readK === selK ? " ✓" : ""}</span></span>` : "";
     const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
     const html =
       `<div class="pc">` +

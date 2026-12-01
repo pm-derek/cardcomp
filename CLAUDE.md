@@ -310,7 +310,9 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   vs non-holo and unlimited vs 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card";
   `printParts`): the edition line when the card has editions (1ST ED orange, SHADOWLESS purple, both for Shadowless 1st,
   UNLIMITED grey), then the finish (HOLO gold, REVERSE HOLO blue, NON-HOLO light, POKÉ / MASTER BALL green, FOIL for other
-  games); ✓ = the printing the scan saw; when the scan saw another a red line on top says which ("scan saw reverse") and the
+  games), or the holo kind the product name gives, which TCGplayer keeps in the name, not the printing (Derek: "Cosmos or
+  Cracked Ice, I want to see that"; `HOLO_KINDS`: COSMOS HOLO 284 printings, CRACKED ICE 89, MIRROR HOLO 710, REVERSE COSMOS,
+  WATER WEB, SHEEN / LINE / TINSEL / SPARKLE HOLO, LOVE / FRIEND BALL, ENERGY / ROCKET PATTERN); ✓ = the printing the scan saw; when the scan saw another a red line on top says which ("scan saw reverse") and the
   badge gets a red edge; 中 CHINESE in the Chinese view; none on sealed. The printing chip for Shadowless 1st Edition read
   "1st Ed" (the "1st" test came first) and now reads "Shdl 1st"; NM / LP / MP / HP beside it in two rows (56 px tiles: bid / mkt / b/e, big bids in a
   smaller font), DMG in a third column by swiping; under them one row: language button, name with "set · #num · 1/16 ·
