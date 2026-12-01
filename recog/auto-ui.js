@@ -71,7 +71,7 @@
     // "no match": Derek's Mewtwo V SWSH229 said "no match" while marked "auto + picture")
     if (m.kind === "foreign") what = `<span class="bad">&#9888; ${esc(m.note)}</span>`;
     else if (!sug) what = esc(m.note || "no match");
-    else if (m.kind === "exact" && m.strength === "strong") what = `<span class="gold">&#10003; ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}</span>`;
+    else if ((m.kind === "exact" || m.kind === "level") && m.strength === "strong") what = `<span class="gold">&#10003; ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}${m.kind === "level" ? " (by its level)" : ""}</span>`;
     else if (sug) what = `best guess ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}` + (m.kind === "near" ? " (number read one off)" : m.kind === "unique" ? " (no number read)" : m.kind === "number" ? " (by the number: the name read differs)" : "");
     if (sug && m.printing) {   // the finish read names a printing; warn when the collapsed bid is priced from another one
       const c = typeof CARDS !== "undefined" && CARDS.find((x) => x.id === sug.id), top = c && typeof topPrint === "function" ? topPrint(c) : "";
@@ -258,7 +258,7 @@
   // the pointer: once Derek touched or hovered the results since they were filled, it offers "show" instead.
   const picUrl = (c) => c.pid ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.pid}_200w.jpg` : (typeof imgOf === "function" ? imgOf(c) : "");
   function askPic(d, m, a) {
-    if (m.kind === "foreign" || m.kind === "none" || (m.kind === "exact" && m.strength === "strong")) return;
+    if (m.kind === "foreign" || m.kind === "none" || ((m.kind === "exact" || m.kind === "level") && m.strength === "strong")) return;   // a sure number or level: no picture match
     const pool = (m.pool || m.cards).filter((c) => picUrl(c));
     if (pool.length < 2) return;
     a.picAsk = { key: d.key, n: d.n || 1 };
@@ -336,7 +336,7 @@
     if (!d.ok) { a.pic = { err: d.why || "failed" }; MSG = describe(m, r, bd) + ` <span style="color:var(--faint)">&middot; picture: ${esc(d.why || "failed")}</span>`; paint(); return; }
     const v = d.v, S = new Map(d.ranked.map((x) => [x.id, x.s])), grp = new Set(v.group), pool = m.pool || m.cards;
     const ti = new Map(pool.map((c, i) => [c.id, i])), sc = (c) => (S.has(c.id) ? S.get(c.id) : -9);
-    const textSug = m.suggestion, numPick = !!(textSug && (m.kind === "exact" || m.kind === "near"));
+    const textSug = m.suggestion, numPick = !!(textSug && (m.kind === "exact" || m.kind === "near" || m.kind === "level"));
     let ordered = pool.slice().sort((x, y) => (grp.has(y.id) - grp.has(x.id)) || (grp.has(x.id) ? ti.get(x.id) - ti.get(y.id) : sc(y) - sc(x)));
     let sug = textSug, pic = "unsure";
     if (v.sure) {

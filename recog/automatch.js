@@ -33,6 +33,10 @@
   // catalog name carries it, so all 9 such scans since Nov 1 matched nothing. LV.X stays: that is the card's name.
   const dropLevel = s => String(s || "").replace(/\s*\b(?:lv|lvl|level)\s*\.?\s*\d{1,3}\b/gi, "").replace(/\s+/g, " ").trim();
   window.recogDropLevel = dropLevel;
+  // the level read ("Mew LV.40" -> "40"; LV.X is not a number): the catalog keeps the printed level of joined 2007-2010
+  // cards (`lv`, ingest.js), and name + level is one card in 94% of cases (Derek, 2026-11-30: "scan struggles with these lvl
+  // cards", Mew Secret Wonders LV.40: the tiny number was missed or misread on all 4 scans, 42 Mew printings to pick from)
+  const levelOf = s => (/\b(?:lv|lvl|level)\s*\.?\s*(\d{1,3})\b/i.exec(String(s || "")) || [])[1] || "";
   const price = c => (typeof bestMarket === "function" ? bestMarket(c) : 0) || 0;
   // A stamp on the card names its product line. Tests in order: the first one that matches a candidate wins.
   //   anniversary logos: 30th -> 30th Celebration (+ Classic Collection), 25th -> Celebrations; either one falls back to
@@ -122,7 +126,7 @@
   // and Haiku then invents plausible ones (live test: 7 of 7 numbers on a 720p stream were wrong).
   function autoMatch(read, ctx) {
     read = read || {}; ctx = ctx || {};
-    if (read.name && dropLevel(read.name) !== read.name) read = Object.assign({}, read, { name: dropLevel(read.name) });
+    if (read.name && dropLevel(read.name) !== read.name) read = Object.assign({}, read, { name: dropLevel(read.name), level: read.level || levelOf(read.name) });
     const rl = String(read.language || "").toLowerCase();
     // Chinese / Korean / other: the catalog is English and Japanese only (TCGplayer lists neither Chinese nor Korean).
     // Show the English printings for reference, never as the card: no suggestion, a loud note.
@@ -205,6 +209,9 @@
     const isNum = c => num && depad(c.num) === num;
     const isNear = c => num && /^\d+$/.test(num) && /^\d+$/.test(depad(c.num)) && Math.abs(+depad(c.num) - +num) === 1;
     const tierOK = c => rt && cardTier(c.r) === rt;
+    const lvRead = /^\d{1,3}$/.test(String(read.level || "")) ? String(+read.level) : "";
+    const lvOK = c => !!lvRead && String(c.lv || "") === lvRead;
+    const lvHits = lvRead ? nm.cards.filter(lvOK) : [];
     // Exact rarity, or a longer rarity name inside the read of the same tier ("double rare" in "Double Rare holo").
     // Not a bare word: "illustration rare" contains "rare", which once picked a plain Rare Ninjask over its Art Rare (2026-10-20).
     const rarityOK = c => { const r = norm(c.r); return !!(rq && r && (r === rq || (r.length > 4 && rq.includes(r) && cardTier(c.r) === rt))); };
@@ -212,12 +219,21 @@
     const setNear = c => setQ.length > 2 && (norm(c.s).includes(setQ) || setQ.includes(norm(c.s)));
     const stampOK = c => !!(stampF && stampF(c));
     const stampRank = c => { for (let i = 0; i < stampTs.length; i++) if (stampTs[i](c)) return stampTs.length - i; return 0; };
-    const score = c => (isNum(c) ? 100 : 0) + (isNear(c) ? 50 : 0) + (stampOK(c) ? 30 + stampRank(c) : 0) + (setExact(c) ? 20 : setNear(c) ? 8 : 0) +
+    const score = c => (isNum(c) ? 100 : 0) + (lvOK(c) ? 90 : 0) + (isNear(c) ? 50 : 0) + (stampOK(c) ? 30 + stampRank(c) : 0) + (setExact(c) ? 20 : setNear(c) ? 8 : 0) +
       (rarityOK(c) ? 12 : 0) + (tierOK(c) ? 10 : 0) + (totalOK(c) ? 4 : 0);
     const sorted = nm.cards.slice().sort((a, b) => (score(b) - score(a)) || ((b.y || 0) - (a.y || 0)) || ((b.o || 0) - (a.o || 0)));
     const cards = sorted.slice(0, 16), pool = sorted.slice(0, 80);   // pool: every printing of the name, for the picture match
     const out = (kind, strength, sug, note) => ({ kind, strength, suggestion: sug ? sug.id : null, cards, pool, note: note || "", why, lang });
     const nameSure = nm.level <= 2;
+    // The printed level: one card with that name and level is the card (strong when the name is sure); several (a set card
+    // and its promo reprint) are narrowed by the other clues. Used when no number matched exactly.
+    const byLevel = () => {
+      if (!lvHits.length) { if (lvRead && nm.cards.some(c => c.lv)) why.push("LV." + lvRead + " read, but no " + nm.cards[0].n.replace(/\s+\d.*$/, "") + " has that level: ignored"); return null; }
+      let p = lvHits;
+      if (p.length > 1) p = narrow(p).pool;
+      if (p.length === 1) { why.push("LV." + lvRead + (lvHits.length === 1 ? " is only " : " narrowed to ") + p[0].n + " (" + p[0].s + ")"); return out("level", nameSure && lvHits.length === 1 ? "strong" : "weak", p[0]); }
+      return out("ambiguous", null, null, lvHits.length + " printings with LV." + lvRead + ": pick one");
+    };
     // Narrow a pool by the clues in order (stamp, set, exact rarity, rarity tier); each step only if it keeps someone.
     const narrow = (pool) => {
       const pool0 = pool;
@@ -241,6 +257,9 @@
       let ex = nm.cards.filter(isNum);
       if (ex.length > 1 && total) { const t = ex.filter(totalOK); if (t.length) ex = t; }
       if (ex.length > 1) { const n = narrow(ex); if (n.pool.length === 1) { why.push("tie on number broken by " + n.by); return out("exact", "weak", n.pool[0]); } }
+      // the level is printed large, the number tiny: a number whose card lacks the level read, when a card of that name
+      // has it, is the misread (Mew LV.40 read "19/132": Expedition Mew #19, a 165-card set, vs Secret Wonders Mew LV.40 #15)
+      if (lvHits.length && ex.length && !ex.some(lvOK)) { const lv = byLevel(); if (lv) { why.push("#" + read.number + " is " + ex[0].n + " (" + ex[0].s + "), which has no LV." + lvRead + ": the level decides"); return lv; } }
       if (ex.length === 1) {
         const sz = SET_SIZE[ex[0].s] || [];
         const clash = total && sz.length && !sz.includes(total);   // "063/090" but that set has 76 cards: a misread
@@ -249,6 +268,7 @@
         return out("exact", nameSure && !clash && !lowRes ? "strong" : "weak", ex[0]);
       }
       if (ex.length > 1) return out("ambiguous", null, null, ex.length + " printings with #" + read.number + ": pick one");
+      const lv = byLevel(); if (lv) { why.push("#" + read.number + " is not a " + nm.cards[0].n.replace(/\s+\d.*$/, "") + ": the level decides"); return lv; }
       const near = nm.cards.filter(isNear);
       if (near.length === 1 && !lowRes) { why.push("number off by one: read " + read.number + ", catalog " + near[0].num); return out("near", "weak", near[0]); }
       const hits = byNumber();
@@ -257,6 +277,7 @@
       why.push("number " + read.number + " not in the catalog, read off a small stream: matched on the other clues");
     }
     if (nm.cards.length === 1) return out("unique", "weak", nm.cards[0], "no number read");
+    { const lv = byLevel(); if (lv) return lv; }
     const n = narrow(nm.cards);
     if (n.pool.length === 1) {
       const pick = n.pool[0];
