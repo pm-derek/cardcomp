@@ -776,7 +776,7 @@ async function appPage(browser, base, blockRecog) {
   await ap.evaluate(() => { if (LANG !== "en") setLang("en", true); });
   await ap.fill("#q", "pikachu ex 238/191"); await ap.waitForTimeout(500);
   await ap.click('#results .card[data-id="sv8-238"]'); await ap.waitForTimeout(400);
-  if (await ap.evaluate(() => { const b = document.querySelector('#results .card[data-id="sv8-238"] .zhbtn'); return !!b && b.style.display !== "none"; })) await ap.click('#results .card[data-id="sv8-238"] .zhbtn');
+  if (await ap.evaluate(() => { const b = document.querySelector('#results .card[data-id="sv8-238"] .lgb[data-l="zh"]'); return !!b && !b.classList.contains("on"); })) await ap.click('#results .card[data-id="sv8-238"] .lgb[data-l="zh"]');   // the 中 button of the language row (was "中 Chinese copy price")
   await ap.waitForTimeout(600);
   st = await ap.evaluate(() => ({ t: (document.querySelector('#results .card[data-id="sv8-238"] .zhout') || {}).textContent || "", prods: [...new Set(window.__tcgPosts.map((d) => d.url.match(/product\/(\d+)/)[1]))] }));
   ok(st.prods.length === 2 && /Chinese sold ≈ \$12\.40/.test(st.t) && /weighted avg \(newest counts most\) of 2 of the 3 latest sales/.test(st.t) && /\$40\.00 left out, too far off/.test(st.t) && /Chinese listed ≈ \$14\.50 avg of 2 of the 3 lowest: \$4\.00 · \$14\.00 · \$15\.00/.test(st.t) && /\$4\.00 left out/.test(st.t) && !/\$9\.00/.test(st.t) && /3 sold · 3 listed · on 2 of 2/.test(st.t),

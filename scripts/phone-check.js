@@ -656,7 +656,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const lotNow = await page.evaluate(() => window.__phone.lotNow());
   ok(lt && lt.c === "LP" && /lot/.test(lt.em), "the Whatnot lot says Lightly Played: the LP tile is the solid one: " + JSON.stringify(lt) + " " + JSON.stringify(lotNow));
   await feed(sold(160, 3, "x_bidder")); await page.waitForTimeout(3200);
-  // the language button: EN -> JP (the Japanese twin) -> 中 (Chinese copy price) -> EN
+  // the language button: EN -> JP (the Japanese twin) -> 中 (Chinese copy price) -> 한 (Korean copy price) -> EN
   const lg0 = await page.evaluate(() => {
     const c = CARDS.find((x) => (x.lang || "en") === "en" && (x.game || "pkmn") === "pkmn" && !x.sealed && x.pid && /surging sparks/i.test(x.s) && zhCandsOne(x).some((y) => y.lang === "jp"));
     if (!c) return null;
@@ -666,9 +666,10 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.waitForTimeout(700);
   const lgAt = () => page.evaluate(() => ({ lg: (document.querySelector("#phonebar .lg b") || {}).textContent, dots: (document.querySelector("#phonebar .lg i") || {}).textContent, set: (document.querySelector("#phonebar .pn span") || {}).textContent + " " + ((document.querySelector("#phonebar .pbadge") || {}).textContent || ""), n: (document.querySelector("#phonebar .pn b") || {}).textContent }));
   const lgClick = async () => { await page.evaluate(() => document.querySelector("#phonebar .lg").click()); await page.waitForTimeout(700); return lgAt(); };
-  const l1 = await lgAt(), l2 = await lgClick(), l3 = await lgClick(), l4 = await lgClick();
-  ok(lg0 && l1.lg === "EN" && l1.dots === "●○○" && l2.lg === "JP" && l2.dots === "○●○" && !/Surging Sparks/i.test(l2.set) && l3.lg === "中" && /中 CHINESE/.test(l3.set) && l4.lg === "EN" && /Surging Sparks/i.test(l4.set),
-    `language button (${lg0 && lg0.n}): ${[l1, l2, l3, l4].map((x) => x.lg + " " + x.set).join(" -> ")}`);
+  const l1 = await lgAt(), l2 = await lgClick(), l3 = await lgClick(), l3k = await lgClick(), l4 = await lgClick();
+  ok(lg0 && l1.lg === "EN" && l1.dots === "●○○○" && l2.lg === "JP" && l2.dots === "○●○○" && !/Surging Sparks/i.test(l2.set) && l3.lg === "中" && /中 CHINESE/.test(l3.set) &&
+    l3k.lg === "한" && l3k.dots === "○○○●" && /한 KOREAN/.test(l3k.set) && l4.lg === "EN" && /Surging Sparks/i.test(l4.set),
+    `language button (${lg0 && lg0.n}): ${[l1, l2, l3, l3k, l4].map((x) => x.lg + " " + x.set).join(" -> ")}`);
   await page.screenshot({ path: path.join(OUT, "phone-card-lang.png") });
   // the full view, lean: no reading lines, no + add; "details" shows them
   await page.evaluate(() => window.__phone.setMode("list")); await page.waitForTimeout(500);
