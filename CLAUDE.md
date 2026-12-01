@@ -318,9 +318,15 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
 - Phone small card B2 (Derek, 2026-11-30, sketches in the "CardComp phone card sketches" canvas: "option 2, the image stays
   large, the module smaller, all prices by scrolling"; bridge 0.16.x). After the first live look ("the dialog is now taller;
   move Growlithe, Sandstorm, 1/16 somewhere else; highlight whether the printing is normal, holo or reverse; the Which card
-  section can go, I know what to do"): picture 82 x 115 with the printing as a badge on it (HOLO gold, REVERSE blue,
-  NON-HOLO light, 1ST ED orange, SHADOWLESS purple, BALL green; ✓ = the finish the scan saw, red edge = the scan saw another;
-  中 CHINESE in the Chinese view); NM / LP / MP / HP beside it in two rows (56 px tiles: bid / mkt / b/e, big bids in a
+  section can go, I know what to do"): picture 82 x 115 with the printing on it, every part at once (Derek, 2026-12-01: "holo
+  vs non-holo and unlimited vs 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card";
+  `printParts`): the edition line when the card has editions (1ST ED orange, SHADOWLESS purple, both for Shadowless 1st,
+  UNLIMITED grey), then the finish (HOLO gold, REVERSE HOLO blue, NON-HOLO light, POKÉ / MASTER BALL green, FOIL for other
+  games), or the holo kind the product name gives, which TCGplayer keeps in the name, not the printing (Derek: "Cosmos or
+  Cracked Ice, I want to see that"; `HOLO_KINDS`: COSMOS HOLO 284 printings, CRACKED ICE 89, MIRROR HOLO 710, REVERSE COSMOS,
+  WATER WEB, SHEEN / LINE / TINSEL / SPARKLE HOLO, LOVE / FRIEND BALL, ENERGY / ROCKET PATTERN); ✓ = the printing the scan saw; when the scan saw another a red line on top says which ("scan saw reverse") and the
+  badge gets a red edge; 中 CHINESE in the Chinese view; none on sealed. The printing chip for Shadowless 1st Edition read
+  "1st Ed" (the "1st" test came first) and now reads "Shdl 1st"; NM / LP / MP / HP beside it in two rows (56 px tiles: bid / mkt / b/e, big bids in a
   smaller font), DMG in a third column by swiping; under them one row: language button, name with "set · #num · 1/16 ·
   guess · ✓ TCG 2m" (the TCGplayer read of this printing and its age), ≡, 🔍; the printing buttons last. 213 px tall at a
   250 px panel. ‹ › are gone: ≡ always shows the likely cards as pictures (`SHOW_PICK`) and a tap prices one. The pickers have
@@ -672,6 +678,59 @@ unsend a message", so no batch send and the safeguards below; a wrong send is th
   thread), else the newest General Inquiry, else the newest row. The panel stores it on `fbDone[order].thread`, looks
   up recent sends that lack one on load, and falls back to the Messages list. The inbox is a work queue, not an archive (Derek asked): only pending rows render, the footer's "replied
   from here" lists the last 15 with links, TCGplayer's Messages tab is the record.
+
+## TCGplayer payments -> cash forecast (extension/payments/)
+
+Derek, 2026-12-01: the Sales Tracker's Cash tab forecasts the business checking account against the Amex, and TCGplayer's
+payout schedule was the one input he had to copy by hand ("I'd rather not copy and paste it manually"). `payments-bg.js`
+(imported by bg.js, hook tagged `PAYMENTS`) runs `payCheck` on an hourly alarm (`pay-check`, first run 2 min after the
+worker starts): with Derek's Seller Portal login (`credentials:"include"`, no tab) it reads
+`store.tcgplayer.com/admin/payment/loadpendingpayments` (the fragment the Payments page loads with `$.get`: Estimated
+Future Payments, one row per scheduled payment plus "Not Scheduled", then a `totals-row`) and
+`/admin/payment/sellerpayment` (Past Payment History, first 25 rows, server-rendered; the date sits in a `<span>`).
+`payTable(html, title)` parses with regexes (no DOMParser in a worker): columns Estimated Transfer Arrival, Payment
+Initiated On, Orders, Total Sales, Total Fees, Refunded Orders, Refunded Fees, Adjustments ("-" = 0), Payment.
+It writes `payments.json` ({fetchedAt, source, future, past}) to the PRIVATE repo `pm-derek/cardcomp-data` (branch main,
+same token as the log; payout amounts never go in this public repo) only when the numbers changed or the last write is
+6 h old (`payState` in chrome.storage.local keeps the signature, the time and the last error). No table = signed out:
+nothing written. The tracker reads the file hourly (Apps Script, `contents/payments.json`). Observed on Derek's bank:
+payments land 2 business days after "Payment Initiated On", not TCGplayer's 4. `node scripts/payments-check.js` (mock
+page with made-up numbers, mocked GitHub). Checked once against Derek's saved page locally (not committed).
+Extension 0.9.23.
+
+## Price check (extension/pricing/)
+
+Derek, 2026-12-01: "the Export From Live button generates the pricing CSV we calculate off; can pulling it be automated,
+so I can be alerted to big % differences?" From the page's script (main-built.31401.js, `exportFromLive`): the button is a
+plain download, `window.location` to `/Admin/Pricing/DownloadMyExportCSV?type=Pricing` (Staged:
+`/Admin/Pricing/DownloadStagedInventoryExportCSV?type=Pricing`; `&exportLowestListingNotMe=true` when that page toggle is
+on). Columns = the Pull Sheet's `EXPORT_HEADERS`. `pricing-bg.js` (imported by bg.js, hook lines tagged `PRICECHECK`)
+`pcCheck` reads it with Derek's Seller Portal login on an alarm (`price-check`, every 6 h, a read at most every 20 h;
+"Check now" forces one). It works out no prices (the Pull Sheet stays the only thing that sets them; CardComp's
+`sheetList` port leaves out Direct Low following and markdowns, so it must not choose prices). Per listed SKU (qty > 0)
+`pcBase` keeps [price, market when that price was first seen, day]; a changed price resets it. Flags (`pcCompare`):
+market moved `thr` (default 15%, page setting) or more since the price was set, worth $0.50+ across the copies, and
+listed 2%+ under today's market; sorted by $ off. Result in `pcLast` (top 400), one notification (`notifications`
+permission, new in 0.9.24) only when a card is flagged that wasn't flagged last time; the page `pricing/drift.html`
+(Options link "Price check") lists them. A page without the export's header = signed out: error kept, last result kept.
+The first read flags only under-market rows (moves need a remembered market). Nothing leaves the browser.
+Hardening (Derek, same day: "be extra critical; no doorway for an outsider to influence my prices; guardrails; slow and
+safe over fast"): read-only by design, one hardcoded GET, no write call to TCGplayer anywhere in the module. `pcHandle`
+answers only the extension's own `pricing/drift.html` (`pcFromPage`: sender id + page URL), so no content script, web page
+relay or other extension can run a check, read the list (inventory and prices) or change the threshold; the relays never
+forwarded `cardcomp-pc-*` anyway. Threshold accepted only within 5-50% so alerts can't be switched off. "check first" tag
+on a move of 30%+ or a market 40%+ from the cheapest listing (Direct Low else TCG Low): the market price follows a few
+sales and can be pushed, so a flag is a prompt to look, never to follow. Rendered with textContent only.
+Push-to-Staged recommended against in the review (Derek to decide): any write path makes every hop the CSV passes through
+(Pull Sheet script, a GitHub key that can write, the repo, this extension) a way to set his prices, and that can't be
+made fully safe for about a minute saved a round. If a safety net is wanted, a read-only "Staged audit" (read the Staged
+export before Move to Live and flag drops, under-market, tiny prices, quantity changes, row counts) fits instead.
+`node scripts/pricecheck-check.js` (made-up export, mocked fetch). Extension 0.9.24.
+Pushing a price update into Staged (asked the same day) is not built: the importer is `initializeexportcsv` ->
+`uploadexportcsv` (chunks of 750 rows, jQuery-posted objects built by `/admin/scripts/pricing/pricing-web-worker.js`,
+not in the save) -> `finalizeexportcsv`; `clearstagedinventory`, `movetolive` also exist. If built: fill the page's own
+"Import to Staged" dialog with the Build upload CSV so TCGplayer's validation runs and Derek presses Upload; never clear
+Staged or Move to Live from code.
 
 ## Other UI notes
 
