@@ -4,6 +4,7 @@ importScripts("store.js");
 importScripts("tcgfast.js");   // fast TCGplayer read (no page)
 try { importScripts("recog/recog-bg.js"); } catch (_) {}   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js
 importScripts("feedback/feedback-bg.js");   // FEEDBACK: thank-you replies to TCGplayer feedback (drafts + order-page send)
+importScripts("payments/payments-bg.js");   // PAYMENTS: TCGplayer payout schedule -> payments.json (Sales Tracker cash forecast)
 const TO_APP = new Set(["cardcomp-tcg-price", "cardcomp-lot", "cardcomp-lot-end"]);
 if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});

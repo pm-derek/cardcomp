@@ -661,6 +661,25 @@ unsend a message", so no batch send and the safeguards below; a wrong send is th
   up recent sends that lack one on load, and falls back to the Messages list. The inbox is a work queue, not an archive (Derek asked): only pending rows render, the footer's "replied
   from here" lists the last 15 with links, TCGplayer's Messages tab is the record.
 
+## TCGplayer payments -> cash forecast (extension/payments/)
+
+Derek, 2026-12-01: the Sales Tracker's Cash tab forecasts the business checking account against the Amex, and TCGplayer's
+payout schedule was the one input he had to copy by hand ("I'd rather not copy and paste it manually"). `payments-bg.js`
+(imported by bg.js, hook tagged `PAYMENTS`) runs `payCheck` on an hourly alarm (`pay-check`, first run 2 min after the
+worker starts): with Derek's Seller Portal login (`credentials:"include"`, no tab) it reads
+`store.tcgplayer.com/admin/payment/loadpendingpayments` (the fragment the Payments page loads with `$.get`: Estimated
+Future Payments, one row per scheduled payment plus "Not Scheduled", then a `totals-row`) and
+`/admin/payment/sellerpayment` (Past Payment History, first 25 rows, server-rendered; the date sits in a `<span>`).
+`payTable(html, title)` parses with regexes (no DOMParser in a worker): columns Estimated Transfer Arrival, Payment
+Initiated On, Orders, Total Sales, Total Fees, Refunded Orders, Refunded Fees, Adjustments ("-" = 0), Payment.
+It writes `payments.json` ({fetchedAt, source, future, past}) to the PRIVATE repo `pm-derek/cardcomp-data` (branch main,
+same token as the log; payout amounts never go in this public repo) only when the numbers changed or the last write is
+6 h old (`payState` in chrome.storage.local keeps the signature, the time and the last error). No table = signed out:
+nothing written. The tracker reads the file hourly (Apps Script, `contents/payments.json`). Observed on Derek's bank:
+payments land 2 business days after "Payment Initiated On", not TCGplayer's 4. `node scripts/payments-check.js` (mock
+page with made-up numbers, mocked GitHub). Checked once against Derek's saved page locally (not committed).
+Extension 0.9.23.
+
 ## Other UI notes
 
 - **Stale-price banner**: if `data.json`'s `updated` is > 2 days old, a warning shows (the daily ingest may have stalled).
