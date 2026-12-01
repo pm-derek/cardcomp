@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · Price check</title>
+<style>
+  :root { --bg: #ffffff; --panel: #f6f7f9; --line: #e3e5e8; --ink: #1d2125; --ink2: #5c636b; --up: #b3261e; --down: #1f6feb; --warn: #9a6700; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14181d; --panel: #1b2027; --line: #2b313a; --ink: #e8eaed; --ink2: #9aa3ad; --up: #ff7b72; --down: #6cb6ff; --warn: #d29922; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--ink2); margin: 0 0 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+  .bar button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .bar label { color: var(--ink2); }
+  .bar select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .tile .k { font-size: 12px; color: var(--ink2); }
+  .tile .v { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .note { color: var(--ink2); font-size: 13px; margin: 8px 0 16px; }
+  .err { color: var(--up); }
+  .wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink2); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid currentColor; margin-right: 4px; white-space: nowrap; }
+  .up { color: var(--up); } .down { color: var(--down); } .under { color: var(--warn); } .check { color: var(--ink); font-weight: 600; }
+  .dim { color: var(--ink2); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Price check</h1>
+  <p class="sub">Cards in your Live inventory whose TCGplayer market moved since you priced them, or that are now listed under market.
+    CardComp reads your Live pricing export once a day. Fix them with a normal price update round in the Pull Sheet.
+    <b>“Check first”</b> = a move of 30% or more, or a market far from the cheapest listing: a few odd sales (or someone pushing the
+    price) can do that, so look at the card's recent sales on TCGplayer before following it.</p>
+  <div class="bar">
+    <button id="run">Check now</button>
+    <label>Flag a move of <select id="thr"><option value="0.1">10%</option><option value="0.15">15%</option><option value="0.2">20%</option><option value="0.25">25%</option><option value="0.3">30%</option></select> or more</label>
+    <span id="status" class="dim"></span>
+  </div>
+  <div class="tiles" id="tiles"></div>
+  <p class="note" id="note"></p>
+  <div class="wrap"><table>
+    <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Your price</th><th class="n">Market then</th><th class="n">Market now</th><th class="n">Move</th><th class="n">Direct Low</th><th class="n">$ off</th><th>Why</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+</main>
+<script src="drift.js"></script>
+</body>
+</html>

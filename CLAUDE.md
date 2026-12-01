@@ -680,6 +680,40 @@ payments land 2 business days after "Payment Initiated On", not TCGplayer's 4. `
 page with made-up numbers, mocked GitHub). Checked once against Derek's saved page locally (not committed).
 Extension 0.9.23.
 
+## Price check (extension/pricing/)
+
+Derek, 2026-12-01: "the Export From Live button generates the pricing CSV we calculate off; can pulling it be automated,
+so I can be alerted to big % differences?" From the page's script (main-built.31401.js, `exportFromLive`): the button is a
+plain download, `window.location` to `/Admin/Pricing/DownloadMyExportCSV?type=Pricing` (Staged:
+`/Admin/Pricing/DownloadStagedInventoryExportCSV?type=Pricing`; `&exportLowestListingNotMe=true` when that page toggle is
+on). Columns = the Pull Sheet's `EXPORT_HEADERS`. `pricing-bg.js` (imported by bg.js, hook lines tagged `PRICECHECK`)
+`pcCheck` reads it with Derek's Seller Portal login on an alarm (`price-check`, every 6 h, a read at most every 20 h;
+"Check now" forces one). It works out no prices (the Pull Sheet stays the only thing that sets them; CardComp's
+`sheetList` port leaves out Direct Low following and markdowns, so it must not choose prices). Per listed SKU (qty > 0)
+`pcBase` keeps [price, market when that price was first seen, day]; a changed price resets it. Flags (`pcCompare`):
+market moved `thr` (default 15%, page setting) or more since the price was set, worth $0.50+ across the copies, and
+listed 2%+ under today's market; sorted by $ off. Result in `pcLast` (top 400), one notification (`notifications`
+permission, new in 0.9.24) only when a card is flagged that wasn't flagged last time; the page `pricing/drift.html`
+(Options link "Price check") lists them. A page without the export's header = signed out: error kept, last result kept.
+The first read flags only under-market rows (moves need a remembered market). Nothing leaves the browser.
+Hardening (Derek, same day: "be extra critical; no doorway for an outsider to influence my prices; guardrails; slow and
+safe over fast"): read-only by design, one hardcoded GET, no write call to TCGplayer anywhere in the module. `pcHandle`
+answers only the extension's own `pricing/drift.html` (`pcFromPage`: sender id + page URL), so no content script, web page
+relay or other extension can run a check, read the list (inventory and prices) or change the threshold; the relays never
+forwarded `cardcomp-pc-*` anyway. Threshold accepted only within 5-50% so alerts can't be switched off. "check first" tag
+on a move of 30%+ or a market 40%+ from the cheapest listing (Direct Low else TCG Low): the market price follows a few
+sales and can be pushed, so a flag is a prompt to look, never to follow. Rendered with textContent only.
+Push-to-Staged recommended against in the review (Derek to decide): any write path makes every hop the CSV passes through
+(Pull Sheet script, a GitHub key that can write, the repo, this extension) a way to set his prices, and that can't be
+made fully safe for about a minute saved a round. If a safety net is wanted, a read-only "Staged audit" (read the Staged
+export before Move to Live and flag drops, under-market, tiny prices, quantity changes, row counts) fits instead.
+`node scripts/pricecheck-check.js` (made-up export, mocked fetch). Extension 0.9.24.
+Pushing a price update into Staged (asked the same day) is not built: the importer is `initializeexportcsv` ->
+`uploadexportcsv` (chunks of 750 rows, jQuery-posted objects built by `/admin/scripts/pricing/pricing-web-worker.js`,
+not in the save) -> `finalizeexportcsv`; `clearstagedinventory`, `movetolive` also exist. If built: fill the page's own
+"Import to Staged" dialog with the Build upload CSV so TCGplayer's validation runs and Derek presses Upload; never clear
+Staged or Move to Live from code.
+
 ## Other UI notes
 
 - **Stale-price banner**: if `data.json`'s `updated` is > 2 days old, a warning shows (the daily ingest may have stalled).
