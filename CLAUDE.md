@@ -306,9 +306,13 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
 - Phone small card B2 (Derek, 2026-11-30, sketches in the "CardComp phone card sketches" canvas: "option 2, the image stays
   large, the module smaller, all prices by scrolling"; bridge 0.16.x). After the first live look ("the dialog is now taller;
   move Growlithe, Sandstorm, 1/16 somewhere else; highlight whether the printing is normal, holo or reverse; the Which card
-  section can go, I know what to do"): picture 82 x 115 with the printing as a badge on it (HOLO gold, REVERSE blue,
-  NON-HOLO light, 1ST ED orange, SHADOWLESS purple, BALL green; ✓ = the finish the scan saw, red edge = the scan saw another;
-  中 CHINESE in the Chinese view); NM / LP / MP / HP beside it in two rows (56 px tiles: bid / mkt / b/e, big bids in a
+  section can go, I know what to do"): picture 82 x 115 with the printing on it, every part at once (Derek, 2026-12-01: "holo
+  vs non-holo and unlimited vs 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card";
+  `printParts`): the edition line when the card has editions (1ST ED orange, SHADOWLESS purple, both for Shadowless 1st,
+  UNLIMITED grey), then the finish (HOLO gold, REVERSE HOLO blue, NON-HOLO light, POKÉ / MASTER BALL green, FOIL for other
+  games); ✓ = the printing the scan saw; when the scan saw another a red line on top says which ("scan saw reverse") and the
+  badge gets a red edge; 中 CHINESE in the Chinese view; none on sealed. The printing chip for Shadowless 1st Edition read
+  "1st Ed" (the "1st" test came first) and now reads "Shdl 1st"; NM / LP / MP / HP beside it in two rows (56 px tiles: bid / mkt / b/e, big bids in a
   smaller font), DMG in a third column by swiping; under them one row: language button, name with "set · #num · 1/16 ·
   guess · ✓ TCG 2m" (the TCGplayer read of this printing and its age), ≡, 🔍; the printing buttons last. 213 px tall at a
   250 px panel. ‹ › are gone: ≡ always shows the likely cards as pictures (`SHOW_PICK`) and a tap prices one. The pickers have

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.2";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.3";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -672,7 +672,10 @@
     // on the picture
     "#phonebar .pc{display:flex;gap:7px;align-items:flex-start;padding:3px 0 0}" +
     "#phonebar .pimg{flex:none;width:82px;height:115px;border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
-    "#phonebar .pbadge{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
+    "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
+    "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
+    "#phonebar .pbadge.sh{letter-spacing:0}" +
+    "#phonebar .pbadge{font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
     "#phonebar .pbadge.holo{background:var(--gold)}#phonebar .pbadge.rev{background:var(--blue)}#phonebar .pbadge.non{background:#c9d1da}#phonebar .pbadge.ed{background:#ff9e4a}#phonebar .pbadge.sh{background:#c39bff}#phonebar .pbadge.ball{background:var(--green)}" +
     "#phonebar .pbadge.off{box-shadow:inset 0 0 0 2px var(--red)}" +
     "#phonebar .pimg img,#phonebar .pkim img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}" +
@@ -901,6 +904,7 @@
       if (/master ball/.test(s)) { t = "Master Ball"; rank = 6; }
       else if (/pok[eé] ball/.test(s)) { t = "Poké Ball"; rank = 5; }
       else if (/reverse/.test(s)) { t = "Reverse"; rank = 4; }
+      else if (/1st/.test(s) && /shadowless/.test(s)) { t = "Shdl 1st"; rank = 0.5; }   // before "1st": Shadowless 1st Edition read "1st Ed" (2026-12-01)
       else if (/1st/.test(s)) { t = "1st Ed"; rank = 0; }
       else if (/shadowless/.test(s)) { t = "Shadowless"; rank = 1; }
       else if (/unlimited/.test(s) || (ed && /^(normal|holofoil)$/.test(s))) { t = "Unlimited"; rank = 2; }
@@ -913,6 +917,23 @@
     for (const t in seen) if (seen[t].length > 1) for (const k of seen[t]) out[k].t = shortPrint(k);
     return out;
   }
+  // a printing key in two parts: the edition (only when the card has 1st Edition / Shadowless printings) and the finish
+  function printParts(k, keys) {
+    const s = String(k).toLowerCase(), eds = keys.some((x) => /1st|shadowless/i.test(x));
+    let ed = "", edC = "";
+    if (/shadowless/.test(s)) { ed = "SHADOWLESS"; edC = "sh"; if (/1st/.test(s)) { ed = ["SHADOWLESS", "1ST ED"]; edC = ["sh", "ed"]; } }
+    else if (/1st/.test(s)) { ed = "1ST ED"; edC = "ed"; }
+    else if (/unlimited/.test(s) || eds) { ed = "UNLIMITED"; edC = "unl"; }
+    let fi, fiC;
+    if (/master ball/.test(s)) { fi = "MASTER BALL"; fiC = "ball"; }
+    else if (/pok[eé] ball/.test(s)) { fi = "POKÉ BALL"; fiC = "ball"; }
+    else if (/reverse/.test(s)) { fi = "REVERSE HOLO"; fiC = "rev"; }
+    else if (/holo/.test(s)) { fi = "HOLO"; fiC = "holo"; }
+    else if (/foil/.test(s)) { fi = "FOIL"; fiC = "holo"; }
+    else { fi = "NON-HOLO"; fiC = "non"; }
+    return { ed, edC, fi, fiC };
+  }
+  P.printParts = printParts;   // tests
   const shortPrint = (k) => { const s = typeof prettyPrinting === "function" ? prettyPrinting(k) : k;
     return s.replace(/^Reverse Holo$/i, "Reverse").replace(/^Normal$/i, "Non-holo").replace(/Unlimited/g, "Unl").replace(/Shadowless/g, "Shdl").replace(/\s*Pattern$/i, "").replace(/Pok[eé] Ball/i, "Poké Ball").replace(/(Ball) Holo$/, "$1"); };
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
@@ -1050,12 +1071,16 @@
     // been recently updated"); pulsing while it runs, struck through when it failed (usual condition shares then)
     const fo = fpid && FAST_OK[fpid], fresh = fo ? (fo.ok ? `<i class="ok" title="every condition read from TCGplayer">✓ TCG ${ago(fo.at)}</i>` : '<i class="no" title="TCGplayer read failed: usual condition shares">TCG</i>') : fpid && FAST_AUTO[Object.keys(FAST_AUTO).find((k) => k.startsWith(fpid + "|")) || ""] ? '<i class="wt" title="reading every condition on TCGplayer">TCG…</i>' : "";
     const lotC = lotCond();
-    // the printing the bids are for, on the picture: Holo gold, Reverse blue, Non-holo light, 1st Ed orange, Shadowless purple,
-    // Ball patterns green; ✓ = the scan saw this finish, a red edge = the scan saw another one (the chips: dashed gold)
+    // The printing the bids are for, on the picture, both parts at once (Derek, 2026-12-01: "non-holo vs holo and unlimited vs
+    // 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card selected"): the edition line when
+    // the card has editions (1ST ED orange, SHADOWLESS purple, UNLIMITED grey), then the finish (HOLO gold, REVERSE blue,
+    // NON-HOLO light, POKÉ / MASTER BALL green, FOIL gold for other games). ✓ = the scan saw this printing, a red edge = it saw
+    // another one (that chip is dashed gold). Not on sealed.
     const selK = pk ? pk.dataset.k : Object.keys(r.px || {})[0] || "";
-    const bl = selK ? printLabels(pks.length ? pks.map((c) => c.dataset.k) : Object.keys(r.px || {}))[selK] : null;
-    const bcls = !bl ? "" : /Reverse/.test(bl.t) ? "rev" : /Non-holo/.test(bl.t) ? "non" : /1st/.test(bl.t) ? "ed" : /Shadowless|Shdl/.test(bl.t) ? "sh" : /Ball/.test(bl.t) ? "ball" : /Holo|Unlimited|Unl/.test(bl.t) ? "holo" : "";
-    const badge = bl ? `<span class="pbadge ${bcls}${readK && readK !== selK ? " off" : ""}" title="${esc(printing || selK)}${readK ? (readK === selK ? ": the finish the scan saw" : ": the scan saw " + esc(typeof prettyPrinting === "function" ? prettyPrinting(readK) : readK)) : ""}">${esc(bl.t.toUpperCase())}${readK === selK ? " ✓" : ""}</span>` : "";
+    const pp0 = selK && !r.sealed ? printParts(selK, pks.length ? pks.map((c) => c.dataset.k) : Object.keys(r.px || {})) : null;
+    const badge = pp0 ? `<span class="pbadges${readK && readK !== selK ? " off" : ""}" title="${esc(printing || selK)}${readK ? (readK === selK ? ": the printing the scan saw" : ": the scan saw " + esc(typeof prettyPrinting === "function" ? prettyPrinting(readK) : readK)) : ""}">` +
+      (readK && readK !== selK ? (() => { const q = printParts(readK, Object.keys(r.px || {})); return `<span class="pbadge miss">scan saw ${esc([].concat(q.ed || []).concat(q.fi === "REVERSE HOLO" ? "REVERSE" : q.fi).join(" ").toLowerCase())}</span>`; })() : "") +
+      [].concat(pp0.ed || []).map((t, k) => `<span class="pbadge ${[].concat(pp0.edC)[k]}">${esc(t)}</span>`).join("") + `<span class="pbadge ${pp0.fiC}">${esc(pp0.fi)}${readK === selK ? " ✓" : ""}</span></span>` : "";
     const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
     const html =
       `<div class="pc">` +
@@ -1141,7 +1166,7 @@
           (typeof zhRefHTML === "function" ? `<div class="zl">${zhRefHTML(res, est, "small")}</div>` : "");   // EN / JP market: CN above JP means the CN comps are off
       }
       const pills = res && res.ok && pk0 && pk0.b ? zhPills(pk0.pk) : `<div class="prow zp"><span class="pb wait"><em>中</em><b>…</b><small>${res ? "nothing Chinese" : "checking"}</small></span></div>`;
-      html = `<div class="pc"><div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}<span class="pbadge holo">中 CHINESE</span></div>${pills}</div>` +
+      html = `<div class="pc"><div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}<span class="pbadges"><span class="pbadge holo">中 CHINESE</span></span></div>${pills}</div>` +
         `<div class="pi">${c ? langBtn(c, "zh") : ""}<div class="pn pt"><b>${esc(c ? c.n : ZH_PICK)}</b><span>${esc(c ? c.s : "")} · #${esc(c ? c.num : "")}${c && (c.lang || "en") === "jp" ? " · JP" : ""}${res && res.ok ? ` · ${res.sold.length} sold · ${res.hits.length} listed` : res ? "" : ' · <i class="wt">checking TCGplayer…</i>'}</span></div>` +
         `${ZH_FROM === "lang" ? "" : `<span class="st" data-t="zhback" title="back to the cards">&#8801;</span>`}${tools}</div>` + body;
     } else {

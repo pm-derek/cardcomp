@@ -214,6 +214,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(held && held.w > 150 && held.cls === mode0 && after.cls === mode0 && !after.peek, `double-tap the card picture: shown large (${held && Math.round(held.w)} px, ${held && held.src}), a tap hides it, no full view`);
   const h2 = await fit();
   ok(h2 > 150 && h2 < 260, "small card with a result (B2): big picture, name and buttons beside it, condition tiles under, printing buttons, " + h2 + " css px tall at 250 px wide");
+  // the printing on the picture, both parts (Derek, 2026-12-01: "holo vs non-holo and unlimited vs 1st edition are not all shown at once")
+  const bdg = await page.evaluate(() => { const b = document.querySelector("#phonebar .pbadges"); const on = document.querySelector("#results .card.open .pchip.on");
+    const pq = document.querySelector("#phonebar .pq.on b");
+    return { lines: b ? Array.from(b.querySelectorAll(".pbadge")).map((x) => x.textContent) : [], k: on ? on.dataset.k : "", chip: pq ? pq.textContent : "",
+      parts: ["Normal", "Holofoil", "Reverse Holofoil", "1st Edition", "Unlimited Holofoil", "Shadowless 1st Edition Holofoil", "Master Ball Pattern"].map((k) => window.__phone.printParts(k, ["1st Edition", "Unlimited", "Shadowless 1st Edition Holofoil"])).map((x) => [x.ed, x.fi].filter(Boolean).join(" ")) }; });
+  ok(bdg.lines.length >= 2 && /^(1ST ED|UNLIMITED|SHADOWLESS)/.test(bdg.lines[0]) && /HOLO/.test(bdg.lines[bdg.lines.length - 1]) && bdg.parts.join("|") === "UNLIMITED NON-HOLO|UNLIMITED HOLO|UNLIMITED REVERSE HOLO|1ST ED NON-HOLO|UNLIMITED HOLO|SHADOWLESS,1ST ED HOLO|UNLIMITED MASTER BALL" && bdg.chip === "Shdl 1st",
+    `printing badge shows edition and finish together: ${bdg.lines.join(" / ")} (${bdg.k}, chip "${bdg.chip}"); keys: ${bdg.parts.join(", ")}`);
   const rows = await page.evaluate(() => Array.from(document.querySelectorAll("#phonebar .pb")).map((r) => { const sm = r.querySelectorAll("small"); return { c: r.dataset.c, bid: r.querySelector("b").textContent.trim(), px: sm[0].textContent.replace("mkt", "").trim(), be: sm[1].textContent.replace("b/e", "").trim() }; }));
   ok(rows.length === 5 && rows[4].c === "DMG" && rows.every((x) => /^\$[\d,]+$/.test(x.bid) && /^\$[\d,.]+$/.test(x.px)), "condition pills NM to DMG mirror the grid: " + rows.map((x) => `${x.c} ${x.bid} (mkt ${x.px}, b/e ${x.be})`).join(" | "));
   const beOK = await page.evaluate((rows) => rows.every((x) => { const m = +x.px.replace(/[$,]/g, ""), be = bidForProfit(m, 0, saleCtx(BY_ID.get(document.querySelector("#results .card.open").dataset.id), x.c)), shown = +x.be.replace(/[$,]/g, "");   // mkt of $100+ shows no cents, so allow $1 of rounding there
