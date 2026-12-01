@@ -21,7 +21,12 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     steps:
+      # main only takes pull requests (ruleset "Protect main", 2026-12-01). This job's daily data.json commit pushes with
+      # the repo's deploy key (secret PRICES_DEPLOY_KEY, write access), the one actor the ruleset lets through. Without the
+      # secret, checkout falls back to the job token and the push is refused: the run fails and GitHub emails the owner.
       - uses: actions/checkout@v4
+        with:
+          ssh-key: ${{ secrets.PRICES_DEPLOY_KEY }}
       # ~40 days of history so ingest.js can read the data.json from 7 and 30 days ago for price trends
       - run: git fetch --shallow-since="$(date -u -d '40 days ago' +%F)" origin "$GITHUB_REF_NAME"
       - uses: actions/setup-node@v4
