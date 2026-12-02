@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.4";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.5";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -701,7 +701,7 @@
     // the language button: EN -> JP -> 中 -> EN, the dots are the stops this card has (the filled one is where you are)
     "#phonebar .lg{flex:1.3 1 0;min-width:32px;max-width:54px;border:1.5px solid var(--blue);border-radius:8px;height:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;cursor:pointer;background:rgba(109,181,255,.10)}" +
     "#phonebar .lg b{font-size:13px;font-weight:800;color:var(--ink)}#phonebar .lg i{font-style:normal;font-size:7px;letter-spacing:2px;color:var(--blue)}" +
-    "#phonebar .lg.jp{border-color:var(--red);background:rgba(255,107,107,.10)}#phonebar .lg.jp i{color:var(--red)}#phonebar .lg.zh{border-color:var(--gold);background:rgba(245,179,1,.10)}#phonebar .lg.zh i{color:var(--gold)}" +
+    "#phonebar .lg.jp{border-color:var(--red);background:rgba(255,107,107,.10)}#phonebar .lg.jp i{color:var(--red)}#phonebar .lg.zh{border-color:var(--gold);background:rgba(245,179,1,.10)}#phonebar .lg.zh i{color:var(--gold)}#phonebar .lg.ko{border-color:var(--blue);background:rgba(57,135,229,.10)}#phonebar .lg.ko i{color:var(--blue)}" +
     "#phonebar .lg.one{opacity:.45;cursor:default}" +
     "#phonebar .st.on{color:var(--gold);border-color:var(--gold)}" +
     "#phonebar .sn{flex:none;font-size:10px;color:var(--faint);min-width:22px;text-align:center}" +
@@ -998,8 +998,8 @@
     if (TWINS.size > 500) TWINS.clear();
     TWINS.set(r.id, o); return o;
   }
-  const LANG_ORDER = ["en", "jp", "zh"], LANG_TXT = { en: "EN", jp: "JP", zh: "中" };
-  function langStops(r) { const t = twins(r); return LANG_ORDER.filter((k) => (k === "zh" ? !!(t.en || t.jp) && typeof zhLookup === "function" : !!t[k])); }
+  const LANG_ORDER = ["en", "jp", "zh", "ko"], LANG_TXT = { en: "EN", jp: "JP", zh: "中", ko: "한" };   // ko: Korean copies (Derek, 2026-12-01), priced like the Chinese ones
+  function langStops(r) { const t = twins(r); return LANG_ORDER.filter((k) => (k === "zh" || k === "ko" ? !!(t.en || t.jp) && typeof zhLookup === "function" : !!t[k])); }
   function langBtn(r, cur) {
     const stops = langStops(r); if (!stops.length) return "";
     cur = cur || ((r.lang || "en") === "jp" ? "jp" : "en");
@@ -1019,11 +1019,11 @@
     const r = zhById(id); if (!r) return;
     const t = twins(r);
     touched();
-    if (to === "zh") {
+    if (to === "zh" || to === "ko") {
       const lead = r;   // the card on screen (a Japanese card's Chinese copy follows the Japanese numbering); its twin is asked too
-      ZH_KEY = "lang:" + lead.id; ZH_PICK = lead.id; ZH_FROM = "lang";
-      window.ZH_LAST = { at: Date.now(), key: ZH_KEY, ids: [lead.id], lang: true };
-      zhStart(lead.id); paintBar(); return;
+      ZH_KEY = "lang:" + to + ":" + lead.id; ZH_PICK = lead.id; ZH_FROM = "lang";
+      window.ZH_LAST = { at: Date.now(), key: ZH_KEY, ids: [lead.id], lang: true, fl: to };
+      zhStart(lead.id, to); paintBar(); return;
     }
     const c = t[to]; if (!c) return;
     if (zhActive()) { window.ZH_LAST = null; ZH_PICK = null; }
@@ -1122,21 +1122,25 @@
   // index.html zhCandsOne) and shows its Chinese sales, listings and bid. The bid is sent like the Chinese line's
   // (data-zh: the lot is logged as that card at the Chinese price, not the English market).
   let ZH_PICK = null, ZH_KEY = null, ZH_FROM = "";   // ZH_FROM "lang": 中 picked with the language button (no choices to go back to)
-  const ZH_ONE = {};   // card id -> {res} or {pending}
+  const ZH_ONE = {};   // zhKey(card id, language) -> {res} or {pending}
+  const zfl = () => ((window.ZH_LAST && window.ZH_LAST.fl === "ko") ? "ko" : "zh");   // the copy language on screen: Chinese, or Korean from the language button
+  const zL = (fl) => (typeof FL !== "undefined" && FL[fl]) || { name: fl === "ko" ? "Korean" : "Chinese", tag: fl === "ko" ? "한" : "中" };
+  const zk = (id, fl) => (typeof zhKey === "function" ? zhKey(id, fl) : fl === "ko" ? "ko:" + id : id);
   const zhActive = () => { const Z = window.ZH_LAST; return !!Z && Date.now() - Z.at < 15 * 60e3; };
   const zhById = (id) => (typeof BY_ID !== "undefined" && BY_ID.get && BY_ID.get(id)) || (typeof CARDS !== "undefined" ? CARDS.find((c) => c.id === id) : null);
   const zm = (v) => (typeof zhMoney === "function" ? zhMoney(v) : money(v));
   function zhBidOf(est) {
     try { const mf = (typeof getNum === "function" ? getNum("tgtmargin", 10) : 10) / 100, zc = { zh: true, cond: "NM" }, np = npOf(est, zc), b = wholeBid(bidForMargin(est, mf, zc), np); return b >= 1 ? b : 0; } catch (_) { return 0; }
   }
-  function zhStart(id) {
-    const c = zhById(id); if (!c || (ZH_ONE[id] && (ZH_ONE[id].pending || Date.now() - ZH_ONE[id].at < 10 * 60e3))) return;
-    const hit = typeof ZH_CACHE !== "undefined" && ZH_CACHE.get(id);
-    if (hit && Date.now() - hit.at < 10 * 60e3) { ZH_ONE[id] = { res: hit.res, at: hit.at }; return; }
-    if (typeof zhLookup !== "function" || typeof zhCandsOne !== "function") { ZH_ONE[id] = { res: { ok: false, errs: ["Chinese price not loaded"], hits: [], sold: [] }, at: Date.now() }; return; }
-    ZH_ONE[id] = { pending: true, at: Date.now() };
-    zhLookup(zhCandsOne(c)).then((res) => { ZH_ONE[id] = { res, at: Date.now() }; try { ZH_CACHE.set(id, { res, at: Date.now() }); } catch (_) {} paintBar(); },
-      (e) => { ZH_ONE[id] = { res: { ok: false, errs: [e.message], hits: [], sold: [] }, at: Date.now() }; paintBar(); });
+  function zhStart(id, fl) {
+    fl = fl === "ko" ? "ko" : "zh"; const key = zk(id, fl);
+    const c = zhById(id); if (!c || (ZH_ONE[key] && (ZH_ONE[key].pending || Date.now() - ZH_ONE[key].at < 10 * 60e3))) return;
+    const hit = typeof ZH_CACHE !== "undefined" && ZH_CACHE.get(key);
+    if (hit && Date.now() - hit.at < 10 * 60e3) { ZH_ONE[key] = { res: hit.res, at: hit.at }; return; }
+    if (typeof zhLookup !== "function" || typeof zhCandsOne !== "function") { ZH_ONE[key] = { res: { ok: false, fl, errs: [zL(fl).name + " price not loaded"], hits: [], sold: [] }, at: Date.now() }; return; }
+    ZH_ONE[key] = { pending: true, at: Date.now() };
+    zhLookup(zhCandsOne(c), fl).then((res) => { ZH_ONE[key] = { res, at: Date.now() }; try { ZH_CACHE.set(key, { res, at: Date.now() }); } catch (_) {} paintBar(); },
+      (e) => { ZH_ONE[key] = { res: { ok: false, fl, errs: [e.message], hits: [], sold: [] }, at: Date.now() }; paintBar(); });
   }
   // the Chinese bids as the regular condition pills (Derek, 2026-10-29: "same UI, where I can see breakeven, so I can work
   // out my profit at the suggested bid"): one pill from the sales, one from the listings, each bid / mkt / b/e; the one the
@@ -1145,8 +1149,8 @@
     const one = (k) => {
       const s = k === "sold" ? pk.sold : pk.list; if (!s) return "";
       const b = zhBidOf(s.est), on = pk.use === k;
-      return `<span class="pb${on ? "" : " alt"}"${b ? ` data-t="zhbid" data-zh="${esc(ZH_PICK || "")}" data-mkt="${(+s.est).toFixed(2)}" data-zhsrc="${k}" data-bid="${b}"` : ""} title="max bid at ${zm(s.est)} from the Chinese ${k === "sold" ? "sales" : "listings"}">` +
-        `<em>${k === "sold" ? "中 SOLD" : "中 LISTED"}</em><b>${b ? "$" + b : "–"}</b>` +
+      return `<span class="pb${on ? "" : " alt"}"${b ? ` data-t="zhbid" data-zh="${esc(ZH_PICK || "")}" data-mkt="${(+s.est).toFixed(2)}" data-zhsrc="${k}" data-zhlang="${zfl()}" data-bid="${b}"` : ""} title="max bid at ${zm(s.est)} from the ${zL(zfl()).name} ${k === "sold" ? "sales" : "listings"}">` +
+        `<em>${zL(zfl()).tag} ${k === "sold" ? "SOLD" : "LISTED"}</em><b>${b ? "$" + b : "–"}</b>` +
         `<small><i>mkt</i>${zm(s.est)}</small><small><i>b/e</i>${esc(beOf(s.est, { zh: true, cond: "NM" }))}</small></span>`;
     };
     const ks = pk.use === "listed" ? ["listed", "sold"] : ["sold", "listed"];
@@ -1159,23 +1163,23 @@
     const day = (t) => (t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
     let html;
     if (ZH_PICK) {
-      const c = zhById(ZH_PICK), one = ZH_ONE[ZH_PICK] || {}, res = one.res, img = c && typeof imgOf === "function" ? imgOf(c) : "";
+      const fl = zfl(), L = zL(fl), c = zhById(ZH_PICK), one = ZH_ONE[zk(ZH_PICK, fl)] || {}, res = one.res, img = c && typeof imgOf === "function" ? imgOf(c) : "";
       let body, pk0 = null;
       if (!res) body = "";
-      else if (!res.ok) body = `<div class="zl"><small class="bad">Chinese price: ${esc((res.errs || [])[0] || "failed")}</small></div>`;
+      else if (!res.ok) body = `<div class="zl"><small class="bad">${L.name} price: ${esc((res.errs || [])[0] || "failed")}</small></div>`;
       else {
         const pk = typeof zhPick === "function" ? zhPick(res) : null, est = pk && pk.use ? (pk.use === "sold" ? pk.sold.est : pk.list.est) : 0, b = est ? zhBidOf(est) : 0;
         pk0 = { pk, b };
         // one line each (the pills below carry the averages): the prices they come from
-        body = (b ? "" : `<div class="zl"><small>nothing Chinese on TCGplayer for this card</small></div>`) +   // the bids sit beside the picture
-          (pk && pk.sold ? `<div class="zl z1${pk.use === "sold" ? " on" : ""}"><b>sold</b> <small>${(pk.soldL || res.sold).slice(0, 3).map((x) => `${zm(x.p)} ${day(x.at)}`).join(" · ")}${pk.sold.capped ? ` · capped at listed ${zm(pk.sold.est)}: asks are lower` : ""}</small></div>` : `<div class="zl z1"><small>no Chinese sale in the recent sales</small></div>`) +
+        body = (b ? "" : `<div class="zl"><small>nothing ${L.name} on TCGplayer for this card</small></div>`) +   // the bids sit beside the picture
+          (pk && pk.sold ? `<div class="zl z1${pk.use === "sold" ? " on" : ""}"><b>sold</b> <small>${(pk.soldL || res.sold).slice(0, 3).map((x) => `${zm(x.p)} ${day(x.at)}`).join(" · ")}${pk.sold.capped ? ` · capped at listed ${zm(pk.sold.est)}: asks are lower` : ""}</small></div>` : `<div class="zl z1"><small>no ${L.name} sale in the recent sales</small></div>`) +
           (res.other && res.other.length ? `<div class="zl"><small>${res.other.length} left out: another card of the same Chinese set (${esc([...new Set(res.other.map((o) => o.num))].slice(0, 3).join(", "))})</small></div>` : "") +
-          (pk && pk.list ? `<div class="zl z1${pk.use === "listed" ? " on" : ""}"><b>listed</b> <small>${pk.list.all.map(zm).join(" · ")}</small></div>` : `<div class="zl z1"><small>no Chinese listing right now</small></div>`) +
+          (pk && pk.list ? `<div class="zl z1${pk.use === "listed" ? " on" : ""}"><b>listed</b> <small>${pk.list.all.map(zm).join(" · ")}</small></div>` : `<div class="zl z1"><small>no ${L.name} listing right now</small></div>`) +
           (typeof zhRefHTML === "function" ? `<div class="zl">${zhRefHTML(res, est, "small")}</div>` : "");   // EN / JP market: CN above JP means the CN comps are off
       }
-      const pills = res && res.ok && pk0 && pk0.b ? zhPills(pk0.pk) : `<div class="prow zp"><span class="pb wait"><em>中</em><b>…</b><small>${res ? "nothing Chinese" : "checking"}</small></span></div>`;
-      html = `<div class="pc"><div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}<span class="pbadges"><span class="pbadge holo">中 CHINESE</span></span></div>${pills}</div>` +
-        `<div class="pi">${c ? langBtn(c, "zh") : ""}<div class="pn pt"><b>${esc(c ? c.n : ZH_PICK)}</b><span>${esc(c ? c.s : "")} · #${esc(c ? c.num : "")}${c && (c.lang || "en") === "jp" ? " · JP" : ""}${res && res.ok ? ` · ${res.sold.length} sold · ${res.hits.length} listed` : res ? "" : ' · <i class="wt">checking TCGplayer…</i>'}</span></div>` +
+      const pills = res && res.ok && pk0 && pk0.b ? zhPills(pk0.pk) : `<div class="prow zp"><span class="pb wait"><em>${L.tag}</em><b>…</b><small>${res ? "nothing " + L.name : "checking"}</small></span></div>`;
+      html = `<div class="pc"><div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}<span class="pbadges"><span class="pbadge holo">${L.tag} ${L.name.toUpperCase()}</span></span></div>${pills}</div>` +
+        `<div class="pi">${c ? langBtn(c, fl) : ""}<div class="pn pt"><b>${esc(c ? c.n : ZH_PICK)}</b><span>${esc(c ? c.s : "")} · #${esc(c ? c.num : "")}${c && (c.lang || "en") === "jp" ? " · JP" : ""}${res && res.ok ? ` · ${res.sold.length} sold · ${res.hits.length} listed` : res ? "" : ' · <i class="wt">checking TCGplayer…</i>'}</span></div>` +
         `${ZH_FROM === "lang" ? "" : `<span class="st" data-t="zhback" title="back to the cards">&#8801;</span>`}${tools}</div>` + body;
     } else {
       const items = ids.slice(0, 8).map((id) => {
