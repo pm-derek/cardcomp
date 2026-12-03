@@ -1,14 +1,28 @@
-// PRICECHECK: daily read of the TCGplayer Live pricing export, to flag cards whose market moved since they were priced
-// (Derek, 2026-12-01: "automate pulling the live export, just so I can be alerted to big % differences").
+// PRICECHECK: read of the TCGplayer Live pricing export every 3 hours, to say loudly when a price update round is worth
+// running (Derek, 2026-12-01: "automate pulling the live export, just so I can be alerted to big % differences", then
+// "tell me loudly HEY UPDATE PRICES because something is spiking, or my Direct price is close to Direct Low and I should
+// update to beat them by 1c", then "high signal, not an alert I'll ignore"). This only reads: it writes pricecheck.json to
+// the private cardcomp-data repo (every listed SKU, compact) and the Sales Tracker decides when it's loud (its Reprice tab:
+// settings, Hold / Clear season, email + Today banner). No Chrome pop-up.
 // The Pricing page's "Export From Live" button is a plain download: window.location to
 // /Admin/Pricing/DownloadMyExportCSV?type=Pricing (main-built.31401.js, exportFromLive). Same columns as the Pull Sheet's
-// EXPORT_HEADERS. Read in the background with Derek's Seller Portal login, at most once every 20 h (alarm every 6 h).
+// EXPORT_HEADERS. Read in the background with Derek's Seller Portal login, every 3 h (alarm), at most once every 2.5 h.
 // No prices are worked out here: the Pull Sheet stays the only thing that sets prices. Per listed SKU the extension
 // remembers the price and the market when that price was first seen (pcBase), so a later read can say "market up 22%
-// since you priced this" or "now listed under market". Flags open a page (pricing/drift.html) and one notification.
+// since you priced this" or "now listed under market". The list is on pricing/drift.html; the alarm goes out through the tracker.
 // Nothing leaves the browser.
 const PC_URL = "https://store.tcgplayer.com/Admin/Pricing/DownloadMyExportCSV?type=Pricing";
-const PC_EVERY_MS = 20 * 3600e3;
+const PC_EVERY_MS = 2.5 * 3600e3;
+const PC_FILE = { owner: "pm-derek", repo: "cardcomp-data", branch: "main", path: "pricecheck.json" };
+// The Pull Sheet's Direct rules (pull-sheet/README.md, 2026-11-17 / 11-27; CardComp Settings dl_from / dl_cap_x / dl_cap_add):
+// NM / LP from market $2.50; another seller's Direct Low under you: list 1 cent under it, never below market x1.02
+// ("Follow Direct Low down", Pricing AE70: 1.02 on 2026-12-01, Derek: "I'd rather sell the card and have more cash and
+// throughput than save that 3%"); their Direct Low above you: raise to 1 cent under it, capped at market x1.5 + $2.
+// The era premium on the floor is left out, so for vintage the next update may stop a little higher than "next update".
+// For drift.html only: the tracker applies its own copy of these rules (with the floor as a setting) to the rows.
+const PC_DIRECT = { from: 2.5, follow: 1.02, capX: 1.5, capAdd: 2.0, minGain: 0.25 };
+// Rows written for the tracker, a cap well above Derek's listings (a cap keeps a runaway export from a huge commit).
+const PC_MAX_ROWS = 20000;
 const PC_HEAD = ["TCGplayer Id", "Product Line", "Set Name", "Product Name", "Title", "Number", "Rarity", "Condition",
   "TCG Market Price", "TCG Direct Low", "TCG Low Price With Shipping", "TCG Low Price", "Total Quantity", "Add to Quantity",
   "TCG Marketplace Price", "Photo URL"];
@@ -83,16 +97,67 @@ function pcCompare(rows, base, opt, today) {
       move: m0 > 0 && m > 0 ? Math.round((m / m0 - 1) * 1000) / 1000 : null });
   }
   flags.sort((a, b) => b.usd - a.usd);
-  return { base: nb, flags, listed: rows.length, copies, value: Math.round(value * 100) / 100 };
+  // Direct: what the Pull Sheet's next update would do
+  const undercut = [], left = [], r2 = (x) => Math.round(x * 100) / 100;
+  for (const r of rows) {
+    const dl = r.directLow, m = r.market;
+    if (!(dl > 0) || !(m >= PC_DIRECT.from)) continue;
+    const card = { sku: r.sku, name: r.name, set: r.set, num: r.num, cond: r.cond, qty: r.qty, price: r.price, market: m, directLow: dl };
+    if (dl < r.price - 0.005) {
+      const target = r2(dl - 0.01);
+      if (target >= m * PC_DIRECT.follow) undercut.push(Object.assign(card, { target, usd: r2(r.price * r.qty) }));
+    } else if (dl > r.price + 0.005) {
+      const target = r2(Math.min(dl - 0.01, m * PC_DIRECT.capX + PC_DIRECT.capAdd));
+      if (target - r.price >= PC_DIRECT.minGain) left.push(Object.assign(card, { target, usd: r2((target - r.price) * r.qty) }));
+    }
+  }
+  undercut.sort((a, b) => b.usd - a.usd); left.sort((a, b) => b.usd - a.usd);
+  const moved = flags.filter((f) => f.why.includes("up") || f.why.includes("down") || f.why.includes("under"));
+  const sum = (xs) => r2(xs.reduce((t, x) => t + x.usd, 0));
+  const totals = { undercut: undercut.length, undercutValue: sum(undercut), left: left.length, gain: sum(left), moved: moved.length, movedUsd: sum(moved) };
+  return { base: nb, flags, undercut, left, moved, totals, listed: rows.length, copies, value: Math.round(value * 100) / 100 };
+}
+
+/**
+ * Every listed SKU for the tracker, compact: [sku, qty, price, market, directLow, tcgLow, market when the price was set,
+ * day that price was first seen, name, set, number, condition, product line, rarity]. Numbers as read (null -> 0), text
+ * trimmed and capped. Line and rarity feed the tracker's "What sells" tab (era / language / rarity mix, Derek 2026-12-02).
+ */
+function pcTrackerRows(rows, base) {
+  const t = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
+  return rows.slice(0, PC_MAX_ROWS).map((r) => {
+    const b = (base && base[r.sku]) || [];
+    return [r.sku, r.qty, r.price, r.market || 0, r.directLow || 0, r.low || 0, b[1] || 0, b[2] || "",
+      t(r.name, 120), t(r.set, 80), t(r.num, 20), t(r.cond, 40), t(r.line, 40), t(r.rarity, 40)];
+  });
+}
+
+/** pricecheck.json to the private cardcomp-data repo, for the Sales Tracker (it decides the alarm). Not on the public repo. */
+async function pcPut(content) {
+  const tok = await token();
+  if (!tok) return "no GitHub token (options page)";
+  const api = `https://api.github.com/repos/${PC_FILE.owner}/${PC_FILE.repo}/contents/${PC_FILE.path}`;
+  const hdr = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let sha;
+    const g = await fetch(`${api}?ref=${PC_FILE.branch}&t=${Date.now()}`, { headers: hdr, cache: "no-store" });
+    if (g.ok) sha = (await g.json()).sha; else if (g.status !== 404) return "GitHub GET " + g.status;
+    const body = { message: "Price check " + content.checkedAt.slice(0, 16), branch: PC_FILE.branch, content: b64enc(JSON.stringify(content)) };
+    if (sha) body.sha = sha;
+    const p = await fetch(api, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, hdr), body: JSON.stringify(body) });
+    if (p.ok) return "";
+    if (p.status !== 409 && p.status !== 422) return "GitHub PUT " + p.status;
+  }
+  return "GitHub PUT conflict";
 }
 
 const pcGet = (keys) => new Promise((res) => { try { chrome.storage.local.get(keys, (x) => res(x || {})); } catch (_) { res({}); } });
 const pcSet = (o) => new Promise((res) => { try { chrome.storage.local.set(o, res); } catch (_) { res(); } });
 
-/** One check: read the export (at most every 20 h unless forced), compare, save, notify on new flags. */
+/** One check: read the export (at most every 2.5 h unless forced), compare, save, write the rows for the tracker. */
 async function pcCheck(force, now) {
   now = now || Date.now();
-  const st = await pcGet(["pcBase", "pcLast", "pcOpt", "pcNotified"]);
+  const st = await pcGet(["pcBase", "pcLast", "pcOpt"]);
   const last = st.pcLast || {};
   if (!force && last.at && !last.error && now - last.at < PC_EVERY_MS) return { ok: true, skipped: true };
   let text;
@@ -115,15 +180,13 @@ async function pcCheck(force, now) {
   const first = !st.pcBase || !Object.keys(st.pcBase).length;
   const flags = res.flags.slice(0, 400), usd = Math.round(res.flags.reduce((t, f) => t + f.usd, 0));
   await pcSet({ pcBase: res.base, pcLast: { at: now, tried: now, error: "", listed: res.listed, copies: res.copies, value: res.value,
-    first, count: res.flags.length, usd, thr: opt.thr, flags } });
-  // one notification, only when a card is flagged that wasn't the last time
-  const seen = new Set(st.pcNotified || []), fresh = res.flags.filter((f) => !seen.has(f.sku));
-  if (fresh.length && chrome.notifications) {
-    chrome.notifications.create("cc-price", { type: "basic", iconUrl: "icon.png", title: "CardComp: " + res.flags.length + " cards to reprice",
-      message: fresh.length + " new since last check · about $" + usd + " off across them. Click to see the list.", priority: 0 }, () => void chrome.runtime.lastError);
-  }
-  await pcSet({ pcNotified: res.flags.map((f) => f.sku) });
-  return { ok: true, count: res.flags.length, fresh: fresh.length };
+    first, count: res.flags.length, usd, thr: opt.thr, flags, totals: res.totals,
+    undercut: res.undercut.slice(0, 200), left: res.left.slice(0, 200) } });
+  const putErr = await pcPut({ v: 2, checkedAt: new Date(now).toISOString(), listed: res.listed, value: res.value, first,
+    cols: ["sku", "qty", "price", "market", "directLow", "low", "marketThen", "since", "name", "set", "num", "cond", "line", "rarity"],
+    rows: pcTrackerRows(rows, res.base) });
+  if (putErr) await pcSet({ pcLast: Object.assign((await pcGet(["pcLast"])).pcLast || {}, { putError: putErr }) });
+  return { ok: true, count: res.flags.length, wrote: !putErr };
 }
 
 /**
@@ -148,13 +211,6 @@ function pcHandle(msg, sender, reply) {
 }
 
 if (chrome.alarms) {
-  chrome.alarms.get("price-check", (a) => { if (!a) chrome.alarms.create("price-check", { delayInMinutes: 5, periodInMinutes: 360 }); });
+  chrome.alarms.get("price-check", (a) => { if (!a || a.periodInMinutes !== 180) chrome.alarms.create("price-check", { delayInMinutes: 5, periodInMinutes: 180 }); });
   chrome.alarms.onAlarm.addListener((a) => { if (a.name === "price-check") pcCheck(false).catch(() => {}); });
-}
-if (chrome.notifications && chrome.notifications.onClicked) {
-  chrome.notifications.onClicked.addListener((id) => {
-    if (id !== "cc-price") return;
-    chrome.tabs.create({ url: chrome.runtime.getURL("pricing/drift.html") });
-    chrome.notifications.clear(id);
-  });
 }

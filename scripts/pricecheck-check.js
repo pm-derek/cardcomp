@@ -3,18 +3,21 @@
 //  1. pcRows: the Live export's columns, quoted commas, only listed rows (qty > 0, a price), a non-export page = null.
 //  2. pcCompare: first read remembers the market; a later read flags moves of 15%+ (by $ x copies) and under-market rows;
 //     a changed price resets the base; the threshold setting.
-//  3. pcCheck with a mocked fetch: skips within 20 h, forced run, signed out kept as an error, one notification only for
-//     newly flagged cards.
+//  3. pcCheck with a mocked fetch: skips within 2.5 h, forced run, signed out kept as an error, the alarm summary written
+//     to pricecheck.json in the private cardcomp-data repo.
+//  4. Direct: undercut (1 cent under another seller's Direct Low, never below market x1.05), room to raise (1 cent under,
+//     capped at market x1.5 + $2), the rows written for the tracker.
 const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm");
 let n = 0; const ok = (name) => { n++; console.log("  ok  " + name); };
 
 const HEAD = "TCGplayer Id,Product Line,Set Name,Product Name,Title,Number,Rarity,Condition,TCG Market Price,TCG Direct Low,TCG Low Price With Shipping,TCG Low Price,Total Quantity,Add to Quantity,TCG Marketplace Price,Photo URL";
-const row = (id, name, cond, market, qty, price, set) => [id, "Pokemon", set || "Test Set", name, "", "001/100", "Rare", cond, market, "", "", "", qty, 0, price, ""]
+const row = (id, name, cond, market, qty, price, set, dl) => [id, "Pokemon", set || "Test Set", name, "", "001/100", "Rare", cond, market, dl == null ? "" : dl, "", "", qty, 0, price, ""]
   .map((v) => (/[,"]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v)).join(",");
 const csv = (rows) => "﻿" + HEAD + "\r\n" + rows.join("\r\n") + "\r\n";
 
 function load(fetchImpl, store, notes) {
   const ctx = { console, JSON, Object, Promise, String, Array, Error, Date, Math, parseFloat, isFinite, Set, fetch: fetchImpl,
+    token: async () => store.ghToken || "", b64enc: (x) => Buffer.from(unescape(encodeURIComponent(x)), "binary").toString("base64"),
     chrome: { storage: { local: { get: (k, cb) => cb(Object.fromEntries((Array.isArray(k) ? k : [k]).map((x) => [x, store[x]]))), set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); } } },
       notifications: { create: (id, o, cb) => { notes.push(o); cb && cb(); }, onClicked: { addListener() {} }, clear() {} },
       runtime: { lastError: null, id: "ext", getURL: (p) => "chrome-extension://ext/" + p }, tabs: { create() {} },
@@ -59,18 +62,28 @@ async function main() {
   console.log("3. pcCheck");
   const store = {}, notes = [];
   let body = t1, status = 200, calls = 0;
-  const f = async (url, opt) => { calls++; assert.ok(/DownloadMyExportCSV\?type=Pricing/.test(url)); assert.strictEqual(opt.credentials, "include"); return { ok: status === 200, status, text: async () => body }; };
+  const puts = [];
+  const f = async (url, opt) => {
+    if (/api\.github\.com/.test(url)) {
+      assert.ok(/repos\/pm-derek\/cardcomp-data\/contents\/pricecheck\.json/.test(url), "only the private repo");
+      if (opt && opt.method === "PUT") { puts.push(JSON.parse(opt.body)); return { ok: true, status: 201, json: async () => ({}) }; }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    calls++; assert.ok(/DownloadMyExportCSV\?type=Pricing/.test(url)); assert.strictEqual(opt.credentials, "include"); return { ok: status === 200, status, text: async () => body };
+  };
+  store.ghToken = "t";
   const c = load(f, store, notes);
   const T = Date.UTC(2026, 11, 1, 18);
   let r = await c.pcCheck(false, T);
-  assert.strictEqual(r.ok, true); assert.strictEqual(store.pcLast.listed, 2); assert.strictEqual(store.pcLast.first, true); assert.strictEqual(notes.length, 0); ok("first run: stored, no notification");
+  assert.strictEqual(r.ok, true); assert.strictEqual(store.pcLast.listed, 2); assert.strictEqual(store.pcLast.first, true); assert.strictEqual(notes.length, 0); ok("first run: stored, no pop-up");
+  assert.strictEqual(puts.length, 1); const file = JSON.parse(Buffer.from(puts[0].content, "base64").toString());
+  assert.strictEqual(puts[0].branch, "main"); assert.strictEqual(file.v, 2); assert.strictEqual(file.listed, 2); assert.strictEqual(file.rows.length, 2);
+  assert.strictEqual(file.alarm, undefined); assert.strictEqual(file.cols.length, file.rows[0].length); ok("every listed SKU written to cardcomp-data/pricecheck.json, no alarm decided here");
   r = await c.pcCheck(false, T + 3600e3);
-  assert.strictEqual(r.skipped, true); assert.strictEqual(calls, 1); ok("skips within 20 h");
+  assert.strictEqual(r.skipped, true); assert.strictEqual(calls, 1); ok("skips within 2.5 h");
   body = csv([row(1001, "Alpha", "Near Mint", 12, 2, 12.49), row(1002, 'Beta, "the" Second', "Lightly Played", 4, 1, 4.99)]);
-  r = await c.pcCheck(false, T + 21 * 3600e3);
-  assert.strictEqual(r.count, 1); assert.strictEqual(notes.length, 1); assert.ok(/1 cards to reprice/.test(notes[0].title)); ok("next day: flagged, one notification");
-  r = await c.pcCheck(true, T + 22 * 3600e3);
-  assert.strictEqual(r.count, 1); assert.strictEqual(notes.length, 1); ok("same flags again: no second notification");
+  r = await c.pcCheck(false, T + 3 * 3600e3);
+  assert.strictEqual(r.count, 1); assert.strictEqual(notes.length, 0); ok("3 h later: flagged, still no pop-up (email + banner instead)");
   body = "<html>login</html>";
   r = await c.pcCheck(true, T + 23 * 3600e3);
   assert.strictEqual(r.ok, false); assert.ok(/signed out/.test(store.pcLast.error)); assert.strictEqual(store.pcLast.count, 1); ok("signed out: error kept, last result kept");
@@ -91,6 +104,30 @@ async function main() {
   const t7 = c0.pcRows(csv([row(1006, "Spike", "Near Mint", 10, 1, 12.49)])), b7 = c0.pcCompare(t7, {}, {}, "2026-12-01").base;
   const r7 = c0.pcCompare(c0.pcRows(csv([row(1006, "Spike", "Near Mint", 16, 1, 12.49)])), b7, {}, "2026-12-02");
   assert.ok(r7.flags[0].why.includes("check")); ok("a 60% move is tagged check first");
+
+  console.log("4. Direct rules (drift page) and the tracker rows");
+  const D = (rows) => c0.pcCompare(c0.pcRows(csv(rows)), {}, {}, "2026-12-01");
+  let d = D([row(2001, "Under", "Near Mint Holofoil", 10, 2, 12.49, "S", 11.25)]);
+  assert.strictEqual(d.undercut.length, 1); assert.strictEqual(d.undercut[0].target, 11.24); assert.strictEqual(d.undercut[0].usd, 24.98); ok("undercut: next update 1 cent under ($11.24), $ listed at stake");
+  d = D([row(2002, "Floor", "Near Mint", 10, 1, 12.49, "S", 10.15)]);
+  assert.strictEqual(d.undercut.length, 0); ok("Direct Low under the follow floor (market x1.02, AE70): not flagged");
+  d = D([row(2007, "Floor ok", "Near Mint", 10, 1, 12.49, "S", 10.4)]);
+  assert.strictEqual(d.undercut.length, 1); assert.strictEqual(d.undercut[0].target, 10.39); ok("1 cent under $10.40 = $10.39, over market x1.02: flagged");
+  d = D([row(2003, "Cheap", "Near Mint", 2.2, 1, 2.99, "S", 2.5)]);
+  assert.strictEqual(d.undercut.length, 0); ok("market under $2.50: Direct rules don't apply");
+  d = D([row(2004, "Room", "Lightly Played", 10, 3, 10.99, "S", 13.5)]);
+  assert.strictEqual(d.left.length, 1); assert.strictEqual(d.left[0].target, 13.49); assert.strictEqual(d.left[0].usd, 7.5); ok("room to raise: 1 cent under the next seller, $ gain x copies");
+  d = D([row(2005, "Cap", "Near Mint", 4, 1, 6.99, "S", 30)]);
+  assert.strictEqual(d.left[0].target, 8); ok("raise capped at market x1.5 + $2");
+  d = D([row(2006, "Mine", "Near Mint", 10, 1, 11.99, "S", 11.99)]);
+  assert.strictEqual(d.undercut.length + d.left.length, 0); ok("Direct Low is your own price: nothing to do");
+  assert.strictEqual(d.alarm, undefined); ok("no alarm in the extension: the tracker decides");
+  const rs = c0.pcRows(csv([row(2301, "X".repeat(300), "Near Mint", 7, 2, 7.49, "S", 7.25)]));
+  const tr = c0.pcTrackerRows(rs, { "2301": [7.49, 6.5, "2026-11-20"] });
+  assert.strictEqual(JSON.stringify(tr[0].slice(0, 8)), JSON.stringify(["2301", 2, 7.49, 7, 7.25, 0, 6.5, "2026-11-20"])); assert.strictEqual(tr[0][8].length, 120);
+  ok("tracker row: sku, qty, price, market, Direct Low, low, market then, since; long text capped");
+  assert.strictEqual(c0.pcTrackerRows(rs, {})[0][6], 0); ok("no base yet: market then 0");
+  assert.strictEqual(tr[0][12], "Pokemon"); assert.strictEqual(tr[0][13], "Rare"); assert.strictEqual(tr[0].length, 14); ok("product line and rarity ride along");
   console.log(n + " checks passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

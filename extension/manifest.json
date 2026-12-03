@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
   "name": "CardComp to Whatnot",
-  "version": "0.9.24",
+  "version": "0.9.25",
   "description": "Tap a bid in CardComp and it lands in Whatnot's Custom bid box. You still place the bid.",
   "permissions": [
     "sidePanel",
     "storage",
     "activeTab",
     "declarativeNetRequest",
-    "alarms",
-    "notifications"
+    "alarms"
   ],
   "host_permissions": [
     "https://*.whatnot.com/*",

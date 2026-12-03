@@ -698,39 +698,40 @@ payments land 2 business days after "Payment Initiated On", not TCGplayer's 4. `
 page with made-up numbers, mocked GitHub). Checked once against Derek's saved page locally (not committed).
 Extension 0.9.23.
 
-## Price check (extension/pricing/)
+## Price check and reprice alarm (extension/pricing/)
 
-Derek, 2026-12-01: "the Export From Live button generates the pricing CSV we calculate off; can pulling it be automated,
-so I can be alerted to big % differences?" From the page's script (main-built.31401.js, `exportFromLive`): the button is a
-plain download, `window.location` to `/Admin/Pricing/DownloadMyExportCSV?type=Pricing` (Staged:
-`/Admin/Pricing/DownloadStagedInventoryExportCSV?type=Pricing`; `&exportLowestListingNotMe=true` when that page toggle is
-on). Columns = the Pull Sheet's `EXPORT_HEADERS`. `pricing-bg.js` (imported by bg.js, hook lines tagged `PRICECHECK`)
-`pcCheck` reads it with Derek's Seller Portal login on an alarm (`price-check`, every 6 h, a read at most every 20 h;
-"Check now" forces one). It works out no prices (the Pull Sheet stays the only thing that sets them; CardComp's
-`sheetList` port leaves out Direct Low following and markdowns, so it must not choose prices). Per listed SKU (qty > 0)
-`pcBase` keeps [price, market when that price was first seen, day]; a changed price resets it. Flags (`pcCompare`):
-market moved `thr` (default 15%, page setting) or more since the price was set, worth $0.50+ across the copies, and
-listed 2%+ under today's market; sorted by $ off. Result in `pcLast` (top 400), one notification (`notifications`
-permission, new in 0.9.24) only when a card is flagged that wasn't flagged last time; the page `pricing/drift.html`
-(Options link "Price check") lists them. A page without the export's header = signed out: error kept, last result kept.
-The first read flags only under-market rows (moves need a remembered market). Nothing leaves the browser.
-Hardening (Derek, same day: "be extra critical; no doorway for an outsider to influence my prices; guardrails; slow and
-safe over fast"): read-only by design, one hardcoded GET, no write call to TCGplayer anywhere in the module. `pcHandle`
-answers only the extension's own `pricing/drift.html` (`pcFromPage`: sender id + page URL), so no content script, web page
-relay or other extension can run a check, read the list (inventory and prices) or change the threshold; the relays never
-forwarded `cardcomp-pc-*` anyway. Threshold accepted only within 5-50% so alerts can't be switched off. "check first" tag
-on a move of 30%+ or a market 40%+ from the cheapest listing (Direct Low else TCG Low): the market price follows a few
-sales and can be pushed, so a flag is a prompt to look, never to follow. Rendered with textContent only.
-Push-to-Staged recommended against in the review (Derek to decide): any write path makes every hop the CSV passes through
-(Pull Sheet script, a GitHub key that can write, the repo, this extension) a way to set his prices, and that can't be
-made fully safe for about a minute saved a round. If a safety net is wanted, a read-only "Staged audit" (read the Staged
-export before Move to Live and flag drops, under-market, tiny prices, quantity changes, row counts) fits instead.
-`node scripts/pricecheck-check.js` (made-up export, mocked fetch). Extension 0.9.24.
-Pushing a price update into Staged (asked the same day) is not built: the importer is `initializeexportcsv` ->
-`uploadexportcsv` (chunks of 750 rows, jQuery-posted objects built by `/admin/scripts/pricing/pricing-web-worker.js`,
-not in the save) -> `finalizeexportcsv`; `clearstagedinventory`, `movetolive` also exist. If built: fill the page's own
-"Import to Staged" dialog with the Build upload CSV so TCGplayer's validation runs and Derek presses Upload; never clear
-Staged or Move to Live from code.
+Derek, 2026-12-01: "can pulling the Live export be automated, so I can be alerted to big % differences?", then "tell me loudly
+HEY UPDATE PRICES because something is spiking, or my Direct price is close to Direct Low and I should update to beat them by
+1c". The Pricing page's Export From Live button is a plain download (main-built.31401.js `exportFromLive`):
+`/Admin/Pricing/DownloadMyExportCSV?type=Pricing` (Staged: `DownloadStagedInventoryExportCSV`), the Pull Sheet's
+`EXPORT_HEADERS`. `pricing-bg.js` (hook lines in bg.js tagged `PRICECHECK`) `pcCheck` reads it with Derek's Seller Portal
+login on an alarm every 3 h (at most every 2.5 h; "Check now" on `pricing/drift.html` forces one), only while Chrome runs.
+It works out no prices and makes no write call to TCGplayer; the Pull Sheet stays the only thing that sets prices.
+- Market moves (`pcCompare`): per listed SKU `pcBase` keeps [price, market when that price was first seen, day]; flags a move
+  of `thr` (15%, page setting 5-50%) worth $0.50+ across the copies, and listings 2%+ under market; "check first" on a
+  30%+ move or a market 40%+ from the cheapest listing (the market price follows a few sales and can be pushed).
+- Direct, mirroring the Pull Sheet's rules (pull-sheet/README.md 2026-11-17 / 11-27; `PC_DIRECT`, drift page only): NM / LP
+  rows with a Direct Low and market $2.50+. Undercut = another seller's Direct Low under your price and 1 cent under it is
+  still >= market x1.02 (Follow Direct Low down, Pricing AE70 = 1.02; Derek, 2026-12-01: "I'd rather sell the card and have
+  more cash and throughput than save that 3%"; era premium left out, so vintage may stop higher). Room to raise = Direct Low
+  above you, target 1 cent under it capped at market x1.5 + $2, $0.25+ a copy. Direct Low equal to your price = yours.
+- Out: `pricecheck.json` v2 in the PRIVATE repo cardcomp-data (same token and helper shape as payments.json): every listed SKU
+  as a compact row (`pcTrackerRows`: sku, qty, price, market, Direct Low, low, market when the price was set, day first seen
+  at that price, name, set, number, condition, product line, rarity; text capped, at most `PC_MAX_ROWS`). The extension decides no alarm (the first
+  cut did, with guessed thresholds that would have fired nearly every read; Derek: "high signal, not something I'll ignore").
+  The Sales Tracker (`i_prices.gs`, Reprice tab) applies the rules with editable settings: loud (red Today banner + one email)
+  only for copies listed under market, $ below market (check-first markets and Clear-season markdowns left out); yellow
+  "price round worth it" when raises + under-market $ reach about an hour of time ($60); Hold season (to Dec 12, Cyber
+  Weekend credit still spending: undercuts only on $15+ cards) and Clear season (every undercut, "sitting unsold" first,
+  joined to the Pull Sheet's Locations by SKU / Old SKU and Intake Date). Email: sheet owner only, once a day, 8 am-9 pm,
+  a read under 6 h old, none before Dec 8 (quiet first week). Reprice Log tab: one line per read and whether a price round
+  followed within a day. Derek chose email + banner, no Chrome pop-up (0.9.25 dropped the notifications permission).
+- Hardening (Derek: "be extra critical; no doorway for an outsider to influence my prices; slow and safe over fast"):
+  `pcHandle` answers only the extension's own `pricing/drift.html` (`pcFromPage`: sender id + page URL); the relays never
+  forward `cardcomp-pc-*`; threshold only 5-50%; rendered with textContent. Push-to-Staged recommended against (any write
+  path makes every hop of the CSV a way to set prices); if a safety net is wanted, a read-only "Staged audit" before Move
+  to Live fits instead.
+`node scripts/pricecheck-check.js` (made-up export, mocked fetch and GitHub, 29 checks). Extension 0.9.25.
 
 ## Other UI notes
 
