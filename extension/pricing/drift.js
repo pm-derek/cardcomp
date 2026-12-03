@@ -19,7 +19,11 @@
       $("rows").replaceChildren();
       return;
     }
-    tile("To reprice", String(last.count));
+    const t = last.totals || {};
+    tile("Alarm", "Sales Tracker, Reprice tab");
+    tile("Undercut on Direct", String(t.undercut || 0));
+    tile("To gain on Direct", usd0(t.gain || 0));
+    tile("Market moves", String(last.count));
     tile("$ off across them", usd0(last.usd));
     tile("Listed SKUs", last.listed.toLocaleString("en-US") + " (" + (last.copies || 0).toLocaleString("en-US") + " copies)");
     tile("Listed value", usd0(last.value));
