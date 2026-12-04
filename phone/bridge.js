@@ -12,12 +12,13 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.5";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.6";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
   // ---------------------------------------------------------------- the reader (shared with the extension)
   let readerReady = null;
+  const gameNow = () => { try { return typeof GAME !== "undefined" && GAME ? GAME : "pkmn"; } catch (_) { return "pkmn"; } };   // the game selected in CardComp picks the reader's prompt
   function loadReader() {
     if (readerReady) return readerReady;
     readerReady = new Promise((res) => {
@@ -175,7 +176,7 @@
       if (!mine()) return;
       if (read && read.name) { readState(true, "partial", read.name + (read.number ? " " + read.number + (read.total ? "/" + read.total : "") : "")); warmPhotos(read); }
       toApp(Object.assign({}, head, { partial: true, read, ms, model: RECOG_MODELS[modelKey] || "", short }));
-    });
+    }, gameNow());
     if (!mine()) { if (je) Object.assign(je, { read: res.read || null, err: "replaced by a new scan" }); return; }
     if (res.read && Array.isArray(res.read.box)) { const f = FRAMES.get(String(lk)); if (f) f.box = res.read.box; }   // before the app asks for the picture match
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
@@ -191,7 +192,7 @@
     if (zoomIt) {
       let zc = null; try { zc = await zoom(img, r.box); } catch (e) { log("zoom: " + e.message); }
       if (zc && mine()) {
-        const zr = await recogRead(zc.img, modelKey, apiKey);
+        const zr = await recogRead(zc.img, modelKey, apiKey, null, gameNow());
         if (zr.read && mine()) toApp(Object.assign({}, head, { zoom: zc.z, read: zr.read, error: "", model: zr.model || "", ms: zr.ms || 0, cost: zr.cost || 0, short }));
         if (je) je.zoom = { z: zc.z, read: zr.read || null, err: zr.error || "" };
       }
