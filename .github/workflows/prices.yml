@@ -12,7 +12,12 @@ on:
         type: string
         default: ""
   schedule:
+    # TCGCSV posts its daily update around 20:00 UTC. GitHub starts scheduled runs hours late (6-19 h late in Nov-Dec
+    # 2026), and a run that lands before the update finds nothing new, which left prices 2 days old on 2026-12-03.
+    # Three runs a day keep one after each update; a run with no new prices commits nothing.
     - cron: "0 21 * * *"
+    - cron: "0 3 * * *"
+    - cron: "0 9 * * *"
 
 permissions:
   contents: write
