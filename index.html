@@ -1558,6 +1558,7 @@ function setGame(game){
   if(GAME!=="pkmn" && ERA){ ERA=""; if(typeof paintEra==="function") paintEra(); }
   buildVocab();
   if(window.__ready){ const q=$("#q"); if(q) run(q.value); }
+  try{ window.dispatchEvent(new Event("cardcomp-game")); }catch(_){ }   // RECOG the scan reads with this game's prompt
 }
 function setLang(lang, silent){
   LANG = lang;

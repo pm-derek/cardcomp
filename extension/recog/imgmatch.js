@@ -130,9 +130,15 @@
 
   // The verdict on a ranking. Same-art printings fold into the top group; the next distinct picture decides how sure.
   //   sure: the top picture beats the next different picture clearly.
+  // Tuned 2026-12-04 on 983 phone scans with the card Derek then tapped (cardcomp-data phone-reads): the first guesses
+  // (0.45 / 0.06 / 0.9) were sure on 645, 13 of them wrong; 0.40 / 0.08 / 0.80 is sure on 715, 5 wrong, and the marked card
+  // is right 794 times vs 779. Pictures 0.80-0.90 alike are mostly vintage reprints of one art (Base / Base Set 2, Jungle /
+  // Fossil / Legendary Collection): the picture cannot tell them apart, so they fold into one group and the text decides.
+  // One Piece (306 frames from the official card images, tilted, blurred, glare, a thumb): top right 99%, sure 95%, none
+  // wrong, no group mixing a regular card with its alternate art.
   function verdict(ranked, temps, opt) {
     opt = opt || {};
-    const minS = opt.minS != null ? opt.minS : 0.45, gap = opt.gap != null ? opt.gap : 0.06, same = opt.same != null ? opt.same : 0.9;
+    const minS = opt.minS != null ? opt.minS : 0.40, gap = opt.gap != null ? opt.gap : 0.08, same = opt.same != null ? opt.same : 0.80;
     if (!ranked.length) return { top: null, group: [], next: null, sure: false };
     const T = new Map(temps.map((t) => [t.id, t.t]));
     const top = ranked[0], tt = T.get(top.id);
