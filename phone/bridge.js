@@ -182,7 +182,7 @@
     toApp(Object.assign({}, head, { read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short }));
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
     if (je) Object.assign(je, { read: res.read || null, err: res.error || "", model: res.model || modelKey, ms: res.ms || 0, short, tap2reply: Date.now() - p.at });
-    const r = res.read, zoomIt = r && r.card_visible !== false && r.name && (!r.number || (r.confidence || 0) < 0.7) && Array.isArray(r.box) && r.box.length === 4;
+    const r = res.read, zoomIt = r && r.card_visible !== false && r.name && r.item !== "sealed" && (!r.number || (r.confidence || 0) < 0.7) && Array.isArray(r.box) && r.box.length === 4;
     checkOn("grace", 700);   // the app asks for the picture match and the prices right after the reply
     if (zoomIt) checkOn("zoom", 15000);
     SCAN.post = true; readState(false);
@@ -1062,7 +1062,11 @@
       .sort((a, b) => a.l.rank - b.l.rank || b.v - a.v).map(({ c, v, l }) =>
       `<span class="pq${c.classList.contains("on") ? " on" : ""}${c.dataset.k === readK ? " rd" : ""}" data-t="print" data-k="${esc(c.dataset.k)}" title="${esc(typeof prettyPrinting === "function" ? prettyPrinting(c.dataset.k) : c.dataset.k)}${c.dataset.k === readK ? " (the printing the read saw)" : ""}"><b>${esc(pks.length >= 4 && l.t === "Master Ball" ? "Master" : l.t)}</b><i>${v > 0 ? money(v).replace(/\.\d\d$/, (x) => (v >= 10 ? "" : x)) : "–"}</i></span>`).join("") + `</div>` : "";
     let rows;
-    if (btns.length) {
+    if (r.sealed) {   // sealed (2026-12-07): one tile, the margin bid of the open product's bid table; no conditions
+      const mb = card.querySelector(".maxbid .bidtbl .cpy[data-bid]"), pk1 = card.querySelector(".pchips .pchip.on");
+      const m = (pk1 && r.px && r.px[pk1.dataset.k] && (r.px[pk1.dataset.k].m != null ? r.px[pk1.dataset.k].m : r.px[pk1.dataset.k].l)) || (typeof bestMarket === "function" ? bestMarket(r) : 0);
+      rows = [{ c: "SEALED", mkt: m, bid: mb ? "$" + Math.floor(+mb.dataset.bid || 0).toLocaleString("en-US") : "…", b: mb }];
+    } else if (btns.length) {
       const whole = (t) => { const v = Math.floor(parseFloat(String(t).replace(/[^0-9.]/g, "")) || 0); return v >= 1 ? "$" + v.toLocaleString("en-US") : "<$1"; };   // what copyAmt copies
       rows = SHOW.map((c) => { const b = btns.find((x) => x.dataset.cond === c); return b ? { c, mkt: +b.dataset.mkt || 0, bid: whole(b.dataset.bid || b.textContent), b } : null; }).filter(Boolean);
     } else {   // grid still loading: NM from the tile, the others from the usual condition shares
@@ -1101,7 +1105,7 @@
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
       `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt"><b>${esc(r.n)}</b><span>${esc(r.s)} · #${esc(r.num)}${state ? " · " + state : ""}</span></div>` +
+        `<div class="pn pt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span></div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         `<span class="st" data-t="search" title="search">&#128269;</span>` + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "") +
       `</div>` + pchips;
@@ -1233,7 +1237,7 @@
     });
     on("bid", (x) => {
       touched();
-      const b = card && card.querySelector(`.condgrid .bd.cpy[data-cond="${x.dataset.c}"]`);
+      const b = card && (x.dataset.c === "SEALED" ? card.querySelector(".maxbid .bidtbl .cpy[data-bid]") : card.querySelector(`.condgrid .bd.cpy[data-cond="${x.dataset.c}"]`));
       if (b) b.click(); else setMode("list");
     });
     on("toggle", () => setMode(MODE === "card" ? "list" : "card"));

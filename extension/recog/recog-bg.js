@@ -256,7 +256,7 @@ async function recogOnFrame(msg, tab) {
   if (cs && !cs.shown && !(res.read && res.read.name && res.read.card_visible !== false)) { await cs.p; if (csUsable()) { cs.shown = true; cs.fallback = true; csShow(); } }
   // no number (or unsure): read the enlarged card from the same frame; CardComp keeps it only if it is better
   let best = res.read;
-  if (res.read && res.read.card_visible !== false && res.read.name && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey) {
+  if (res.read && res.read.card_visible !== false && res.read.name && res.read.item !== "sealed" && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey) {   // a sealed product has no number to find
     let zc = null; try { zc = await recogZoom(frame.img, res.read.box); } catch (_) {}
     if (zc && recogCapOK(kind)) {
       const zr = await recogRead(zc.img, s.recogModel || "sonnet", s.recogKey);
@@ -271,7 +271,7 @@ async function recogOnFrame(msg, tab) {
   if (best && tab) {
     const r = best, held = n === 1 && !msg.afterPre && sameCard(r, prev);
     if (n === 1) recogPrev[tab.id] = r;
-    if (n === 1 && msg.trigger !== "pre" && msg.trigger !== "manual" && !(cs && cs.shown && csUsable()) && (r.card_visible === false || !r.number || (r.confidence || 0) < 0.6 || held)) {
+    if (n === 1 && msg.trigger !== "pre" && msg.trigger !== "manual" && !(cs && cs.shown && csUsable()) && (r.card_visible === false || (!r.number && r.item !== "sealed") || (r.confidence || 0) < 0.6 || held)) {
       setTimeout(() => { const p = chrome.tabs.sendMessage(tab.id, { type: "recog-grab-again", key, n: 2, why: held ? "same card as the previous lot" : "unsure" }); if (p && p.catch) p.catch(() => {}); }, 2000);
     }
   }

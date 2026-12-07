@@ -72,6 +72,7 @@
     if (m.kind === "foreign") what = `<span class="bad">&#9888; ${esc(m.note)}</span>`;
     else if (!sug) what = esc(m.note || "no match");
     else if ((m.kind === "exact" || m.kind === "level") && m.strength === "strong") what = `<span class="gold">&#10003; ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}${m.kind === "level" ? " (by its level)" : ""}</span>`;
+    else if (m.kind === "sealed") what = `best guess ${esc(sug.n)} <span style="color:var(--faint)">(sealed)</span>`;   // RECOG sealed: no number
     else if (sug) what = `best guess ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}` + (m.kind === "near" ? " (number read one off)" : m.kind === "unique" ? " (no number read)" : m.kind === "number" ? " (by the number: the name read differs)" : "");
     if (sug && m.printing) {   // the finish read names a printing; warn when the collapsed bid is priced from another one
       const c = typeof CARDS !== "undefined" && CARDS.find((x) => x.id === sug.id), top = c && typeof topPrint === "function" ? topPrint(c) : "";
@@ -258,7 +259,7 @@
   // the pointer: once Derek touched or hovered the results since they were filled, it offers "show" instead.
   const picUrl = (c) => c.pid ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.pid}_200w.jpg` : (typeof imgOf === "function" ? imgOf(c) : "");
   function askPic(d, m, a) {
-    if (m.kind === "foreign" || m.kind === "none" || ((m.kind === "exact" || m.kind === "level") && m.strength === "strong")) return;   // a sure number or level: no picture match
+    if (m.kind === "foreign" || m.kind === "none" || m.kind === "sealed" || ((m.kind === "exact" || m.kind === "level") && m.strength === "strong")) return;   // a sure number or level: no picture match
     const pool = (m.pool || m.cards).filter((c) => picUrl(c));
     if (pool.length < 2) return;
     a.picAsk = { key: d.key, n: d.n || 1 };
