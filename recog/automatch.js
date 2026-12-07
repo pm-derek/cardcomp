@@ -152,6 +152,7 @@
     const rType = sealedType(read.ptype || "") || sealedType(read.name || "");
     const setQ = norm(read.set).replace(/^(sv|swsh|sm|me)\s?\d+\w?\s/, "");
     const rBulk = BULK.test(sNorm(text));
+    const rName = read.name ? sNorm(read.name) : "";
     const scored = pool.map((c) => {
       const P = sNorm(c.n).trim().split(" ").filter((w) => w && !SEALED_STOP.has(w));
       let hit = 0, miss = 0;
@@ -161,6 +162,7 @@
       if (rType && pt === rType) sc += 25; else if (rType && FAMILY[pt] && FAMILY[pt] === FAMILY[rType]) sc += 8; else if (rType && pt) sc -= 15;
       if (setQ.length > 2 && (norm(c.s).includes(setQ) || sNorm(c.n).includes(" " + setQ + " "))) sc += 20;
       if (!rBulk && BULK.test(sNorm(c.n))) sc -= 40;
+      if (rName && sNorm(c.n) === rName) sc += 15;   // the product's own name, word for word
       return { c, sc, hit };
     }).filter((x) => x.hit > 0 && x.sc > 0).sort((a, b) => b.sc - a.sc || (price(a.c) - price(b.c)));
     const cards = scored.slice(0, 16).map((x) => x.c), pool80 = scored.slice(0, 80).map((x) => x.c);
