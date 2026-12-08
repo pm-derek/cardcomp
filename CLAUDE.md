@@ -468,6 +468,34 @@ sure level pick is treated like a sure number (✓ on the line, no picture match
 no card of that name has is ignored and named. Sweep with the levels set: every leveled card read as name + level and no
 number, right 160 -> 1,105 of 1,182, 1,011 strong, 0 strong and wrong. Check script: "the level picks the card". Needs the
 next ingest run for `lv` in data.json.
+One Piece (Derek, 2026-12-04: "work out one piece"; layout checked on official card list images, en.onepiece-cardgame.com,
+reachable from the "CardComp" cloud environment along with tcgplayer-cdn). The game selected in CardComp picks the reader's
+prompt: `recogRead(img, model, key, onPartial, game)`, `RECOG_GAMES` in recog-read.js (Pokemon, One Piece; Lorcana still
+reads as Pokemon). The app tells the extension on hello and on every switch (`setGame` fires `cardcomp-game`, auto-ui posts
+`cardcomp-auto-config {game}`, stored as `recogGame`); the phone reads `GAME` from the page (`gameNow`). CardSight is asked
+for Pokemon only. The One Piece reply has the same keys (num = the code, total "") plus `art` (standard / alternate art /
+manga / sp / gold); an "SP" box before the code is the SP reprint's tell, manga is black and white comic panels with gold
+name and power, alternate art is only a different illustration (code, rarity box and text identical: OP05-119 and its
+alternate art match to the pixel). `opMatch` (automatch.js; `autoMatch` routes reads with `game: "onepiece"`): `opCode`
+mends misreads (op5-119, 0P05-119, OP05119, ST10-2, P-41), the code finds the card, names compare squashed (the catalog
+writes "MonkeyDLuffy 022 Alternate Art"), `opClass` reads the printing from the catalog name (Manga, SP, Gold, Alternate
+Art / Parallel / Full Art / TR, promo by name or set, else standard). One card under the code: sure only when it is the
+regular printing or a P- promo. Several (644 codes; OP18-031 Nico Robin $4 regular, $42 alternate art, $1,208 manga):
+never sure from text, the art read orders them, kind "code" so a sure picture may override (unlike "exact"). A regular
+printing under the floor is missing from the catalog for 304 codes that keep only their alternate art and 404 with no
+regular at all: a regular art read on such a code marks nothing ("the regular OP18-021 is not in the catalog (likely
+under $1.50)"), any other pick says "check the art". Japanese One Piece: kind "foreign" (English prices only). Checked:
+every catalog code (1,047 single, 1,859 shared reads) in a scratch harness; recog-check 6b (the flow in the app).
+Picture match tuned on real scans (2026-12-04): 983 phone reads in cardcomp-data `phone-reads` carry the picture's top 5
+and the card Derek then tapped. The first-guess verdict (top 0.45, gap 0.06, same art 0.90) was sure on 645, 13 wrong
+(23 of the 36 apparent misses were same-art printings, which the text orders); `IM.verdict` defaults are now 0.40 / 0.08
+/ 0.80: sure on 715, 5 wrong, the marked card right 794 vs 779 (text alone 498). Pictures 0.80-0.90 alike are mostly
+vintage reprints of one art (Base / Base Set 2, Jungle / Fossil / Legendary Collection) that neither the picture nor the
+set read separates (the set read was right on 9 of 41). One Piece, 306 frames made from 102 official images (tilted,
+blurred, glare, a thumb, JPEG 45-80, the official SAMPLE watermark) against TCGplayer photos of every printing of the code,
+real imgmatch.js in Chromium: top right 99% (hard frames 101 / 102), sure 95%, none wrong, no group mixing a regular with
+its alternate art. Synthetic frames, not a stream: the first live One Piece lots are the real test (is the code readable
+at stream size). Extension 0.9.26, bridge 0.16.6.
 Rules: a strong suggestion is never the wrong card; no closest-by-name fallback; never open a card or bid.
 Any new hook line in an existing file gets the `RECOG` tag.
 

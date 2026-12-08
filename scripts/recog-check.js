@@ -1097,6 +1097,45 @@ async function appPage(browser, base, blockRecog) {
   await ap.evaluate(() => { LOTSTATS_OPEN = false; paintLotStats(); CART.length = 0; try { renderCart(); } catch (_) {} }); await ap.setViewportSize({ width: 660, height: 900 });
   ok(ap.errors.length === 0, "no page errors (" + (ap.errors[0] || "") + ")");
   console.log("  app screenshot: " + path.join(OUT, "recog-app-auto.png"));
+  // ---------- 6b. One Piece ----------
+  console.log("6b. One Piece: the game goes to the reader, the code finds the card, the picture picks the printing");
+  {
+    await lotEnd(); await ap.evaluate(() => { window.__posted.length = 0; });
+    await send({ type: "cardcomp-auto-state", on: true, mode: "manual", model: "sonnet", hasKey: true, ver: "0.9.25" });
+    await ap.evaluate(() => setGame("onepiece")); await ap.waitForTimeout(200);
+    ok((await posted()).some((m) => m.type === "cardcomp-auto-config" && m.game === "onepiece"), "switching to One Piece tells the extension, so the reader uses the One Piece prompt");
+    const R = await ap.evaluate(() => { const p = CARDS.filter((c) => c.game === "onepiece" && c.num === "OP18-031"), by = {}; p.forEach((c) => { by[opClass(c)] = c.id; });
+      const solo = (pred) => CARDS.find((c) => c.game === "onepiece" && /^OP\d\d-\d{3}$/.test(c.num) && pred(c) && CARDS.filter((x) => x.game === "onepiece" && x.num === c.num).length === 1);
+      const one = solo((c) => opClass(c) === "standard"), alt = solo((c) => opClass(c) === "alternate art");
+      return { n: p.length, manga: by.manga, alt: by["alternate art"], std: by.standard, one: one && { id: one.id, n: one.n, num: one.num }, altOnly: alt && { id: alt.id, n: alt.n, num: alt.num } }; });
+    const opRead = (k, name, num, art) => ({ type: "cardcomp-auto", key: k, capAt: k, n: 1, manual: true, read: { card_visible: true, name, number: num, total: "", language: "en", rarity: "SR", art, stamp: "", game: "onepiece", confidence: 0.9 }, model: "claude-sonnet-5-5", ms: 1300 });
+    const k1 = Date.now() + 40000; await send(opRead(k1, "Nico Robin", "OP18-031", "manga")); await ap.waitForTimeout(400);
+    st = await ap.evaluate(() => ({ ids: [...document.querySelectorAll("#results .card")].map((c) => c.dataset.id), line: document.querySelector("#autoline").textContent.replace(/\s+/g, " ") }));
+    ok(R.n === 3 && st.ids.length === 3 && st.ids[0] === R.manga, "Nico Robin OP18-031, art read manga: its 3 printings listed, the manga first (" + st.ids.join(", ") + ")");
+    ok(/3 printings share OP18-031: the picture picks/.test(st.line) && !/✓/.test(st.line), "never sure from the code alone when printings share it: " + st.line.slice(0, 120));
+    const a1 = (await posted()).find((m) => m.type === "cardcomp-auto-img" && m.key === k1);
+    ok(a1 && a1.cands.length === 3 && a1.cands.every((c) => /^https:\/\/tcgplayer-cdn\.tcgplayer\.com\/product\/\d+_200w\.jpg$/.test(c.u)), "the picture match is asked with the 3 printings' TCGplayer photos");
+    await send({ type: "cardcomp-auto-img-ack", key: k1, n: 1, ok: true, ranked: [{ id: R.alt, s: 0.74 }, { id: R.manga, s: 0.41 }, { id: R.std, s: 0.38 }], v: { top: R.alt, s: 0.74, group: [R.alt], next: R.manga, ns: 0.41, sure: true }, pics: 3, ms: 90, box: true });
+    await ap.waitForTimeout(250);
+    st = await ap.evaluate(() => ({ first: document.querySelector("#results .card").dataset.id, badge: (document.querySelector("#results .card .autobadge") || {}).textContent, line: document.querySelector("#autoline").textContent.replace(/\s+/g, " ") }));
+    ok(st.first === R.alt && st.badge === "picture", "a sure picture of the alternate art wins over the art read (kind 'code' lets it): " + st.line.slice(-60));
+    await lotEnd(); await ap.evaluate(() => { window.__posted.length = 0; });
+    const k2 = Date.now() + 41000; await send(opRead(k2, R.one.n.replace(/\s+\d{3}\b.*$/, ""), R.one.num.replace("-0", "-"), "standard")); await ap.waitForTimeout(400);
+    st = await ap.evaluate(() => ({ first: (document.querySelector("#results .card") || {}).dataset && document.querySelector("#results .card").dataset.id, line: document.querySelector("#autoline").textContent.replace(/\s+/g, " ") }));
+    ok(st.first === R.one.id && /✓/.test(st.line) && !(await posted()).some((m) => m.type === "cardcomp-auto-img" && m.key === k2), "a code with one card (" + R.one.num + ", read without the zero) is a sure pick, no picture match: " + st.line.slice(0, 90));
+    // OP18-021 kind of code: only the alternate art is in the catalog (the regular is under the floor). Read as the regular
+    // art: nothing suggested, the line says why. Read with no art: a best guess, never sure, with the same warning.
+    await lotEnd();
+    const k3 = Date.now() + 42000; await send(opRead(k3, R.altOnly.n.replace(/\s+\d{3}\b.*$/, "").replace(/\s+Alternate Art.*$/, ""), R.altOnly.num, "standard")); await ap.waitForTimeout(400);
+    st = await ap.evaluate(() => ({ marked: !!document.querySelector("#results .card.autosug"), line: document.querySelector("#autoline").textContent.replace(/\s+/g, " ") }));
+    ok(!st.marked && /regular .* is not in the catalog/.test(st.line), "only the alternate art of " + R.altOnly.num + " is in the catalog, the regular art read: nothing marked, the line says the regular is not listed (" + st.line.slice(-90) + ")");
+    await lotEnd();
+    const k4 = Date.now() + 43000; await send(opRead(k4, R.altOnly.n.replace(/\s+\d{3}\b.*$/, "").replace(/\s+Alternate Art.*$/, ""), R.altOnly.num, "unknown")); await ap.waitForTimeout(400);
+    st = await ap.evaluate(() => ({ line: document.querySelector("#autoline").textContent.replace(/\s+/g, " ") }));
+    ok(/best guess/.test(st.line) && !/✓/.test(st.line) && /check the art/.test(st.line), "same code, art not read: a best guess, never sure, 'check the art' (" + st.line.slice(-80) + ")");
+    await ap.evaluate(() => setGame("pkmn")); await lotEnd();
+    ok((await posted()).some((m) => m.type === "cardcomp-auto-config" && m.game === "pkmn"), "back to Pokemon: the extension is told");
+  }
   await ap.close();
 
   // ---------- 7. extension log store (store.js) against a fake GitHub contents API, and the lot reader (whatnot.js) on a

@@ -29,12 +29,44 @@ const RECOG_SCHEMA = {
     set: { type: "string" }, conf: { type: "number" }, box: { type: "array", items: { type: "integer" } }
   }
 };
+// One Piece (Derek, 2026-12-04: "work out one piece"; layout checked on the official card list images). The card code
+// (OP05-119) picks the card; the printing (regular, alternate art, manga, SP, gold) is only in the artwork and frame:
+// OP18-031 Nico Robin is a $4 regular, a $42 alternate art and a $1,208 manga with the same code, name and text box.
+// So the reader describes the art, and the picture match picks between printings (automatch.js opMatch).
+// Same keys and order as the Pokemon reply (total stays ""), so the early fill and recogLong work unchanged.
+const RECOG_OP_SYSTEM = "You identify One Piece Card Game cards in frames of a Whatnot livestream. One card is shown to the camera, held in hand or in a sleeve or top-loader. Ignore cards on stands, in binders, in display cases or on the table behind it. Read only what is printed on the card held in front. Never guess a code you cannot read: return an empty string instead.";
+const RECOG_OP_ASK = `Return the card held in front:
+- visible: false if no single card is being shown (seller's face, a pack, a stack, a blurred hand)
+- name: the character, event or stage name as printed in the bar at the bottom of the card, in English (for a Japanese card, the English name), e.g. "Monkey.D.Luffy", "Nico Robin", "Roronoa Zoro". Not the type line under it (e.g. "Straw Hat Crew")
+- lang: en, jp, zh (Chinese) or other. Japanese text has kana (あ, ア)
+- num: the card code at the bottom right, letters, digits and a dash, e.g. OP05-119, ST10-002, EB01-012, PRB01-001, P-041. Read every character; "" if unreadable
+- total: always ""
+- rarity: the letters in the small box right of the code: L, C, UC, R, SR, SEC, P or TR; "" if unreadable
+- stamp: "SP" if a small box with SP sits just left of the code; else any printed event stamp or text on the art such as Winner, Judge, Champion, Treasure Cup, Pre-Release, Store Championship, 1st Anniversary; else "". Sellers often circle a detail with a marker: read what is circled
+- art: standard = the usual card: the artwork inside the frame, a colored name bar; alternate art = a different illustration, usually running to the card edges with little or no plain frame; manga = the background is black and white manga comic panels and the name and power are gold; sp = an ornate patterned gold frame with an SP box next to the code; gold = the whole card is gold foil; unknown
+- finish: foil = the card shines; non-foil = no shine; unknown
+- set: ""
+- conf: 0 to 1 that the name and code are right
+- box: where the card held in front is, as [left, top, right, bottom] in thousandths of the image width and height (0 to 1000); [] if no card`;
+const RECOG_OP_SCHEMA = {
+  type: "object", additionalProperties: false,
+  required: ["visible", "name", "lang", "num", "total", "rarity", "stamp", "art", "finish", "set", "conf", "box"],
+  properties: {
+    visible: { type: "boolean" }, name: { type: "string" }, lang: { type: "string", enum: ["en", "jp", "zh", "ko", "other"] },
+    num: { type: "string" }, total: { type: "string" }, rarity: { type: "string" }, stamp: { type: "string" },
+    art: { type: "string", enum: ["standard", "alternate art", "manga", "sp", "gold", "unknown"] },
+    finish: { type: "string", enum: ["unknown", "foil", "non-foil"] },
+    set: { type: "string" }, conf: { type: "number" }, box: { type: "array", items: { type: "integer" } }
+  }
+};
+const RECOG_GAMES = { pkmn: { system: RECOG_SYSTEM, ask: RECOG_ASK, schema: RECOG_SCHEMA }, onepiece: { system: RECOG_OP_SYSTEM, ask: RECOG_OP_ASK, schema: RECOG_OP_SCHEMA } };
 // short keys -> the names the rest of the experiment uses (older replies and the test mock may use the long ones)
 function recogLong(o) {
   if (!o || typeof o !== "object") return o;
   const pick = (a, b) => (o[a] !== undefined ? o[a] : o[b]);
   return { card_visible: pick("visible", "card_visible"), name: o.name || "", number: pick("num", "number") || "", total: o.total || "", language: pick("lang", "language") || "",
-    rarity: o.rarity || "", stamp: o.stamp || "", finish: o.finish || "", set: o.set || "", confidence: pick("conf", "confidence"), box: Array.isArray(o.box) ? o.box : [] };
+    rarity: o.rarity || "", stamp: o.stamp || "", finish: o.finish || "", set: o.set || "", confidence: pick("conf", "confidence"), box: Array.isArray(o.box) ? o.box : [],
+    art: o.art || "", game: o.game || "" };
 }
 // Name, language, number and total out of a reply still being written: enough to fill the search early.
 function recogPartial(t) {
@@ -72,7 +104,9 @@ function recogErr(status, txt) {
   return "API error " + status + ": " + String(txt || "").slice(0, 120);
 }
 const RECOG_DROP = {};
-async function recogRead(img, modelKey, apiKey, onPartial) {
+// game: the game selected in CardComp ("pkmn" default, "onepiece"); other games read as Pokemon until they get a prompt
+async function recogRead(img, modelKey, apiKey, onPartial, game) {
+  const G = RECOG_GAMES[game] || RECOG_GAMES.pkmn, gk = RECOG_GAMES[game] ? game : "pkmn";
   const model = RECOG_MODELS[modelKey] || RECOG_MODELS.haiku;
   const drop = RECOG_DROP[model] = RECOG_DROP[model] || {};   // options this model rejected once: never sent again
   let useFormat = !drop.format, useEffort = !drop.effort, netRetried = false;
@@ -82,21 +116,21 @@ async function recogRead(img, modelKey, apiKey, onPartial) {
   const t0 = Date.now();
   for (let attempt = 0; attempt < 5; attempt++) {
     const body = {
-      model, max_tokens: 2000, system: RECOG_SYSTEM, stream: true,
+      model, max_tokens: 2000, system: G.system, stream: true,
       messages: [{ role: "user", content: [
         { type: "image", source: { type: "base64", media_type: "image/jpeg", data } },
-        { type: "text", text: RECOG_ASK + (useFormat ? "" : "\nAnswer with one JSON object only, with exactly those keys.") }
+        { type: "text", text: G.ask + (useFormat ? "" : "\nAnswer with one JSON object only, with exactly those keys.") }
       ] }]
     };
     const oc = {};
     if (useEffort) oc.effort = "low";
-    if (useFormat) oc.format = { type: "json_schema", schema: RECOG_SCHEMA };
+    if (useFormat) oc.format = { type: "json_schema", schema: G.schema };
     if (Object.keys(oc).length) body.output_config = oc;
     const headers = { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
     if (think) body.thinking = think;
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 25000);
     let r, txt = "", sse = null, sent = false;
-    const early = (t) => { if (sent || !onPartial) return; const p = recogPartial(t); if (p) { sent = true; onPartial(p, Date.now() - t0); } };
+    const early = (t) => { if (sent || !onPartial) return; const p = recogPartial(t); if (p) { sent = true; if (gk !== "pkmn") p.game = gk; onPartial(p, Date.now() - t0); } };
     try {
       r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal: ctl.signal });
       if (r.ok && /event-stream/.test(r.headers.get("content-type") || "")) sse = await recogSSE(r, early); else txt = await r.text();
@@ -127,7 +161,8 @@ async function recogRead(img, modelKey, apiKey, onPartial) {
     let read = null;
     try { read = JSON.parse(text); } catch (_) { const m = text.match(/\{[\s\S]*\}/); if (m) { try { read = JSON.parse(m[0]); } catch (_) {} } }
     if (!read) return Object.assign(base, { error: j.stop_reason === "max_tokens" ? "reply cut off" : "no JSON in the reply", raw: text.slice(0, 200) });
-    return Object.assign(base, { read: recogLong(read) });
+    const out = recogLong(read); if (gk !== "pkmn") out.game = gk;
+    return Object.assign(base, { read: out });
   }
   return { error: "API options rejected", ms: Date.now() - t0, model };
 }
