@@ -186,7 +186,31 @@ async function pcCheck(force, now) {
     cols: ["sku", "qty", "price", "market", "directLow", "low", "marketThen", "since", "name", "set", "num", "cond", "line", "rarity"],
     rows: pcTrackerRows(rows, res.base) });
   if (putErr) await pcSet({ pcLast: Object.assign((await pcGet(["pcLast"])).pcLast || {}, { putError: putErr }) });
+  await pcSet({ pcInv: { at: now, rows: pcInvRows(rows) } });
   return { ok: true, count: res.flags.length, wrote: !putErr };
+}
+
+/**
+ * Listed copies for CardComp's open card ("listed 2: NM Holo 2 at $28.31", Derek 2026-12-09: inventory-aware bids). Only
+ * the games CardComp prices, as [name, set, number, condition, qty, price, product line]. Read-only: CardComp asks with
+ * cardcomp-inv-get and gets this list back; nothing it sends changes a price or the check.
+ */
+const PC_INV_LINES = ["Pokemon", "Pokemon Japan", "One Piece Card Game", "Lorcana TCG"];
+function pcInvRows(rows) {
+  const t = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
+  return rows.filter((r) => PC_INV_LINES.includes(String(r.line || "").trim()) && r.num).slice(0, PC_MAX_ROWS)
+    .map((r) => [t(r.name, 120), t(r.set, 80), t(r.num, 20), t(r.cond, 40), r.qty, r.price, t(r.line, 40)]);
+}
+let PC_INV_KICK = 0;
+function invHandle(msg, reply) {
+  if (!msg || msg.type !== "cardcomp-inv-get") return false;
+  pcGet(["pcInv", "pcLast"]).then((x) => {
+    const inv = x.pcInv;
+    reply(inv ? { ok: true, at: inv.at, rows: inv.rows } : { ok: false, why: (x.pcLast && x.pcLast.error) || "no price check yet" });
+    // first run after this update: no list kept yet, so read the export once now (at most every 10 min) instead of waiting 3 h
+    if (!inv && Date.now() - PC_INV_KICK > 600e3) { PC_INV_KICK = Date.now(); pcCheck(true).catch(() => {}); }
+  });
+  return true;
 }
 
 /**

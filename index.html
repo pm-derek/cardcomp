@@ -1520,7 +1520,7 @@
 //# sourceMappingURL=index.js.map
 </script>
 <script>
-let CARDS = [], SET_SIZE = {};   // SET_SIZE: set name -> printed set sizes ("4/102" -> 102), from data.json sz
+let CARDS = [], SET_SIZE = {}, SET_GRP = {};   // SET_SIZE: set name -> printed set sizes ("4/102" -> 102), from data.json sz; SET_GRP: set -> TCGplayer group names (grp)
 const $ = s => document.querySelector(s);
 let LANG = "en", DATA_UPDATED = "";
 let MODE = "";   // "" | "fa" | "bulk" | "val25" | "val50" | "promo" | "sealed" — mutually-exclusive result filter
@@ -1580,7 +1580,7 @@ function checkStale(){
 async function boot(){
   const st=$("#status"); if(st) st.textContent="loading catalog\u2026";
   // no-cache = revalidate: a 304 when prices have not changed since the last load (no-store re-downloaded ~1.4 MB every load)
-  try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
+  try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; SET_GRP=d.grp||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
   catch(e){ CARDS=[]; }
   buildIndex(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true);
   if(window.parent!==window) document.body.classList.add("framed");   // extension side panel: tighter grid
@@ -2052,6 +2052,7 @@ window.addEventListener("message", e=>{   // extension handshake: relabel the bi
   WN_EXT=true; document.querySelectorAll('[title="tap to copy"]').forEach(el=>el.title=cpTitle());
   if(!WN_STAT_TIMER){ askStatus(); WN_STAT_TIMER=setInterval(askStatus, 4000); }
   setTimeout(syncLots, 1500);
+  setTimeout(invAsk, 2500);   // listed copies (invLine)
 });
 // With the extension: TCGplayer links (LP ↗, market price, "view on TCGplayer") open in a background tab so
 // focus stays on the Whatnot stream; the extension reads the price there and it lands on the row. Without the
@@ -3143,6 +3144,134 @@ function dashWire(el){
   el.querySelectorAll(".dcp").forEach(b=>b.onclick=()=>{ const r=loadLots().find(x=>x.k===b.dataset.k); if(r) askCoupon(r); });
   el.querySelectorAll(".dclr").forEach(b=>b.onclick=()=>{ const r=loadLots().find(x=>x.k===b.dataset.k); if(r && confirm(`Remove ${r.n||"the card"} from your $${r.f} win?`)) clearLotCard(r); });
 }
+// ---- Listed copies (Derek, 2026-12-09: "inventory-aware bids: how many I already have listed") ----
+// The extension's price check reads Derek's TCGplayer Live export every 3 h and keeps the listed rows; the phone reads the
+// same rows from pricecheck.json in the private log repo. Each row is matched to one catalog card (invIndex: set + number +
+// the same name words; a row that could be two cards counts on neither). The open card says what is listed and what was won
+// on Whatnot; the tile says "📦 3". Information only: the bid does not change.
+//INV-BEGIN
+const invSq=s=>String(s||"").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/&/g,"and").replace(/[^a-z0-9]/g,"");
+const invNum=n=>String(n||"").split("/")[0].trim().toLowerCase().replace(/^0+(?=[0-9a-z])/,"");
+const invTot=n=>{ const m=String(n||"").match(/\/\s*0*(\d+)\s*$/); return m?+m[1]:0; };
+const invBase=n=>String(n||"").replace(/\s*\([^)]*\)\s*/g," ").replace(/\s+-\s+[A-Za-z]*\d[\w/]*\s*$/,"").replace(/\s+/g," ").trim();
+const invWords=n=>[...new Set(String(n||"").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/δ/g," delta species ").replace(/&/g," and ").replace(/['’.]/g,"").split(/[^a-z0-9]+/).filter(w=>w && !/^\d+$/.test(w) && !/^[a-z]*\d+[a-z]*$/.test(w)))].sort();
+const invSet=s=>invSq(String(s||"").replace(/^[A-Za-z0-9 ]{1,10}(?::| -)\s+/,""));
+// TCGplayer's qualifiers on a joined card's product name that the catalog leaves out; the number tells the cards apart
+const INV_QUAL=/\s*\((?:\d+\s+)?(?:secret|full art|alternate full art|alternate art secret|alternate art|extended art)\)/gi;
+// ball patterns: one product each, folded onto the base card as printings "Master Ball ..." / "Poké Ball ..."
+const INV_BALL=/\s*\((master ball|poke ball) pattern\)/i;
+const INV_LINES={"Pokemon":"pkmn|en","Pokemon Japan":"pkmn|jp","One Piece Card Game":"onepiece|en","Lorcana TCG":"lorcana|en"};
+// rows: [[name, set, num, cond, qty, price], ...] from the extension's price check (Derek's live TCGplayer listings).
+// -> Map(card id -> [{cond, qty, price, set}]). Only rows that resolve to exactly one card whose name agrees; a row that
+// could be two cards shows on neither (a wrong count is worse than none).
+function invIndex(rows, cards, grp, sz){
+  const byKey=new Map(), add=(k,c)=>{ let a=byKey.get(k); if(!a) byKey.set(k, a=[]); if(!a.includes(c)) a.push(c); };
+  const sk=new Map(), setKeys=s=>{ let a=sk.get(s); if(!a){ a=new Set([invSq(s), invSet(s)]); for(const g of (grp&&grp[s])||[]){ a.add(invSq(g)); a.add(invSet(g)); } sk.set(s, a=[...a]); } return a; };
+  const nk=new Map(), numKey=n=>{ let v=nk.get(n); if(v===undefined) nk.set(n, v=invNum(n)); return v; };
+  const lineOf=r=>INV_LINES[r[6]||"Pokemon"];
+  // only cards whose game, language and number some listing has
+  const want=new Set(); for(const r of rows){ const g=lineOf(r); if(g && r[2]) want.add(g+"|"+invNum(r[2])); }
+  const kept=[];
+  for(const c of cards){ if(c.sealed || !c.num) continue;
+    const L=(c.game||"pkmn")+"|"+(c.lang||"en")+"|"+numKey(c.num); if(!want.has(L)) continue;
+    kept.push([L, c]); for(const k of setKeys(c.s)) add(L+"|"+k, c); }
+  // same words, numbers aside ("Alolan Raichu - 31/111 (SM Crimson Invasion)" = "Alolan Raichu 31 111 SM Crimson Invasion");
+  // a word only one side has fails ("Hawlucha" listed vs the catalog's "Hawlucha Master Ball Pattern")
+  const nameOK=(c, name)=>{ const a=invWords(c.n), b=invWords(name); return a.length>0 && a.length===b.length && a.every(w=>b.includes(w)); };
+  const pick0=(hits, name)=>{
+    if(hits.length>1){ for(const f of [c=>invSq(c.n)===invSq(name), c=>invSq(invBase(c.n))===invSq(invBase(name))]){ const h=hits.filter(f); if(h.length){ hits=h; break; } } }
+    return hits.length===1 && nameOK(hits[0], name) ? hits[0] : null; };
+  // -> {c, pat}: the name as listed first; else without "(Secret)" / "(Full Art)"; else an English ball pattern listed as its
+  // own product, onto a card that carries that printing (pat "Master Ball" / "Poké Ball")
+  const pick=(hits, name)=>{
+    let c=pick0(hits, name); if(c) return {c};
+    const pk=!hits[0] || (hits[0].game||"pkmn")==="pkmn";   // One Piece: "(Alternate Art)" is another printing under the same code
+    const q=pk ? name.replace(INV_QUAL,"") : name; if(q!==name && (c=pick0(hits, q))) return {c};
+    const b=pk && name.match(INV_BALL); if(!b) return null;
+    const pat=/master/i.test(b[1])?"Master Ball":"Poké Ball";
+    c=pick0(hits, name.replace(INV_BALL,"")); return c && Object.keys(c.px||{}).some(k=>k.startsWith(pat)) ? {c, pat} : null; };
+  // 1) by set name; 2) sets TCGplayer names differently ("EX Crystal Guardians" vs "Crystal Guardians"): learn the alias from
+  // rows of that group that match one card anywhere by name + number + printed set size, when 3+ agree and 80%+ of them agree
+  const out=new Map(), left=[];
+  const put=(m, r)=>{ const c=m.c; let a=out.get(c.id); if(!a) out.set(c.id, a=[]); a.push({cond:r[3], qty:+r[4]||0, price:+r[5]||0, set:r[1], pat:m.pat||""}); };
+  for(const r of rows){ const g=lineOf(r); if(!g || !r[2]) continue;
+    const L=g+"|"+invNum(r[2]); const hits=[...new Set([...(byKey.get(L+"|"+invSq(r[1]))||[]), ...(byKey.get(L+"|"+invSet(r[1]))||[])])];
+    const m=pick(hits, r[0]); if(m) put(m, r); else if(!hits.length) left.push(r); }
+  const byNum=new Map(), want2=new Set(left.map(r=>lineOf(r)+"|"+invNum(r[2])));
+  for(const [L, c] of kept){ if(!want2.has(L)) continue; const k=L+"|"+invSq(invBase(c.n)); let a=byNum.get(k); if(!a) byNum.set(k, a=[]); a.push(c); }
+  const vote=new Map();
+  for(const r of left){ const g=lineOf(r), tot=invTot(r[2]);
+    const cands=(byNum.get(g+"|"+invNum(r[2])+"|"+invSq(invBase(r[0])))||[]).filter(c=>!tot || !sz || !sz[c.s] || sz[c.s].includes(tot));
+    const sets=[...new Set(cands.map(c=>c.s))]; const v=vote.get(r[1])||{n:0, s:new Map()}; v.n++; if(sets.length===1) v.s.set(sets[0], (v.s.get(sets[0])||0)+1); vote.set(r[1], v); }
+  const alias=new Map();
+  for(const [rs, v] of vote){ let best=null, bn=0, tot=0; for(const [s, n] of v.s){ tot+=n; if(n>bn){ bn=n; best=s; } } if(best && bn>=3 && bn>=0.8*tot) alias.set(rs, best); }
+  for(const r of left){ const s=alias.get(r[1]); if(!s) continue; const g=lineOf(r);
+    const m=pick((byKey.get(g+"|"+invNum(r[2])+"|"+invSq(s))||[]), r[0]); if(m) put(m, r); }
+  return {byId:out, alias};
+}
+//INV-END
+const INV_KEY="cardcomp_inv"; let INV_RAW=null, INV_IX=null, INV_FOR=null, INV_SEQ=0, INV_ASKED=0;
+try{ const x=JSON.parse(localStorage.getItem(INV_KEY)||"null"); if(x && Array.isArray(x.rows)) INV_RAW=x; }catch(_){ }
+setTimeout(function invBoot(){ if(CARDS.length) invMap(); else setTimeout(invBoot, 2000); }, 3000);   // index the cached list once the catalog is in
+function invAsk(){   // on the extension's / phone app's hello, then every 30 min
+  if(!WN_EXT || Date.now()-INV_ASKED<60e3) return; INV_ASKED=Date.now();
+  extPost({type:"cardcomp-inv-get", req:(++INV_SEQ)+"-"+Date.now()});
+}
+window.addEventListener("message", e=>{
+  const d=e.data; if(!d || d.type!=="cardcomp-inv-get-ack") return;
+  const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
+  if(!(fromSelf||fromPanel) || !d.ok || !Array.isArray(d.rows)) return;
+  if(INV_RAW && INV_RAW.at>=d.at && INV_RAW.rows.length===d.rows.length) return;
+  INV_RAW={at:+d.at||Date.now(), rows:d.rows}; INV_IX=null; invMap();
+  try{ localStorage.setItem(INV_KEY, JSON.stringify(INV_RAW)); }catch(_){ }   // ~400 KB; full storage only skips the cache
+});
+setInterval(()=>{ INV_ASKED=0; invAsk(); }, 30*60e3);
+let INV_BUILD=0;
+function invMap(){   // the index when built for today's catalog; else builds it when the page is idle (~0.15 s desktop) and says nothing until then
+  if(!INV_RAW || !CARDS.length) return null;
+  if(INV_IX && INV_FOR===CARDS) return INV_IX;
+  if(!INV_BUILD){ const go=()=>{ INV_BUILD=0; if(!INV_RAW || !CARDS.length) return; try{ INV_IX=invIndex(INV_RAW.rows, CARDS, SET_GRP, SET_SIZE).byId; }catch(_){ INV_IX=new Map(); } INV_FOR=CARDS; };
+    INV_BUILD=window.requestIdleCallback ? requestIdleCallback(go, {timeout:8000}) : setTimeout(go, 1500); }
+  return null;
+}
+const INV_CONDS=[["Near Mint","NM"],["Lightly Played","LP"],["Moderately Played","MP"],["Heavily Played","HP"],["Damaged","DMG"]];
+function invCond(s){   // "Near Mint Holofoil - Japanese" -> ["NM", "Holo"]; "Lightly Played Unlimited" -> ["LP", ""]
+  s=String(s||"").replace(/\s*-\s*(Japanese|English)\s*$/i,"").trim();
+  let c=""; for(const [w,a] of INV_CONDS) if(s.startsWith(w)){ c=a; s=s.slice(w.length).trim(); break; }
+  const p=s.replace(/\bReverse Holofoil\b/,"Reverse").replace(/\bHolofoil\b/,"Holo").replace(/\b1st Edition\b/,"1st Ed").replace(/\b(Unlimited|Normal)\b/g,"").replace(/\s+/g," ").trim();
+  return [c||s, p];
+}
+function invListed(card){   // [{c:"NM", p:"Holo", q:2, lo:28.31}], NM first
+  const m=invMap(), a=m && card && m.get(card.id); if(!a || !a.length) return [];
+  const g=new Map();
+  for(const x of a){ const [c,p0]=invCond(x.cond), p=((x.pat?x.pat+" ":"")+p0).trim(), k=c+"|"+p; const e=g.get(k)||{c, p, q:0, lo:Infinity}; e.q+=x.qty; if(x.price>0) e.lo=Math.min(e.lo, x.price); g.set(k, e); }
+  const ord=c=>{ const i=INV_CONDS.findIndex(x=>x[1]===c); return i<0?9:i; };
+  return [...g.values()].sort((x,y)=>ord(x.c)-ord(y.c) || y.q-x.q);
+}
+function invWon(card){   // your Whatnot wins of this card in the stored lots (120 days): count, latest
+  if(!card) return null; let n=0, last=null;
+  for(const r of loadLots()){ if(!r.me || r.zh) continue;
+    const k=r.id===card.id ? 1 : (r.cs||[]).filter(x=>x.id===card.id).length; if(!k) continue;
+    n+=k; if(!last || r.at>last.at) last=r; }
+  return n ? {n, last} : null;
+}
+function invLine(card){ try{ return invLine0(card); }catch(_){ return ""; } }   // never breaks the bid table it sits under
+function invLine0(card){   // open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Whatnot, last Nov 12 $14"
+  if(!card || card.sealed) return "";
+  const L=invListed(card), W=invWon(card); if(!L.length && !W) return "";
+  const day=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"}), q=L.reduce((t,x)=>t+x.q,0);
+  const old=INV_RAW && Date.now()-INV_RAW.at>36*3600e3 ? ` (as of ${day(INV_RAW.at)})` : "";
+  const ls=L.length ? `📦 listed ${q}: `+L.map(x=>`${x.c}${x.p?" "+x.p:""} ${x.q}${isFinite(x.lo)?` at $${x.lo.toFixed(2)}`:""}`).join(" · ")+old : "";
+  const ws=W ? `won ${W.n} on Whatnot, last ${day(W.last.at)}${W.last.mu || !(W.last.f>0)?"":` $${W.last.f}`}` : "";
+  const tip=INV_RAW ? `your TCGplayer listings as of ${new Date(INV_RAW.at).toLocaleString()} (the extension's price check); wins from your auction log, last 120 days` : "wins from your auction log, last 120 days";
+  return `<span class="mbsub binv" style="display:block;margin-top:4px;color:var(--dim)" title="${tip}">${[ls, ws].filter(Boolean).join(" · ")}</span>`;
+}
+function invTag(r){ try{ return invTag0(r); }catch(_){ return ""; } }
+function invTag0(r){   // collapsed row: copies listed now; tag line, never the bid column
+  if(!r || r.sealed || !INV_RAW) return "";
+  const q=invListed(r).reduce((t,x)=>t+x.q,0);
+  return q ? ` · <span style="color:var(--dim)" title="${q} listed on TCGplayer">📦 ${q}</span>` : "";
+}
 // ---- Purchases export (Derek, 2026-11-03: "drop CardComp costs into my Pull Sheet's Locations tab") ----
 // Every win as one CSV row: cost (price - coupon), shipping share, date, seller, the card, and its TCGplayer SKUs.
 // TCGCSV has product ids but no SKUs; the extension asks TCGplayer's product details for them (the same request the
@@ -3820,7 +3949,7 @@ function renderPrices(host, data, prices, src){
     const fl=getNum("tgtmargin",10)/100, fb=bidForMargin(nm, fl, nc);
     const spdTxt = "";   // the why now gets its own sentence below (speedExplain)
     const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
-    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub">NM ${Math.round(sp.margin*100)}%${spdTxt}${flatTxt}${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>${speedExplain(sp, nm)?`<span class="mbsub" style="display:block;margin-top:4px">${speedExplain(sp, nm)}</span>`:""}${saleLine(nm, nc)?`<span class="mbsub bsale" style="display:block;margin-top:4px" title="what the bids assume: the card sells at the Pull Sheet's list price and nets what that channel pays, after fees and shipping (settings: sale channel)">NM ${saleLine(nm, nc)}</span>`:""}`;
+    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub">NM ${Math.round(sp.margin*100)}%${spdTxt}${flatTxt}${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>${speedExplain(sp, nm)?`<span class="mbsub" style="display:block;margin-top:4px">${speedExplain(sp, nm)}</span>`:""}${saleLine(nm, nc)?`<span class="mbsub bsale" style="display:block;margin-top:4px" title="what the bids assume: the card sells at the Pull Sheet's list price and nets what that channel pays, after fees and shipping (settings: sale channel)">NM ${saleLine(nm, nc)}</span>`:""}`+invLine(card);
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,
     // otherwise the header keeps quoting 1st Edition while the detail is showing Unlimited
     const cardEl=host.closest?host.closest(".card"):null;
@@ -4529,7 +4658,7 @@ function render(res, literal, newestFirst){
           <div class="nm">${r.n}</div>
           <div class="tags">${r.sealed
             ? `<b>${r.s}</b><span class="xtra"> · 📦 ${r.kind||"sealed"}</span>`
-            : `<b>${r.s}</b><span class="xtra"> ${r.c?("· "+r.c):""} ${r.num?("· #"+r.num):""} · ${r.r||"—"}</span>`}${trendTag(r)}${liveTag(r)}</div>
+            : `<b>${r.s}</b><span class="xtra"> ${r.c?("· "+r.c):""} ${r.num?("· #"+r.num):""} · ${r.r||"—"}</span>`}${trendTag(r)}${liveTag(r)}${invTag(r)}</div>
         </div>
         ${bidHTML}
       </div>

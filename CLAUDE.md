@@ -52,7 +52,7 @@ Shadowless: a TCGCSV `"... (Shadowless)"` group folds onto its base card as `"Sh
   d7?, d30?:<% change>, ps?:"<YYYY-MM-DD last real price>" }
 ```
 
-`data.json` also carries `sz: { "<set name>": [printed set sizes] }` for "4/102" search.
+`data.json` also carries `sz: { "<set name>": [printed set sizes] }` for "4/102" search. And `grp: { "<set name>": [TCGplayer group names] }` where they differ (listed copies matcher).
 
 `game` defaults to `"pkmn"` when absent. `px` printing keys become the printing chips in the UI.
 
@@ -774,6 +774,25 @@ It works out no prices and makes no write call to TCGplayer; the Pull Sheet stay
   path makes every hop of the CSV a way to set prices); if a safety net is wanted, a read-only "Staged audit" before Move
   to Live fits instead.
 `node scripts/pricecheck-check.js` (made-up export, mocked fetch and GitHub, 29 checks). Extension 0.9.25.
+
+Listed copies on the open card (Derek, 2026-12-09, from the next-gen ideas list: "inventory-aware bids"). `pcCheck` also keeps
+`pcInv` {at, rows: [name, set, number, condition, qty, price, line]} (Pokemon / Pokemon Japan / One Piece / Lorcana only,
+`pcInvRows`); `invHandle` answers `cardcomp-inv-get` read-only (relayed by cardcomp.js / panel.js as `-ack`; the
+`cardcomp-pc-*` hardening is untouched); with no list yet the first ask runs one forced check (at most every 10 min). The phone
+bridge answers the same message from `pricecheck.json` in cardcomp-data with the app's GitHub key (`invGet`, 10 min cache).
+The app asks on hello and every 30 min, keeps the list in localStorage `cardcomp_inv`, and matches rows to cards with
+`invIndex` (between `//INV-BEGIN` / `//INV-END` in index.html): set + de-padded number + the same name words (numbers aside),
+several cards under one number -> the one named, else none. TCGplayer set names that differ ("EX Crystal Guardians",
+"SM - Burning Shadows", "Base Set" vs "Base") come from `grp` in data.json (ingest.js: catalog set -> TCGplayer group names;
+present after the first ingest run with it) and from aliases learned per run (3+ rows of a group agreeing on one set by name,
+number and printed size, 80%+). Pokemon "(Secret)" / "(Full Art)" / "(Alternate Art Secret)" qualifiers are dropped on a
+second try; an English "(Master Ball Pattern)" / "(Poke Ball Pattern)" product goes onto the card only when it carries that
+printing (`pat`). One Piece keeps "(Alternate Art)" (another printing under the code). On 2026-12-09's export: 1,683 of 4,641
+rows onto 1,358 cards, $22.9k of $28.6k listed value; no wrong matches found by hand or by price (the misses are false
+negatives: vintage JP without numbers, promos, a few set names). Built when idle (~0.15 s desktop), nothing shown until then.
+Open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Whatnot, last Nov 12 $14" (`invLine`; wins from
+`loadLots`, 120 days, Chinese copies left out; "(as of Dec 8)" when the list is 36 h+ old); tiles and the phone's small card
+"📦 3" (`invTag`, bridge `invQ`). Information only: bids unchanged. pricecheck-check section 5. Extension 0.9.29, bridge 0.16.7.
 
 ## Other UI notes
 
