@@ -496,7 +496,8 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     lp.width = (w0 + (e.rawX - x0)).toInt().coerceIn(dp(200), screenW - lp.x)
                     if (!wide && !findNow) {
-                        val bottom = top0 + h0, minH = maxOf(GRIP + dp(40), shownContent())
+                        val bottom = top0 + h0
+                        val minH = maxOf(GRIP + dp(40), shownContent())
                         val h = (h0 - (e.rawY - y0)).toInt().coerceIn(minOf(minH, bottom), bottom)
                         lp.height = h; lp.y = bottom - h
                     }
