@@ -61,6 +61,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg) return;
   if (fbHandle(msg, sender, reply)) return true;   // FEEDBACK: cardcomp-fb-* (feedback/feedback-bg.js)
   if (pcHandle(msg, sender, reply)) return true;   // PRICECHECK: cardcomp-pc-* (pricing/pricing-bg.js)
+  if (invHandle(msg, reply)) return true;   // PRICECHECK: cardcomp-inv-get, Derek's listed copies for the open card (read-only)
   if (msg.type === "cardcomp-tcg-post") { tcgPostRelay(msg).then(reply); return true; }
   if (msg.type === "cardcomp-tcg-skus") { tcgSkus(msg).then(reply, (e) => reply({ ok: false, skus: {}, errs: [e.message] })); return true; }   // purchases export: SKUs per product   // CardComp's own TCGplayer listings request (Chinese copy prices)
   if (msg.type === "cardcomp-tcg-fast") {   // condition market / cheapest listing / recent sales straight from TCGplayer's data services

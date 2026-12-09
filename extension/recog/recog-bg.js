@@ -180,7 +180,7 @@ async function csIdentify(img, key) {
 // ---------------------------------------------------------------- settings, cap, messages to CardComp
 // Mode (Derek, 2026-10-20: auto used up the hourly cap and blocked his read-nows): "off", "manual" (read now only,
 // the watcher reads nothing) or "auto" (watcher + read now). Older installs only stored recogOn.
-const recogGet = () => new Promise((res) => chrome.storage.local.get(["recogOn", "recogMode", "recogModel", "recogKey", "csKey"], (r) => res(r || {})));
+const recogGet = () => new Promise((res) => chrome.storage.local.get(["recogOn", "recogMode", "recogModel", "recogKey", "csKey", "recogGame"], (r) => res(r || {})));
 const recogModeOf = (s) => (["off", "manual", "auto"].includes(s.recogMode) ? s.recogMode : s.recogOn ? "auto" : "off");
 async function recogState() {
   const s = await recogGet(), mode = recogModeOf(s);
@@ -222,7 +222,7 @@ async function recogOnFrame(msg, tab) {
   const fr = { n, trigger: msg.trigger || "start", diff: msg.diff, sinceStart: msg.sinceStart, w: frame.w, h: frame.h, luma: frame.luma, method: frame.method, kb: Math.round(frame.img.length * 0.75 / 1024), img: frame.img };
   // CardSight side by side: same frame, a coin for which answer fills CardComp (the other is a shadow, recorded only)
   let cs = null;
-  if (msg.trigger === "manual" || (msg.trigger === "start" && n === 1)) {
+  if ((s.recogGame || "pkmn") === "pkmn" && (msg.trigger === "manual" || (msg.trigger === "start" && n === 1))) {   // CardSight is asked for Pokemon only (its identify endpoint here is /card/pokemon)
     const b = await csBudget();
     if (b.ok) { cs = { shown: b.force === "cs" ? true : b.force === "claude" ? false : Math.random() < 0.5, done: null, sentShown: false }; cs.p = csIdentify(frame.img, b.key).then((r) => (cs.done = r)); }
   }
@@ -246,7 +246,7 @@ async function recogOnFrame(msg, tab) {
   else res = await recogRead(frame.img, s.recogModel || "sonnet", s.recogKey, (read, ms) => {
     if (cs && cs.shown && (!cs.done || csUsable())) return;   // CardSight fills this one: no early Claude fill
     recogToApp(Object.assign({}, head, { partial: true, read, ms, model: RECOG_MODELS[s.recogModel || "sonnet"] || "", short: Math.min(frame.w || 0, frame.h || 0) }), tab);
-  });
+  }, s.recogGame || "pkmn");
   const prev = recogPrev[tab ? tab.id : 0];
   if (res.read) picKeep(key, n, frame.img, res.read.box);   // before CardComp hears of it: it asks for the picture match next
   await recogLot(key, (rec) => { lotHead(rec); rec.frames.push(fr); rec.reads.push(Object.assign({ n, modelPicked: s.recogModel || "sonnet" }, res)); });
@@ -259,7 +259,7 @@ async function recogOnFrame(msg, tab) {
   if (res.read && res.read.card_visible !== false && res.read.name && res.read.item !== "sealed" && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey) {   // a sealed product has no number to find
     let zc = null; try { zc = await recogZoom(frame.img, res.read.box); } catch (_) {}
     if (zc && recogCapOK(kind)) {
-      const zr = await recogRead(zc.img, s.recogModel || "sonnet", s.recogKey);
+      const zr = await recogRead(zc.img, s.recogModel || "sonnet", s.recogKey, null, s.recogGame || "pkmn");
       const zf = { n, trigger: "zoom", zoom: zc.z, box: res.read.box, w: zc.w, h: zc.h, kb: Math.round(zc.img.length * 0.75 / 1024), img: zc.img };
       await recogLot(key, (rec) => { rec.frames.push(zf); rec.reads.push(Object.assign({ n, zoom: zc.z, modelPicked: s.recogModel || "sonnet" }, zr)); });
       if (zr.read && recogBetter(zr.read, res.read)) {
@@ -384,6 +384,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (["off", "manual", "auto"].includes(msg.mode)) { set.recogMode = msg.mode; set.recogOn = msg.mode !== "off"; }
     else if ("on" in msg) { set.recogOn = !!msg.on; set.recogMode = msg.on ? "auto" : "off"; }
     if (msg.model && RECOG_MODELS[msg.model]) set.recogModel = msg.model;
+    if (typeof msg.game === "string" && /^[a-z]{2,12}$/.test(msg.game)) set.recogGame = msg.game;   // the game selected in CardComp picks the reader's prompt (recog-read.js RECOG_GAMES)
     chrome.storage.local.set(set, () => recogState().then(recogToApp)); reply({ ok: true }); return;
   }
   if (msg.type === "cardcomp-auto-match") {   // what CardComp made of a reading

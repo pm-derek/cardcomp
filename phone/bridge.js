@@ -12,12 +12,13 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.6";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.7";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
   // ---------------------------------------------------------------- the reader (shared with the extension)
   let readerReady = null;
+  const gameNow = () => { try { return typeof GAME !== "undefined" && GAME ? GAME : "pkmn"; } catch (_) { return "pkmn"; } };   // the game selected in CardComp picks the reader's prompt
   function loadReader() {
     if (readerReady) return readerReady;
     readerReady = new Promise((res) => {
@@ -175,7 +176,7 @@
       if (!mine()) return;
       if (read && read.name) { readState(true, "partial", read.name + (read.number ? " " + read.number + (read.total ? "/" + read.total : "") : "")); warmPhotos(read); }
       toApp(Object.assign({}, head, { partial: true, read, ms, model: RECOG_MODELS[modelKey] || "", short }));
-    });
+    }, gameNow());
     if (!mine()) { if (je) Object.assign(je, { read: res.read || null, err: "replaced by a new scan" }); return; }
     if (res.read && Array.isArray(res.read.box)) { const f = FRAMES.get(String(lk)); if (f) f.box = res.read.box; }   // before the app asks for the picture match
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
@@ -191,7 +192,7 @@
     if (zoomIt) {
       let zc = null; try { zc = await zoom(img, r.box); } catch (e) { log("zoom: " + e.message); }
       if (zc && mine()) {
-        const zr = await recogRead(zc.img, modelKey, apiKey);
+        const zr = await recogRead(zc.img, modelKey, apiKey, null, gameNow());
         if (zr.read && mine()) toApp(Object.assign({}, head, { zoom: zc.z, read: zr.read, error: "", model: zr.model || "", ms: zr.ms || 0, cost: zr.cost || 0, short }));
         if (je) je.zoom = { z: zc.z, read: zr.read || null, err: zr.error || "" };
       }
@@ -507,12 +508,33 @@
   const FAST_OK = {};   // product id -> {ok, at}: the last fast read of it
   const HANDLED = new Set(["cardcomp-status", "cardcomp-auto-hello", "cardcomp-auto-config", "cardcomp-auto-read", "cardcomp-bid", "cardcomp-open-bg",
     "cardcomp-auto-img", "cardcomp-auto-match", "cardcomp-auto-outcome", "cardcomp-log-save", "cardcomp-live-save", "cardcomp-log-read", "cardcomp-log-edit",
-    "cardcomp-log-prune", "cardcomp-tcg-fast", "cardcomp-snapshot", "cardcomp-live-test", "cardcomp-tcg-post"]);
+    "cardcomp-log-prune", "cardcomp-tcg-fast", "cardcomp-snapshot", "cardcomp-live-test", "cardcomp-tcg-post", "cardcomp-inv-get"]);
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin) return;
     const d = e.data; if (!d || typeof d.type !== "string" || !HANDLED.has(d.type)) return;
     try { handle(d); } catch (err) { log("handle " + d.type + ": " + err.message); }
   });
+  // Derek's listed copies for the open card: the desktop extension's price check writes every listed SKU to pricecheck.json in
+  // the private cardcomp-data repo (every 3 h while Chrome runs); the phone reads that file with the app's GitHub key.
+  // Same reply as the extension's (pricing-bg.js invHandle): rows [name, set, number, condition, qty, price, product line].
+  let INV = null;
+  const INV_LINES = ["Pokemon", "Pokemon Japan", "One Piece Card Game", "Lorcana TCG"];
+  async function invGet() {
+    if (INV && Date.now() - INV.got < 10 * 60e3) return INV.r;
+    let tok = ""; try { tok = A.key("github") || ""; } catch (_) {}
+    if (!tok) return { ok: false, why: "no GitHub key in the app" };
+    try {
+      const r = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/pricecheck.json?t=" + Date.now(),
+        { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
+      if (!r.ok) throw new Error("GitHub " + r.status);
+      const j = await r.json(), ix = {}; (j.cols || []).forEach((c, i) => { ix[c] = i; });
+      if (!("name" in ix && "qty" in ix && "price" in ix)) throw new Error("unknown price check format");
+      const rows = (j.rows || []).filter((x) => INV_LINES.includes(String(x[ix.line] || "").trim()) && x[ix.num])
+        .map((x) => [x[ix.name], x[ix.set], x[ix.num], x[ix.cond], x[ix.qty], x[ix.price], x[ix.line]]);
+      INV = { got: Date.now(), r: { ok: true, at: Date.parse(j.checkedAt) || 0, rows } };
+      return INV.r;
+    } catch (e) { log("listed copies: " + e.message); return { ok: false, why: e.message }; }
+  }
   function handle(d) {
     switch (d.type) {
       case "cardcomp-status": status(); break;
@@ -542,6 +564,7 @@
           .then((j) => toApp({ type: "cardcomp-tcg-post-ack", req: d.req, ok: true, j }), (e) => toApp({ type: "cardcomp-tcg-post-ack", req: d.req, ok: false, err: e.message }));
         break;
       }
+      case "cardcomp-inv-get": invGet().then((r) => toApp(Object.assign({ type: "cardcomp-inv-get-ack", req: d.req }, r))); break;   // listed copies
       case "cardcomp-tcg-fast":   // every condition from TCGplayer's data services (extension/tcgfast.js through the app)
         fastReady.then(async (f) => {
           let r;
@@ -1093,7 +1116,9 @@
     const badge = pp0 ? `<span class="pbadges${readK && readK !== selK ? " off" : ""}" title="${esc(printing || selK)}${readK ? (readK === selK ? ": the printing the scan saw" : ": the scan saw " + esc(typeof prettyPrinting === "function" ? prettyPrinting(readK) : readK)) : ""}">` +
       (readK && readK !== selK ? (() => { const q = printParts(readK, Object.keys(r.px || {})); return `<span class="pbadge miss">scan saw ${esc([].concat(q.ed || []).concat(q.fi === "REVERSE HOLO" ? "REVERSE" : q.fi).join(" ").toLowerCase())}</span>`; })() : "") +
       [].concat(pp0.ed || []).map((t, k) => `<span class="pbadge ${[].concat(pp0.edC)[k]}">${esc(t)}</span>`).join("") + `<span class="pbadge ${pp0.fiC}${pp0.fi.length > 11 ? " long" : ""}">${esc(pp0.fi)}${readK === selK ? " ✓" : ""}</span></span>` : "";
-    const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
+    // copies Derek already has listed on TCGplayer (index.html invListed, from the price check): "📦 2", the full line in the full view
+    let invQ = 0; try { invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0; } catch (_) {}
+    const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
     const html =
       `<div class="pc">` +
         `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${badge}</div>` +

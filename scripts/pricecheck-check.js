@@ -7,6 +7,7 @@
 //     to pricecheck.json in the private cardcomp-data repo.
 //  4. Direct: undercut (1 cent under another seller's Direct Low, never below market x1.05), room to raise (1 cent under,
 //     capped at market x1.5 + $2), the rows written for the tracker.
+//  5. Listed copies: the list kept for CardComp (cardcomp-inv-get), the relays, and the matcher in index.html (one card or none).
 const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm");
 let n = 0; const ok = (name) => { n++; console.log("  ok  " + name); };
 
@@ -24,7 +25,7 @@ function load(fetchImpl, store, notes) {
       alarms: { get: (nm, cb) => cb(null), create() {}, onAlarm: { addListener() {} } } } };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "pricing-bg.js"), "utf8") +
-    "\nthis.pcRows = pcRows; this.pcCompare = pcCompare; this.pcCheck = pcCheck; this.pcHandle = pcHandle;", ctx);
+    "\nthis.pcRows = pcRows; this.pcCompare = pcCompare; this.pcCheck = pcCheck; this.pcHandle = pcHandle; this.invHandle = invHandle; this.pcInvRows = pcInvRows;", ctx);
   return ctx;
 }
 
@@ -128,6 +129,65 @@ async function main() {
   ok("tracker row: sku, qty, price, market, Direct Low, low, market then, since; long text capped");
   assert.strictEqual(c0.pcTrackerRows(rs, {})[0][6], 0); ok("no base yet: market then 0");
   assert.strictEqual(tr[0][12], "Pokemon"); assert.strictEqual(tr[0][13], "Rare"); assert.strictEqual(tr[0].length, 14); ok("product line and rarity ride along");
+
+  console.log("5. listed copies (CardComp open card: how many Derek has listed)");
+  const st5 = { ghToken: "t" }, put5 = [];
+  const f5 = async (url, o) => {
+    if (/DownloadMyExportCSV/.test(url)) return { ok: true, status: 200, text: async () => csv([row(3001, "Alpha", "Near Mint Holofoil", 10, 2, 12.49, "Set A"),
+      row(3002, "Blue-Eyes", "Near Mint", 5, 1, 5.99, "YGO").replace(",Pokemon,", ",YuGiOh,")]) };
+    if (o && o.method === "PUT") { put5.push(o); return { ok: true, status: 200, json: async () => ({}) }; }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const c5 = load(f5, st5, []);
+  let rep = null;
+  assert.strictEqual(c5.invHandle({ type: "cardcomp-pc-get" }, (x) => { rep = x; }), false); ok("other messages pass through");
+  await new Promise((res) => { c5.invHandle({ type: "cardcomp-inv-get" }, (x) => { rep = x; res(); }); });
+  assert.strictEqual(rep.ok, false); ok("no list yet: says so (and starts one read)");
+  await new Promise((res) => setTimeout(res, 50));
+  assert.ok(st5.pcInv && st5.pcInv.rows.length === 1, "the read it started keeps the list"); ok("first ask runs the check once");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(st5.pcInv.rows[0])), ["Alpha", "Set A", "001/100", "Near Mint Holofoil", 2, 12.49, "Pokemon"]); ok("kept rows: name, set, number, condition, qty, price, line; other games left out");
+  await new Promise((res) => { c5.invHandle({ type: "cardcomp-inv-get" }, (x) => { rep = x; res(); }); });
+  assert.strictEqual(rep.ok, true); assert.strictEqual(rep.rows.length, 1); ok("next ask answers from the list");
+  const bgSrc = fs.readFileSync(path.join(__dirname, "..", "extension", "bg.js"), "utf8");
+  assert.ok(/invHandle\(msg, reply\)/.test(bgSrc)); ok("bg.js answers cardcomp-inv-get");
+  for (const f of ["cardcomp.js", "panel.js"]) assert.ok(/cardcomp-inv-get-ack/.test(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8")), f);
+  ok("cardcomp.js / panel.js relay it (cardcomp-pc-* still not relayed)");
+  for (const f of ["cardcomp.js", "panel.js"]) assert.ok(!/cardcomp-pc-/.test(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8")), f);
+
+  // the matcher, from index.html
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const core = html.slice(html.indexOf("//INV-BEGIN"), html.indexOf("//INV-END"));
+  const m5 = {}; vm.createContext(m5); vm.runInContext(core + "\nthis.invIndex = invIndex;", m5);
+  const C = (id, n, s, num, extra) => Object.assign({ id, n, s, num, px: { Holofoil: { m: 10 } } }, extra || {});
+  const cards = [
+    C("a-1", "Pikachu", "Alpha Set", "1"), C("a-2", "Raichu", "Alpha Set", "2"),
+    C("cc-106a", "Shining Celebi", "Classic", "106"), C("cc-106b", "Palkia LV.X", "Classic", "106"),
+    C("f-10", "Foo", "Crystal Guardians", "10"), C("f-11", "Bar", "Crystal Guardians", "11"), C("f-12", "Baz", "Crystal Guardians", "12"),
+    C("pe-40", "Sylveon", "Prismatic Evolutions", "40", { px: { Holofoil: { m: 3 }, "Master Ball Holofoil": { m: 30 } } }),
+    C("pe-41", "Leafeon", "Prismatic Evolutions", "41"),
+    C("jp:1", "Hawlucha Master Ball Pattern", "SV11W: White Flare", "070/086", { lang: "jp" }),
+    C("sm-241", "Pikachu", "Cosmic Eclipse", "241"),
+    C("op:1", "GolDRoger", "OP09: Emperors", "OP09-118", { game: "onepiece" }), C("op:2", "GolDRoger Alternate Art", "OP09: Emperors", "OP09-118", { game: "onepiece" }),
+  ];
+  const R = (name, set, num, cond, qty, price, line) => [name, set, num, cond || "Near Mint Holofoil", qty || 1, price || 1, line || "Pokemon"];
+  const ix = (rows, sz) => m5.invIndex(rows, cards, {}, sz || {}).byId;
+  const ids = (m) => [...m.keys()].sort().join(",");
+  assert.strictEqual(ids(ix([R("Pikachu", "Alpha Set", "001/100")])), "a-1"); ok("set + number + name: one card");
+  assert.strictEqual(ids(ix([R("Raichu", "Alpha Set", "001/100")])), ""); ok("a name that disagrees: no card");
+  assert.strictEqual(ids(ix([R("Palkia LV.X", "Classic", "106")])), "cc-106b"); ok("two cards share #106: the one named (Palkia, never Celebi)");
+  assert.strictEqual(ids(ix([R("Mew", "Classic", "106")])), ""); ok("two cards share #106, neither named: none");
+  assert.strictEqual(ids(ix([R("Foo", "EX Crystal Guardians", "10/100"), R("Bar", "EX Crystal Guardians", "11/100"), R("Baz", "EX Crystal Guardians", "12/100")], { "Crystal Guardians": [100] })), "f-10,f-11,f-12");
+  ok("set named differently on TCGplayer: learned from 3 rows that agree");
+  assert.strictEqual(ids(ix([R("Foo", "EX Crystal Guardians", "10/100"), R("Bar", "EX Crystal Guardians", "11/100")], { "Crystal Guardians": [100] })), ""); ok("only 2 rows: no alias, no match");
+  let mm = ix([R("Sylveon (Master Ball Pattern)", "SV: Prismatic Evolutions", "040/131")]);
+  assert.strictEqual(ids(mm), "pe-40"); assert.strictEqual(mm.get("pe-40")[0].pat, "Master Ball"); ok("English Master Ball product: onto the card's Master Ball printing");
+  assert.strictEqual(ids(ix([R("Leafeon (Master Ball Pattern)", "SV: Prismatic Evolutions", "041/131")])), ""); ok("no Master Ball printing on the card: none");
+  assert.strictEqual(ids(ix([R("Hawlucha", "SV11W: White Flare", "070/086", "Near Mint Holofoil - Japanese", 1, 1, "Pokemon Japan")])), ""); ok("JP regular Hawlucha never counts as the Master Ball card");
+  assert.strictEqual(ids(ix([R("Pikachu (Secret)", "SM - Cosmic Eclipse", "241/236")])), "sm-241"); ok("\"(Secret)\" and an \"SM - \" set prefix: still the card");
+  assert.strictEqual(ids(ix([R("Gol.D.Roger (Alternate Art)", "OP09: Emperors", "OP09-118", "Near Mint Foil", 1, 45, "One Piece Card Game")])), "op:2");
+  assert.strictEqual(ids(ix([R("Gol.D.Roger", "OP09: Emperors", "OP09-118", "Near Mint Foil", 1, 17, "One Piece Card Game")])), "op:1");
+  ok("One Piece: the alternate art and the regular under one code stay apart");
+  assert.strictEqual(ids(ix([R("Pikachu", "Alpha Set", "001/100", "Near Mint", 1, 1, "YuGiOh")])), ""); ok("other games: none");
   console.log(n + " checks passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -73,7 +73,7 @@
     else if (!sug) what = esc(m.note || "no match");
     else if ((m.kind === "exact" || m.kind === "level") && m.strength === "strong") what = `<span class="gold">&#10003; ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}${m.kind === "level" ? " (by its level)" : ""}</span>`;
     else if (m.kind === "sealed") what = `best guess ${esc(sug.n)} <span style="color:var(--faint)">(sealed)</span>`;   // RECOG sealed: no number
-    else if (sug) what = `best guess ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}` + (m.kind === "near" ? " (number read one off)" : m.kind === "unique" ? " (no number read)" : m.kind === "number" ? " (by the number: the name read differs)" : "");
+    else if (sug) what = `best guess ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}` + (m.kind === "near" ? " (number read one off)" : m.kind === "unique" ? " (no number read)" : m.kind === "number" ? " (by the number: the name read differs)" : m.kind === "code" ? ` (${m.np} printings share ${esc(sug.num)}: the picture picks)` : "") + (m.game === "onepiece" && m.note && /not in the catalog/.test(m.note) ? ` <span class="bad">&middot; ${esc(m.note)}</span>` : "");
     if (sug && m.printing) {   // the finish read names a printing; warn when the collapsed bid is priced from another one
       const c = typeof CARDS !== "undefined" && CARDS.find((x) => x.id === sug.id), top = c && typeof topPrint === "function" ? topPrint(c) : "";
       const pm = (k) => { const v = c && c.px && c.px[k]; return v ? (v.m != null ? v.m : v.l) || 0 : 0; };
@@ -393,10 +393,13 @@
   document.addEventListener("input", (e) => { if (e.target && e.target.id === "q") { TOUCH = ENGAGED = Date.now(); releaseLine(); } }, true);
   document.addEventListener("pointermove", (e) => { if (e.target && e.target.closest && e.target.closest("#results")) HOVER = Date.now(); }, true);
   document.addEventListener("pointerdown", (e) => { if (e.target && e.target.closest && e.target.closest("#results,#sug")) TOUCH = ENGAGED = Date.now(); }, true);
+  // the game selected in CardComp picks the reader's prompt (recog-read.js RECOG_GAMES): told on hello and on every switch
+  const postGame = () => { try { if (EXT && typeof GAME !== "undefined") post({ type: "cardcomp-auto-config", game: GAME }); } catch (_) {} };
+  window.addEventListener("cardcomp-game", postGame);
   window.addEventListener("message", (e) => {
     const d = e.data; if (!d || typeof d.type !== "string" || !fromExt(e)) return;
     if (d.type === "cardcomp-lot-end") { LOT_RESET = Date.now(); if (!(d.rec && d.rec.empty)) { PREV_END = LAST_END; LAST_END = Date.now(); } return; }
-    if (d.type === "cardcomp-ext-ready") { EXT = true; post({ type: "cardcomp-auto-hello" }); paint(); }
+    if (d.type === "cardcomp-ext-ready") { EXT = true; post({ type: "cardcomp-auto-hello" }); postGame(); paint(); }
     else if (d.type === "cardcomp-auto-state") { EXT = true; const m0 = STATE.mode; STATE = { on: !!d.on, mode: d.mode || (d.on ? "auto" : "off"), model: d.model || "sonnet", hasKey: !!d.hasKey, ver: d.ver || "" }; if (!STATE.on || STATE.mode !== m0) MSG = ""; paint(); }
     else if (d.type === "cardcomp-auto") { EXT = true; if (STATE.on) onAuto(d); }
     else if (d.type === "cardcomp-auto-watch") { WATCH = { why: d.phase === "watching" || d.phase === "live" || d.phase === "paused" || d.phase === "off" ? d.why : d.phase, mean: d.mean, peak: d.peak, at: Date.now() }; if (STATE.mode === "auto") { const m = $("#autoline .wt"); if (m) m.innerHTML = "&middot; " + esc(WATCH.why); else paint(); } }

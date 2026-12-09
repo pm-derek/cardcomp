@@ -177,8 +177,97 @@
 
   // ctx (optional): { short: the frame's short edge in pixels, model: the model id that read it }. Small streams (720p) make numbers unreadable,
   // and Haiku then invents plausible ones (live test: 7 of 7 numbers on a 720p stream were wrong).
+  // ---- One Piece (Derek, 2026-12-04: "work out one piece"). The code printed bottom right (OP05-119, ST10-002, EB01-012,
+  // PRB01-001, P-041) is the card; the printing is only in the art: one code carries the regular card, alternate arts
+  // ("Parallel" in early sets), SP reprints (an SP box before the code), manga and gold versions, and promo copies, at
+  // very different prices (OP18-031 Nico Robin: $4 regular, $42 alternate art, $1,208 manga). So a code with one card is
+  // a sure pick; a code with several is never sure from the text: the art read orders them and the picture match picks
+  // (kind "code", which the picture may override, unlike "exact"). The catalog squashes names ("MonkeyDLuffy 022
+  // Alternate Art"), so names are compared with spaces and punctuation removed.
+  const sq = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+  function opCode(raw) {   // the code as the catalog writes it (OP05-119), mending the usual misreads; "" if it is not a code
+    let t = String(raw || "").toUpperCase().replace(/\s+/g, "").replace(/[–—_.]/g, "-");
+    t = t.replace(/^0P/, "OP").replace(/^5T/, "ST").replace(/^E8/, "EB").replace(/^PR8/, "PRB");
+    let m = /^(OP|ST|EB|PRB)-?(\d{1,2})-?(\d{1,3})$/.exec(t);
+    if (m) return m[1] + m[2].padStart(2, "0") + "-" + m[3].padStart(3, "0");
+    m = /^P-?(\d{1,3})$/.exec(t);
+    return m ? "P-" + m[1].padStart(3, "0") : "";
+  }
+  function opClass(c) {   // the printing a catalog card is, from the words after its name and its set
+    const n = String(c.n || ""), s = String(c.s || "");
+    if (/manga/i.test(n)) return "manga";
+    if (/\bSP\b/.test(n)) return "sp";
+    if (/\bgold\b/i.test(n)) return "gold";
+    if (/alternate art|parallel|full art/i.test(n) || /\bTR\b/.test(n) || c.r === "TR") return "alternate art";   // a Treasure Rare is special art too
+    if (/treasure|judge|winner|champion|pre ?release|anniversary|red edition|promo/i.test(n) || /release event|promotion|tournament/i.test(s)) return "promo";
+    return "standard";
+  }
+  const opBase = (c) => sq(String(c.n || "").replace(/\s+(?:(?:OP|ST|EB|PRB)\d+\s+\d{3}|P\s+\d{3}|\d{3})\b.*$/i, "").replace(/\s+(?:alternate art|parallel|full art|manga|sp|gold|silver)\b.*$/i, ""));
+  function opMatch(read) {
+    const why = [], name = sq(read.name), code = opCode(read.number), art = String(read.art || "").toLowerCase();
+    const want = /\bsp\b/i.test(read.stamp || "") ? "sp" : ({ "alternate art": "alternate art", manga: "manga", sp: "sp", gold: "gold", standard: "standard" })[art] || "";
+    const stampWords = String(read.stamp || "").toLowerCase().replace(/\bsp\b/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+    const all = CARDS.filter((c) => c.game === "onepiece" && !c.sealed);
+    const nameOK = (c) => !!name && (opBase(c) === name || opBase(c).startsWith(name) || name.startsWith(opBase(c)));
+    const rank = (list) => list.map((c) => {
+      let sc = 0; const k = opClass(c);
+      if (want && k === want) sc += 4;
+      else if (want === "standard" && k === "promo") sc += 1;   // a promo copy can look standard
+      else if (!want && k === "standard") sc += 1;
+      if (stampWords.length && stampWords.some((w) => (c.n + " " + c.s).toLowerCase().includes(w))) sc += 3;
+      if (nameOK(c)) sc += 1;
+      return { c, sc };
+    }).sort((a, b) => (b.sc - a.sc) || (price(a.c) - price(b.c))).map((x) => x.c);   // ties: the cheaper first (a misread bids low, not high)
+    const out = (o) => Object.assign({ lang: "en", why, game: "onepiece" }, o);
+    const rl = String(read.language || "en").toLowerCase();
+    if (rl && rl !== "en") {   // the catalog is TCGplayer's English One Piece list
+      const en = opMatch(Object.assign({}, read, { language: "en" }));
+      return Object.assign(en, { kind: "foreign", foreign: rl === "jp" ? "Japanese" : "Non-English", strength: null, suggestion: null,
+        note: (rl === "jp" ? "Japanese" : "Non-English") + " One Piece card: CardComp has English prices only. English printings below are for reference" });
+    }
+    let hits = code ? all.filter((c) => c.num === code) : [];
+    if (code) why.push(hits.length ? hits.length + " card" + (hits.length > 1 ? "s" : "") + " with code " + code : "no card with code " + code);
+    else if (read.number) why.push("\"" + read.number + "\" is not a One Piece code");
+    if (hits.length && name && !hits.some(nameOK)) {   // the code says another card: trust the name if it has printings
+      const byN = all.filter(nameOK);
+      if (byN.length) { why.push("the code is " + hits[0].n + "'s, the name read is not: listed by name"); hits = []; }
+    }
+    if (hits.length) {
+      const list = rank(hits), np = hits.length;
+      // The regular printing under the $1.50 floor is not in the catalog (OP18-021 Franky: only the alternate art is; 304
+      // codes have only their alternate art, 404 more several printings but no regular one). A regular card read with
+      // that code is not the alternate art: nothing is suggested, and a pick is never sure unless it is the regular card
+      // (or a promo-only P- code).
+      const regMissing = !/^P-/.test(code) && !hits.some((c) => opClass(c) === "standard");
+      if (regMissing && want === "standard") {
+        why.push("art read: standard; no regular " + code + " in the catalog");
+        return out({ kind: "code", strength: null, suggestion: null, cards: list.slice(0, 16), pool: list.slice(0, 80), np, artRead: want,
+          note: "the regular " + code + " is not in the catalog (likely under $1.50); its other printings are listed for reference" });
+      }
+      const regNote = regMissing ? "the regular " + code + " is not in the catalog (likely under $1.50): check the art" : "";
+      if (np === 1) {
+        const ok = !name || nameOK(list[0]);
+        return out({ kind: "exact", strength: ok && !regMissing ? "strong" : "weak", suggestion: list[0].id, cards: list, pool: list,
+          note: !ok ? "the name read differs from the code's card" : regNote });
+      }
+      const top = list[0], k = opClass(top);
+      why.push(np + " printings share " + code + (want ? ", art read: " + want : ", art not read") + ": the picture picks");
+      return out({ kind: "code", strength: "weak", suggestion: top.id, cards: list.slice(0, 16), pool: list.slice(0, 80), np, artRead: want || "",
+        note: regNote || (np + " printings of " + code + (want && k === want ? "" : " (art not matched yet)")) });
+    }
+    const byN = name ? rank(all.filter(nameOK)) : [];
+    if (byN.length) {
+      why.push(byN.length + " printing" + (byN.length > 1 ? "s" : "") + " of " + read.name + " by name");
+      return out({ kind: byN.length === 1 ? "unique" : "ambiguous", strength: byN.length === 1 ? "weak" : null, suggestion: byN.length === 1 ? byN[0].id : null,
+        cards: byN.slice(0, 16), pool: byN.slice(0, 80), note: byN.length > 1 ? byN.length + " printings of " + read.name + (code ? " (code " + code + " not found)" : ", no code read") : "" });
+    }
+    return out({ kind: "none", strength: null, suggestion: null, cards: [], note: "no " + (read.name || "card") + (code ? " " + code : "") + " in the One Piece catalog (likely under $1.50)" });
+  }
+  window.opMatch = opMatch; window.opCode = opCode; window.opClass = opClass;
+
   function autoMatch(read, ctx) {
     read = read || {}; ctx = ctx || {};
+    if (read.game === "onepiece") return opMatch(read);   // One Piece reads: its own matcher (code first, the picture picks the printing)
     if (read.name && dropLevel(read.name) !== read.name) read = Object.assign({}, read, { name: dropLevel(read.name), level: read.level || levelOf(read.name) });
     const rl = String(read.language || "").toLowerCase();
     // Chinese / Korean / other: the catalog is English and Japanese only (TCGplayer lists neither Chinese nor Korean).

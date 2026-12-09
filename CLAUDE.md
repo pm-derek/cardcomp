@@ -54,7 +54,7 @@ Sealed kinds (Derek, 2026-12-07, sealed scans: a Mabosstiff ex Showcase and a Pi
   d7?, d30?:<% change>, ps?:"<YYYY-MM-DD last real price>" }
 ```
 
-`data.json` also carries `sz: { "<set name>": [printed set sizes] }` for "4/102" search.
+`data.json` also carries `sz: { "<set name>": [printed set sizes] }` for "4/102" search. And `grp: { "<set name>": [TCGplayer group names] }` where they differ (listed copies matcher).
 
 `game` defaults to `"pkmn"` when absent. `px` printing keys become the printing chips in the UI.
 
@@ -471,6 +471,34 @@ no card of that name has is ignored and named. Sweep with the levels set: every 
 number, right 160 -> 1,105 of 1,182, 1,011 strong, 0 strong and wrong. Check script: "the level picks the card". Needs the
 next ingest run for `lv` in data.json.
 Sealed products (Derek, 2026-12-07: a Chilling Reign Phanpy blister, a Shining Fates Pikachu V box, a Mabosstiff ex Showcase): the prompt answered "no card" for sealed products and the matcher only looked at singles. The reading now carries `item` (card | sealed; a blister is sealed even with a card showing through, a single card in front wins) and `ptype` (product type); a sealed name is set + product type + featured Pokemon. `autoMatch` sends sealed reads to `sealedMatch`: word overlap with the product name (12 a shared word, -4 a product word not read), +25 same product type (`sealedType`: ETB, Pokemon Center ETB, UPC, booster box, display, bundle, checklane, 1 / 2 / 3 pack blister, sleeved, build & battle, premium, showcase, mini tin, tin, pack, collection), +8 same family, -15 another type, +20 the set, +15 the product's exact name, -40 cases / displays / lots unless read. A clear winner (30+, 10 ahead) is the weak suggestion, else the fitting products are listed ("N sealed products fit X: pick one"); never strong. No zoom, second read or picture match for sealed. The phone's small card shows one SEALED tile (bid from the bid table, market). Sweep: every English sealed product read by its own name, 2,527 of 2,531 suggested right, 0 wrong.
+One Piece (Derek, 2026-12-04: "work out one piece"; layout checked on official card list images, en.onepiece-cardgame.com,
+reachable from the "CardComp" cloud environment along with tcgplayer-cdn). The game selected in CardComp picks the reader's
+prompt: `recogRead(img, model, key, onPartial, game)`, `RECOG_GAMES` in recog-read.js (Pokemon, One Piece; Lorcana still
+reads as Pokemon). The app tells the extension on hello and on every switch (`setGame` fires `cardcomp-game`, auto-ui posts
+`cardcomp-auto-config {game}`, stored as `recogGame`); the phone reads `GAME` from the page (`gameNow`). CardSight is asked
+for Pokemon only. The One Piece reply has the same keys (num = the code, total "") plus `art` (standard / alternate art /
+manga / sp / gold); an "SP" box before the code is the SP reprint's tell, manga is black and white comic panels with gold
+name and power, alternate art is only a different illustration (code, rarity box and text identical: OP05-119 and its
+alternate art match to the pixel). `opMatch` (automatch.js; `autoMatch` routes reads with `game: "onepiece"`): `opCode`
+mends misreads (op5-119, 0P05-119, OP05119, ST10-2, P-41), the code finds the card, names compare squashed (the catalog
+writes "MonkeyDLuffy 022 Alternate Art"), `opClass` reads the printing from the catalog name (Manga, SP, Gold, Alternate
+Art / Parallel / Full Art / TR, promo by name or set, else standard). One card under the code: sure only when it is the
+regular printing or a P- promo. Several (644 codes; OP18-031 Nico Robin $4 regular, $42 alternate art, $1,208 manga):
+never sure from text, the art read orders them, kind "code" so a sure picture may override (unlike "exact"). A regular
+printing under the floor is missing from the catalog for 304 codes that keep only their alternate art and 404 with no
+regular at all: a regular art read on such a code marks nothing ("the regular OP18-021 is not in the catalog (likely
+under $1.50)"), any other pick says "check the art". Japanese One Piece: kind "foreign" (English prices only). Checked:
+every catalog code (1,047 single, 1,859 shared reads) in a scratch harness; recog-check 6b (the flow in the app).
+Picture match tuned on real scans (2026-12-04): 983 phone reads in cardcomp-data `phone-reads` carry the picture's top 5
+and the card Derek then tapped. The first-guess verdict (top 0.45, gap 0.06, same art 0.90) was sure on 645, 13 wrong
+(23 of the 36 apparent misses were same-art printings, which the text orders); `IM.verdict` defaults are now 0.40 / 0.08
+/ 0.80: sure on 715, 5 wrong, the marked card right 794 vs 779 (text alone 498). Pictures 0.80-0.90 alike are mostly
+vintage reprints of one art (Base / Base Set 2, Jungle / Fossil / Legendary Collection) that neither the picture nor the
+set read separates (the set read was right on 9 of 41). One Piece, 306 frames made from 102 official images (tilted,
+blurred, glare, a thumb, JPEG 45-80, the official SAMPLE watermark) against TCGplayer photos of every printing of the code,
+real imgmatch.js in Chromium: top right 99% (hard frames 101 / 102), sure 95%, none wrong, no group mixing a regular with
+its alternate art. Synthetic frames, not a stream: the first live One Piece lots are the real test (is the code readable
+at stream size). Extension 0.9.26, bridge 0.16.6.
 Rules: a strong suggestion is never the wrong card; no closest-by-name fallback; never open a card or bid.
 Any new hook line in an existing file gets the `RECOG` tag.
 
@@ -556,6 +584,20 @@ unsend a message", so no batch send and the safeguards below; a wrong send is th
   Refund / ship or refund the missing card). Return address: Options page `fbAddress` (never in the repo). Checks:
   section 5 on `scripts/feedback-mock-thread.html`. Rendered at 1280 (scratch). Not yet verified live: the reply
   box's markup.
+  Wrong order on a thread switch (Derek, 2026-12-09: clicking from Ernest Esplana's thread to John Williams's, the panel
+  listed Ernest's 5-card order under John's one-card condition issue): the page draws the new thread's subject and
+  messages before its order link, and the panel read the first order link in the document. Now `readThread` reads only
+  what is on screen around the one order link showing (two links showing = mid-swap, no read), `readSettled` waits for
+  the same read twice 0.7 s apart, the page is read again after the order page loads (another order showing = start
+  over once), the order page's buyer must share a name word with the thread's sender (`sameBuyer`; else a red note, no
+  cards, "use this order anyway"), and Draft refuses when the page shows another order. feedback-check section 5
+  (148 checks; the first new test fails on the old code). Extension 0.9.27.
+  The real cause (same day, after 0.9.27 showed no panel at all): the Messages list stays on screen behind an open
+  thread in TCGplayer's new layout, and every list row carries an order link with the thread's test id
+  (`linkMessages_Home_OrderDetailsSellerOrder`). Before 0.9.27 the first one in the document, the list's top row
+  (Ernest), was read as the thread's order; 0.9.27 saw several order links showing, took it as mid-swap and never
+  mounted. `inListRow` now skips a link whose row also holds a `linkMessages_Home_Thread` link. The mock thread page has
+  the list in front of the thread; feedback-check 149 checks (fails on both older versions). Extension 0.9.28.
 - Repeat buyers (Derek, 2026-11-09: "keep track of repeat customers, how often they've purchased; just a count, most
   buyers are new"): `fbBuyers` in chrome.storage.local (key = name lowercased, spaces collapsed -> {name, orders:
   {orderId: {at, total}}}), fed by the Options page CSV import (TCGplayer's Order List export: Order #, Buyer Name,
@@ -735,6 +777,25 @@ It works out no prices and makes no write call to TCGplayer; the Pull Sheet stay
   path makes every hop of the CSV a way to set prices); if a safety net is wanted, a read-only "Staged audit" before Move
   to Live fits instead.
 `node scripts/pricecheck-check.js` (made-up export, mocked fetch and GitHub, 29 checks). Extension 0.9.25.
+
+Listed copies on the open card (Derek, 2026-12-09, from the next-gen ideas list: "inventory-aware bids"). `pcCheck` also keeps
+`pcInv` {at, rows: [name, set, number, condition, qty, price, line]} (Pokemon / Pokemon Japan / One Piece / Lorcana only,
+`pcInvRows`); `invHandle` answers `cardcomp-inv-get` read-only (relayed by cardcomp.js / panel.js as `-ack`; the
+`cardcomp-pc-*` hardening is untouched); with no list yet the first ask runs one forced check (at most every 10 min). The phone
+bridge answers the same message from `pricecheck.json` in cardcomp-data with the app's GitHub key (`invGet`, 10 min cache).
+The app asks on hello and every 30 min, keeps the list in localStorage `cardcomp_inv`, and matches rows to cards with
+`invIndex` (between `//INV-BEGIN` / `//INV-END` in index.html): set + de-padded number + the same name words (numbers aside),
+several cards under one number -> the one named, else none. TCGplayer set names that differ ("EX Crystal Guardians",
+"SM - Burning Shadows", "Base Set" vs "Base") come from `grp` in data.json (ingest.js: catalog set -> TCGplayer group names;
+present after the first ingest run with it) and from aliases learned per run (3+ rows of a group agreeing on one set by name,
+number and printed size, 80%+). Pokemon "(Secret)" / "(Full Art)" / "(Alternate Art Secret)" qualifiers are dropped on a
+second try; an English "(Master Ball Pattern)" / "(Poke Ball Pattern)" product goes onto the card only when it carries that
+printing (`pat`). One Piece keeps "(Alternate Art)" (another printing under the code). On 2026-12-09's export: 1,683 of 4,641
+rows onto 1,358 cards, $22.9k of $28.6k listed value; no wrong matches found by hand or by price (the misses are false
+negatives: vintage JP without numbers, promos, a few set names). Built when idle (~0.15 s desktop), nothing shown until then.
+Open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Whatnot, last Nov 12 $14" (`invLine`; wins from
+`loadLots`, 120 days, Chinese copies left out; "(as of Dec 8)" when the list is 36 h+ old); tiles and the phone's small card
+"📦 3" (`invTag`, bridge `invQ`). Information only: bids unchanged. pricecheck-check section 5. Extension 0.9.29, bridge 0.16.7.
 
 ## Other UI notes
 
