@@ -20,15 +20,44 @@
   const CONDS = ["NM", "LP", "MP", "HP", "DMG"], COND_NAME = { NM: "Near Mint", LP: "Lightly Played", MP: "Moderately Played", HP: "Heavily Played", DMG: "Damaged" };
   const TIER = { LP: 0.74, MP: 0.58, HP: 0.44, DMG: 0.33 };   // mid-era shares of NM from CLAUDE.md's measured table, used only when TCGplayer has no market for the condition
   const TYPES = { condition: "Condition issue", missing: "Missing package", wrong: "Wrong card", missingcard: "Missing card", other: "Other" };
-  // Thread as the page shows it: order, subject, messages oldest first.
+  // Thread as the page shows it: order, subject, messages oldest first. Only what is on screen, and only around the one
+  // order link showing (Derek, 2026-12-09: clicking from Ernest's thread to John's, the panel read Ernest's order link,
+  // still on the page while the new thread drew, and listed his 5 cards under John's one-card condition issue). Two
+  // threads' order links showing at once = the page is mid-swap: no read.
+  const ORDER_RX = /[\dA-Z]+-[\dA-Z]+-[\dA-Z]+/;
+  const shown = (el) => !!(el && el.getClientRects().length);
   function readThread() {
-    const link = $("linkMessages_Home_OrderDetailsSellerOrder"), order = (txt(link).match(/[\dA-Z]+-[\dA-Z]+-[\dA-Z]+/) || [])[0] || "";
-    const h = document.querySelector("h3.typography-heading-lg"), subject = txt(h);
-    const msgs = [...document.querySelectorAll("li.sp-messages-thread-message")].map((li) => {
+    const links = [...document.querySelectorAll('[data-testid="linkMessages_Home_OrderDetailsSellerOrder"]')].filter(shown);
+    const orders = [...new Set(links.map((l) => (txt(l).match(ORDER_RX) || [])[0]).filter(Boolean))];
+    if (orders.length !== 1) return null;
+    const order = orders[0], link = links.find((l) => txt(l).includes(order));
+    let root = link; while (root && root !== document.body && !root.querySelector("li.sp-messages-thread-message")) root = root.parentElement;
+    if (!root) root = document;
+    const h = [...root.querySelectorAll("h3.typography-heading-lg")].find(shown), subject = txt(h);
+    const msgs = [...root.querySelectorAll("li.sp-messages-thread-message")].filter(shown).map((li) => {
       const head = li.querySelector(".sp-messages-thread-message__header"), from = (txt(head).match(/Message From <([^>]*)>/) || [])[1] || "";
       return { from, me: /^me$/i.test(from), when: txt(head.querySelector(".typography-detail")), text: txt(li.querySelector(".sp-messages-thread-message__body")) };
     }).reverse();
-    return msgs.length && order ? { order, subject, msgs, h } : null;
+    return msgs.length && order && h ? { order, subject, msgs, h } : null;
+  }
+  // The same thread read twice, 0.7 s apart (order, subject, messages): the page has finished drawing it.
+  const sigOf = (t) => (t ? t.order + "|" + t.subject + "|" + t.msgs.length + "|" + t.msgs.map((m) => m.from + ":" + m.text.slice(0, 60)).join("~") : "");
+  async function readSettled(mine, ms) {
+    const t0 = Date.now(); let prev = "";
+    for (;;) {
+      if (tidNow() !== mine) return "gone";
+      const t = readThread(), sig = sigOf(t);
+      if (t && sig === prev) return t;
+      if (Date.now() - t0 > ms) return null;
+      prev = sig; await sleep(t ? 700 : 300);
+    }
+  }
+  // Who the buyer is in the thread vs on the order page: share a name word (first or last name), or no names to compare.
+  const nameWords = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1);
+  const senders = (msgs) => [...new Set(msgs.filter((m) => !m.me && m.from && !/tcgplayer/i.test(m.from)).map((m) => m.from))];
+  function sameBuyer(orderBuyer, msgs) {
+    const a = new Set(nameWords(orderBuyer)), who = senders(msgs);
+    return !a.size || !who.length || who.some((s) => nameWords(s).some((w) => a.has(w)));
   }
   const typeOf = (subject, msgs) => {
     const s = (subject + " " + msgs.filter((m) => !m.me).map((m) => m.text).join(" ")).toLowerCase();
@@ -83,9 +112,9 @@
 #ccir button{background:#fff;border:1px solid #c9d0d9;border-radius:7px;color:#1f2933;font:inherit;padding:7px 14px;cursor:pointer}#ccir button:hover{background:#f5f7fa}#ccir button:disabled{opacity:.5;cursor:default}
 #ccir button.send{background:#0d6efd;border-color:#0d6efd;color:#fff;font-weight:600;min-width:96px}#ccir button.cancel{border-color:#b42318;color:#b42318}#ccir a{color:#0d6efd}
 #ccir .facts{font-size:13px;margin:4px 0}#ccir .facts b{font-weight:600}#ccir .flags{font-size:12.5px;color:#b54708;margin-top:4px;min-height:1em}`;
-  async function run() {
+  async function run(again) {
     const mine = TID;
-    const th = await until(() => (tidNow() === mine ? readThread() : "gone"), 20000, 300); if (!th || th === "gone" || document.getElementById("ccir")) return;
+    const th = await readSettled(mine, 20000); if (!th || th === "gone" || tidNow() !== mine || document.getElementById("ccir")) return;
     const st = document.createElement("style"); st.textContent = STYLE; document.head.appendChild(st);
     const box = document.createElement("div"); box.id = "ccir";
     th.h.insertAdjacentElement("afterend", box);
@@ -97,8 +126,21 @@
     const settings = await new Promise((res) => chrome.storage.local.get(["fbAddress", "fbThreadSent"], (r) => res(r || {})));
     S.addr = settings.fbAddress || ""; S.sent = settings.fbThreadSent || {};
     const o = await post({ type: "cardcomp-fb-order", order: th.order });
+    if (tidNow() !== mine || !box.isConnected) return;   // another thread opened while the order page loaded
+    const after = readThread();   // the page may have finished switching threads while the order page loaded
+    if (after && after.order !== th.order) {
+      if (!again) { box.remove(); st.remove(); return run(true); }
+      box.querySelector("[data-st]").innerHTML = '<span class="bad">The page keeps changing threads: reload it.</span>'; return;
+    }
     S.info = o && o.ok ? o.info : null;
     const stEl = box.querySelector("[data-st]"); stEl.textContent = S.info ? "" : "order page not read (" + (o && o.why || "no reply") + ")";
+    if (S.info && !sameBuyer(S.info.buyer, th.msgs)) {
+      const now = await readSettled(mine, 5000);
+      if (now && now !== "gone" && now.order !== th.order && !again) { box.remove(); st.remove(); return run(true); }   // the page had not switched yet: start over on what it shows now
+      S.held = S.info; S.info = null;   // still another buyer: show nothing from that order until Derek says so
+      stEl.innerHTML = `<span class="bad">This thread is with ${esc(senders(th.msgs).join(", "))}, but order ${esc(th.order)} is ${esc(S.held.buyer)}'s. If you just switched threads, reload this page.</span> <button data-anyway>use this order anyway</button>`;
+      stEl.querySelector("[data-anyway]").onclick = () => { S.info = S.held; stEl.textContent = ""; box.querySelector("[data-draft]").innerHTML = ""; paint(); if (S.type === "condition") pricesFor(); };
+    }
     if (S.info && S.info.buyer && window.ccBuyer) {   // repeat-buyer badge beside the buyer's name, history for the draft
       S.buyerStats = await window.ccBuyer.stats(S.info.buyer, 0, th.order);
       const chip = window.ccBuyer.chip(S.buyerStats, 0);
@@ -176,7 +218,9 @@
       const d = box.querySelector("[data-draft]"), info = S.info, p = S.type === "condition" && info ? picks() : { cards: [], extra: 0, total: 0 };
       let facts = {};
       if (S.type === "missing" && info) { const mf = missingFacts(info, th.msgs); facts = { edd: info.edd, shippedAt: info.shippedAt, tracking: info.tracking, method: info.method, waitUntil: mf.waitUntil, late: mf.late, reportedLate: mf.reportedLate }; }
-      const cur = readThread(); S.draftFor = { tid: TID, order: th.order, n: cur ? cur.msgs.length : th.msgs.length };   // what this draft answers; checked again at send
+      const cur = readThread();
+      if (!cur || cur.order !== th.order) { d.innerHTML = `<div class="bad">The page now shows ${cur ? "order " + esc(cur.order) : "no single thread"}, not ${esc(th.order)}: reload this thread, then draft.</div>`; return; }
+      S.draftFor = { tid: TID, order: th.order, n: cur.msgs.length };   // what this draft answers; checked again at send
       d.innerHTML = '<div class="dim">drafting…</div>';
       const r = await post({ type: "cardcomp-fb-issue", kind: S.type, thread: { subject: th.subject, msgs: th.msgs.slice(-12) }, order: info ? { order: th.order, items: (info.items || []).map((it) => ({ name: nameOf(it.name), printing: printingOf(it.name), soldAs: condOf(it.name), charged: it.price, qty: it.qty })), orderDate: info.orderDate, buyer: info.buyer, history: window.ccBuyer ? window.ccBuyer.line(S.buyerStats) : "" } : { order: th.order }, picks: p, facts, address: S.addr });
       const text = r && r.ok ? r.text : "";

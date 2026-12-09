@@ -353,10 +353,11 @@ async function pageTests() {
       window.__ccfbCountdown = 0; window.__store = { fbAddress: "2513 Example Dr, Union City, CA 94587", fbThreadSent: {} };
       window.chrome = { runtime: { lastError: null, getURL: (p) => "chrome-extension://x/" + p, sendMessage: (m, cb) => { window.__msg(m); setTimeout(() => {
         if (m.type === "cardcomp-fb-key") return cb({ ok: true });
+        if (m.type === "cardcomp-fb-order" && window.__orders && window.__orders[m.order]) return cb({ ok: true, info: window.__orders[m.order] });
         if (m.type === "cardcomp-fb-order") return cb({ ok: true, info: { order: m.order, buyer: "Daniel Davis", orderDate: "10/24/2026, 3:17:47 PM (PDT)", edd: "November 6, 2026", shippedAt: "10/26/2026", tracking: "", method: "Standard (7-10 days)", items: [{ name: "Pokemon - Gym Heroes: Misty's Wish - #22/132 - Near Mint", pid: "90210", price: 13, qty: 1 }, { name: "Pokemon - Gym Heroes: Erika's Jigglypuff - #7/132 - Near Mint Holofoil", pid: "90211", price: 2.44, qty: 1 }, { name: "Pokemon - SV: Prismatic Evolutions: Umbreon ex - #161/131 - Near Mint Holofoil", pid: "90212", price: 95, qty: 1 }] } });
         if (m.type === "cardcomp-fb-price") return cb(m.pid === "90210" ? { ok: true, conds: { NM: { market: 14 }, LP: { market: 9.5 }, MP: { market: 7.2 }, HP: { market: 6.6 }, DMG: { market: 6 } } } : m.pid === "90211" ? { ok: true, conds: { NM: { market: 2.5 }, DMG: { low: 0.85 } } } : { ok: true, conds: { NM: { market: 100 }, LP: { market: 80 }, MP: { market: 60 }, HP: { market: 40 }, DMG: { market: 30 } } });
         if (m.type === "cardcomp-fb-issue") return cb({ ok: true, text: "Ah sorry to hear that about " + (m.picks.cards || []).map((c) => c.name).join(" and ") + ". Total refund of $" + m.picks.total + ". Does that work?", cost: 0.02 });
-        cb(null); }, 5); } },
+        cb(null); }, m.type === "cardcomp-fb-order" && window.__orderDelay ? window.__orderDelay : 5); } },
         storage: { local: { get: (k, cb) => cb(window.__store), set: (o, cb) => { Object.assign(window.__store, o); cb && cb(); } } } };
     });
     await c5.route("https://sellerportal.tcgplayer.com/messages/**", (r) => r.fulfill({ contentType: "text/html", body: threadHTML }));
@@ -416,6 +417,44 @@ async function pageTests() {
     await p5.evaluate(() => { history.pushState({}, "", "/messages"); }); await p5.waitForTimeout(900);
     assert.strictEqual(await p5.$("#ccir"), null); ok("back to the list without a reload: the panel is dropped");
     await p5.evaluate(() => { history.pushState({}, "", "/messages/61545705"); }); await p5.waitForSelector("#ccir table", { timeout: 8000 }); ok("a thread opened in-app: the panel mounts again");
+    // Switching threads in-app (Derek, 2026-12-09: Ernest's 5-card order listed under John's one-card condition issue).
+    await p5.evaluate(() => {
+      window.__orders = {
+        "92588719-AAAAA-11111": { order: "92588719-AAAAA-11111", buyer: "John Williams", items: [{ name: "Pokemon - Base Set: Kabutops - #9/62 - Near Mint", pid: "90300", price: 39.99, qty: 1 }] },
+        "92588719-BBBBB-22222": { order: "92588719-BBBBB-22222", buyer: "Ernest Esplana", items: [{ name: "Pokemon - Base Set: Pikachu - #58/102 - Damaged", pid: "90301", price: 23.45, qty: 1 }, { name: "Pokemon - Base Set: Machoke - #34/102 - Moderately Played", pid: "90302", price: 0.53, qty: 1 }] } };
+      // draws a thread: order link, subject, messages; parts can be drawn at different times, like the live page
+      window.__draw = (order, subject, who) => {
+        const app = document.getElementById("app");
+        app.querySelector('[data-testid="linkMessages_Home_OrderDetailsSellerOrder"]').outerHTML = '<a href="https://sellerportal.tcgplayer.com/orders/' + order + '" data-testid="linkMessages_Home_OrderDetailsSellerOrder"><span>Order: ' + order + "</span></a>";
+        if (subject) app.querySelector("h3.typography-heading-lg").textContent = subject;
+        if (who) app.querySelector(".sp-messages-thread-drawer__messages-list").innerHTML = '<li class="sp-messages-thread-message"><div class="sp-messages-thread-message__header"><div><div>Message From &lt;' + who + '&gt;</div><div class="typography-detail">Dec 7, 2026, 9:00 AM</div></div></div><div class="sp-messages-thread-message__body">The card arrived more played than listed.</div></li>';
+      };
+    });
+    const orderAsks = () => posted5.filter((m) => m.type === "cardcomp-fb-order").map((m) => m.order);
+    // a) the subject and messages are the new thread's, the order link still the old one for 1.5 s (the live case)
+    await p5.evaluate(() => { __draw("92588719-BBBBB-22222", "Received Wrong Item", "Ernest Esplana"); });
+    await p5.evaluate(() => { history.pushState({}, "", "/messages/63756288"); __draw("92588719-BBBBB-22222", "Condition Issue", "John Williams"); setTimeout(() => __draw("92588719-AAAAA-11111"), 1500); });
+    await p5.waitForFunction(() => { const t = document.querySelector("#ccir table"); return t && /Kabutops/.test(t.textContent); }, null, { timeout: 15000 });
+    assert.ok(!/Pikachu|Machoke/.test(await p5.$eval("#ccir", (e) => e.textContent))); ok("new thread drawn before its order link: the panel shows the new order's card (Kabutops), never the old order's");
+    // b) the whole old thread stays up 1 s, then the new one draws while the old order page is still loading
+    await p5.evaluate(() => { history.pushState({}, "", "/messages/1"); }); await p5.waitForTimeout(800);
+    await p5.evaluate(() => { __draw("92588719-BBBBB-22222", "Received Wrong Item", "Ernest Esplana"); window.__orderDelay = 2500; });
+    const mark = orderAsks().length;
+    await p5.evaluate(() => { history.pushState({}, "", "/messages/63756289"); setTimeout(() => __draw("92588719-AAAAA-11111", "Condition Issue", "John Williams"), 1000); });
+    await p5.waitForFunction(() => { const t = document.querySelector("#ccir table"); return t && /Kabutops/.test(t.textContent); }, null, { timeout: 20000 });
+    assert.ok(!/Pikachu/.test(await p5.$eval("#ccir", (e) => e.textContent))); assert.strictEqual(orderAsks().slice(mark).pop(), "92588719-AAAAA-11111");
+    ok("old thread still up when the panel read it: once the page shows another order, the panel starts over on that one");
+    await p5.evaluate(() => { window.__orderDelay = 0; });
+    // c) a stable thread whose order page names another buyer: warned, no cards until asked
+    await p5.evaluate(() => { history.pushState({}, "", "/messages/1"); }); await p5.waitForTimeout(800);
+    await p5.evaluate(() => { __draw("92588719-BBBBB-22222", "Condition Issue", "John Williams"); history.pushState({}, "", "/messages/63756290"); });
+    await p5.waitForFunction(() => /is Ernest Esplana's/.test(document.querySelector("#ccir [data-st]")?.textContent || ""), null, { timeout: 15000 });
+    assert.strictEqual(await p5.$("#ccir table"), null); ok("order page buyer (Ernest Esplana) is not the thread's (John Williams): red note, no card list");
+    await p5.click("#ccir [data-anyway]"); await p5.waitForSelector("#ccir table"); ok("'use this order anyway' shows it");
+    // d) Draft while the page shows another order: refused
+    await p5.evaluate(() => { __draw("92588719-AAAAA-11111"); }); await p5.click("#ccir [data-draft-btn]");
+    await p5.waitForFunction(() => /reload this thread, then draft/.test(document.querySelector("#ccir [data-draft]")?.textContent || ""));
+    ok("Draft refused when the page now shows another order");
     await c5.close();
     console.log("6. orders.js + badge.js on a mock Orders list");
     const c6 = await browser.newContext(), p6 = await c6.newPage(); const posted6 = [];
