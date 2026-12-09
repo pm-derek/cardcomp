@@ -365,6 +365,7 @@ async function pageTests() {
     await p5.addScriptTag({ path: path.join(EXT, "feedback", "thread.js") });
     await p5.waitForFunction(() => document.querySelector("#ccir table") && ![...document.querySelectorAll("#ccir [data-val]")].some((e) => /reading/.test(e.textContent)), null, { timeout: 15000 });
     assert.strictEqual(await p5.$eval("#ccir [data-type]", (s) => s.value), "condition"); ok("issue type from the subject and the buyer's words");
+    assert.strictEqual(posted5.find((m) => m.type === "cardcomp-fb-order").order, "92588719-D5043B-3C752"); ok("the thread's own order, not the top row of the Messages list behind it (same test id)");
     const vals = await p5.$$eval("#ccir tr[data-i]", (trs) => trs.map((tr) => ({ val: tr.querySelector("[data-val]").textContent.trim(), lower: tr.querySelector("[data-lower]").checked, cond: tr.dataset.cond })));
     assert.deepStrictEqual(vals.map((v) => v.cond), ["DMG", "DMG", "DMG"]); assert.deepStrictEqual(vals.map((v) => v.lower), [true, true, false]); ok("DMG by default, 'one grade lower' ticked only under $20 charged");
     await p5.selectOption('#ccir tr[data-i="0"] [data-cond]', "HP"); await p5.selectOption('#ccir tr[data-i="2"] [data-cond]', "LP");

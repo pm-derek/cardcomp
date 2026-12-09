@@ -26,8 +26,12 @@
   // threads' order links showing at once = the page is mid-swap: no read.
   const ORDER_RX = /[\dA-Z]+-[\dA-Z]+-[\dA-Z]+/;
   const shown = (el) => !!(el && el.getClientRects().length);
+  // The Messages list stays on screen behind an open thread (TCGplayer's new layout, 2026-12), and each of its rows carries
+  // an order link with the same test id as the thread's own. The first one in the document was the list's top row: that is
+  // how Ernest's order (top row) came up under John's thread. A list row is the row that also holds a thread link.
+  const inListRow = (l) => { const tr = l.closest("tr"); return !!(tr && tr.querySelector('[data-testid="linkMessages_Home_Thread"]')); };
   function readThread() {
-    const links = [...document.querySelectorAll('[data-testid="linkMessages_Home_OrderDetailsSellerOrder"]')].filter(shown);
+    const links = [...document.querySelectorAll('[data-testid="linkMessages_Home_OrderDetailsSellerOrder"]')].filter((l) => shown(l) && !inListRow(l));
     const orders = [...new Set(links.map((l) => (txt(l).match(ORDER_RX) || [])[0]).filter(Boolean))];
     if (orders.length !== 1) return null;
     const order = orders[0], link = links.find((l) => txt(l).includes(order));

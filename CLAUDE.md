@@ -589,6 +589,12 @@ unsend a message", so no batch send and the safeguards below; a wrong send is th
   over once), the order page's buyer must share a name word with the thread's sender (`sameBuyer`; else a red note, no
   cards, "use this order anyway"), and Draft refuses when the page shows another order. feedback-check section 5
   (148 checks; the first new test fails on the old code). Extension 0.9.27.
+  The real cause (same day, after 0.9.27 showed no panel at all): the Messages list stays on screen behind an open
+  thread in TCGplayer's new layout, and every list row carries an order link with the thread's test id
+  (`linkMessages_Home_OrderDetailsSellerOrder`). Before 0.9.27 the first one in the document, the list's top row
+  (Ernest), was read as the thread's order; 0.9.27 saw several order links showing, took it as mid-swap and never
+  mounted. `inListRow` now skips a link whose row also holds a `linkMessages_Home_Thread` link. The mock thread page has
+  the list in front of the thread; feedback-check 149 checks (fails on both older versions). Extension 0.9.28.
 - Repeat buyers (Derek, 2026-11-09: "keep track of repeat customers, how often they've purchased; just a count, most
   buyers are new"): `fbBuyers` in chrome.storage.local (key = name lowercased, spaces collapsed -> {name, orders:
   {orderId: {at, total}}}), fed by the Options page CSV import (TCGplayer's Order List export: Order #, Buyer Name,
