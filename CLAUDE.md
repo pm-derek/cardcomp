@@ -581,6 +581,14 @@ unsend a message", so no batch send and the safeguards below; a wrong send is th
   Refund / ship or refund the missing card). Return address: Options page `fbAddress` (never in the repo). Checks:
   section 5 on `scripts/feedback-mock-thread.html`. Rendered at 1280 (scratch). Not yet verified live: the reply
   box's markup.
+  Wrong order on a thread switch (Derek, 2026-12-09: clicking from Ernest Esplana's thread to John Williams's, the panel
+  listed Ernest's 5-card order under John's one-card condition issue): the page draws the new thread's subject and
+  messages before its order link, and the panel read the first order link in the document. Now `readThread` reads only
+  what is on screen around the one order link showing (two links showing = mid-swap, no read), `readSettled` waits for
+  the same read twice 0.7 s apart, the page is read again after the order page loads (another order showing = start
+  over once), the order page's buyer must share a name word with the thread's sender (`sameBuyer`; else a red note, no
+  cards, "use this order anyway"), and Draft refuses when the page shows another order. feedback-check section 5
+  (148 checks; the first new test fails on the old code). Extension 0.9.27.
 - Repeat buyers (Derek, 2026-11-09: "keep track of repeat customers, how often they've purchased; just a count, most
   buyers are new"): `fbBuyers` in chrome.storage.local (key = name lowercased, spaces collapsed -> {name, orders:
   {orderId: {at, total}}}), fed by the Options page CSV import (TCGplayer's Order List export: Order #, Buyer Name,
