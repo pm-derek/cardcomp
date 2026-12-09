@@ -1113,7 +1113,7 @@
       (readK && readK !== selK ? (() => { const q = printParts(readK, Object.keys(r.px || {})); return `<span class="pbadge miss">scan saw ${esc([].concat(q.ed || []).concat(q.fi === "REVERSE HOLO" ? "REVERSE" : q.fi).join(" ").toLowerCase())}</span>`; })() : "") +
       [].concat(pp0.ed || []).map((t, k) => `<span class="pbadge ${[].concat(pp0.edC)[k]}">${esc(t)}</span>`).join("") + `<span class="pbadge ${pp0.fiC}${pp0.fi.length > 11 ? " long" : ""}">${esc(pp0.fi)}${readK === selK ? " ✓" : ""}</span></span>` : "";
     // copies Derek already has listed on TCGplayer (index.html invListed, from the price check): "📦 2", the full line in the full view
-    const invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0;
+    let invQ = 0; try { invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0; } catch (_) {}
     const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh].filter(Boolean).join(" · ");
     const html =
       `<div class="pc">` +

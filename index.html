@@ -3255,17 +3255,19 @@ function invWon(card){   // your Whatnot wins of this card in the stored lots (1
     n+=k; if(!last || r.at>last.at) last=r; }
   return n ? {n, last} : null;
 }
-function invLine(card){   // open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Whatnot, last Nov 12 $14"
+function invLine(card){ try{ return invLine0(card); }catch(_){ return ""; } }   // never breaks the bid table it sits under
+function invLine0(card){   // open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Whatnot, last Nov 12 $14"
   if(!card || card.sealed) return "";
   const L=invListed(card), W=invWon(card); if(!L.length && !W) return "";
   const day=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"}), q=L.reduce((t,x)=>t+x.q,0);
   const old=INV_RAW && Date.now()-INV_RAW.at>36*3600e3 ? ` (as of ${day(INV_RAW.at)})` : "";
   const ls=L.length ? `📦 listed ${q}: `+L.map(x=>`${x.c}${x.p?" "+x.p:""} ${x.q}${isFinite(x.lo)?` at $${x.lo.toFixed(2)}`:""}`).join(" · ")+old : "";
-  const ws=W ? `won ${W.n} on Whatnot, last ${day(W.last.at)}${W.last.mu?"":` $${W.last.f}`}` : "";
+  const ws=W ? `won ${W.n} on Whatnot, last ${day(W.last.at)}${W.last.mu || !(W.last.f>0)?"":` $${W.last.f}`}` : "";
   const tip=INV_RAW ? `your TCGplayer listings as of ${new Date(INV_RAW.at).toLocaleString()} (the extension's price check); wins from your auction log, last 120 days` : "wins from your auction log, last 120 days";
   return `<span class="mbsub binv" style="display:block;margin-top:4px;color:var(--dim)" title="${tip}">${[ls, ws].filter(Boolean).join(" · ")}</span>`;
 }
-function invTag(r){   // collapsed row: copies listed now; tag line, never the bid column
+function invTag(r){ try{ return invTag0(r); }catch(_){ return ""; } }
+function invTag0(r){   // collapsed row: copies listed now; tag line, never the bid column
   if(!r || r.sealed || !INV_RAW) return "";
   const q=invListed(r).reduce((t,x)=>t+x.q,0);
   return q ? ` · <span style="color:var(--dim)" title="${q} listed on TCGplayer">📦 ${q}</span>` : "";
