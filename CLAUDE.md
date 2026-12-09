@@ -355,6 +355,20 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
 - Full view, lean on the phone: one line a condition (condition, price with its ✓ age, max bid, net), no "+ add" (no cart on
   the phone) and no % column; the reading line under each row, the NM bid table, speed and sale lines show under "details ▾"
   (`body.ph-det`); a row whose estimate is far from TCGplayer's market keeps its amber line. phone-check section 10.
+- Search in the small card and a panel you size (Derek, 2026-12-09: "if I click the magnifying glass it expands, it feels very
+  disruptive; sometimes I just want to search" / "sometimes bigger, sometimes lots bigger, sometimes half the screen: stream
+  on top, CardComp below"). 🔍 opens the search box inside the small card (`startFind`, body `ph-find`, MODE stays "card",
+  `Android.layout("find")`): same width and place, the panel moves up only as far as the keyboard needs (native `keyTop`,
+  learned from the keyboard's overlap with the panel, else 56% of the screen; it shrinks first if there is room where it
+  sits). The card shows the top match as you type (not opened under the box: opening blurs it), ≡ the others, "full" the
+  full view; Enter / Go / a tap elsewhere closes the keyboard and prices that card (`endFind`). A bid tile tapped while
+  typing opens the card (tap again to bid). The grip's ⤢ (was ◢) drags the top-right corner: width as before, up = taller
+  with the bottom fixed, saved as `panelH`; let go within ~28 dp of the card's own height = back to fitting the card. The
+  extra room (`Android.room()`, pushed as `__phone.room(px)`) lists the other matches under the card (`#phonemore`:
+  picture, name, set, number, market; a tap prices that one, nothing is sent from the list); the page reports its height
+  without that list, so it never asks for more. Pinch (content size) now goes to 200%. Needs app Bridge 8
+  (`NATIVE_API` 8, `Android.api()`); the page checks it, so an older APK keeps 🔍 = the full view, and `PHONE_API`
+  stays 6. phone-check section 11.
 
 ## Auto-recognition (experiment, removable)
 

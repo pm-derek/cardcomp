@@ -78,7 +78,7 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var instance: OverlayService? = null
         /** what this APK's Bridge offers; phone/bridge.js says which it needs (PHONE_API) */
-        const val NATIVE_API = 7
+        const val NATIVE_API = 8   // 8: find (search in the small card), room, api(), panel height
         /** After each page load: run the newest bridge that this APK can serve. The live site's copy (main) wins when its
          *  version is higher than the one built into the APK and it needs no newer native API; else the built-in one.
          *  So page-side fixes reach the phone with no new APK once they are merged. Indirect eval keeps the globals global. */
@@ -188,13 +188,44 @@ class OverlayService : Service() {
 
     /** The page asks for its height (CSS px): the panel is exactly as tall as what it shows, never dead space. */
     private var typingNow = false
+    /** search in the small card (Derek, 2026-12-09: "I click the magnifying glass and it expands; sometimes I just want to
+     *  search"): the keyboard is up, the panel keeps its width and place, and only moves up as far as the keyboard needs */
+    private var findNow = false
+    private var contentPx = 0   // what the page shows (px, grip included)
+    /** the small card's height Derek dragged (px, 0 = as tall as what it shows): half the screen for split screen.
+     *  The page fills the room under the card with the other matches. */
+    private var userH = 0
     private fun setContentHeight(cssPx: Int) {
+        contentPx = (cssPx * resources.displayMetrics.density).roundToInt() + GRIP
+        applyHeight()
+    }
+    /** where the keyboard starts: learned from the keyboard's overlap with the panel, else an estimate (Gboard ~44%) */
+    private var keyTopSeen = 0
+    private fun keyTop(): Int = if (keyTopSeen > screenH * 0.3) keyTopSeen else (screenH * 0.56).toInt()
+    private fun shownContent(): Int = contentPx.coerceAtMost((screenH * 0.62).toInt())
+    private fun applyHeight() {
         val lp = bandLp ?: return
-        val want = (cssPx * resources.displayMetrics.density).roundToInt() + GRIP
-        val cap = (screenH * (if (typingNow) 0.50 else 0.62)).toInt()   // typing: the keyboard takes the lower ~40%
-        lp.height = want.coerceIn(GRIP + dp(40), cap)
+        val min = GRIP + dp(40)
+        lp.height = when {
+            wide -> contentPx.coerceIn(min, (screenH * (if (typingNow) 0.50 else 0.62)).toInt())   // typing: the keyboard takes the lower ~40%
+            findNow -> {   // stay where Derek put it, shrunk to what fits above the keyboard; lifted only when the card itself does not fit
+                val kt = keyTop() - dp(4); val roomHere = kt - homeY; val full = maxOf(contentPx, userH)
+                (if (full <= roomHere) full else if (contentPx <= roomHere) roomHere else minOf(contentPx, kt - dp(8))).coerceAtLeast(min)
+            }
+            else -> maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
+        }
         if (!wide) cardH = lp.height
         place()
+        pushRoom()
+    }
+    /** the page's room (CSS px) under the grip: more than it shows = Derek made it taller, the page lists the other matches there */
+    @Volatile private var roomCss = 0
+    private fun pushRoom() {
+        val lp = bandLp ?: return
+        val r = if (wide) 0 else ((lp.height - GRIP) / resources.displayMetrics.density).roundToInt()
+        if (r == roomCss) return
+        roomCss = r
+        js("window.__phone && window.__phone.room && window.__phone.room($r)")
     }
 
     /** Where Derek put the panel (homeY); a taller panel is lifted only as far as it must, and returns when it shrinks.
@@ -204,7 +235,8 @@ class OverlayService : Service() {
         val lp = bandLp ?: return
         val b = band ?: return
         val top = (screenH * 0.06).toInt()
-        val y = if (typingNow && homeY > (screenH * 0.25).toInt()) top else homeY
+        val y = if (findNow && !wide) { val kt = keyTop() - dp(4); if (homeY + lp.height <= kt) homeY else maxOf(0, kt - lp.height) }
+            else if (typingNow && homeY > (screenH * 0.25).toInt()) top else homeY
         lp.y = y.coerceIn(0, maxOf(0, screenH - lp.height))
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (e: Exception) { Log.w(TAG, "place: ${e.message}") }
     }
@@ -229,6 +261,7 @@ class OverlayService : Service() {
         styleCollapse(on)
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
         place()
+        pushRoom()
     }
     /** back to the small card from anywhere: native first (works whatever the page is doing), then the page */
     private fun toCard() {
@@ -400,14 +433,14 @@ class OverlayService : Service() {
         root.background = bg
         root.clipToOutline = true
 
-        // grip: drag anywhere on it to move; ◢ at the right drags the width; – collapses to the bubble
+        // grip: drag anywhere on it to move; ⤢ at the right drags the top-right corner (width and height); – collapses to the bubble
         val grip = LinearLayout(uiCtx)
         grip.orientation = LinearLayout.HORIZONTAL
         grip.setBackgroundColor(Color.parseColor("#1b2026"))
         val collapse = gripText("–", 18f, "#8b97a5")
         collapseBtn = collapse
         val dots = gripText("⠿ drag", 11f, "#5b6573")
-        val resize = gripText("◢", 14f, "#8b97a5")
+        val resize = gripText("⤢", 15f, "#8b97a5")   // the top-right corner: right = wider, up = taller
         grip.addView(collapse, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
         grip.addView(dots, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         grip.addView(resize, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -436,24 +469,54 @@ class OverlayService : Service() {
 
         dots.setOnTouchListener(dragListener(lp, root, onTap = {}, onLong = {}, save = { if (!wide) { prefs.panelX = lp.x; userX = lp.x }; prefs.panelY = lp.y; homeY = lp.y; typingNow = false }))
         collapse.setOnClickListener { if (wide) toCard() else showPanel(false) }
-        resize.setOnTouchListener(widthListener(lp, root))
+        resize.setOnTouchListener(sizeListener(lp, root))
+        userH = if (prefs.panelH > 0) prefs.panelH.coerceAtMost((screenH * 0.94).toInt()) else 0
+        // the keyboard's top, learned from its overlap with the panel while it is up (an overlay is never resized for it)
+        root.setOnApplyWindowInsetsListener { v, ins ->
+            try {
+                val ime = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                if (ime > 0) { val kt = lp.y + lp.height - ime; if (kt > screenH * 0.3 && kt < screenH * 0.95 && kotlin.math.abs(kt - keyTopSeen) > dp(6)) { keyTopSeen = kt; if (findNow) main.post { applyHeight() } } }
+            } catch (_: Exception) {}
+            v.onApplyWindowInsets(ins)
+        }
 
         wm.addView(root, lp)
         band = root; bandLp = lp; web = wv
         wv.loadUrl(APP_URL)
     }
 
-    private fun widthListener(lp: WindowManager.LayoutParams, win: View): View.OnTouchListener = object : View.OnTouchListener {
-        var x0 = 0f; var w0 = 0
+    /** ⤢ drags the panel's top-right corner (Derek, 2026-12-09: "sometimes bigger, sometimes lots bigger, sometimes half the
+     *  screen"): right / left = width, up = taller (the bottom stays), down = shorter, never shorter than what the card shows.
+     *  Let go within ~28 dp of that and the panel goes back to fitting the card. The full view keeps its own height. */
+    private fun sizeListener(lp: WindowManager.LayoutParams, win: View): View.OnTouchListener = object : View.OnTouchListener {
+        var x0 = 0f; var y0 = 0f; var w0 = 0; var h0 = 0; var top0 = 0
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { x0 = e.rawX; w0 = lp.width; return true }
+                MotionEvent.ACTION_DOWN -> { x0 = e.rawX; y0 = e.rawY; w0 = lp.width; h0 = lp.height; top0 = lp.y; return true }
                 MotionEvent.ACTION_MOVE -> {
                     lp.width = (w0 + (e.rawX - x0)).toInt().coerceIn(dp(200), screenW - lp.x)
+                    if (!wide && !findNow) {
+                        val bottom = top0 + h0, minH = maxOf(GRIP + dp(40), shownContent())
+                        val h = (h0 - (e.rawY - y0)).toInt().coerceIn(minOf(minH, bottom), bottom)
+                        lp.height = h; lp.y = bottom - h
+                    }
                     try { wm.updateViewLayout(win, lp) } catch (_: Exception) {}
+                    pushRoom()
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (!wide) { prefs.panelW2 = lp.width; userW = lp.width }; return true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!wide) {
+                        prefs.panelW2 = lp.width; userW = lp.width
+                        if (!findNow) {
+                            val bottom = lp.y + lp.height
+                            userH = if (lp.height - shownContent() < dp(28)) 0 else lp.height
+                            prefs.panelH = userH
+                            homeY = (bottom - maxOf(shownContent(), userH)).coerceAtLeast(0); prefs.panelY = homeY
+                            applyHeight()
+                        }
+                    }
+                    return true
+                }
             }
             return false
         }
@@ -772,10 +835,17 @@ class OverlayService : Service() {
         @JavascriptInterface fun focus(want: Boolean) { main.post { setFocusable(want, want) } }
         /** the page's mode changed (card, list, typing) or a read landed: the panel shows, collapsed or not */
         @JavascriptInterface fun layout(s: String) { main.post {
-            val card = s.startsWith("card")
+            val card = s.startsWith("card") || s == "find"   // find: the search box in the small card, keyboard up, no full view
+            val f = s == "find"
+            if (f != findNow) { findNow = f }
             typing(s == "typing"); widen(!card)
-            if (!card || s == "card-show") showPanel(true)
+            applyHeight()
+            if (!card || s == "card-show" || f) showPanel(true)
         } }
+        /** what this APK offers (the page uses find and room only from 8) */
+        @JavascriptInterface fun api(): Int = NATIVE_API
+        /** the room under the grip (CSS px), asked by a page that just loaded */
+        @JavascriptInterface fun room(): Int = roomCss
         @JavascriptInterface fun size(cssPx: Int) { main.post { setContentHeight(cssPx) } }
         @JavascriptInterface fun collapse() { main.post { showPanel(false) } }
         @JavascriptInterface fun toast(t: String) { this@OverlayService.toast(t) }

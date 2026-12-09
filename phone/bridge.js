@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.7";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.8";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -599,6 +599,31 @@
   // typing = list while the search box has focus (the panel moves to the top so the keyboard does not cover it)
   // The panel is as tall as what it shows (Android.size): no dead space, and it is dragged wherever the stream allows.
   let MODE = "card", MODE_BEFORE_TYPING = "card";
+  // find = the search box inside the small card (Derek, 2026-12-09: "I click the magnifying glass, it expands, it feels very
+  // disruptive; sometimes I just want to search"): MODE stays "card", the panel keeps its width and place (native moves it
+  // only as far as the keyboard needs), the card shows the top match as you type, ≡ the others, ⤢ opens the full view.
+  // Needs the app's Bridge 8 (Android.api); older apps keep 🔍 = the full view.
+  const napi = () => { try { return typeof A.api === "function" ? +A.api() || 7 : 7; } catch (_) { return 7; } };
+  let FIND = false;
+  const qFocused = () => { const q = $("#q"); return !!q && document.activeElement === q; };
+  function startFind() {
+    window.ZH_LAST = null; SHOW_PICK = false;
+    TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {}
+    if (napi() < 8) { setMode("list"); const q0 = $("#q"); if (q0) { q0.focus(); q0.select(); } return; }
+    if (MODE !== "card") setMode("card");
+    FIND = true; document.body.classList.add("ph-find");
+    try { A.layout("find"); } catch (_) {}
+    const q = $("#q"); if (q) { q.focus(); q.select(); }
+    paintBar(); lastH = 0; sizeSoon();
+  }
+  function endFind(toList) {
+    if (!FIND) return;
+    FIND = false; document.body.classList.remove("ph-find");
+    if (toList) { setMode("list"); return; }
+    try { A.layout("card"); } catch (_) {}
+    paintBar(); lastH = 0; sizeSoon();
+  }
+  P.find = () => FIND;
   function setMode(m, show) {
     if (P.peekHide) P.peekHide();   // the large picture never outlives the view it was opened from
     if (m !== "card" && m !== "list" && m !== "typing") return;
@@ -613,7 +638,7 @@
   P.setMode = setMode; P.mode = () => MODE;
   // A touch on Whatnot outside the panel: the full view goes back to the small card (Derek: "couldn't shrink it").
   let OUT_TO_CARD = false;   // typing when the outside touch came: the box blurs first, then this sends it to the small card
-  P.outside = function () { if (MODE === "list") setMode("card"); else if (MODE === "typing") OUT_TO_CARD = true; };
+  P.outside = function () { if (FIND) P.blur(); else if (MODE === "list") setMode("card"); else if (MODE === "typing") OUT_TO_CARD = true; };
   // A result tapped in the full view: back to the small card, showing that card (its row click opens it first).
   document.addEventListener("click", (e) => {
     if (MODE !== "list") return;
@@ -623,7 +648,8 @@
     setTimeout(() => { const i = cands().indexOf(card); if (i >= 0) { CUR = i; OPENED = null; } setMode("card"); }, 0);
   });
   P.back = function () {   // Android Back inside the panel
-    if (MODE === "typing") P.blur();
+    if (FIND) { P.blur(); endFind(); }
+    else if (MODE === "typing") P.blur();
     else if (MODE === "list") setMode("card");
     else { try { A.collapse(); } catch (_) {} }
   };
@@ -634,19 +660,20 @@
   // The panel window is never focusable on its own (it would take the keyboard and Back from Whatnot): touching a text
   // field asks for focus first. Chromium may hold focus events until the window has focus, so this goes on pointerdown.
   let TOUCH_FIELD_AT = 0;   // a focus without a touch on a field just before it is the page's own (a new lot selects the box on desktop): undone on the phone
-  document.addEventListener("pointerdown", (e) => { if (isField(e.target)) { TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} if (e.target.id === "q" && document.activeElement === e.target && MODE !== "typing") { MODE_BEFORE_TYPING = MODE; setMode("typing"); } } }, true);
+  document.addEventListener("pointerdown", (e) => { if (isField(e.target)) { TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} if (e.target.id === "q" && document.activeElement === e.target && MODE !== "typing" && !FIND) { MODE_BEFORE_TYPING = MODE; setMode("typing"); } } }, true);
   P.wantFocus = () => { TOUCH_FIELD_AT = Date.now(); };
   document.addEventListener("focusin", (e) => {
     if (!isField(e.target)) return;
-    if (MODE !== "typing" && Date.now() - TOUCH_FIELD_AT > 1500) { const t = e.target; setTimeout(() => { if (document.activeElement === t) t.blur(); }, 0); return; }
+    if (MODE !== "typing" && !FIND && Date.now() - TOUCH_FIELD_AT > 1500) { const t = e.target; setTimeout(() => { if (document.activeElement === t) t.blur(); }, 0); return; }
     try { A.focus(true); } catch (_) {}
-    if (e.target.id === "q" && MODE !== "typing") { MODE_BEFORE_TYPING = MODE; setMode("typing"); }
+    if (e.target.id === "q" && MODE !== "typing" && !FIND) { MODE_BEFORE_TYPING = MODE; setMode("typing"); }
   }, true);
   document.addEventListener("focusout", (e) => {
     if (!isField(e.target)) return;
     setTimeout(() => {
       if (isField(document.activeElement)) return;
       try { A.focus(false); } catch (_) {}
+      if (FIND) endFind();   // Enter, Go, a tap on the card or outside: the small card with the top match, no keyboard
       if (MODE === "typing") setMode(OUT_TO_CARD ? "card" : ($("#q") && $("#q").value.trim()) ? "list" : MODE_BEFORE_TYPING === "typing" ? "card" : MODE_BEFORE_TYPING);
       OUT_TO_CARD = false;
     }, 150);
@@ -657,11 +684,27 @@
   let sizeT = 0, lastH = 0;
   function sizeSoon() { clearTimeout(sizeT); sizeT = setTimeout(sizeNow, 60); }
   function sizeNow() {
-    const w = $(".wrap"), el = w || document.body, z = ZOOM || 1;
-    // CSS zoom on <html>: offsetHeight is in unzoomed CSS px, the window needs zoomed ones
-    const h = Math.ceil(el.offsetHeight * z);
-    if (Math.abs(h - lastH) < 2) return;
+    const h = natural();
+    if (Math.abs(h - lastH) < 2) return sizeMore();
     lastH = h; try { A.size(h); } catch (_) {}
+    sizeMore();
+  }
+  // CSS zoom on <html>: offsetHeight is in unzoomed CSS px, the window needs zoomed ones. The match list under the card
+  // (#phonemore) is left out: it only fills the room Derek gave the panel, it never asks for more.
+  function natural() {
+    const w = $(".wrap"), el = w || document.body, z = ZOOM || 1, m = $("#phonemore");
+    return Math.ceil((el.offsetHeight - (m && m.offsetParent ? m.offsetHeight : 0)) * z);
+  }
+  // the panel's room (Android, CSS px under the grip): taller than the card when Derek dragged ⤢ up (split screen, half the
+  // screen): the other matches fill it, scrolling
+  let ROOM = 0;
+  P.room = (px) => { const r = +px || 0; if (r === ROOM) return sizeMore(); ROOM = r; paintBar(); };
+  function sizeMore() {
+    const m = $("#phonemore"); if (!m) return;
+    const z = ZOOM || 1, extra = MODE === "card" && ROOM ? ROOM - natural() - 6 : 0, hc = Math.floor(extra / z);
+    const show = hc >= 48 && !!m.firstChild;
+    m.style.display = show ? "" : "none";
+    if (show && m.style.height !== hc + "px") m.style.height = hc + "px";
   }
   P.sizeNow = () => { lastH = 0; sizeNow(); };
 
@@ -686,6 +729,14 @@
     "body:not(.ph-card) #phonealert{display:none}" +
     "body.ph-card .searchrow~*,body.ph-card #autoline{display:none!important}" +
     "body.ph-typing #phonestat{display:none}body.ph-typing #read,body.ph-typing #status,body.ph-typing #autoline{display:none!important}" +
+    // find: the search box and its chips come back inside the small card (box last, nearest the keyboard)
+    "body.ph-card.ph-find .searchrow>#qrow{display:flex!important;order:3}body.ph-card.ph-find .searchrow>#sug{display:flex!important;order:2}body.ph-card.ph-find .searchrow>#sug:not(.on){display:none!important}" +
+    "body.ph-find #phonestat{display:none}body.ph-find #q{padding:8px 10px;font-size:15px}" +
+    "#phonemore{overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding-top:6px}body:not(.ph-card) #phonemore{display:none!important}" +
+    "#phonemore .pm{display:flex;align-items:center;gap:7px;padding:4px 2px;border-bottom:1px solid var(--line);cursor:pointer}#phonemore .pm.on{background:rgba(232,185,35,.10)}" +
+    "#phonemore .pmim{flex:none;width:30px;height:42px;border-radius:3px;overflow:hidden;background:var(--panel2)}#phonemore .pmim img{width:100%;height:100%;object-fit:cover;display:block}" +
+    "#phonemore .pmt{flex:1;min-width:0;line-height:1.25}#phonemore .pmt b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonemore .pmt span{display:block;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#phonemore .pmp{flex:none;text-align:right;font-size:12px;line-height:1.25}#phonemore .pmp small{display:block;font-size:10px;color:var(--dim)}#phonemore .pmh{font-size:10.5px;color:var(--dim);padding:2px 2px 1px}" +
     "#phonecard{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--ink)}" +
     // B2 (Derek, 2026-11-30: "option 2, the image stays large, the module smaller, all prices by scrolling"): picture left, name /
     // set / state beside it with a row of 36 px buttons, the condition tiles in one sideways row under both
@@ -801,9 +852,9 @@
   css.textContent += "html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body.phone{touch-action:pan-x pan-y}";
 
   // ---------------------------------------------------------------- pinch: the size of the panel's contents (Derek, 2026-10-23)
-  // Two fingers apart = bigger, together = smaller (60% to 160%, remembered). Pinching together past the smallest size
+  // Two fingers apart = bigger, together = smaller (60% to 200%, remembered). Pinching together past the smallest size
   // folds the panel into the bubble (and keeps the size it had).
-  const ZMIN = 0.6, ZMAX = 1.6;
+  const ZMIN = 0.6, ZMAX = 2.0;   // 2.0 (was 1.6; Derek, 2026-12-09: "sometimes lots bigger")
   let ZOOM = 1; try { ZOOM = Math.min(ZMAX, Math.max(ZMIN, +localStorage.getItem("cardcomp_phone_zoom") || 1)); } catch (_) {}
   const applyZoom = () => { document.documentElement.style.zoom = String(ZOOM); lastH = 0; sizeSoon(); };
   P.zoom = () => ZOOM;
@@ -847,7 +898,7 @@
     if (wrapEl && wrapEl.isConnected) return wrapEl;
     const sr = $(".searchrow"); if (!sr) return null;
     wrapEl = document.createElement("div"); wrapEl.id = "phonecard";
-    wrapEl.innerHTML = '<div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div>';
+    wrapEl.innerHTML = '<div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
     sr.insertBefore(wrapEl, sr.firstChild);
     // a tap on the dimmed card while a read runs is not lost silently (Derek, 2026-10-29: "failed 5x in a row" with no
     // taps logged): the bar shakes and says still reading; the old card's bid is not sent
@@ -1057,16 +1108,16 @@
   function paintBar() {
     const w = wrap(); if (!w) return;
     const el = w.querySelector("#phonebar");
-    const tools = `<span class="st" data-t="search" title="search">&#128269;</span>` + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "");
-    if (MODE === "card" && zhActive()) { paintZh(el, tools); paintStat(); sizeSoon(); return; }
-    if (needPick() && cands().length) { paintPicker(el, tools); paintStat(); sizeSoon(); return; }
+    const tools = (FIND ? `<span class="st" data-t="full" title="the full view" style="font-size:12px;font-weight:700">full</span>` : `<span class="st" data-t="search" title="search">&#128269;</span>`) + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "");
+    if (MODE === "card" && zhActive()) { paintZh(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
+    if (needPick() && cands().length) { paintPicker(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
     const card = focusCard(), id = card && card.dataset.id, r = id && typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null;
     if (!r) {
       const html = `<div class="pe"><div><b>No card yet</b><span>Tap the gold <b>read</b> bubble when a card is on screen, or search.</span></div><div class="ptools">${tools}</div></div>`;
       if (el.innerHTML !== html) { el.innerHTML = html; wire(el, null); }
-      paintStat(); sizeSoon(); return;
+      paintMore(null); paintStat(); sizeSoon(); return;
     }
-    if (MODE === "card") ensureOpen(card);   // only in the compact view: opening a card blurs the search box
+    if (MODE === "card" && !(FIND && qFocused())) ensureOpen(card);   // only in the compact view: opening a card blurs the search box (not while typing in it)
     const list = cands(), i = list.indexOf(card), n = list.length;
     const grid = card.querySelector(".condgrid");
     const btns = grid ? Array.from(grid.querySelectorAll(".bd.cpy[data-cond]")) : [];
@@ -1132,7 +1183,7 @@
       `<div class="pi">` + langBtn(r) +
         `<div class="pn pt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span></div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
-        `<span class="st" data-t="search" title="search">&#128269;</span>` + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "") +
+        tools +
       `</div>` + pchips;
     if (el.innerHTML !== html) {
       const pr0 = el.querySelector(".prow"), sx = pr0 ? pr0.scrollLeft : 0, same = el.dataset.id === r.id, lotNew = el.dataset.lot !== (lotC || "");
@@ -1143,7 +1194,30 @@
       const pp = el.querySelector(".pp"), pon = pp && pp.querySelector(".pq.on");   // the chosen printing stays in sight
       if (pon && (pon.offsetLeft + pon.offsetWidth > pp.scrollLeft + pp.clientWidth || pon.offsetLeft < pp.scrollLeft)) pp.scrollLeft = Math.max(0, pon.offsetLeft - pp.offsetLeft - 4);
     }
-    paintStat(); sizeSoon();
+    paintMore(card); paintStat(); sizeSoon();
+  }
+  // The other matches under the card, when Derek made the panel taller than the card (⤢ up: half the screen in split
+  // screen): picture, name, set and number, market; a tap shows that card above (its tiles bid). Nothing is sent from here.
+  function paintMore(card) {
+    const w = wrap(); if (!w) return;
+    const m = w.querySelector("#phonemore"); if (!m) return;
+    let html = "";
+    if (card && ROOM > 0 && MODE === "card") {
+      const list = cands(), get = (id) => (typeof BY_ID !== "undefined" && BY_ID.get) ? BY_ID.get(id) : (typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null);
+      const rows = list.map((c, i) => ({ c, i, r: get(c.dataset.id) })).filter((x) => x.r && x.c !== card);
+      if (rows.length) html = `<div class="pmh">${rows.length} more match${rows.length > 1 ? "es" : ""}: tap one to price it</div>` + rows.map(({ c, i, r }) => {
+        const img = typeof imgOf === "function" ? imgOf(r) : "", mk = typeof bestMarket === "function" ? bestMarket(r) : 0;
+        return `<div class="pm" data-i="${i}" data-id="${esc(r.id)}"><span class="pmim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
+          `<span class="pmt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" : " · #" + esc(r.num)}${(r.lang || "en") === "jp" ? " · JP" : ""}${r.r ? " · " + esc(r.r) : ""}</span></span>` +
+          `<span class="pmp">${mk > 0 ? money(mk) : "–"}<small>mkt</small></span></div>`;
+      }).join("");
+    }
+    if (m.innerHTML !== html) {
+      m.innerHTML = html; m.scrollTop = 0;
+      m.querySelectorAll(".pm").forEach((x) => { x.onclick = (e) => { e.preventDefault(); e.stopPropagation(); touched();
+        const i = cands().findIndex((c) => c.dataset.id === x.dataset.id); if (i >= 0) { if (FIND) P.blur(); CUR = i; PICKED = true; SHOW_PICK = false; FORCE_ID = null; paintBar(); } }; });
+    }
+    sizeMore();
   }
   // ---- Chinese card read (Derek, 2026-10-29: "it's not showing me which card it is calculating against; nest the Chinese
   // price in the card art and I select the right one" -> "not every card's Chinese price, once I pick the card"): the
@@ -1225,7 +1299,7 @@
       on("zhback", () => { ZH_PICK = null; paintBar(); });
       on("lang", (x) => { if (!x.classList.contains("one")) langTo(x.dataset.id, x.dataset.to); });
       on("zhbid", (x) => { if (typeof copyAmt === "function") copyAmt(x.dataset.bid, x.classList.contains("pb") ? x.querySelector("b") : x); });
-      const sx = el.querySelector('[data-t="search"]'); if (sx) sx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); window.ZH_LAST = null; TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} setMode("list"); const q = $("#q"); if (q) { q.focus(); q.select(); } };
+      const sx = el.querySelector('[data-t="search"]'); if (sx) sx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); startFind(); };
     }
   }
   window.addEventListener("cardcomp-zh", () => { paintBar(); paintAlerts(); });
@@ -1248,7 +1322,7 @@
       el.innerHTML = html; el.dataset.id = "";
       el.querySelectorAll('[data-t="pick"]').forEach((x) => { x.onclick = (e) => { e.preventDefault(); e.stopPropagation(); touched();
         const i = cands().findIndex((c) => c.dataset.id === x.dataset.id); if (i >= 0) { CUR = i; PICKED = true; SHOW_PICK = false; FORCE_ID = null; paintBar(); } }; });
-      const sx = el.querySelector('[data-t="search"]'); if (sx) sx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} setMode("list"); const q = $("#q"); if (q) { q.focus(); q.select(); } };
+      const sx = el.querySelector('[data-t="search"]'); if (sx) sx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); startFind(); };
     }
   }
   function wire(el, card) {
@@ -1263,13 +1337,16 @@
     on("bid", (x) => {
       touched();
       const b = card && (x.dataset.c === "SEALED" ? card.querySelector(".maxbid .bidtbl .cpy[data-bid]") : card.querySelector(`.condgrid .bd.cpy[data-cond="${x.dataset.c}"]`));
-      if (b) b.click(); else setMode("list");
+      if (b) b.click();
+      else if (FIND && card) ensureOpen(card);   // typed in the box: the card is not open yet; this opens it (the keyboard goes), tap again to bid
+      else setMode("list");
     });
     on("toggle", () => setMode(MODE === "card" ? "list" : "card"));
     on("lang", (x) => { if (!x.classList.contains("one")) langTo(x.dataset.id, x.dataset.to); });
     on("choices", () => { touched(); SHOW_PICK = true; paintBar(); });
     // focusable window first: Chromium holds focus events in an unfocused window, so the box would never take the keyboard
-    on("search", () => { TOUCH_FIELD_AT = Date.now(); try { A.focus(true); } catch (_) {} setMode("list"); const q = $("#q"); if (q) { q.focus(); q.select(); } });
+    on("search", () => startFind());
+    on("full", () => { if (FIND) endFind(true); else setMode("list"); });
     const list = cands(), i = list.indexOf(card), n = list.length;
     on("prev", () => { touched(); CUR = (i - 1 + n) % n; paintBar(); });
     on("next", () => { touched(); CUR = (i + 1) % n; paintBar(); });
@@ -1369,6 +1446,7 @@
     try { const q = $("#q"); if (q && document.activeElement === q) q.blur(); } catch (_) {}   // the page focuses the box at load: no keyboard until Derek taps it
     toApp({ type: "cardcomp-ext-ready" });   // the app shows the auto line, asks for state and status, sends bids our way
     state(); status();
+    try { if (typeof A.room === "function") ROOM = +A.room() || 0; } catch (_) {}   // a reload: the room Derek gave the panel
     setMode("card", true);
   }
   // CardComp needs its catalog before results can render; the handshake itself can go at once

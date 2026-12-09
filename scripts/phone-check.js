@@ -701,6 +701,46 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const rb2 = await page.evaluate(() => !!Array.from(document.querySelectorAll("#phonealert .pwarn")).find((x) => /Custom fill is OFF/.test(x.textContent)));
   ok(/Custom fill is OFF/.test(ro) && !rb2, "screen reader off: the small card says Custom fill is off and how to turn it on; gone once it is back");
 
+  console.log("11. search inside the small card (app Bridge 8), and the room under it");
+  await page.evaluate(() => { window.Android.api = () => 8; window.Android.room = () => 0; const q = document.querySelector("#q"); q.value = ""; window.__phone.setMode("card"); });
+  await page.waitForTimeout(300);
+  const b11 = (await calls()).length;
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="search"]').click()); await page.waitForTimeout(150);
+  c = (await calls()).slice(b11);
+  const f1 = await page.evaluate(() => ({ mode: window.__phone.mode(), find: document.body.classList.contains("ph-find"), f: document.activeElement && document.activeElement.id, vis: !!document.querySelector("#q").offsetParent, full: !!document.querySelector('#phonebar [data-t="full"]') }));
+  ok(c.some((x) => x.n === "layout" && x.a[0] === "find") && !c.some((x) => x.n === "layout" && /^(list|typing)$/.test(x.a[0])) && f1.mode === "card" && f1.find && f1.f === "q" && f1.vis && f1.full,
+    "🔍 on Bridge 8: the box opens in the small card (layout find, no full view, ⤢ offered): " + JSON.stringify(f1) + " " + c.filter((x) => x.n === "layout").map((x) => x.a[0]).join(","));
+  await page.keyboard.type("charizard 4/102", { delay: 40 }); await page.waitForTimeout(900);
+  const f2 = await page.evaluate(() => ({ v: document.querySelector("#q").value, f: document.activeElement && document.activeElement.id, n: (document.querySelector("#phonebar .pn b") || {}).textContent || "", num: (document.querySelector("#phonebar .pn span") || {}).textContent || "", open: document.querySelectorAll("#results .card.open").length, mode: window.__phone.mode() }));
+  ok(f2.v === "charizard 4/102" && f2.f === "q" && /charizard/i.test(f2.n) && /#4\b/.test(f2.num) && f2.open === 0 && f2.mode === "card", "typing in the small card: the top match shows as you type, nothing opened under the box: " + JSON.stringify(f2));
+  { const vp = page.viewportSize(); await page.setViewportSize({ width: 250, height: await page.evaluate(() => window.__h || 240) }); await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, "phone-find.png") }); await page.setViewportSize(vp); }
+  const b11b = (await calls()).length;
+  await page.evaluate(() => document.querySelector("#q").blur()); await page.waitForTimeout(900);
+  c = (await calls()).slice(b11b);
+  const f3 = await page.evaluate(() => ({ find: document.body.classList.contains("ph-find"), mode: window.__phone.mode(), bids: document.querySelectorAll("#phonebar .pb:not(.wait)").length, vis: !!document.querySelector("#q").offsetParent }));
+  ok(c.some((x) => x.n === "layout" && x.a[0] === "card") && !f3.find && f3.mode === "card" && !f3.vis && f3.bids >= 3, "Enter / blur: the small card with that card's bids, box hidden: " + JSON.stringify(f3));
+  // the room: Derek dragged ⤢ up, the panel is taller than the card: the other matches fill it, the reported height stays the card's
+  await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "pikachu"; run("pikachu"); }); await page.waitForTimeout(900);
+  const rh0 = await page.evaluate(() => window.__h);
+  await page.evaluate(() => window.__phone.room(window.__h + 300)); await page.waitForTimeout(300);
+  const rm1 = await page.evaluate(() => { const m = document.querySelector("#phonemore"); return { vis: getComputedStyle(m).display !== "none", rows: m.querySelectorAll(".pm").length, h: m.offsetHeight, name: document.querySelector("#phonebar .pn b").textContent, second: (m.querySelector(".pm .pmt b") || {}).textContent }; });
+  await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(100);
+  const rh1 = await page.evaluate(() => window.__h);
+  ok(rm1.vis && rm1.rows >= 3 && rm1.h > 250 && rm1.h <= 300 && Math.abs(rh1 - rh0) <= 2, `room 300 px under the card: ${rm1.rows} more matches in ${rm1.h} px; reported height ${rh0} -> ${rh1} (the list never asks for more)`);
+  { const vp = page.viewportSize(); await page.setViewportSize({ width: 250, height: rh0 + 300 }); await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, "phone-room.png") }); await page.setViewportSize(vp); }
+  const pickId = await page.evaluate(() => { const x = document.querySelectorAll("#phonemore .pm")[2]; x.click(); return x.dataset.id; }); await page.waitForTimeout(500);
+  const rm2 = await page.evaluate(() => ({ id: document.querySelector("#phonebar").dataset.id, n: document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent }));
+  ok(rm2.id === pickId, `a tap on a match prices it in the card: ${rm1.name} -> ${rm2.n}`);
+  await page.evaluate(() => window.__phone.room(0)); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector("#phonemore")).display === "none"), "no room: no list");
+  // ⤢ while searching: the full view, as 🔍 used to
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="search"]').click()); await page.waitForTimeout(150);
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="full"]').click()); await page.waitForTimeout(400);
+  ok(await page.evaluate(() => window.__phone.mode() !== "card" && !document.body.classList.contains("ph-find")), "⤢ while searching opens the full view");
+  await page.evaluate(() => { window.__phone.blur(); window.__phone.setMode("card"); delete window.Android.api; delete window.Android.room; }); await page.waitForTimeout(400);
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
