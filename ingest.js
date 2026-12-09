@@ -107,6 +107,11 @@ function findLog(g, p, ext, px){
 const FAILED = [];   // groups/sets we could not fetch even after retries; reported, and the guard fails the run on too many
 // "4/102" -> set size. Collected per set name so the app can narrow "charizard 4/102" to sets printed out of 102.
 const SZ = {};
+// set name -> the TCGplayer group names that fed it, where they differ ("Base" <- "Base Set", "Base Set (Shadowless)";
+// "Crystal Guardians" <- "EX Crystal Guardians"). The app matches Derek's listed SKUs (pricecheck export: TCGplayer set
+// names) to catalog cards with it, so a card shows how many copies he already has listed.
+const GRP = {};
+const noteGrp = (setName, group) => { if (setName && group && setName !== group) (GRP[setName] || (GRP[setName] = new Set())).add(group); };
 function noteSize(setName, number){
   const m = String(number||"").match(/\/\s*0*(\d{1,3})\s*$/); if (!m) return;
   (SZ[setName] || (SZ[setName] = new Set())).add(+m[1]);
@@ -266,7 +271,9 @@ async function englishCards(){
       const baseName = g.name.replace(/\s*\(shadowless\)/i,"").trim();
       const bg = groups.find(x => x.name === baseName);
       shadowSetId = (bg && claim[bg.groupId]) ? claim[bg.groupId].setId : null;
+      if (bg && claim[bg.groupId]) noteGrp(claim[bg.groupId].setName, g.name);
     }
+    if (claim[g.groupId]) noteGrp(setName, g.name);
     let enr = 0, stand = 0, seal = 0;
     // collector numbers held by 2+ products in a Shadowless group (Base Set Shadowless #58: "Pikachu" and "Pikachu Red
     // Cheeks"): only the product named like the card folds onto it; the variant becomes its own card. Folding both let
@@ -549,7 +556,8 @@ function coverageProblems(kept){
   } catch (e) { console.log("pricing: " + e.message + ", kept the previous copy"); }
   if (pricing) console.log(`pricing: Pull Sheet settings built ${pricing.built || "?"}, ${pricing.markup.length} markup rows, era WOTC x${pricing.era.WOTC}`);
   else { try { pricing = JSON.parse(fs.readFileSync("data.json", "utf8")).pricing || null; } catch { pricing = null; } }
-  const out = { updated, floor: FLOOR, sz, cards: kept.map(slim) };
+  const grp = {}; for (const k in GRP) grp[k] = [...GRP[k]].sort();
+  const out = { updated, floor: FLOOR, sz, grp, cards: kept.map(slim) };
   if (pricing) out.pricing = pricing;
   fs.writeFileSync("data.json", JSON.stringify(out));
   console.log(`\nWrote data.json — ${kept.length} entries >= $${FLOOR} (Pkmn EN ${en} / JP ${jp}; Lorcana ${lor}; One Piece ${op}; ${sealedN} sealed) · ${Math.round(JSON.stringify(out).length/1048576*10)/10} MB`);
