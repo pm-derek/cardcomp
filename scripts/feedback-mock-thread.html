@@ -3,6 +3,12 @@
      link, subject h3, tabs, the messages list (newest first) with Reply buttons; the reply box (class
      sp-message-thread-drawer__thread-reply: subject, textarea, trash, Send) appears above the list after Reply, like the
      screenshot of the real page. The textarea is read through "input" events; Send appends the message and clears. -->
+<!-- The Messages list stays on screen behind the open thread (new layout, 2026-12); its rows carry order links with the same
+     test id as the thread's, the top row first in the document (Derek's screenshot 2026-12-09). -->
+<table id="list"><tbody>
+<tr><td><a data-testid="linkMessages_Home_Thread" href="/messages/63756001">Received Wrong Item</a></td><td>Ernest Esplana, Me</td><td><a data-testid="linkMessages_Home_OrderDetailsSellerOrder" href="https://sellerportal.tcgplayer.com/orders/92588719-BBBBB-22222">92588719-BBBBB-22222</a></td></tr>
+<tr><td><a data-testid="linkMessages_Home_Thread" href="/messages/63756002">Condition Issue</a></td><td>Nicholas Heusing, Me</td><td><a data-testid="linkMessages_Home_OrderDetailsSellerOrder" href="https://sellerportal.tcgplayer.com/orders/92588719-CCCCC-33333">92588719-CCCCC-33333</a></td></tr>
+</tbody></table>
 <div id="app"></div>
 <script>
 window.__mockThread = { replyOpened: 0, sentText: "", msgs: 3 };
