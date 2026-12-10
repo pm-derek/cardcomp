@@ -180,10 +180,27 @@ const SEALED_KINDS = [
   ["Special Collection", /special collection|collection box|figure collection|poster collection/i],
   ["Tin",                /\bmini tin\b|\btin\b/i],
   ["Pin Collection",     /pin collection|pin box/i],
-  ["Box Set",            /box set|battle deck|theme deck|starter (?:set|deck)|gift box|holiday calendar|advent|trainer'?s toolkit|battle academy/i],
+  ["Box Set",            /box set|battle deck|theme deck|starter (?:set|deck)|gift (?:box|set)|holiday calendar|advent|trainer'?s toolkit|battle academy/i],
+  // Below (LOOSE): names the patterns above missed, found 2026-12-07 by logging every priced product with no card number that was
+  // skipped (1,193): "Mabosstiff ex Showcase", "Pikachu V Box", "Charizard Ex Box", Collector Chests, "Stacking Tins",
+  // Prerelease Kits, World Championship Decks. Checked last so the kinds above keep their products.
+  ["Showcase",           /showcase/i],
+  ["Collector Chest",    /collector chest/i],
+  ["Tin",                /\btins\b/i],
+  ["Booster Display",    /\bdisplay\b/i],
+  ["Case",               /\bcase\b/i],
+  ["Special Collection", /collection|binder/i],
+  ["Box",                /\bbox(?:es)?\b/i],
+  ["Kit",                /\bkit\b/i],
+  ["Deck",               /\bdecks?\b/i],
+  ["Bundle",             /bundle/i],
+  ["Booster Pack",       /\bpacks?\b/i],
 ];
+const LOOSE_FROM = SEALED_KINDS.findIndex(([k, re]) => String(re) === "/showcase/i");
+// single cards with no number whose names carry those words: Prize Pack energies, One Piece DON cards, digital code cards
+const NOT_SEALED = /\bcode card\b|\bdon card\b|\benergy\b/i;
 function classifySealed(name){
-  for (const [kind, re] of SEALED_KINDS) if (re.test(name)) return kind;
+  for (let i = 0; i < SEALED_KINDS.length; i++){ const [kind, re] = SEALED_KINDS[i]; if (re.test(name)) return i >= LOOSE_FROM && NOT_SEALED.test(name) ? null : kind; }
   return null;
 }
 

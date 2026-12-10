@@ -424,11 +424,11 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const mo = await page.evaluate(() => ({ warn: !!document.querySelector("#phonealert .pwarn"), st: (document.querySelector("#phonestat") || {}).textContent || "" }));
   ok(!mo.warn && /switched it on/.test(mo.st), "Max Bid switched on by the app: the warning goes, a gold note says so: " + mo.st);
 
-  // Android ended the capture (screen switching): reading state clears, the note says to tap start on the bubble
+  // Android ended the capture (screen switching): reading state clears, the note says to tap START
   await page.waitForTimeout(8200);
   await page.evaluate(() => window.__phone.captureLost()); await page.waitForTimeout(250);
   const cl = await page.evaluate(() => ({ st: (document.querySelector("#phonestat") || {}).textContent || "", rd: /sc-read|reading/.test(document.querySelector("#phonecard").className) }));
-  ok(/tap start on the bubble/i.test(cl.st) && !cl.rd, "capture lost: not reading, note says tap start on the bubble: " + cl.st);
+  ok(/tap START/i.test(cl.st) && !cl.rd, "capture lost: not reading, note says tap START: " + cl.st);
 
   console.log("4. keyboard rule");
   const b4 = (await calls()).length;
@@ -701,7 +701,79 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const rb2 = await page.evaluate(() => !!Array.from(document.querySelectorAll("#phonealert .pwarn")).find((x) => /Custom fill is OFF/.test(x.textContent)));
   ok(/Custom fill is OFF/.test(ro) && !rb2, "screen reader off: the small card says Custom fill is off and how to turn it on; gone once it is back");
 
-  console.log("11. desktop: every condition read from TCGplayer as a card opens (no tap)");
+  console.log("11. search inside the small card (app Bridge 8), and the room under it");
+  await page.evaluate(() => { window.Android.api = () => 8; window.Android.room = () => 0; const q = document.querySelector("#q"); q.value = ""; window.__phone.setMode("card"); });
+  await page.waitForTimeout(300);
+  const b11 = (await calls()).length;
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="search"]').click()); await page.waitForTimeout(150);
+  c = (await calls()).slice(b11);
+  const f1 = await page.evaluate(() => ({ mode: window.__phone.mode(), find: document.body.classList.contains("ph-find"), f: document.activeElement && document.activeElement.id, vis: !!document.querySelector("#q").offsetParent, full: !!document.querySelector('#phonebar [data-t="full"]') }));
+  ok(c.some((x) => x.n === "layout" && x.a[0] === "find") && !c.some((x) => x.n === "layout" && /^(list|typing)$/.test(x.a[0])) && f1.mode === "card" && f1.find && f1.f === "q" && f1.vis && f1.full,
+    "🔍 on Bridge 8: the box opens in the small card (layout find, no full view, ⤢ offered): " + JSON.stringify(f1) + " " + c.filter((x) => x.n === "layout").map((x) => x.a[0]).join(","));
+  await page.keyboard.type("charizard 4/102", { delay: 40 }); await page.waitForTimeout(900);
+  const f2 = await page.evaluate(() => ({ v: document.querySelector("#q").value, f: document.activeElement && document.activeElement.id, n: (document.querySelector("#phonebar .pn b") || {}).textContent || "", num: (document.querySelector("#phonebar .pn span") || {}).textContent || "", open: document.querySelectorAll("#results .card.open").length, mode: window.__phone.mode() }));
+  ok(f2.v === "charizard 4/102" && f2.f === "q" && /charizard/i.test(f2.n) && /#4\b/.test(f2.num) && f2.open === 0 && f2.mode === "card", "typing in the small card: the top match shows as you type, nothing opened under the box: " + JSON.stringify(f2));
+  { const vp = page.viewportSize(); await page.setViewportSize({ width: 250, height: await page.evaluate(() => window.__h || 240) }); await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, "phone-find.png") }); await page.setViewportSize(vp); }
+  const b11b = (await calls()).length;
+  await page.evaluate(() => document.querySelector("#q").blur()); await page.waitForTimeout(900);
+  c = (await calls()).slice(b11b);
+  const f3 = await page.evaluate(() => ({ find: document.body.classList.contains("ph-find"), mode: window.__phone.mode(), bids: document.querySelectorAll("#phonebar .pb:not(.wait)").length, vis: !!document.querySelector("#q").offsetParent }));
+  ok(c.some((x) => x.n === "layout" && x.a[0] === "card") && !f3.find && f3.mode === "card" && !f3.vis && f3.bids >= 3, "Enter / blur: the small card with that card's bids, box hidden: " + JSON.stringify(f3));
+  // the room: Derek dragged ⤢ up, the panel is taller than the card: the other matches fill it, the reported height stays the card's
+  await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "pikachu"; run("pikachu"); }); await page.waitForTimeout(900);
+  const rh0 = await page.evaluate(() => window.__h);
+  await page.evaluate(() => window.__phone.room(window.__h + 300)); await page.waitForTimeout(300);
+  const rm1 = await page.evaluate(() => { const m = document.querySelector("#phonemore"); return { vis: getComputedStyle(m).display !== "none", rows: m.querySelectorAll(".pm").length, h: m.offsetHeight, name: document.querySelector("#phonebar .pn b").textContent, second: (m.querySelector(".pm .pmt b") || {}).textContent }; });
+  await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(100);
+  const rh1 = await page.evaluate(() => window.__h);
+  ok(rm1.vis && rm1.rows >= 3 && rm1.h > 250 && rm1.h <= 300 && Math.abs(rh1 - rh0) <= 2, `room 300 px under the card: ${rm1.rows} more matches in ${rm1.h} px; reported height ${rh0} -> ${rh1} (the list never asks for more)`);
+  { const vp = page.viewportSize(); await page.setViewportSize({ width: 250, height: rh0 + 300 }); await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, "phone-room.png") }); await page.setViewportSize(vp); }
+  const pickId = await page.evaluate(() => { const x = document.querySelectorAll("#phonemore .pm")[2]; x.click(); return x.dataset.id; }); await page.waitForTimeout(500);
+  const rm2 = await page.evaluate(() => ({ id: document.querySelector("#phonebar").dataset.id, n: document.querySelector("#phonebar .pn b").textContent + " " + document.querySelector("#phonebar .pn span").textContent }));
+  ok(rm2.id === pickId, `a tap on a match prices it in the card: ${rm1.name} -> ${rm2.n}`);
+  await page.evaluate(() => window.__phone.room(0)); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector("#phonemore")).display === "none"), "no room: no list");
+  // ⤢ while searching: the full view, as 🔍 used to
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="search"]').click()); await page.waitForTimeout(150);
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="full"]').click()); await page.waitForTimeout(400);
+  ok(await page.evaluate(() => window.__phone.mode() !== "card" && !document.body.classList.contains("ph-find")), "⤢ while searching opens the full view");
+  await page.evaluate(() => { window.__phone.blur(); window.__phone.setMode("card"); delete window.Android.api; delete window.Android.room; }); await page.waitForTimeout(400);
+
+  console.log("12. docked (app Bridge 9): four prices in one row, the lot mirrored above; read boxes go to the app");
+  await page.evaluate(() => { window.Android.api = () => 9; window.Android.docked = () => false; window.Android.cardBox = (j) => window.__calls.push({ n: "cardBox", a: [j] }); });
+  await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "pikachu"; run("pikachu"); }); await page.waitForTimeout(900);
+  const vp12 = page.viewportSize();
+  await page.setViewportSize({ width: 380, height: 700 });
+  await page.evaluate(() => window.__phone.dock(true)); await page.waitForTimeout(400);
+  const dk = await page.evaluate(() => { const b = [...document.querySelectorAll("#phonebar .prow .pb")].slice(0, 4).map((x) => x.getBoundingClientRect()); const pr = document.querySelector("#phonebar .prow").getBoundingClientRect();
+    return { cls: document.body.classList.contains("ph-dock"), n: b.length, row: b.every((r) => Math.abs(r.top - b[0].top) < 2), inside: b.every((r) => r.right <= pr.right + 1), img: document.querySelector("#phonebar .pimg").offsetWidth }; });
+  ok(dk.cls && dk.n === 4 && dk.row && dk.inside && dk.img === 56, "docked: 4 prices side by side in view, smaller picture: " + JSON.stringify(dk));
+  await feed(live(141, 7, "00:12", "onestop_collectables", 8)); await page.waitForTimeout(200);
+  const mr = await page.evaluate(() => { const m = document.querySelector("#phonemir"); return { t: m.textContent, vis: getComputedStyle(m).display !== "none" }; });
+  ok(mr.vis && /\$7/.test(mr.t) && /00:12/.test(mr.t) && /onestop_collectables leads/.test(mr.t) && /next \$8/.test(mr.t), "docked: the lot line mirrors Whatnot's: " + mr.t);
+  await page.setViewportSize({ width: 411, height: 400 }); await page.waitForTimeout(150);   // docked = the phone's full width (1080 px / 2.625)
+  await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(100);
+  await page.setViewportSize({ width: 411, height: await page.evaluate(() => window.__h || 200) }); await page.waitForTimeout(150);
+  const dt = await page.evaluate(() => [...document.querySelectorAll("#phonebar .prow .pb small")].slice(0, 8).every((x) => x.scrollWidth <= x.offsetWidth + 1));
+  ok(dt, "docked at the phone's width: every tile's mkt and b/e fit");
+  await page.screenshot({ path: path.join(OUT, "phone-docked.png") });
+  await page.evaluate(() => window.__phone.dock(false)); await page.waitForTimeout(300);
+  const ud = await page.evaluate(() => ({ cls: document.body.classList.contains("ph-dock"), vis: getComputedStyle(document.querySelector("#phonemir")).display !== "none", rows: new Set([...document.querySelectorAll("#phonebar .prow .pb")].slice(0, 4).map((x) => Math.round(x.getBoundingClientRect().top))).size }));
+  ok(!ud.cls && !ud.vis && ud.rows === 2, "undocked: two rows again, no lot line: " + JSON.stringify(ud));
+  await page.evaluate(() => {
+    window.recogRead = (img, mk, key, onPartial) => Promise.resolve({ read: { card_visible: true, name: "Pikachu", number: "58", total: "102", language: "en", rarity: "Common", finish: "", set: "Base", confidence: 0.95, box: [300, 120, 700, 640] }, ms: 900, model: "claude-sonnet-5-5", cost: 0 });
+  });
+  await page.evaluate(() => window.__phone.readNow("bar")); await page.waitForTimeout(100);
+  await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 64; cv.height = 96; cv.getContext("2d").fillRect(0, 0, 64, 96); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560); });
+  await page.waitForTimeout(600);
+  const cb = await page.evaluate(() => window.__calls.filter((x) => x.n === "cardBox").map((x) => x.a[0]));
+  ok(cb.length === 1 && cb[0] === "[300,120,700,640]", "a read's card box goes to the app (the card area the panel keeps clear): " + cb.join(" | "));
+  await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; delete window.Android.api; delete window.Android.docked; delete window.Android.cardBox; });
+  await page.setViewportSize(vp12);
+
+  console.log("13. desktop: every condition read from TCGplayer as a card opens (no tap)");
   {
     const dp = await ctx.browser().newContext({ viewport: { width: 660, height: 900 } }).then((c) => c.newPage());
     const derr = []; dp.on("pageerror", (e) => derr.push(e.message));

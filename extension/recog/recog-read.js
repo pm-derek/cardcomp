@@ -4,10 +4,13 @@
 // RECOG experiment (docs/auto-recognition-handoff.md). Removed by scripts/strip-recog.js.
 const RECOG_MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5" };
 const RECOG_PRICE = { "claude-haiku-5-5": [0.10, 0.50], "claude-sonnet-5-5": [2, 10], "claude-opus-5-5": [4, 20] };   // $/MTok in, out (2026-10)
-const RECOG_SYSTEM = "You identify Pokemon trading cards in frames of a Whatnot livestream. One card is shown to the camera, held in hand or in a sleeve or top-loader. Ignore cards on stands, in binders, in display cases or on the table behind it. Read only what is printed on the card held in front. Never guess a number you cannot read: return an empty string instead.";
-const RECOG_ASK = `Return the card held in front:
-- visible: false if no single card is being shown (seller's face, a pack, a stack, a blurred hand)
-- name: the card name as printed, in English (for a Japanese card, the English name of that Pokemon or trainer card), with prefixes and suffixes such as Radiant, Shining, Mega, Team Rocket's, Cynthia's, ex, EX, GX, V, VMAX, VSTAR, LV.X, Prime; a level printed beside the name (2007-2010 cards) stays in the name, e.g. "Mew LV.40"
+const RECOG_SYSTEM = "You identify Pokemon trading cards and sealed Pokemon products in frames of a Whatnot livestream. Usually one card is shown to the camera, held in hand or in a sleeve or top-loader; sometimes the item up for auction is a sealed product (booster pack, blister, box, tin) held up or set front and center. Ignore cards on stands, in binders, in display cases or on the table behind it. Read only what is printed on the item in front. Never guess a number you cannot read: return an empty string instead.";
+const RECOG_ASK = `Return the item in front:
+- visible: false if neither a single card nor a sealed product is being shown (seller's face, a stack of loose cards, a blurred hand)
+- item: "card" for a single card; "sealed" for a sealed product: a booster pack, a blister (packs with a promo card and often a coin behind plastic: the blister is the item, not the card inside it), an Elite Trainer Box, a booster box or bundle, a tin, a collection / showcase / premium box, a Build & Battle box. A single card shown in front wins over packs or boxes behind it
+- for a sealed product: name = the product the way a store would list it: the set name on the packaging, then the product type, then the featured Pokemon or promo card named on it, e.g. "Chilling Reign Single Pack Blister Phanpy", "Shining Fates Elite Trainer Box", "Mabosstiff ex Showcase", "Prismatic Evolutions Booster Bundle", "Paldean Fates Tin Great Tusk ex"; ptype = the product type ("booster pack", "sleeved booster", "1 pack blister", "2 pack blister", "3 pack blister", "checklane blister", "elite trainer box", "pokemon center elite trainer box", "booster box", "booster bundle", "tin", "mini tin", "collection box", "premium collection", "ultra premium collection", "showcase", "build and battle", "other"); set = the set logo on it; num, total, rarity, stamp: ""; finish "unknown"; box = the product
+- for a card: ptype ""
+- name (card): the card name as printed, in English (for a Japanese card, the English name of that Pokemon or trainer card), with prefixes and suffixes such as Radiant, Shining, Mega, Team Rocket's, Cynthia's, ex, EX, GX, V, VMAX, VSTAR, LV.X, Prime; a level printed beside the name (2007-2010 cards) stays in the name, e.g. "Mew LV.40"
 - lang: en, jp, zh (Chinese), ko (Korean) or other. Japanese text has kana (あ, ア); Chinese cards use only Chinese characters (Simplified 简体 or Traditional 繁體) with no kana; Korean uses Hangul (한)
 - num: the collector number at the bottom (digits or code before the slash, e.g. 233, SV049, TG12), "" if unreadable
 - total: the digits after the slash (e.g. 182), "" if none or unreadable
@@ -16,17 +19,17 @@ const RECOG_ASK = `Return the card held in front:
 - finish: where the foil shine is. holo = shiny artwork only; reverse holo = the card body around the art shines and the art is flat; poke ball pattern / master ball pattern = a reverse holo whose shiny body is covered in repeated Poke Ball icons / Master Ball icons (purple ball with an M); other pattern = any other repeated icon pattern (energy symbols, etc); non-holo = no shine anywhere; unknown when glare, the sleeve or the resolution hides it. Full art and illustration cards are holo
 - set: the set if you can tell, else ""
 - conf: 0 to 1 that the name is right
-- box: where the card held in front is, as [left, top, right, bottom] in thousandths of the image width and height (0 to 1000); [] if no card`;
-// Short keys in answer order: the reply streams, and name / lang / num / total come first so CardComp can fill the
+- box: where the card (or product) in front is, as [left, top, right, bottom] in thousandths of the image width and height (0 to 1000); [] if none`;
+// Short keys in answer order: the reply streams, and item / name / lang / num / total come first so CardComp can fill the
 // search before the rest is written (2026-10-20: ~70 output tokens, a third of them key names).
 const RECOG_SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["visible", "name", "lang", "num", "total", "rarity", "stamp", "finish", "set", "conf", "box"],
+  required: ["visible", "item", "name", "lang", "num", "total", "rarity", "stamp", "finish", "set", "ptype", "conf", "box"],
   properties: {
-    visible: { type: "boolean" }, name: { type: "string" }, lang: { type: "string", enum: ["en", "jp", "zh", "ko", "other"] },
+    visible: { type: "boolean" }, item: { type: "string", enum: ["card", "sealed"] }, name: { type: "string" }, lang: { type: "string", enum: ["en", "jp", "zh", "ko", "other"] },
     num: { type: "string" }, total: { type: "string" }, rarity: { type: "string" }, stamp: { type: "string" },
     finish: { type: "string", enum: ["unknown", "non-holo", "holo", "reverse holo", "poke ball pattern", "master ball pattern", "other pattern"] },
-    set: { type: "string" }, conf: { type: "number" }, box: { type: "array", items: { type: "integer" } }
+    set: { type: "string" }, ptype: { type: "string" }, conf: { type: "number" }, box: { type: "array", items: { type: "integer" } }
   }
 };
 // One Piece (Derek, 2026-12-04: "work out one piece"; layout checked on the official card list images). The card code
@@ -66,15 +69,15 @@ function recogLong(o) {
   const pick = (a, b) => (o[a] !== undefined ? o[a] : o[b]);
   return { card_visible: pick("visible", "card_visible"), name: o.name || "", number: pick("num", "number") || "", total: o.total || "", language: pick("lang", "language") || "",
     rarity: o.rarity || "", stamp: o.stamp || "", finish: o.finish || "", set: o.set || "", confidence: pick("conf", "confidence"), box: Array.isArray(o.box) ? o.box : [],
-    art: o.art || "", game: o.game || "" };
+    item: o.item === "sealed" ? "sealed" : "card", ptype: o.ptype || "", art: o.art || "", game: o.game || "" };
 }
 // Name, language, number and total out of a reply still being written: enough to fill the search early.
 function recogPartial(t) {
   if (/"visible"\s*:\s*false/.test(t)) return null;
   const g = (k) => { const m = new RegExp('"' + k + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"').exec(t); if (!m) return null; try { return JSON.parse('"' + m[1] + '"'); } catch (_) { return null; } };
-  const name = g("name"), language = g("lang"), number = g("num"), total = g("total");
+  const name = g("name"), language = g("lang"), number = g("num"), total = g("total"), item = g("item");
   if (!name || language == null || number == null || total == null) return null;
-  return { card_visible: true, name, language, number, total, rarity: "", stamp: "", finish: "", set: "", confidence: null };
+  return { card_visible: true, name, language, number, total, rarity: "", stamp: "", finish: "", set: "", confidence: null, item: item === "sealed" ? "sealed" : "card", ptype: "" };
 }
 async function recogSSE(r, onText) {   // server-sent events -> { text, usage, stop, model, err }
   const rd = r.body.getReader(), dec = new TextDecoder(), u = {};

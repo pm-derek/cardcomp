@@ -122,6 +122,59 @@
     return { level: 0, cards: [] };
   }
 
+  // Sealed products (Derek, 2026-12-07: "for sealed, can we improve ability to recognize?"; a Chilling Reign Phanpy blister,
+  // a Shining Fates box, a Mabosstiff ex Showcase on a $1 singles stream). The prompt used to answer "no card" for anything
+  // sealed. Now it names the product the way a store lists it (set, product type, featured Pokemon: "Chilling Reign Single
+  // Pack Blister Phanpy") plus the type alone (`ptype`), and this ranks the sealed catalog: words of the read found in the
+  // product name, the product's other words not read (Morpeko's blister when Phanpy was read), the same product type
+  // (a 1-pack blister is not the 3-pack), and no case / display / set-of-N / code card unless the read says so. Never strong:
+  // the box art changes between printings of a product, so Derek confirms.
+  const SEALED_STOP = new Set(["pokemon", "tcg", "trading", "card", "game", "the", "and", "of", "with", "a", "an", "pack", "packs", "box", "booster", "collection", "sealed", "product", "english", "japanese", "sv", "swsh", "me"]);
+  const sNorm = (t) => " " + norm(t).replace(/\betb\b/g, "elite trainer box").replace(/\bsingle\b|\bone\b/g, "1").replace(/\btwo\b/g, "2").replace(/\bthree\b/g, "3")
+    .replace(/\b(\d) ?(pack|pk)\b/g, "$1 pack").replace(/\bcheck ?lane\b/g, "checklane").replace(/\bupc\b/g, "ultra premium collection").replace(/\bbuild (and )?battle\b/g, "build battle") + " ";
+  function sealedType(t) {
+    const n = sNorm(t);
+    const T = [["pcetb", /pokemon center (.* )?elite trainer box/], ["etb", /elite trainer box/], ["upc", /ultra premium collection/], ["bbox", /booster box/], ["display", /booster display/],
+      ["bundle", /booster bundle/], ["checklane", /checklane/], ["blister3", / 3 pack (blister)?/], ["blister2", / 2 pack (blister)?/], ["blister1", / 1 pack (blister)?|blister/],
+      ["sleeved", /sleeved booster/], ["bnb", /build battle/], ["premium", /premium collection|premium figure/], ["showcase", /showcase/], ["minitin", /mini tin/], ["tin", /\btin\b/],
+      ["pack", /booster pack|\bpack\b/], ["coll", /collection|\bbox\b/]];
+    for (const [k, re] of T) if (re.test(n)) return k;
+    return "";
+  }
+  const FAMILY = { blister1: "blister", blister2: "blister", blister3: "blister", checklane: "blister", sleeved: "pack", pack: "pack", tin: "tin", minitin: "tin",
+    etb: "etb", pcetb: "etb", coll: "coll", premium: "coll", showcase: "coll", upc: "coll", bnb: "coll", bbox: "bbox", display: "bbox", bundle: "bundle" };
+  const BULK = /\b(case|display|set of \d+|bundle set|code card|art bundle|lot of|\d+ count)\b/;
+  function sealedMatch(read, lang) {
+    const why = [];
+    const pool = CARDS.filter((c) => c.sealed && (c.game || "pkmn") === "pkmn" && (c.lang || "en") === lang);
+    const text = [read.name, read.set].filter(Boolean).join(" ");
+    const R = new Set(sNorm(text).trim().split(" ").filter((w) => w && !SEALED_STOP.has(w)));
+    const rType = sealedType(read.ptype || "") || sealedType(read.name || "");
+    const setQ = norm(read.set).replace(/^(sv|swsh|sm|me)\s?\d+\w?\s/, "");
+    const rBulk = BULK.test(sNorm(text));
+    const rName = read.name ? sNorm(read.name) : "";
+    const scored = pool.map((c) => {
+      const P = sNorm(c.n).trim().split(" ").filter((w) => w && !SEALED_STOP.has(w));
+      let hit = 0, miss = 0;
+      for (const w of new Set(P)) { if (R.has(w)) hit++; else miss++; }
+      const pt = sealedType(c.n);
+      let sc = 12 * hit - 4 * miss;
+      if (rType && pt === rType) sc += 25; else if (rType && FAMILY[pt] && FAMILY[pt] === FAMILY[rType]) sc += 8; else if (rType && pt) sc -= 15;
+      if (setQ.length > 2 && (norm(c.s).includes(setQ) || sNorm(c.n).includes(" " + setQ + " "))) sc += 20;
+      if (!rBulk && BULK.test(sNorm(c.n))) sc -= 40;
+      if (rName && sNorm(c.n) === rName) sc += 15;   // the product's own name, word for word
+      return { c, sc, hit };
+    }).filter((x) => x.hit > 0 && x.sc > 0).sort((a, b) => b.sc - a.sc || (price(a.c) - price(b.c)));
+    const cards = scored.slice(0, 16).map((x) => x.c), pool80 = scored.slice(0, 80).map((x) => x.c);
+    const label = read.name || read.ptype || "sealed product";
+    if (!cards.length) return { kind: "none", strength: null, suggestion: null, cards: [], pool: [], note: "no sealed " + label + " in the catalog", why, lang, sealed: true };
+    const top = scored[0], next = scored[1];
+    const clear = top.sc >= 30 && (!next || top.sc - next.sc >= 10);
+    why.push("sealed: " + top.c.n + " scores " + top.sc + (next ? ", next " + next.c.n + " " + next.sc : ""));
+    return { kind: "sealed", strength: clear ? "weak" : null, suggestion: clear ? top.c.id : null, cards, pool: pool80,
+      note: clear ? "" : cards.length + " sealed products fit " + label + ": pick one", why, lang, sealed: true };
+  }
+
   // ctx (optional): { short: the frame's short edge in pixels, model: the model id that read it }. Small streams (720p) make numbers unreadable,
   // and Haiku then invents plausible ones (live test: 7 of 7 numbers on a 720p stream were wrong).
   // ---- One Piece (Derek, 2026-12-04: "work out one piece"). The code printed bottom right (OP05-119, ST10-002, EB01-012,
@@ -226,6 +279,7 @@
         note: foreign + " card: no " + foreign + " prices in CardComp. English printings below are for reference only, " + foreign + " usually sells for much less" });
     }
     const lang = rl === "jp" ? "jp" : "en";
+    if (read.item === "sealed") return sealedMatch(read, lang);
     // Language misread (awholes 2026-10-20: Mega Eelektross ex 266/217, an English Ascended Heroes SIR, read as Japanese,
     // so only the Japanese printings were listed): when the number AND set total read only exist in the other language's
     // catalog, use that language. Number without total is not enough to switch.
@@ -410,5 +464,5 @@
     return m;
   };
   window.autoMatch = autoMatch;
-  window.__recog = { finishKey, norm, cardTier, readTier, byName, stampTest };
+  window.__recog = { finishKey, norm, cardTier, readTier, byName, stampTest, sealedType, sealedMatch };
 })();

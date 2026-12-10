@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
@@ -54,7 +55,8 @@ import kotlin.math.roundToInt
 
 /**
  * The floating CardComp: a foreground service (type mediaProjection) that owns the screen capture, two overlay
- * windows (the band holding CardComp in a WebView, and the read bubble) and the bridge the page talks to
+ * windows (the band holding CardComp in a WebView with READ on its top bar, and the READ pill shown while the panel is
+ * minimized) and the bridge the page talks to
  * (phone/bridge.js in the cardcomp repo, injected after each page load).
  *
  * Layout (docs/mobile-overlay-handoff.md): the band is a top strip (under Whatnot's header), grows while typing,
@@ -68,6 +70,7 @@ class OverlayService : Service() {
         const val ACTION_STOP = "io.github.pmderek.cardcomp.STOP"
         const val ACTION_DUMP = "io.github.pmderek.cardcomp.DUMP"
         const val ACTION_READ = "io.github.pmderek.cardcomp.READ"
+        const val ACTION_SHOW = "io.github.pmderek.cardcomp.SHOW"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
         const val APP_URL = "https://pm-derek.github.io/cardcomp/"
@@ -78,7 +81,7 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var instance: OverlayService? = null
         /** what this APK's Bridge offers; phone/bridge.js says which it needs (PHONE_API) */
-        const val NATIVE_API = 7
+        const val NATIVE_API = 9   // 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
         /** After each page load: run the newest bridge that this APK can serve. The live site's copy (main) wins when its
          *  version is higher than the one built into the APK and it needs no newer native API; else the built-in one.
          *  So page-side fixes reach the phone with no new APK once they are merged. Indirect eval keeps the globals global. */
@@ -112,8 +115,13 @@ class OverlayService : Service() {
     private var web: WebView? = null
     private var band: BandLayout? = null
     private var bandLp: WindowManager.LayoutParams? = null
-    private var bubble: ReadButton? = null
-    private var bubbleLp: WindowManager.LayoutParams? = null
+    /** READ on the panel's top bar (2026-12-10, Derek: "a larger scan button"; the bubble is gone) */
+    private var readBtn: ReadButton? = null
+    /** the READ pill: the panel minimized with –; READ / ⤢ (open) / ✕ (hide everything, the capture keeps running) */
+    private var pill: LinearLayout? = null
+    private var pillLp: WindowManager.LayoutParams? = null
+    private var pillRead: ReadButton? = null
+    private fun eachBtn(f: (ReadButton) -> Unit) { readBtn?.let(f); pillRead?.let(f) }
     private var screenW = 0
     private var screenH = 0
     private var dpi = 0
@@ -136,10 +144,11 @@ class OverlayService : Service() {
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
             ACTION_DUMP -> { dump(); return START_NOT_STICKY }
             ACTION_READ -> { readNow("notification"); return START_NOT_STICKY }
+            ACTION_SHOW -> { main.post { showPanel(true) }; return START_NOT_STICKY }
             ACTION_START -> {
                 startForeground(NOTE_ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
                 measure()
-                if (web == null) { makeBand(); makeBubble(); appOpen = MainActivity.resumed; applyVisibility() }
+                if (web == null) { makeBand(); makePill(); appOpen = MainActivity.resumed; applyVisibility() }
                 val code = intent.getIntExtra(EXTRA_CODE, 0)
                 val data: Intent? = if (Build.VERSION.SDK_INT >= 34) intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA)   // the typed overload is broken on 33
@@ -150,13 +159,13 @@ class OverlayService : Service() {
                         main.post {
                             if (capture !== c) return@post
                             capture = null
-                            captureLost("screen capture ended: tap start on the bubble")
+                            captureLost("screen capture ended: tap START to allow it again")
                         }
                     }
                     capture = if (c.start(code, data, screenW, screenH, dpi)) c else null
-                    if (capture == null) toast("screen capture did not start") else { noFrames = 0; bubbleIdle() }
-                    // started from the bubble's "start": go ahead with the read once the dialog is gone
-                    if (capture != null && intent.getBooleanExtra(ConsentActivity.EXTRA_READ, false)) main.postDelayed({ readNow("bubble") }, 700)
+                    if (capture == null) toast("screen capture did not start") else { noFrames = 0; btnIdle() }
+                    // started from START on the bar or the pill: go ahead with the read once the dialog is gone
+                    if (capture != null && intent.getBooleanExtra(ConsentActivity.EXTRA_READ, false)) main.postDelayed({ readNow("bar") }, 700)
                 }
                 running = true
                 return START_NOT_STICKY
@@ -171,9 +180,9 @@ class OverlayService : Service() {
         instance = null
         capture?.release(); capture = null
         try { band?.let { wm.removeView(it) } } catch (_: Exception) {}
-        try { bubble?.let { wm.removeView(it) } } catch (_: Exception) {}
+        try { pill?.let { wm.removeView(it) } } catch (_: Exception) {}
         try { web?.destroy() } catch (_: Exception) {}
-        web = null; band = null; bubble = null
+        web = null; band = null; pill = null; readBtn = null; pillRead = null
         super.onDestroy()
     }
 
@@ -184,17 +193,50 @@ class OverlayService : Service() {
         dpi = resources.displayMetrics.densityDpi
     }
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
-    private val GRIP get() = dp(if (wide) 40 else 26)   // taller in the full view, so its shrink button is a real target
+    private val GRIP get() = dp(if (wide) 44 else 40)   // READ lives on it: a real target (was 26 / 40 with the bubble)
 
     /** The page asks for its height (CSS px): the panel is exactly as tall as what it shows, never dead space. */
     private var typingNow = false
+    /** search in the small card (Derek, 2026-12-09: "I click the magnifying glass and it expands; sometimes I just want to
+     *  search"): the keyboard is up, the panel keeps its width and place, and only moves up as far as the keyboard needs */
+    private var findNow = false
+    private var contentPx = 0   // what the page shows (px, grip included)
+    /** the small card's height Derek dragged (px, 0 = as tall as what it shows): half the screen for split screen.
+     *  The page fills the room under the card with the other matches. */
+    private var userH = 0
     private fun setContentHeight(cssPx: Int) {
+        contentPx = (cssPx * resources.displayMetrics.density).roundToInt() + GRIP
+        applyHeight()
+        if (ctlRects.isNotEmpty()) floorSoon(150)
+    }
+    /** where the keyboard starts: learned from the keyboard's overlap with the panel, else an estimate (Gboard ~44%) */
+    private var keyTopSeen = 0
+    private fun keyTop(): Int = if (keyTopSeen > screenH * 0.3) keyTopSeen else (screenH * 0.56).toInt()
+    private fun shownContent(): Int = contentPx.coerceAtMost((screenH * 0.62).toInt())
+    private fun applyHeight() {
         val lp = bandLp ?: return
-        val want = (cssPx * resources.displayMetrics.density).roundToInt() + GRIP
-        val cap = (screenH * (if (typingNow) 0.50 else 0.62)).toInt()   // typing: the keyboard takes the lower ~40%
-        lp.height = want.coerceIn(GRIP + dp(40), cap)
+        val min = GRIP + dp(40)
+        lp.height = when {
+            wide -> contentPx.coerceIn(min, (screenH * (if (typingNow) 0.50 else 0.62)).toInt())   // typing: the keyboard takes the lower ~40%
+            findNow -> {   // stay where Derek put it, shrunk to what fits above the keyboard; lifted only when the card itself does not fit
+                val kt = keyTop() - dp(4); val roomHere = kt - homeY; val full = maxOf(contentPx, userH)
+                (if (full <= roomHere) full else if (contentPx <= roomHere) roomHere else minOf(contentPx, kt - dp(8))).coerceAtLeast(min)
+            }
+            floorH > 0 -> floorH.coerceIn(min, (screenH * 0.94).toInt())   // Whatnot's buttons came up under it: the list folds first
+            else -> maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
+        }
         if (!wide) cardH = lp.height
         place()
+        pushRoom()
+    }
+    /** the page's room (CSS px) under the grip: more than it shows = Derek made it taller, the page lists the other matches there */
+    @Volatile private var roomCss = 0
+    private fun pushRoom() {
+        val lp = bandLp ?: return
+        val r = if (wide) 0 else ((lp.height - GRIP) / resources.displayMetrics.density).roundToInt()
+        if (r == roomCss) return
+        roomCss = r
+        js("window.__phone && window.__phone.room && window.__phone.room($r)")
     }
 
     /** Where Derek put the panel (homeY); a taller panel is lifted only as far as it must, and returns when it shrinks.
@@ -204,11 +246,166 @@ class OverlayService : Service() {
         val lp = bandLp ?: return
         val b = band ?: return
         val top = (screenH * 0.06).toInt()
-        val y = if (typingNow && homeY > (screenH * 0.25).toInt()) top else homeY
+        val y = if (findNow && !wide) { val kt = keyTop() - dp(4); if (homeY + lp.height <= kt) homeY else maxOf(0, kt - lp.height) }
+            else if (typingNow && homeY > (screenH * 0.25).toInt()) top else if (floorY >= 0 && !wide && !typingNow) floorY else homeY
         lp.y = y.coerceIn(0, maxOf(0, screenH - lp.height))
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (e: Exception) { Log.w(TAG, "place: ${e.message}") }
     }
-    private fun typing(on: Boolean) { if (on != typingNow) { typingNow = on; place() } }
+    private fun typing(on: Boolean) { if (on != typingNow) { typingNow = on; if (on) { floorY = -1; floorH = 0 } else floorSoon(150); place() } }
+
+    // ---------------------------------------------------------------- the floor (Derek, 2026-12-10: "if I bring the overlay to
+    // the bottom and it covers the bottom of the screen, it shapeshifts ... while keeping Whatnot's key information
+    // interactable"; "I can still tap Submit if I cover some of it, not all of it"; "think of the card area as a safe space").
+    // When Whatnot's Bid / Custom row or its Custom sheet (amount box, Submit) comes up under the small card, the card first
+    // folds the extra matches list, then moves the least it can so each of those controls is at least half visible. It
+    // never moves further into the card area (learned from the boxes of Derek's own reads, else the middle of Whatnot's
+    // window), never while a finger is on the panel or for 0.5 s after, and goes back home when the controls go away.
+    // Nothing fits: it stays where Derek put it. Whatnot's buttons are never pressed or copied: Derek taps the real ones.
+    private var floorY = -1
+    private var floorH = 0
+    @Volatile private var touching = false
+    @Volatile private var touchUpAt = 0L
+    /** Whatnot's controls on screen [l, t, r, b, press] (press = Submit / Bid / Custom, 0 = the amount box) and its window */
+    private var ctlRects: List<IntArray> = emptyList()
+    private var ctlSig = ""
+    private var wnRect = Rect()
+    private val floorRun = Runnable { computeFloor() }
+    private fun floorSoon(ms: Long) { main.removeCallbacks(floorRun); main.postDelayed(floorRun, ms) }
+
+    /** from WhatnotReader (any thread): {"w":[l,t,r,b],"c":[[l,t,r,b,press],...]}; an empty list = no live lot on screen */
+    fun controls(json: String) {
+        main.post {
+            if (json == ctlSig) return@post
+            ctlSig = json
+            try {
+                val o = JSONObject(json)
+                val w = o.optJSONArray("w")
+                wnRect = if (w != null && w.length() == 4) Rect(w.getInt(0), w.getInt(1), w.getInt(2), w.getInt(3)) else Rect()
+                val c = o.optJSONArray("c")
+                val out = ArrayList<IntArray>()
+                if (c != null) for (i in 0 until c.length()) { val a = c.getJSONArray(i); if (a.length() >= 5) out.add(IntArray(5) { a.getInt(it) }) }
+                ctlRects = out
+            } catch (_: Exception) { ctlRects = emptyList() }
+            floorSoon(150)
+        }
+    }
+
+    private fun computeFloor() {
+        val lp = bandLp ?: return
+        val py = floorY; val ph = floorH
+        if (wide || findNow || typingNow || collapsed || hidden || appOpen || ctlRects.isEmpty()) { floorY = -1; floorH = 0 }
+        else {
+            val since = SystemClock.elapsedRealtime() - touchUpAt
+            if (touching || since < 500) { floorSoon(if (touching) 300L else (500L - since).coerceAtLeast(60L)); return }
+            val x0 = lp.x; val x1 = lp.x + lp.width
+            val min = GRIP + dp(40)
+            val fullH = maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
+            val foldH = shownContent().coerceIn(min, fullH)
+            val zone = cardZone()
+            fun cover(y: Int, h: Int): Long {
+                val ix = minOf(x1, zone.right) - maxOf(x0, zone.left); val iy = minOf(y + h, zone.bottom) - maxOf(y, zone.top)
+                return if (ix > 0 && iy > 0) ix.toLong() * iy else 0L
+            }
+            val homeCover = cover(homeY, fullH)
+            // every control under the panel stays at least half visible; away from home, no deeper into the card area
+            fun ok(y: Int, h: Int, pressOnly: Boolean, away: Boolean): Boolean {
+                for (c in ctlRects) {
+                    if (pressOnly && c[4] == 0) continue
+                    val ix = minOf(x1, c[2]) - maxOf(x0, c[0]); val iy = minOf(y + h, c[3]) - maxOf(y, c[1])
+                    if (ix > 0 && iy > 0) { val area = (c[2] - c[0]).toLong() * (c[3] - c[1]); if (area > 0 && ix.toLong() * iy * 2 > area) return false }
+                }
+                return !away || cover(y, h) <= homeCover
+            }
+            fun search(pressOnly: Boolean): Pair<Int, Int>? {
+                if (ok(homeY, fullH, pressOnly, false)) return Pair(-1, 0)
+                if (foldH < fullH && ok(homeY, foldH, pressOnly, false)) return Pair(homeY, foldH)
+                val step = dp(4); var d = step; val maxY = screenH - foldH
+                while (d < screenH) {
+                    val up = homeY - d; val dn = homeY + d
+                    if (up >= 0 && ok(up, foldH, pressOnly, true)) return Pair(up, foldH)
+                    if (dn <= maxY && ok(dn, foldH, pressOnly, true)) return Pair(dn, foldH)
+                    if (up < 0 && dn > maxY) break
+                    d += step
+                }
+                return null
+            }
+            // all of them first; else the buttons only (Submit, Bid), the amount box may stay under; else stay home
+            val f = search(false) ?: search(true) ?: Pair(-1, 0)
+            floorY = f.first; floorH = f.second
+        }
+        if (floorY != py || floorH != ph) applyHeight()
+    }
+
+    // the card area: the union of the last 3 reads' card boxes (15 min), padded; none yet = the middle of Whatnot's window
+    private var frameW = 0
+    private var frameH = 0
+    private var cropY0 = 0
+    private var cropH = 0
+    private val boxes = ArrayList<Pair<Rect, Long>>()
+    private fun addCardBox(json: String) {
+        try {
+            val a = org.json.JSONArray(json)
+            if (a.length() != 4 || frameW <= 0 || cropH <= 0) return
+            val l = a.getDouble(0) / 1000; val t = a.getDouble(1) / 1000; val r = a.getDouble(2) / 1000; val b = a.getDouble(3) / 1000
+            if (r - l < 0.03 || b - t < 0.03 || l < 0 || t < 0 || r > 1.01 || b > 1.01) return
+            // frame -> screen: "a single app" fills the frame full screen; in split screen it is fitted inside it, centered
+            val wn = if (wnRect.isEmpty()) Rect(0, 0, screenW, screenH) else wnRect
+            val k = minOf(frameW.toDouble() / wn.width(), frameH.toDouble() / wn.height())
+            val ox = (frameW - wn.width() * k) / 2; val oy = (frameH - wn.height() * k) / 2
+            fun sx(f: Double) = (wn.left + (f - ox) / k).toInt()
+            fun sy(f: Double) = (wn.top + (f - oy) / k).toInt()
+            val rect = Rect(sx(l * frameW), sy(cropY0 + t * cropH), sx(r * frameW), sy(cropY0 + b * cropH))
+            boxes.add(Pair(rect, SystemClock.elapsedRealtime()))
+            while (boxes.size > 3) boxes.removeAt(0)
+        } catch (_: Exception) {}
+    }
+    private fun cardZone(): Rect {
+        val now = SystemClock.elapsedRealtime()
+        val live = boxes.filter { now - it.second < 15 * 60_000L }
+        if (live.isEmpty()) {
+            val wn = if (wnRect.isEmpty()) Rect(0, 0, screenW, screenH) else wnRect
+            return Rect(wn.left, wn.top + (wn.height() * 0.15).toInt(), wn.right, wn.top + (wn.height() * 0.62).toInt())
+        }
+        val u = Rect(live[0].first)
+        for (p in live) u.union(p.first)
+        val px = (screenW * 0.04).toInt(); val py = (screenH * 0.04).toInt()
+        u.inset(-px, -py)
+        return u
+    }
+
+    /** docked = the small card wide and low (Derek's "lower third"): the page shows its compact layout */
+    private var dockedNow = false
+    private fun updateDocked() {
+        val lp = bandLp ?: return
+        if (wide) return
+        val d = lp.width >= screenW * 0.85 && homeY >= screenH * 0.45
+        if (d != dockedNow) { dockedNow = d; js("window.__phone&&window.__phone.dock&&window.__phone.dock($d)") }
+    }
+    /** Derek moved or sized the panel: its new place is home; the floor works from there */
+    private fun movedByUser() { updateDocked(); floorSoon(600) }
+
+    /** Two saved layouts, a double tap on ⠿ swaps them (Derek: "sometimes bigger, sometimes half the screen"). Each keeps
+     *  wherever it was last put; B starts as the bottom half, full width. */
+    private fun swapLayout() {
+        val lp = bandLp ?: return
+        if (wide) toCard()
+        val cur = if (prefs.lay == 1) 1 else 0
+        val mine = "${lp.x},$homeY,${lp.width},$userH"
+        if (cur == 0) prefs.lay0 = mine else prefs.lay1 = mine
+        val next = 1 - cur
+        val spec = (if (next == 0) prefs.lay0 else prefs.lay1).split(",").mapNotNull { it.trim().toIntOrNull() }
+        val half = screenH / 2
+        val (x, y, w, h) = if (spec.size == 4) spec else listOf(0, half, screenW, screenH - half - dp(8))
+        lp.width = w.coerceIn(dp(200), screenW); lp.x = x.coerceIn(0, maxOf(0, screenW - lp.width))
+        userW = lp.width; userX = lp.x
+        homeY = y.coerceIn(0, maxOf(0, screenH - dp(80)))
+        userH = if (h > 0) h.coerceAtMost(screenH - homeY) else 0
+        prefs.panelX = lp.x; prefs.panelY = homeY; prefs.panelW2 = lp.width; prefs.panelH = userH; prefs.lay = next
+        floorY = -1; floorH = 0
+        applyHeight()
+        movedByUser()
+        toast(if (next == 0) "layout A (double-tap ⠿ for B)" else "layout B (double-tap ⠿ for A)")
+    }
 
     /** The full view (results, grid, search) gets the whole width; the small card goes back to Derek's width and place. */
     private var wide = false
@@ -229,6 +426,8 @@ class OverlayService : Service() {
         styleCollapse(on)
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
         place()
+        pushRoom()
+        if (!on) floorSoon(200)
     }
     /** back to the small card from anywhere: native first (works whatever the page is doing), then the page */
     private fun toCard() {
@@ -262,19 +461,29 @@ class OverlayService : Service() {
         getSystemService(InputMethodManager::class.java).showSoftInput(w, 0)
     }
 
-    /** collapsed = only the bubble; the panel comes back on the next read, a bubble long press, or its own button */
+    /** collapsed = minimized to the READ pill (– on the bar); the panel comes back at its size and place on the pill's
+     *  READ or ⤢, or when a read lands. hidden = nothing on screen (✕ on the pill); the capture keeps running and the
+     *  notification's Show brings it back, Read reads, Stop ends it. (Derek, 2026-12-10: "I dismiss the overlay when
+     *  I'm multitasking ... there should be a minimize option, an easy way back, and a way to dismiss it".) */
     private var collapsed = false
+    private var hidden = false
     private var appOpen = false
     private var collapseBtn: TextView? = null
     private fun showPanel(show: Boolean) {
         if (!show && wide) toCard()   // folded away from the full view: it comes back as the small card
         collapsed = !show
+        if (show) hidden = false
         applyVisibility()
     }
+    private fun hideAll() { if (wide) toCard(); collapsed = true; hidden = true; applyVisibility(); toast("CardComp hidden: Show in the notification brings it back") }
+    private var noteHidden: Boolean? = null
     private fun applyVisibility() {
-        if (collapsed || appOpen) setFocusable(false, false)   // a hidden window gets no outside touch: drop focus now, or it takes Whatnot's keyboard when it shows again
-        band?.visibility = if (collapsed || appOpen) View.GONE else View.VISIBLE
-        bubble?.visibility = if (appOpen) View.GONE else View.VISIBLE
+        val panelOn = !collapsed && !hidden && !appOpen
+        if (!panelOn) setFocusable(false, false)   // a hidden window gets no outside touch: drop focus now, or it takes Whatnot's keyboard when it shows again
+        band?.visibility = if (panelOn) View.VISIBLE else View.GONE
+        pill?.visibility = if (collapsed && !hidden && !appOpen) View.VISIBLE else View.GONE
+        if (noteHidden != hidden && running) { noteHidden = hidden; try { getSystemService(NotificationManager::class.java).notify(NOTE_ID, note()) } catch (_: Exception) {} }
+        if (panelOn) floorSoon(0)
     }
     /** MainActivity in front: hide every overlay window so nothing covers its buttons */
     fun appVisible(v: Boolean) { main.post { appOpen = v; applyVisibility() } }
@@ -284,6 +493,8 @@ class OverlayService : Service() {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_OUTSIDE -> { setFocusable(false, false); js("window.__phone&&(window.__phone.blur&&window.__phone.blur(),window.__phone.outside&&window.__phone.outside())") }
+                MotionEvent.ACTION_DOWN -> touching = true   // the panel never moves by itself under a finger (the floor waits)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; touchUpAt = SystemClock.elapsedRealtime() }
             }
             return super.dispatchTouchEvent(ev)
         }
@@ -301,7 +512,7 @@ class OverlayService : Service() {
     }
 
     /** Full view: a gold "▾ shrink" pill back to the small card (Derek, 2026-10-29: the ✕ was "very small, hard to find");
-     *  small card: the plain – that folds the panel into the bubble. */
+     *  small card: the plain – that minimizes the panel to the READ pill. */
     private fun styleCollapse(full: Boolean) {
         val c = collapseBtn ?: return
         if (full) {
@@ -400,16 +611,21 @@ class OverlayService : Service() {
         root.background = bg
         root.clipToOutline = true
 
-        // grip: drag anywhere on it to move; ◢ at the right drags the width; – collapses to the bubble
+        // top bar: – minimizes to the READ pill; READ reads (a press that moves drags the panel instead); ⠿ drags, a double
+        // tap swaps the two saved layouts; ⤢ drags the top-right corner (width and height)
         val grip = LinearLayout(uiCtx)
         grip.orientation = LinearLayout.HORIZONTAL
         grip.setBackgroundColor(Color.parseColor("#1b2026"))
         val collapse = gripText("–", 18f, "#8b97a5")
         collapseBtn = collapse
-        val dots = gripText("⠿ drag", 11f, "#5b6573")
-        val resize = gripText("◢", 14f, "#8b97a5")
+        val rb = ReadButton(uiCtx)
+        if (capture?.running != true) rb.setMode(ReadButton.Mode.OFF)
+        readBtn = rb
+        val dots = gripText("⠿", 16f, "#5b6573")
+        val resize = gripText("⤢", 15f, "#8b97a5")   // the top-right corner: right = wider, up = taller
         grip.addView(collapse, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
-        grip.addView(dots, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        grip.addView(rb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
+        grip.addView(dots, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
         grip.addView(resize, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, GRIP))
 
@@ -434,62 +650,120 @@ class OverlayService : Service() {
         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         lp.fitInsetsTypes = 0   // the drag clamps use the full display: let the window go there (nav bar strip included)
 
-        dots.setOnTouchListener(dragListener(lp, root, onTap = {}, onLong = {}, save = { if (!wide) { prefs.panelX = lp.x; userX = lp.x }; prefs.panelY = lp.y; homeY = lp.y; typingNow = false }))
+        val savePos = { if (!wide) { prefs.panelX = lp.x; userX = lp.x }; prefs.panelY = lp.y; homeY = lp.y; typingNow = false; floorY = -1; floorH = 0; movedByUser() }
+        var dotsTapAt = 0L
+        dots.setOnTouchListener(dragListener(lp, root, onTap = {
+            val now = SystemClock.elapsedRealtime()
+            if (now - dotsTapAt < 400) { dotsTapAt = 0L; swapLayout() } else { dotsTapAt = now }
+        }, onLong = null, save = savePos))
+        // READ: a tap that slides a little (20 dp) still reads; a real move drags the panel
+        rb.setOnTouchListener(dragListener(lp, root, onTap = { rb.performHapticFeedback(HapticFeedbackConstants.CONFIRM); readNow("bar") }, onLong = null, save = savePos, slopPx = dp(20)))
         collapse.setOnClickListener { if (wide) toCard() else showPanel(false) }
-        resize.setOnTouchListener(widthListener(lp, root))
+        resize.setOnTouchListener(sizeListener(lp, root))
+        userH = if (prefs.panelH > 0) prefs.panelH.coerceAtMost((screenH * 0.94).toInt()) else 0
+        // the keyboard's top, learned from its overlap with the panel while it is up (an overlay is never resized for it)
+        root.setOnApplyWindowInsetsListener { v, ins ->
+            try {
+                val ime = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                if (ime > 0) { val kt = lp.y + lp.height - ime; if (kt > screenH * 0.3 && kt < screenH * 0.95 && kotlin.math.abs(kt - keyTopSeen) > dp(6)) { keyTopSeen = kt; if (findNow) main.post { applyHeight() } } }
+            } catch (_: Exception) {}
+            v.onApplyWindowInsets(ins)
+        }
 
         wm.addView(root, lp)
         band = root; bandLp = lp; web = wv
+        dockedNow = lp.width >= screenW * 0.85 && homeY >= screenH * 0.45
         wv.loadUrl(APP_URL)
     }
 
-    private fun widthListener(lp: WindowManager.LayoutParams, win: View): View.OnTouchListener = object : View.OnTouchListener {
-        var x0 = 0f; var w0 = 0
+    /** ⤢ drags the panel's top-right corner (Derek, 2026-12-09: "sometimes bigger, sometimes lots bigger, sometimes half the
+     *  screen"): right / left = width, up = taller (the bottom stays), down = shorter, never shorter than what the card shows.
+     *  Let go within ~28 dp of that and the panel goes back to fitting the card. The full view keeps its own height. */
+    private fun sizeListener(lp: WindowManager.LayoutParams, win: View): View.OnTouchListener = object : View.OnTouchListener {
+        var x0 = 0f; var y0 = 0f; var w0 = 0; var h0 = 0; var top0 = 0
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { x0 = e.rawX; w0 = lp.width; return true }
+                MotionEvent.ACTION_DOWN -> { x0 = e.rawX; y0 = e.rawY; w0 = lp.width; h0 = lp.height; top0 = lp.y; return true }
                 MotionEvent.ACTION_MOVE -> {
                     lp.width = (w0 + (e.rawX - x0)).toInt().coerceIn(dp(200), screenW - lp.x)
+                    if (!wide && !findNow) {
+                        val bottom = top0 + h0
+                        val minH = maxOf(GRIP + dp(40), shownContent())
+                        val h = (h0 - (e.rawY - y0)).toInt().coerceIn(minOf(minH, bottom), bottom)
+                        lp.height = h; lp.y = bottom - h
+                    }
                     try { wm.updateViewLayout(win, lp) } catch (_: Exception) {}
+                    pushRoom()
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (!wide) { prefs.panelW2 = lp.width; userW = lp.width }; return true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!wide) {
+                        prefs.panelW2 = lp.width; userW = lp.width
+                        if (!findNow) {
+                            val bottom = lp.y + lp.height
+                            userH = if (lp.height - shownContent() < dp(28)) 0 else lp.height
+                            prefs.panelH = userH
+                            homeY = (bottom - maxOf(shownContent(), userH)).coerceAtLeast(0); prefs.panelY = homeY
+                            floorY = -1; floorH = 0
+                            applyHeight()
+                        }
+                        movedByUser()
+                    }
+                    return true
+                }
             }
             return false
         }
     }
 
-    // ---------------------------------------------------------------- the bubble: read now; drag; long press hides the band
+    // ---------------------------------------------------------------- the READ pill (the panel minimized): READ, ⤢ open, ✕ hide
     @SuppressLint("ClickableViewAccessibility")
-    private fun makeBubble() {
-        val tv = ReadButton(uiCtx)   // drawn by hand: viewfinder, scan sweep while reading, red "start" when capture is off
-        if (capture?.running != true) tv.setMode(ReadButton.Mode.OFF)
-        val size = dp(60)
+    private fun makePill() {
+        val root = LinearLayout(uiCtx)
+        root.orientation = LinearLayout.HORIZONTAL
+        root.gravity = Gravity.CENTER_VERTICAL
+        root.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#F20b0d10")); cornerRadius = dp(12).toFloat(); setStroke(dp(1), Color.parseColor("#3a4350"))
+        }
+        root.setPadding(dp(4), dp(4), dp(2), dp(4))
+        val rb = ReadButton(uiCtx)
+        if (capture?.running != true) rb.setMode(ReadButton.Mode.OFF)
+        val open = gripText("⤢", 17f, "#c9d2dc").apply { contentDescription = "open the panel" }
+        val close = gripText("✕", 15f, "#8b97a5").apply { contentDescription = "hide CardComp (Show in the notification)" }
+        root.addView(rb, LinearLayout.LayoutParams(dp(104), dp(40)))
+        root.addView(open, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(close, LinearLayout.LayoutParams(dp(36), dp(40)))
+        val w = dp(104 + 40 + 36 + 6); val h = dp(48)
         val lp = WindowManager.LayoutParams(
-            size, size,
+            w, h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START
         lp.fitInsetsTypes = 0
-        lp.x = if (prefs.bubbleX >= 0) prefs.bubbleX else screenW - size - dp(8)
-        lp.y = if (prefs.bubbleY >= 0) prefs.bubbleY else (screenH * 0.26).toInt()
-        tv.setOnTouchListener(dragListener(lp, tv, onTap = { readNow("bubble") }, onLong = { showPanel(collapsed) }, save = { prefs.bubbleX = lp.x; prefs.bubbleY = lp.y }))
-        wm.addView(tv, lp)
-        bubble = tv; bubbleLp = lp
+        lp.x = (if (prefs.bubbleX >= 0) prefs.bubbleX else screenW - w - dp(8)).coerceIn(0, maxOf(0, screenW - w))
+        lp.y = (if (prefs.bubbleY >= 0) prefs.bubbleY else (screenH * 0.26).toInt()).coerceIn(0, maxOf(0, screenH - h))
+        val save = { prefs.bubbleX = lp.x; prefs.bubbleY = lp.y }
+        // READ reads and opens the panel where it was; a press that moves drags the pill
+        rb.setOnTouchListener(dragListener(lp, root, onTap = { rb.performHapticFeedback(HapticFeedbackConstants.CONFIRM); showPanel(true); readNow("pill") }, onLong = null, save = save, slopPx = dp(20)))
+        open.setOnTouchListener(dragListener(lp, root, onTap = { showPanel(true) }, onLong = null, save = save))
+        close.setOnClickListener { hideAll() }
+        root.visibility = View.GONE
+        wm.addView(root, lp)
+        pill = root; pillLp = lp; pillRead = rb
     }
 
-    private fun dragListener(lp: WindowManager.LayoutParams, win: View, onTap: () -> Unit, onLong: () -> Unit, save: () -> Unit): View.OnTouchListener = object : View.OnTouchListener {
-        val slop = ViewConfiguration.get(this@OverlayService).scaledTouchSlop
+    private fun dragListener(lp: WindowManager.LayoutParams, win: View, onTap: () -> Unit, onLong: (() -> Unit)?, save: () -> Unit, slopPx: Int = 0): View.OnTouchListener = object : View.OnTouchListener {
+        val slop = if (slopPx > 0) slopPx else ViewConfiguration.get(this@OverlayService).scaledTouchSlop
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false; var longFired = false
-        val longRun = Runnable { longFired = true; onLong() }
+        val longRun = Runnable { longFired = true; onLong?.invoke() }
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; moved = false; longFired = false
                     if (v is ReadButton) v.isPressed = true
-                    main.postDelayed(longRun, 550)
+                    if (onLong != null) main.postDelayed(longRun, 550)
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -514,11 +788,11 @@ class OverlayService : Service() {
         }
     }
 
-    // ---------------------------------------------------------------- capture lost -> "start" on the bubble, one tap to re-allow
+    // ---------------------------------------------------------------- capture lost -> START on READ, one tap to re-allow
     private var noFrames = 0
     private fun captureLost(why: String) {
         toast(why)
-        bubbleIdle()
+        btnIdle()
         js("window.__phone&&window.__phone.captureLost&&window.__phone.captureLost()")
     }
     /** the system's screen-capture dialog over the stream; with read = true the read follows once it is allowed */
@@ -526,72 +800,69 @@ class OverlayService : Service() {
         try { startActivity(Intent(this, ConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION).putExtra(ConsentActivity.EXTRA_READ, read)) }
         catch (e: Exception) { toast("could not ask for screen capture: open the CardComp app") }
     }
-    /** the bubble at rest: gold "read", or red "start" when the capture is gone */
-    private fun bubbleIdle() {
+    /** READ at rest (bar and pill): gold READ, or red START when the capture is gone */
+    private fun btnIdle() {
         main.post {
-            val b = bubble ?: return@post
             if (readingSince > 0) return@post
-            b.setMode(if (capture?.running != true) ReadButton.Mode.OFF else ReadButton.Mode.IDLE)
+            val m = if (capture?.running != true) ReadButton.Mode.OFF else ReadButton.Mode.IDLE
+            eachBtn { it.setMode(m) }
         }
     }
-    private fun flashBubble(txt: String, ms: Long = 1200) {
-        val b = bubble ?: return
+    private fun flashBtn(txt: String, ms: Long = 1200) {
         if (readingSince > 0) return   // the reading look stays until the read is done
-        b.flash(txt, "copied", ms)
+        eachBtn { it.flash(txt, "copied", ms) }
     }
 
     // ---------------------------------------------------------------- reading look (Derek: "clearer feedback when a search
-    // is happening, sometimes I tap too many times"): the bubble's scan sweeps (ReadButton READING) until the page says the read is done
+    // is happening, sometimes I tap too many times"): READ sweeps (ReadButton READING) until the page says the read is done
     // (Bridge.reading), at most 25 s. Taps meanwhile buzz and only make the page say "still reading".
     private var readingSince = 0L
     private val readTimeout = Runnable { setReading(false) }
     private fun reading() = readingSince > 0 && SystemClock.elapsedRealtime() - readingSince < 25000
     private fun setReading(on: Boolean) {
-        val b = bubble ?: return
         main.removeCallbacks(readTimeout)
         if (on) {
             readingSince = SystemClock.elapsedRealtime()
-            b.setMode(ReadButton.Mode.READING)
+            eachBtn { it.setMode(ReadButton.Mode.READING) }
             main.postDelayed(readTimeout, 25000)
         } else {
             readingSince = 0L
-            bubbleIdle()
+            btnIdle()
         }
     }
 
-    // Scan state on the bubble (Derek, 2026-11-30: "use the scan button to indicate state"): read = READING (taps restart the
+    // Scan state on READ (Derek, 2026-11-30: "use the scan button to indicate state"): read = READING (taps restart the
     // scan in the page), check = CHECK (an answer is up and may still change; a tap starts a new scan), done = DONE for 1.3 s,
     // again = AGAIN until a tap or 8 s, idle = READ. CHECK is not "reading": a tap there goes straight to a new read.
-    private val scanIdle = Runnable { val b = bubble; if (b != null && readingSince == 0L && b.mode != ReadButton.Mode.OFF) b.setMode(ReadButton.Mode.IDLE); bubbleIdle() }
+    private val scanIdle = Runnable { if (readingSince == 0L) eachBtn { if (it.mode != ReadButton.Mode.OFF) it.setMode(ReadButton.Mode.IDLE) }; btnIdle() }
     private fun setScan(st: String) {
-        val b = bubble ?: return
         main.removeCallbacks(scanIdle)
         when (st) {
             "read" -> setReading(true)
-            "idle" -> { setReading(false); b.setMode(if (capture?.running != true) ReadButton.Mode.OFF else ReadButton.Mode.IDLE) }
+            "idle" -> { setReading(false); val m = if (capture?.running != true) ReadButton.Mode.OFF else ReadButton.Mode.IDLE; eachBtn { it.setMode(m) } }
             else -> {
                 main.removeCallbacks(readTimeout); readingSince = 0L
-                if (capture?.running != true) { b.setMode(ReadButton.Mode.OFF); return }
+                if (capture?.running != true) { eachBtn { it.setMode(ReadButton.Mode.OFF) }; return }
                 when (st) {
-                    "check" -> { b.setMode(ReadButton.Mode.CHECK); main.postDelayed(scanIdle, 20000) }
-                    "done" -> { b.setMode(ReadButton.Mode.DONE); main.postDelayed(scanIdle, 1300) }
-                    "again" -> { b.setMode(ReadButton.Mode.AGAIN); main.postDelayed(scanIdle, 8000) }
-                    else -> bubbleIdle()
+                    "check" -> { eachBtn { it.setMode(ReadButton.Mode.CHECK) }; main.postDelayed(scanIdle, 20000) }
+                    "done" -> { eachBtn { it.setMode(ReadButton.Mode.DONE) }; main.postDelayed(scanIdle, 1300) }
+                    "again" -> { eachBtn { it.setMode(ReadButton.Mode.AGAIN) }; main.postDelayed(scanIdle, 8000) }
+                    else -> btnIdle()
                 }
             }
         }
     }
 
     // ---------------------------------------------------------------- actions
+    /** src: "bar" (READ on the panel), "pill" (READ on the minimized pill), "notification" */
     private fun readNow(src: String) {
         if (web == null) return
-        bubble?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)   // the tap registered
         if (reading()) { js("window.__phone&&window.__phone.stillReading&&window.__phone.stillReading()"); return }
         if (capture?.running != true) { askCapture(true); return }   // one tap: the system dialog, then the read
         setReading(true)
         js("window.__phone&&window.__phone.blur&&window.__phone.blur()")   // the keyboard sits above every overlay: it would be in the frame
         setFocusable(false, false)
-        if (src == "bubble" && wide) toCard()
+        if (src != "notification" && wide) toCard()
         main.postDelayed({ js("window.__phone&&window.__phone.readNow(" + JSONObject.quote(src) + ")") }, 120)
     }
 
@@ -626,6 +897,7 @@ class OverlayService : Service() {
     private fun cardBand(b: android.graphics.Bitmap): android.graphics.Bitmap {
         val y0 = (b.height * 0.07).toInt()
         val h = (b.height * 0.84).toInt() - y0
+        frameW = b.width; frameH = b.height; cropY0 = y0; cropH = h   // where a read's card box sits on the screen
         var out = android.graphics.Bitmap.createBitmap(b, 0, y0, b.width, h)
         val k = 1600f / maxOf(out.width, out.height)
         if (k < 1f) out = android.graphics.Bitmap.createScaledBitmap(out, (out.width * k).toInt(), (out.height * k).toInt(), true)
@@ -681,7 +953,7 @@ class OverlayService : Service() {
             } catch (_: Exception) {}
         }
 
-        /** the page's scan state (bridge 0.16+): read / check / done / again / idle; the bubble shows it */
+        /** the page's scan state (bridge 0.16+): read / check / done / again / idle; READ shows it */
         @JavascriptInterface fun scan(st: String) { main.post { setScan(st) } }
 
         /** the page's read state: true when a read starts (also automatic ones), false when its reply is in or it failed */
@@ -693,15 +965,15 @@ class OverlayService : Service() {
             if (!c.contentVisible) return "Whatnot is not on screen (the capture is set to Whatnot only): bring it up, then read"
             val q = JSONObject.quote(req)
             main.post {
-                // a whole-screen capture would include the panel and bubble: hide them for the frame (~0.2 s blink).
+                // a whole-screen capture would include the panel and pill: hide them for the frame (~0.2 s blink).
                 // Capturing "a single app" leaves them out anyway.
-                band?.alpha = 0f; bubble?.alpha = 0f
+                band?.alpha = 0f; pill?.alpha = 0f
                 main.postDelayed({ val started = c.grab { bmp ->
-                    band?.alpha = 1f; bubble?.alpha = 1f
+                    band?.alpha = 1f; pill?.alpha = 1f
                     if (bmp == null) {
                         // two empty grabs in a row: the capture is alive in name only (its app gone): treat it as ended
-                        if (c.contentVisible && ++noFrames >= 2 && capture === c) { c.release(); capture = null; captureLost("screen capture stopped giving pictures: tap start on the bubble") }
-                        js("window.__phone.frameFail($q,'no frame from the screen capture: tap start on the bubble if it says so')")
+                        if (c.contentVisible && ++noFrames >= 2 && capture === c) { c.release(); capture = null; captureLost("screen capture stopped giving pictures: tap START to allow it again") }
+                        js("window.__phone.frameFail($q,'no frame from the screen capture: tap START if READ says so')")
                     }
                     else Thread {
                         noFrames = 0
@@ -710,7 +982,7 @@ class OverlayService : Service() {
                         js("window.__phone.frame($q,${JSONObject.quote(url)},${f.width},${f.height})")
                     }.start()
                 }
-                    if (!started) { band?.alpha = 1f; bubble?.alpha = 1f; js("window.__phone.frameFail($q,'still reading the last card')") }
+                    if (!started) { band?.alpha = 1f; pill?.alpha = 1f; js("window.__phone.frameFail($q,'still reading the last card')") }
                 }, 150)
             }
             return "ok"
@@ -720,7 +992,7 @@ class OverlayService : Service() {
         /** Copies the bid; with the screen reader on (and the setting), also opens Whatnot's Custom sheet and enters it.
          *  Then answers later through window.__phone.bidAck({ok} / {why:"under", min} / {why:"sold"} / {why}). */
         @JavascriptInterface fun bid(amount: String, name: String): String {
-            main.post { copy(amount); flashBubble("\$$amount", 1500) }
+            main.post { copy(amount); flashBtn("\$$amount", 1500) }
             val r = WhatnotReader.instance
             val v = amount.toIntOrNull()
             if (r == null || v == null || v < 1 || !prefs.fillBid) return JSONObject().put("ok", false).put("why", "copied").toString()
@@ -772,12 +1044,24 @@ class OverlayService : Service() {
         @JavascriptInterface fun focus(want: Boolean) { main.post { setFocusable(want, want) } }
         /** the page's mode changed (card, list, typing) or a read landed: the panel shows, collapsed or not */
         @JavascriptInterface fun layout(s: String) { main.post {
-            val card = s.startsWith("card")
+            val card = s.startsWith("card") || s == "find"   // find: the search box in the small card, keyboard up, no full view
+            val f = s == "find"
+            if (f != findNow) { findNow = f }
             typing(s == "typing"); widen(!card)
-            if (!card || s == "card-show") showPanel(true)
+            applyHeight()
+            if (!card || s == "card-show" || f) showPanel(true)
         } }
+        /** what this APK offers (the page uses find and room only from 8) */
+        @JavascriptInterface fun api(): Int = NATIVE_API
+        /** the room under the grip (CSS px), asked by a page that just loaded */
+        @JavascriptInterface fun room(): Int = roomCss
         @JavascriptInterface fun size(cssPx: Int) { main.post { setContentHeight(cssPx) } }
         @JavascriptInterface fun collapse() { main.post { showPanel(false) } }
+        /** the card box a read returned ([l, t, r, b] in thousandths of the frame sent): where the streamer shows cards.
+         *  The panel never moves itself into that area (Derek, 2026-12-10: "think of the card area as a safe space"). */
+        @JavascriptInterface fun cardBox(json: String) { main.post { addCardBox(json) } }
+        /** the panel is docked (wide and low): the page shows its compact layout */
+        @JavascriptInterface fun docked(): Boolean = dockedNow
         @JavascriptInterface fun toast(t: String) { this@OverlayService.toast(t) }
         @JavascriptInterface fun log(s: String) { Log.d(TAG, "page: $s") }
         @JavascriptInterface fun dump() { main.post { this@OverlayService.dump() } }
@@ -793,14 +1077,20 @@ class OverlayService : Service() {
         )
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val icon = Icon.createWithResource(this, R.drawable.ic_launcher)
-        return Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("CardComp over Whatnot")
-            .setContentText("tap the gold bubble to read the card on screen")
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(icon, "Dump screen", act(ACTION_DUMP, 2)).build())
-            .addAction(Notification.Action.Builder(icon, "Stop", act(ACTION_STOP, 3)).build())
-            .build()
+        if (hidden) {   // ✕ on the pill: nothing on screen, the capture still runs
+            b.setContentTitle("CardComp is hidden").setContentText("Show brings it back where it was; Read reads the card on screen")
+                .addAction(Notification.Action.Builder(icon, "Show", act(ACTION_SHOW, 4)).build())
+                .addAction(Notification.Action.Builder(icon, "Read", act(ACTION_READ, 1)).build())
+                .addAction(Notification.Action.Builder(icon, "Stop", act(ACTION_STOP, 3)).build())
+        } else {
+            b.setContentTitle("CardComp over Whatnot").setContentText("READ on the panel reads the card on screen")
+                .addAction(Notification.Action.Builder(icon, "Dump screen", act(ACTION_DUMP, 2)).build())
+                .addAction(Notification.Action.Builder(icon, "Stop", act(ACTION_STOP, 3)).build())
+        }
+        return b.build()
     }
 }
