@@ -256,11 +256,11 @@ class OverlayService : Service() {
     // ---------------------------------------------------------------- the floor (Derek, 2026-12-10: "if I bring the overlay to
     // the bottom and it covers the bottom of the screen, it shapeshifts ... while keeping Whatnot's key information
     // interactable"; "I can still tap Submit if I cover some of it, not all of it"; "think of the card area as a safe space").
-    // When Whatnot's Bid / Custom row or its Custom sheet (amount box, Submit) comes up under the small card, the card first
-    // folds the extra matches list, then moves the least it can so each of those controls is at least half visible. It
-    // never moves further into the card area (learned from the boxes of Derek's own reads, else the middle of Whatnot's
-    // window), never while a finger is on the panel or for 0.5 s after, and goes back home when the controls go away.
-    // Nothing fits: it stays where Derek put it. Whatnot's buttons are never pressed or copied: Derek taps the real ones.
+    // When Whatnot's Bid / Custom row or its Custom sheet (amount box, Submit) comes up under the small card, the card folds
+    // the extra matches list (its top stays put) when that leaves each of those controls at least half visible, never while
+    // a finger is on the panel or for 0.5 s after, and unfolds when the controls go away. It never moves: the first live
+    // stream (2026-12-10) moved it to clear the buttons and Derek said "once I place it somewhere I don't want to chase it
+    // down". Folding is not enough: it stays as Derek put it. Whatnot's buttons are never pressed or copied.
     private var floorY = -1
     private var floorH = 0
     @Volatile private var touching = false
@@ -284,7 +284,11 @@ class OverlayService : Service() {
                 val c = o.optJSONArray("c")
                 val out = ArrayList<IntArray>()
                 if (c != null) for (i in 0 until c.length()) { val a = c.getJSONArray(i); if (a.length() >= 5) out.add(IntArray(5) { a.getInt(it) }) }
+                // "Bid $12" -> "Bid $13" can nudge a button's bounds by a few px: not a move of Whatnot's controls
+                val tol = dp(6)
+                val same = out.size == ctlRects.size && out.indices.all { i -> val p = ctlRects[i]; val q = out[i]; p[4] == q[4] && (0..3).all { kotlin.math.abs(p[it] - q[it]) <= tol } }
                 ctlRects = out
+                if (same) return@post
             } catch (_: Exception) { ctlRects = emptyList() }
             floorSoon(150)
         }
@@ -301,42 +305,25 @@ class OverlayService : Service() {
             val min = GRIP + dp(40)
             val fullH = maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
             val foldH = shownContent().coerceIn(min, fullH)
-            val zone = cardZone()
-            fun cover(y: Int, h: Int): Long {
-                val ix = minOf(x1, zone.right) - maxOf(x0, zone.left); val iy = minOf(y + h, zone.bottom) - maxOf(y, zone.top)
-                return if (ix > 0 && iy > 0) ix.toLong() * iy else 0L
-            }
-            val homeCover = cover(homeY, fullH)
-            // every control under the panel stays at least half visible; away from home, no deeper into the card area
-            fun ok(y: Int, h: Int, pressOnly: Boolean, away: Boolean): Boolean {
+            // a control is "clear" when at least half of it shows beside or under the panel at its place, at height h
+            fun clear(h: Int, pressOnly: Boolean): Boolean {
                 for (c in ctlRects) {
                     if (pressOnly && c[4] == 0) continue
-                    val ix = minOf(x1, c[2]) - maxOf(x0, c[0]); val iy = minOf(y + h, c[3]) - maxOf(y, c[1])
+                    val ix = minOf(x1, c[2]) - maxOf(x0, c[0]); val iy = minOf(homeY + h, c[3]) - maxOf(homeY, c[1])
                     if (ix > 0 && iy > 0) { val area = (c[2] - c[0]).toLong() * (c[3] - c[1]); if (area > 0 && ix.toLong() * iy * 2 > area) return false }
                 }
-                return !away || cover(y, h) <= homeCover
+                return true
             }
-            fun search(pressOnly: Boolean): Pair<Int, Int>? {
-                if (ok(homeY, fullH, pressOnly, false)) return Pair(-1, 0)
-                if (foldH < fullH && ok(homeY, foldH, pressOnly, false)) return Pair(homeY, foldH)
-                val step = dp(4); var d = step; val maxY = screenH - foldH
-                while (d < screenH) {
-                    val up = homeY - d; val dn = homeY + d
-                    if (up >= 0 && ok(up, foldH, pressOnly, true)) return Pair(up, foldH)
-                    if (dn <= maxY && ok(dn, foldH, pressOnly, true)) return Pair(dn, foldH)
-                    if (up < 0 && dn > maxY) break
-                    d += step
-                }
-                return null
-            }
-            // all of them first; else the buttons only (Submit, Bid), the amount box may stay under; else stay home
-            val f = search(false) ?: search(true) ?: Pair(-1, 0)
+            // folding the matches list is the only change (the top never moves); it helps when it clears every control, else
+            // at least the buttons (Submit, Bid; the amount box may stay under); else nothing changes
+            val fold = foldH < fullH && !clear(fullH, false) && (clear(foldH, false) || (!clear(fullH, true) && clear(foldH, true)))
+            val f = if (fold) Pair(homeY, foldH) else Pair(-1, 0)
             floorY = f.first; floorH = f.second
         }
         if (floorY != py || floorH != ph) applyHeight()
     }
 
-    // the card area: the union of the last 3 reads' card boxes (15 min), padded; none yet = the middle of Whatnot's window
+    // the card boxes of the last 3 reads, in screen px (kept for later: the panel no longer moves, so nothing reads them yet)
     private var frameW = 0
     private var frameH = 0
     private var cropY0 = 0
@@ -358,19 +345,6 @@ class OverlayService : Service() {
             boxes.add(Pair(rect, SystemClock.elapsedRealtime()))
             while (boxes.size > 3) boxes.removeAt(0)
         } catch (_: Exception) {}
-    }
-    private fun cardZone(): Rect {
-        val now = SystemClock.elapsedRealtime()
-        val live = boxes.filter { now - it.second < 15 * 60_000L }
-        if (live.isEmpty()) {
-            val wn = if (wnRect.isEmpty()) Rect(0, 0, screenW, screenH) else wnRect
-            return Rect(wn.left, wn.top + (wn.height() * 0.15).toInt(), wn.right, wn.top + (wn.height() * 0.62).toInt())
-        }
-        val u = Rect(live[0].first)
-        for (p in live) u.union(p.first)
-        val px = (screenW * 0.04).toInt(); val py = (screenH * 0.04).toInt()
-        u.inset(-px, -py)
-        return u
     }
 
     /** docked = the small card wide and low (Derek's "lower third"): the page shows its compact layout */

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.9";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.10";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1162,7 +1162,7 @@
       const want = pks.find((c) => c.dataset.k === READ_PRINT.k);
       if (want && !want.classList.contains("on") && USER_PRINT[r.id] == null) want.click();
     }
-    const pk = card.querySelector(".pchip.on"), printing = pk ? (typeof prettyPrinting === "function" ? prettyPrinting(pk.dataset.k) : pk.dataset.k) : "";
+    const pk = card.querySelector(".pchips .pchip.on"), printing = pk ? (typeof prettyPrinting === "function" ? prettyPrinting(pk.dataset.k) : pk.dataset.k) : "";
     const readK = READ_PRINT && READ_PRINT.id === r.id ? READ_PRINT.k : "";
     const labs = printLabels(pks.map((c) => c.dataset.k));
     const pchips = pks.length > 1 ? `<div class="pp${pks.length >= 4 ? " n4" : ""}" style="grid-template-columns:repeat(${Math.min(pks.length, 4)},minmax(0,1fr))">` + pks.map((c) => { const mm = /\$([\d,]+(?:\.\d+)?)/.exec(c.textContent || ""), v = mm ? +mm[1].replace(/,/g, "") : 0; return { c, v, l: labs[c.dataset.k] }; })
