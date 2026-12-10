@@ -773,6 +773,56 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; delete window.Android.api; delete window.Android.docked; delete window.Android.cardBox; });
   await page.setViewportSize(vp12);
 
+  console.log("13. desktop: every condition read from TCGplayer as a card opens (no tap)");
+  {
+    const dp = await ctx.browser().newContext({ viewport: { width: 660, height: 900 } }).then((c) => c.newPage());
+    const derr = []; dp.on("pageerror", (e) => derr.push(e.message));
+    await dp.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+    await dp.goto(base + "/index.html");
+    await dp.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    await dp.evaluate(() => { window.__fast = []; window.addEventListener("message", (e) => { if (e.data && e.data.type === "cardcomp-tcg-fast") window.__fast.push(e.data); });
+      window.postMessage({ type: "cardcomp-ext-ready" }, location.origin); });
+    await dp.waitForTimeout(300);
+    const open = (q) => dp.evaluate((q) => { run(q); const el = document.querySelector("#results .card"); el.querySelector(".row").click(); return el.dataset.id; }, q);
+    const fast = () => dp.evaluate(() => window.__fast.slice());
+    const id = await open("charizard base set 4/102");
+    await dp.waitForTimeout(700);
+    let f = await fast();
+    ok(f.length === 1 && /^\d+$/.test(f[0].pid) && f[0].cond === "" && f[0].auto, "opening a card asks TCGplayer for every condition (" + JSON.stringify(f[0] || null) + ")");
+    const card = await dp.evaluate((id) => { const c = CARDS.find((x) => x.id === id); return { pid: String(c.pid), keys: Object.keys(c.px) }; }, id);
+    await dp.evaluate((q) => window.postMessage({ type: "cardcomp-tcg-fast-ack", req: q.req, ok: true, ms: 480, salesSeen: 25,
+      conds: { NM: { market: 512.34 }, LP: { market: 333.33, low: 320, listed: 2 }, MP: { market: 201.01 } } }, location.origin), f[0]);
+    await dp.waitForTimeout(500);
+    const st = await dp.evaluate(() => ({ note: (document.querySelector(".card.open .livenote") || {}).textContent || "", grid: (document.querySelector(".card.open .condgrid") || {}).textContent || "" }));
+    ok(/TCGplayer 0\.5s: NM \$512\.34 · LP \$333\.33/.test(st.note) && /333\.33/.test(st.grid), "the reply prices the grid and says so (" + st.note.slice(0, 80) + ")");
+    await dp.waitForTimeout(600);
+    ok((await fast()).length === 1, "the redraw after the reply does not ask again");
+    await dp.evaluate(() => { const el = document.querySelector(".card.open .row"); el.click(); el.click(); });   // close + reopen
+    await dp.waitForTimeout(700);
+    ok((await fast()).length === 1, "reopening within 10 minutes does not ask again");
+    if (card.keys.length > 1) {
+      await dp.evaluate(() => { const ch = [...document.querySelectorAll(".card.open .pchip")].find((x) => !x.classList.contains("on")); ch.click(); });
+      await dp.waitForTimeout(700);
+      f = await fast();
+      ok(f.length === 2 && f[1].printing !== f[0].printing, "another printing asks for that printing (" + f.map((x) => x.printing).join(" / ") + ")");
+    }
+    await dp.evaluate(() => document.body.classList.add("phone"));
+    await open("pikachu crown zenith");
+    await dp.waitForTimeout(700);
+    const n = (await fast()).length;
+    await dp.evaluate(() => document.body.classList.remove("phone"));
+    ok(n === (card.keys.length > 1 ? 2 : 1), "inside the phone app the bridge does it, the page does not");
+    const ctx2 = await ctx.browser().newContext({ viewport: { width: 660, height: 900 } }), np = await ctx2.newPage();
+    await np.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+    await np.goto(base + "/index.html");
+    await np.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    const noExt = await np.evaluate(() => { window.__fast = []; window.addEventListener("message", (e) => { if (e.data && e.data.type === "cardcomp-tcg-fast") window.__fast.push(e.data); });
+      run("pikachu crown zenith"); document.querySelector("#results .card .row").click(); return new Promise((r) => setTimeout(() => r(window.__fast.length), 700)); });
+    ok(noExt === 0, "without the extension nothing is asked");
+    ok(!derr.length, "no page errors" + (derr[0] ? " (" + derr[0] + ")" : ""));
+    await ctx2.close(); await dp.context().close();
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });

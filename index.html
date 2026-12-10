@@ -2324,6 +2324,26 @@ function zhRefHTML(res, est, tag){
 window.zhLookup=zhLookup; window.zhCands=zhCands; window.FL=FL; window.zhKey=zhKey; window.zhHTML=zhHTML; window.zhWire=zhWire; window.zhSummary=zhSummary; window.zhPick=zhPick; window.zhRefHTML=zhRefHTML;
 // Fast read reply: apply every condition that came back; on failure the page read (already loading) takes over.
 let FAST_REQ=null, FAST_DEBUG="";
+// Read on open (Derek, 2026-12-10: "I often click NM, LP, MP just to get more updated market prices; pull the latest as
+// soon as I expand a card, like mobile"): the grid's first condition link gives the product and printing; once per
+// printing per 10 min (the redraw after the reply does not ask again); no background tab. Desktop with the extension only:
+// the phone app's bridge does its own (autoFast in bridge.js). A tap on a condition still reads everything and opens the page.
+const FAST_AUTO={}; let FAST_AUTO_T=0;
+function autoFast(scope){
+  if(!WN_EXT || document.body.classList.contains("phone")) return;
+  const a=scope && scope.querySelector('a.clink[href*="tcgplayer.com/product/"]'); if(!a) return;
+  let u; try{ u=new URL(a.href); }catch(_){ return; }
+  const pid=(u.pathname.match(/\/product\/(\d+)/)||[])[1], printing=u.searchParams.get("Printing")||""; if(!pid) return;
+  const k=pid+"|"+printing; if(FAST_AUTO[k] && Date.now()-FAST_AUTO[k]<10*60e3) return;
+  clearTimeout(FAST_AUTO_T);
+  FAST_AUTO_T=setTimeout(()=>{   // settle: flicking through printings asks for the one left on screen
+    if(!scope.isConnected || (FAST_AUTO[k] && Date.now()-FAST_AUTO[k]<10*60e3)) return;
+    FAST_AUTO[k]=Date.now();
+    FAST_REQ={req:Date.now(), pid, printing, cond:"", auto:true};
+    extPost(Object.assign({type:"cardcomp-tcg-fast"}, FAST_REQ));
+    liveNote("reading every condition on TCGplayer…");
+  }, 400);
+}
 const FAST_AT={};   // live key -> when a fast read landed; page reads of that key are ignored for 2 min
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-tcg-fast-ack") return;
@@ -2332,7 +2352,7 @@ window.addEventListener("message", e=>{
   const q=FAST_REQ;
   if(!d.ok){
     FAST_DEBUG=JSON.stringify({ask:q, errs:d.errs||[], apis:d.apis||[], ms:d.ms}, null, 1);
-    liveNote(`fast read failed (${(d.errs&&d.errs[0])||"no reply"}), reading the page instead`, true);
+    liveNote(`fast read failed (${(d.errs&&d.errs[0])||"no reply"}), `+(q.auto?"tap a condition to read the page":"reading the page instead"), true);
     return;
   }
   const parts=[];
@@ -3974,6 +3994,7 @@ function renderPrices(host, data, prices, src){
     const u=tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel)||fallbackUrl;
     lnkEl.innerHTML=u?`<a href="${u}" target="_blank" rel="noopener" style="color:var(--gold);font-size:12px;text-decoration:none">view ${prettyPrinting(sel)} on TCGplayer ↗</a>`:"";
     cgEl.innerHTML=condGridHTML(prices, sel, mf, yr, pid, card);
+    autoFast(cgEl);   // every condition from TCGplayer as the card opens (desktop with the extension)
     if((!ovrIn.value || ovrIn.dataset.auto) && bid>=1){ ovrIn.value=String(wholeBid(bid, np)); ovrIn.dataset.auto="1"; ovrIn.dataset.cond="NM"; }   // starts at the selected printing's NM margin bid (and follows a printing switch); after that it follows taps and typing
     ovrUpd();
     cgEl.querySelectorAll(".cadd").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); if(card){ addToCart({id:card.id,n:card.n,s:card.s,printing:sel,market:(prices[sel].market??prices[sel].mid??0),cond:b.dataset.cond,y:card.y,lang:card.lang||"en",game:card.game||"pkmn",r:card.r}); b.textContent="\u2713"; setTimeout(()=>{b.textContent="+";},900); } });
@@ -4478,7 +4499,9 @@ function parse(raw){
     [/\bcommon\b/, {label:"Common", eq:"Common"}],
     [/\brare\b/, {label:"Rare", eq:"Rare"}]
   ];
-  for(const [re,mm] of RAR){ if(re.test(text)){ f.rarity=mm; text=text.replace(re," "); break; } }
+  // "ultra" / "rare" that start a real card name stay words ("ultra ball", "ultra necrozma", "rare candy"), like type words
+  const rarName = (w) => { const n2 = text.match(new RegExp("\\b"+w+"\\s+([a-z0-9']+)")); return !!(n2 && nameBigrams().has(w+" "+n2[1])); };
+  for(const [re,mm] of RAR){ if(re.test(text)){ const w=text.match(re)[0].trim(); if((w==="ultra"||w==="rare") && rarName(w)) continue; f.rarity=mm; text=text.replace(re," "); break; } }
 
   m = text.match(/#\s*([a-z]{0,3}\d{1,3}[a-z]?)\b/) || text.match(/\b(\d{1,3})\s*\/\s*(\d{1,3})\b/);
   if(m){ f.number=m[1]; if(m[2]) f.setSize=+m[2]; text=text.replace(m[0]," "); }   // "4/102": the 102 picks sets printed out of 102
@@ -4500,8 +4523,12 @@ function parse(raw){
       if(y){ f.eraMax=Math.min(f.eraMax||9999, y); f.setName=null; f.setCode=null; f.note.push(en+" → JP by year"); }
     }
   }
-  const q = text.replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean)
-    .map(tok => (tok.length>=3 && tok.length<=4 && !NAMESET.has(tok) && ABBR.has(tok)) ? ABBR.get(tok) : tok)
+  // a word that makes a real card name with its neighbour is not an abbreviation: "ball" -> "balloon" turned "level ball"
+  // into "level balloon", and on the 2026-12-10 catalog Air Balloon outranked Level Ball (also great / ultra / nest ball)
+  const toks = text.replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean), big = nameBigrams();
+  const q = toks
+    .map((tok,i) => (tok.length>=3 && tok.length<=4 && !NAMESET.has(tok) && ABBR.has(tok)
+      && !big.has((toks[i-1]||"")+" "+tok) && !big.has(tok+" "+(toks[i+1]||""))) ? ABBR.get(tok) : tok)
     .join(" ");
   return {q,qFull,f};
 }
