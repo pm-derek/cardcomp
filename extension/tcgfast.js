@@ -18,6 +18,24 @@ async function tcgJson(url, body) {
 const tcgList = (j) => Array.isArray(j) ? j : j && Array.isArray(j.data) ? j.data : j && Array.isArray(j.results) ? (j.results[0] && Array.isArray(j.results[0].results) ? j.results[0].results : j.results) : [];
 const tcgPrintOK = (v, printing) => !printing || tcgNorm(v) === tcgNorm(printing);
 const tcgEnglish = (l) => !l || /english/i.test(String(l)) || l === 1;
+// Japanese products (Derek, 2026-12-10, Dragonite Mystery of the Fossils jp:575682: "market: no SKUs for Holofoil (5 SKUs)"):
+// their SKUs are all Japanese, and the English-only filter left none. English stays first; a printing with no English SKU
+// whose SKUs are all one language takes that language (out.lang), and its listings and sales are read again in it.
+const TCG_LANG_ID = { english: 1, japanese: 7 };
+const tcgLangKey = (l) => typeof l === "number" ? l : TCG_LANG_ID[tcgNorm(l)] || tcgNorm(l);
+// Per printing for the export: English SKUs where a printing has them, else that printing's one other language.
+function tcgPickSkusAny(skus, ok) {
+  const by = {};
+  for (const x of skus) (by[tcgNorm(x.variant || x.printing)] = by[tcgNorm(x.variant || x.printing)] || []).push(x);
+  return Object.values(by).flatMap((g) => tcgPickSkus(g, ok).mine);
+}
+function tcgPickSkus(skus, ok) {   // ok(sku) = condition + printing fit; returns { mine, lang } (lang null = English)
+  const fit = skus.filter(ok), en = fit.filter((x) => tcgEnglish(x.language));
+  if (en.length) return { mine: en, lang: null };
+  const langs = [...new Set(fit.map((x) => tcgLangKey(x.language)))];
+  if (langs.length !== 1 || !langs[0]) return { mine: [], lang: null };
+  return { mine: fit, lang: fit[0].language };
+}
 
 // One tap reads every condition of the printing (Derek, 2026-10-23: "1 tap to grab it all?"): the SKU list, the market
 // price request and the sales request already cover all conditions, and one listings request (sorted cheapest first)
@@ -35,43 +53,54 @@ async function tcgFast(q) {
     step("market", async () => {
       const d = await tcgJson(`https://mp-search-api.tcgplayer.com/v2/product/${pid}/details`);
       const skus = (d && (d.skus || (d.result && d.result.skus) || (d.results && d.results[0] && d.results[0].skus))) || [];
-      const mine = skus.filter((x) => codeOf(x.condition) && tcgPrintOK(x.variant || x.printing, printing) && tcgEnglish(x.language))
-        .map((x) => ({ sku: x.sku || x.skuId || x.id, cond: codeOf(x.condition) })).filter((x) => x.sku);
+      const pick = tcgPickSkus(skus, (x) => codeOf(x.condition) && tcgPrintOK(x.variant || x.printing, printing));
+      if (pick.lang != null) out.lang = pick.lang;
+      const mine = pick.mine.map((x) => ({ sku: x.sku || x.skuId || x.id, cond: codeOf(x.condition) })).filter((x) => x.sku);
       if (!mine.length) throw new Error(`no SKUs for ${printing || "this printing"} (${skus.length} SKUs)`);
       const p = await tcgJson("https://mpgateway.tcgplayer.com/v1/pricepoints/marketprice/skus/search", { skuIds: mine.map((x) => +x.sku) });
       const rows = tcgList(p);
       for (const x of mine) { const r = rows.find((y) => String(y.skuId) === String(x.sku)); if (r && +r.marketPrice > 0) slot(x.cond).market = +r.marketPrice; }
       if (!Object.values(out.conds).some((c) => c.market > 0)) throw new Error("no market prices for " + mine.length + " SKUs");
     }),
-    // 2. listings of this printing, cheapest first: the cheapest and a count per condition
-    step("listings", async () => {
-      const term = { sellerStatus: "Live", channelId: 0, language: ["English"] };
+    step("listings", () => listings(null)),
+    step("sales", () => sales(null)),
+  ]);
+  if (out.lang != null) {   // a Japanese (or other one-language) product: the English listings and sales were the wrong ones
+    for (const c in out.conds) { const o = out.conds[c]; delete o.listed; delete o.low; delete o.sales; delete o.salesN; }
+    await Promise.all([step("listings", () => listings(out.lang)), step("sales", () => sales(out.lang))]);
+  }
+  Object.assign(out, out.conds[q.cond] || {});   // the tapped condition, at the top level
+  out.ms = Date.now() - t0;
+  return out;
+  // 2. listings of this printing, cheapest first: the cheapest and a count per condition
+  async function listings(lang) {
+      const lk = lang == null ? 1 : tcgLangKey(lang), langOK = (l) => lang == null ? tcgEnglish(l) : l == null || l === "" || tcgLangKey(l) === lk;
+      const name = lang == null ? "English" : typeof lang === "string" ? lang : lk === 7 ? "Japanese" : "";
+      const term = { sellerStatus: "Live", channelId: 0 };
+      if (name) term.language = [name];
       if (printing) term.printing = [printing];
       const l = await tcgJson(`https://mp-search-api.tcgplayer.com/v1/product/${pid}/listings`, { filters: { term, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } },
         from: 0, size: 50, sort: { field: "price+shipping", order: "asc" }, context: { shippingCountry: "US", cart: {} }, aggregations: ["listingType"] });
-      const rows = tcgList(l).filter((x) => tcgPrintOK(x.printing || x.variant, printing));
+      const rows = tcgList(l).filter((x) => tcgPrintOK(x.printing || x.variant, printing) && langOK(x.language));
       for (const x of rows) {
         const c = codeOf(x.condition), v = +x.price; if (!c || !(v > 0)) continue;
         const o = slot(c); o.listed = (o.listed || 0) + 1; if (!(o.low > 0) || v < o.low) o.low = v;
       }
       out.listMore = rows.length >= 50;   // counts are "50+" style when the page is full
-    }),
-    // 3. recent sales of this printing, newest first, per condition
-    step("sales", async () => {
-      const s = await tcgJson(`https://mpapi.tcgplayer.com/v2/product/${pid}/latestsales`, { conditions: [], languages: [1], variants: [], listingType: "All", limit: 25, offset: 0 });
+  }
+  // 3. recent sales of this printing, newest first, per condition
+  async function sales(lang) {
+      const lk = lang == null ? 1 : tcgLangKey(lang), langOK = (l) => lang == null ? tcgEnglish(l) : l == null || l === "" || tcgLangKey(l) === lk;
+      const s = await tcgJson(`https://mpapi.tcgplayer.com/v2/product/${pid}/latestsales`, { conditions: [], languages: typeof lk === "number" ? [lk] : [], variants: [], listingType: "All", limit: 25, offset: 0 });
       const all = tcgList(s), at = (x) => Date.parse(x.orderDate || x.date || "");
       out.salesSeen = all.length;
       for (const x of all) {
         const c = codeOf(x.condition), p = +x.purchasePrice, t = at(x);
-        if (!c || !(p > 0) || !(t > 0) || !tcgPrintOK(x.variant || x.printing, printing) || !tcgEnglish(x.language)) continue;
+        if (!c || !(p > 0) || !(t > 0) || !tcgPrintOK(x.variant || x.printing, printing) || !langOK(x.language)) continue;
         const o = slot(c); (o.sales = o.sales || []).push({ p, at: t });
       }
       for (const c in out.conds) { const o = out.conds[c]; if (o.sales) { o.sales.sort((a, b) => b.at - a.at); o.salesN = o.sales.length; o.sales = o.sales.slice(0, 5); } }
-    }),
-  ]);
-  Object.assign(out, out.conds[q.cond] || {});   // the tapped condition, at the top level
-  out.ms = Date.now() - t0;
-  return out;
+  }
 }
 // SKUs for the purchases export (Derek, 2026-11-03: TCGCSV has product ids, not SKUs; the Pull Sheet joins on SKU).
 // One product details request per product id (the same one tcgFast makes), 4 at a time, English SKUs only:
@@ -87,7 +116,7 @@ async function tcgSkus(msg) {
       try {
         const d = await tcgJson(`https://mp-search-api.tcgplayer.com/v2/product/${pid}/details`);
         const all = (d && (d.skus || (d.result && d.result.skus) || (d.results && d.results[0] && d.results[0].skus))) || [];
-        const mine = all.filter((x) => codeOf(x.condition) && tcgEnglish(x.language))
+        const mine = tcgPickSkusAny(all, (x) => codeOf(x.condition))
           .map((x) => ({ s: String(x.sku || x.skuId || x.id || ""), c: codeOf(x.condition), p: x.variant || x.printing || "" })).filter((x) => x.s);
         if (mine.length) skus[pid] = mine;
       } catch (e) { if (errs.length < 5) errs.push(pid + ": " + e.message); }
@@ -103,4 +132,4 @@ async function tcgPostRelay(msg) {
   if (!TCG_POST_OK.test(String(msg.url || ""))) return { ok: false, err: "not a TCGplayer listings address" };
   try { return { ok: true, j: await tcgJson(msg.url, msg.body || {}) }; } catch (e) { return { ok: false, err: e.message }; }
 }
-if (typeof module !== "undefined" && module.exports) module.exports = { tcgFast, tcgPostRelay };
+if (typeof module !== "undefined" && module.exports) module.exports = { tcgFast, tcgPostRelay, tcgSkus };
