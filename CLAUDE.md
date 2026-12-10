@@ -381,7 +381,7 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   tap on ⠿ swaps two saved layouts (`swapLayout`, prefs `lay` / `lay0` / `lay1` "x,y,w,h"; B starts as the bottom half, full
   width). Floor (`computeFloor`): `WhatnotReader.controls` sends the bounds of Custom / Bid / Max bid added / Submit (press 1)
   and the Custom sheet's amount box (press 0) plus Whatnot's window with every screen push; when one of them is more than half
-  under the small card, the card first folds its matches list (height = what it shows), then moves the least it can (4 dp
+  under the small card, the card first folds its matches list (height = what it shows), then (dropped the same day, see "First stream on it" below: it no longer moves) moved the least it can (4 dp
   steps, up or down) so each is at least half visible, never deeper into the card area than at home; none fits = only the
   buttons (Submit, Bid) must be; still none = stays home. Never while a finger is on the panel or 0.5 s after; back home when
   the controls go. Card area (`cardZone`): the union of the last 3 reads' boxes (`Android.cardBox`, mapped from the cropped
@@ -393,11 +393,13 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   a phone: the Whatnot button bounds come from the screen reader only. `NATIVE_API` 9, bridge 0.16.9 (calls gated on
   `napi() >= 9`). phone-check section 12. Multi-card lots (several cards shown at once, ~1 stream in 20) not built: the phone
   has no cart; a later read could list the other cards in the frame with their boxes.
-- First stream on it (Derek, 2026-12-10). Jumping ("while scanning or after, the overlay jumps around"): in a lot the Bid /
-  Custom row is always there, and each change of the card's height during a scan (reading, pictures, the priced card)
-  searched again from home. Now only Whatnot's controls moving (more than 6 dp; "Bid $12" -> "$13" is not a move), Derek
-  moving the panel, the keyboard closing or the panel showing again search afresh (`floorRedo`); a height change keeps the
-  panel where it is while the buttons stay at least half visible. Simulated scan: 6 moves up and down -> 2, up only. Needs
+- First stream on it (Derek, 2026-12-10). Jumping ("while scanning or after, the overlay jumps around"; then "once I place
+  it somewhere I don't want to chase it down when it moves"): in a lot the Bid / Custom row is always there, and each change
+  of the card's height during a scan searched for a new spot. The floor now never moves the panel: its only change is
+  folding the matches list (top fixed) when that leaves Whatnot's controls at least half visible (all of them, else the
+  buttons); otherwise it stays exactly as placed. The card-area rule and `cardZone` are gone (`addCardBox` still keeps the
+  boxes). Whatnot's controls moving by 6 dp or less ("Bid $12" -> "$13") is no change. Still moves: a panel near the bottom
+  whose card grows taller than the room below it is pushed up to stay on screen (`place`, older behavior). Needs
   the new APK. Sealed ("scanning a pack detected it, but I could not tap it to bid"): the sealed detail's postage chips are
   `.pchip` too, `card.querySelector(".pchip.on")` took a weight chip, `prettyPrinting(undefined)` threw and the pictures
   stayed up after the pick; now `.pchips .pchip.on` (bridge 0.16.10, reaches the installed APK through the site;
