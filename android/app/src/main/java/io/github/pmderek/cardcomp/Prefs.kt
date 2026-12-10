@@ -60,4 +60,17 @@ class Prefs(ctx: Context) {
     var bubbleY: Int
         get() = p.getInt("bubbleY", -1)
         set(v) = p.edit().putInt("bubbleY", v).apply()
+
+    /** two saved panel layouts ("x,y,w,h"), a double tap on ⠿ swaps them; lay = the one in use (0 = A, 1 = B) */
+    var lay: Int
+        get() = p.getInt("lay", 0)
+        set(v) = p.edit().putInt("lay", v).apply()
+
+    var lay0: String
+        get() = p.getString("lay0", "") ?: ""
+        set(v) = p.edit().putString("lay0", v).apply()
+
+    var lay1: String
+        get() = p.getString("lay1", "") ?: ""
+        set(v) = p.edit().putString("lay1", v).apply()
 }

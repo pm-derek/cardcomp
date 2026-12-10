@@ -31,6 +31,10 @@ import kotlin.math.sin
  *  - AGAIN    the scan found nothing: red, the ring breathes, "AGAIN" (Derek, 2026-11-30: state on the scan button)
  *  - flash    the copied bid, large, "COPIED", for a moment
  * Pressing squishes it to 90%. Animates only while something moves.
+ *
+ * Wider than tall (the panel's top bar and the READ pill, 2026-12-10: Derek, "a larger scan button"; the bubble is gone)
+ * it is drawn as a bar instead: gold READ, a gold sweep while READING, a breathing gold edge on CHECK, green DONE ✓, red
+ * AGAIN, a red-edged START, the copied bid as "$24 COPIED".
  */
 class ReadButton(ctx: Context) : View(ctx) {
     enum class Mode { IDLE, READING, OFF, CHECK, DONE, AGAIN }
@@ -110,7 +114,8 @@ class ReadButton(ctx: Context) : View(ctx) {
         if (pressed == isPressed) return
         super.setPressed(pressed)
         animate().cancel()
-        if (pressed) animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).setInterpolator(null).start()
+        val k = if (isBar()) 0.95f else 0.9f
+        if (pressed) animate().scaleX(k).scaleY(k).setDuration(90).setInterpolator(null).start()
         else animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(3f)).start()
     }
 
@@ -137,7 +142,87 @@ class ReadButton(ctx: Context) : View(ctx) {
         gloss.strokeWidth = dp(1f)
     }
 
+    private fun isBar() = width > height * 1.6f
+    private val barR = RectF()
+    private val barFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val barEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val barTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.create("sans-serif", Typeface.NORMAL), 800, false)
+    }
+    private val barSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.create("sans-serif-condensed", Typeface.NORMAL), 700, false)
+    }
+    private val sweep = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dark = Color.parseColor("#14110a")
+
+    private fun drawBar(c: Canvas) {
+        val t = now()
+        val sec = (t - modeAt) / 1000f
+        val w = width.toFloat(); val h = height.toFloat()
+        val rad = dp(9f)
+        barR.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f))
+        val ft = flashTxt
+        if (ft != null && t < flashUntil) {
+            barFill.color = Color.parseColor("#5c4a0e"); c.drawRoundRect(barR, rad, rad, barFill)
+            barEdge.color = goldHi; barEdge.strokeWidth = dp(1.5f); c.drawRoundRect(barR, rad, rad, barEdge)
+            barTxt.color = goldHi; barTxt.textSize = dp(17f)
+            val sub = flashLabel.uppercase()
+            barSub.color = gold; barSub.textSize = dp(10f); barSub.letterSpacing = 0.12f
+            val tw = barTxt.measureText(ft); val sw = barSub.measureText(sub); val gap = dp(6f)
+            val x0 = w / 2 - (tw + gap + sw) / 2
+            barTxt.textAlign = Paint.Align.LEFT; barSub.textAlign = Paint.Align.LEFT
+            c.drawText(ft, x0, h / 2 + dp(6f), barTxt)
+            c.drawText(sub, x0 + tw + gap, h / 2 + dp(4f), barSub)
+            barTxt.textAlign = Paint.Align.CENTER; barSub.textAlign = Paint.Align.CENTER
+            return
+        }
+        flashTxt = null
+        val breathe = 0.5f + 0.5f * sin(sec * 2f * PI.toFloat() / 1.6f)
+        var txtColor = dark
+        var label = "READ"
+        when (mode) {
+            Mode.IDLE -> { barFill.color = gold; c.drawRoundRect(barR, rad, rad, barFill); label = "READ" }
+            Mode.READING -> {
+                barFill.color = Color.parseColor("#5c4a0e"); c.drawRoundRect(barR, rad, rad, barFill)
+                // a gold band sweeping left to right across the bar
+                val ph = (sec % 1.1f) / 1.1f
+                val bw = w * 0.45f
+                val x = -bw + (w + bw) * ph
+                sweep.shader = LinearGradient(x, 0f, x + bw, 0f, intArrayOf(0x00f5b301, Color.argb(150, 255, 214, 92), 0x00f5b301), null, Shader.TileMode.CLAMP)
+                c.save(); c.clipRect(barR); c.drawRoundRect(barR, rad, rad, sweep); c.restore()
+                txtColor = goldHi; label = "READING"
+            }
+            Mode.CHECK -> {
+                barFill.color = Color.parseColor("#1b2026"); c.drawRoundRect(barR, rad, rad, barFill)
+                barEdge.color = gold; barEdge.alpha = (90 + 165 * breathe).toInt(); barEdge.strokeWidth = dp(2f)
+                c.drawRoundRect(barR, rad, rad, barEdge); barEdge.alpha = 255
+                txtColor = gold; label = "CHECK"
+            }
+            Mode.DONE -> { barFill.color = green; c.drawRoundRect(barR, rad, rad, barFill); label = "DONE ✓" }
+            Mode.AGAIN -> { barFill.color = red; c.drawRoundRect(barR, rad, rad, barFill); label = "AGAIN" }
+            Mode.OFF -> {
+                barFill.color = Color.parseColor("#1b2026"); c.drawRoundRect(barR, rad, rad, barFill)
+                barEdge.color = red; barEdge.alpha = (140 + 115 * breathe).toInt(); barEdge.strokeWidth = dp(2f)
+                c.drawRoundRect(barR, rad, rad, barEdge); barEdge.alpha = 255
+                txtColor = red; label = "START"
+            }
+        }
+        barTxt.color = txtColor
+        var sz = dp(16f); barTxt.textSize = sz; barTxt.letterSpacing = 0.1f
+        while (barTxt.measureText(label) > w - dp(10f) && sz > dp(10f)) { sz -= dp(0.5f); barTxt.textSize = sz }
+        c.drawText(label, w / 2, h / 2 + sz * 0.36f, barTxt)
+        // ping when a read starts: the edge flares
+        val pp = (t - pingAt) / 500f
+        if (pingAt > 0 && pp in 0f..1f) {
+            pingP.color = goldHi; pingP.alpha = (220 * (1f - pp)).toInt(); pingP.strokeWidth = dp(3f) * (1f - pp) + dp(0.5f)
+            c.drawRoundRect(barR, rad, rad, pingP)
+        }
+    }
+
     override fun onDraw(c: Canvas) {
+        if (isBar()) { drawBar(c); return }
         val t = now()
         val sec = (t - modeAt) / 1000f
         val accent = when (mode) { Mode.OFF, Mode.AGAIN -> red; Mode.DONE -> green; else -> gold }

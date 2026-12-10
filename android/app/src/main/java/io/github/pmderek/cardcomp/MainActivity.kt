@@ -66,9 +66,10 @@ class MainActivity : Activity() {
         button("Stop overlay") {
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)); status.postDelayed({ refresh() }, 300)
         }
-        text("In the capture dialog pick \"A single app\" and choose Whatnot. Tap the gold bubble to read the card; " +
-            "drag it anywhere; long press it to hide or show the panel. Move the panel by its top bar, change its width with ◢, " +
-            "fold it into the bubble with –. Tap the bid to copy it, then paste it in Whatnot's Custom box.", 12f)
+        text("In the capture dialog pick \"A single app\" and choose Whatnot. READ on the panel's top bar reads the card. " +
+            "Drag the panel by its top bar (READ too: a press that moves drags), size it with ⤢, double-tap ⠿ to swap your two " +
+            "layouts. – minimizes it to a small READ pill; ✕ on the pill hides everything, Show in the notification brings it back. " +
+            "Tap a bid to send it to Whatnot's Custom box.", 12f)
 
         head("Setup (once)")
         button("1. Allow display over other apps") {

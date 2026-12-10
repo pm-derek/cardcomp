@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.8";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.9";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -42,7 +42,7 @@
 
   // ---------------------------------------------------------------- read now: frame from the screen capture -> model -> cardcomp-auto
   let REQ = 0; const PENDING = {}, FRAMES = new Map();
-  // Scan state on the card's border and the bubble (Derek, 2026-11-30: "border animation or color styling to indicate what's
+  // Scan state on the card's border and READ (Derek, 2026-11-30: "border animation or color styling to indicate what's
   // going on; also use the scan button", no status bar taking room): read = fast gold pulse (tiles dimmed until the
   // first names arrive), check = slow gold breathing (an answer is up, the bids work, but the closer read, the picture
   // match or the TCGplayer prices may still change it), done = one green flash, again = red (nothing found: scan again).
@@ -111,11 +111,11 @@
     readState(true, "model");
     runRead(img, w, h, p).catch((e) => { log("read: " + e.message); if (p.gen === GEN) SCAN.err = true; }).finally(() => { if (p.gen === GEN && READING) { SCAN.post = true; SCAN.err = true; readState(false); } });   // ended before a reply (no reader, no key)
   };
-  // Android ended the screen capture (an app / screen switch): the bubble now says "start"; drop any read waiting on a frame
+  // Android ended the screen capture (an app / screen switch): READ now says "START"; drop any read waiting on a frame
   P.captureLost = function () {
     for (const k in PENDING) delete PENDING[k];
     SCAN.post = false; SCAN.checks.clear(); readState(false);
-    NOTE = { txt: "Screen capture ended. Tap start on the bubble to allow it again.", until: Date.now() + 8000 };
+    NOTE = { txt: "Screen capture ended. Tap START to allow it again.", until: Date.now() + 8000 };
     try { paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, 8100); } catch (e) {}
   };
   P.frameFail = function (req, why) { const p = PENDING[req]; delete PENDING[req]; if (p && p.gen !== GEN) return; SCAN.post = true; SCAN.err = true; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: why || "no frame" }); };
@@ -179,6 +179,8 @@
     }, gameNow());
     if (!mine()) { if (je) Object.assign(je, { read: res.read || null, err: "replaced by a new scan" }); return; }
     if (res.read && Array.isArray(res.read.box)) { const f = FRAMES.get(String(lk)); if (f) f.box = res.read.box; }   // before the app asks for the picture match
+    // where the streamer shows cards: the panel never moves itself into that area (app Bridge 9, the floor)
+    if (res.read && res.read.card_visible !== false && Array.isArray(res.read.box) && res.read.box.length === 4 && napi() >= 9) { try { A.cardBox(JSON.stringify(res.read.box)); } catch (_) {} }
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
     toApp(Object.assign({}, head, { read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short }));
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
@@ -430,9 +432,34 @@
     st.endSent = !!(lot && lot.ended);
     st.lotStart = lot ? lot.startedAt : null;
     lotLastState = st;
+    if (DOCK) paintMirror();
     const key = JSON.stringify(st);
     if (key !== lotLast) { lotLast = key; sendApp(Object.assign({ type: "cardcomp-lot" }, st)); }
   }
+  // Docked (app Bridge 9; Derek, 2026-12-10: "the lower third of my screen all for CardComp ... it shapeshifts"): the small
+  // card wide and low covers Whatnot's lot row, so the card goes compact (four prices in one row, a smaller picture) and a
+  // line above it mirrors the lot: current bid, timer, who leads, the next bid. Read only; Derek still taps Whatnot.
+  let DOCK = false;
+  P.dock = function (on) { DOCK = !!on; document.body.classList.toggle("ph-dock", DOCK); paintBar(); paintMirror(); sizeSoon(); };
+  function mirrorTxt(st) {
+    if (!st || !lot) return "";
+    if (st.waiting) return "<i>awaiting next item</i>";
+    const parts = [];
+    if (st.cur != null) parts.push(`<b>$${Math.round(st.cur).toLocaleString("en-US")}</b>`);
+    if (st.timer && !st.ended) parts.push(esc(st.timer));
+    if (st.ended) parts.push(st.sold === "me" ? '<em class="me">you won</em>' : "sold" + (st.sold && st.sold !== "?" ? " to " + esc(st.sold) : ""));
+    else if (st.me) parts.push('<em class="me">you lead</em>');
+    else if (st.lead) parts.push(esc(st.lead) + " leads");
+    if (st.next != null && !st.ended) parts.push("next $" + Math.round(st.next).toLocaleString("en-US"));
+    if (st.placedMax && !st.ended) parts.push("your max $" + st.placedMax);
+    return parts.join(" · ");
+  }
+  function paintMirror() {
+    const w = wrap(), m = w && w.querySelector("#phonemir"); if (!m) return;
+    const h = DOCK ? mirrorTxt(lotLastState) : "";
+    if (m.innerHTML !== h) { m.innerHTML = h; sizeSoon(); }
+  }
+  P.mirrorTxt = mirrorTxt;   // tests
   P.screen = function (items, W, H) { try { lotTick(readLotPhone(items || [], W || 1080, H || 2340)); } catch (e) { log("lot reader: " + e.message); } };
   P.readLotPhone = readLotPhone;
   P.lotNow = () => (lot ? { title: lot.title, cond: lot.cond, ended: lot.ended } : null);   // tests
@@ -793,6 +820,12 @@
     "#phonebar .pc>.prow{flex:1;min-width:0;margin-top:0;display:grid;grid-template-rows:repeat(2,56px);grid-auto-flow:column;grid-auto-columns:calc((100% - 5px) / 2);gap:3px 5px;padding-bottom:0}" +
     "#phonebar .pc>.prow .pb{height:56px;flex:none}#phonebar .pc>.prow .pb small{line-height:1.1}" +
     "#phonebar .pc>.prow.zp{grid-auto-columns:100%}" +
+    // docked (wide and low): four prices in one row, a smaller picture, the lot mirrored above
+    "body.ph-dock #phonebar .pc>.prow{grid-template-rows:56px;grid-auto-columns:calc((100% - 15px) / 4)}body.ph-dock #phonebar .pc>.prow.zp{grid-auto-columns:calc((100% - 5px) / 2)}" +
+    "body.ph-dock #phonebar .pb b{font-size:18px}body.ph-dock #phonebar .pb small{font-size:9px}body.ph-dock #phonebar .pb small i{font-size:8px;margin-right:1px}body.ph-dock #phonebar .pb{padding:0 1px}" +
+    "body.ph-dock #phonebar .pimg{width:56px;height:78px}body.ph-dock #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}" +
+    "#phonemir{display:none}body.ph-dock.ph-card #phonemir:not(:empty){display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 0 1px}" +
+    "#phonemir b{color:var(--gold);font-size:14px}#phonemir .me{color:var(--green);font-style:normal;font-weight:700}#phonemir i{font-style:normal}" +
     "#phonebar .prow::-webkit-scrollbar{display:none}" +
     "#phonebar .pb{flex:0 0 70px;min-width:0;overflow:hidden;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;height:66px;border:1.5px solid var(--gold);border-radius:9px;background:rgba(245,179,1,.10);line-height:1.1;cursor:pointer;padding:0 2px;box-sizing:border-box}" +
     "#phonebar .pb em{font-style:normal;font-size:11px;font-weight:800}#phonebar .pb em sup{font-size:8px;color:var(--gold);margin-left:2px;vertical-align:2px}" +
@@ -853,7 +886,7 @@
 
   // ---------------------------------------------------------------- pinch: the size of the panel's contents (Derek, 2026-10-23)
   // Two fingers apart = bigger, together = smaller (60% to 200%, remembered). Pinching together past the smallest size
-  // folds the panel into the bubble (and keeps the size it had).
+  // folds the panel into the READ pill (and keeps the size it had).
   const ZMIN = 0.6, ZMAX = 2.0;   // 2.0 (was 1.6; Derek, 2026-12-09: "sometimes lots bigger")
   let ZOOM = 1; try { ZOOM = Math.min(ZMAX, Math.max(ZMIN, +localStorage.getItem("cardcomp_phone_zoom") || 1)); } catch (_) {}
   const applyZoom = () => { document.documentElement.style.zoom = String(ZOOM); lastH = 0; sizeSoon(); };
@@ -873,7 +906,7 @@
   const pinchEnd = (e) => {
     if (!PINCH || e.touches.length >= 2) return;
     const p = PINCH; PINCH = null;
-    if (p.fold) { ZOOM = p.z0; applyZoom(); try { A.collapse(); } catch (_) {} }   // pinched shut: into the bubble, size as it was
+    if (p.fold) { ZOOM = p.z0; applyZoom(); try { A.collapse(); } catch (_) {} }   // pinched shut: into the READ pill, size as it was
     try { localStorage.setItem("cardcomp_phone_zoom", String(ZOOM)); } catch (_) {}
   };
   document.addEventListener("touchend", pinchEnd, { capture: true });
@@ -898,7 +931,7 @@
     if (wrapEl && wrapEl.isConnected) return wrapEl;
     const sr = $(".searchrow"); if (!sr) return null;
     wrapEl = document.createElement("div"); wrapEl.id = "phonecard";
-    wrapEl.innerHTML = '<div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
+    wrapEl.innerHTML = '<div id="phonemir"></div><div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
     sr.insertBefore(wrapEl, sr.firstChild);
     // a tap on the dimmed card while a read runs is not lost silently (Derek, 2026-10-29: "failed 5x in a row" with no
     // taps logged): the bar shakes and says still reading; the old card's bid is not sent
@@ -1113,7 +1146,7 @@
     if (needPick() && cands().length) { paintPicker(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
     const card = focusCard(), id = card && card.dataset.id, r = id && typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null;
     if (!r) {
-      const html = `<div class="pe"><div><b>No card yet</b><span>Tap the gold <b>read</b> bubble when a card is on screen, or search.</span></div><div class="ptools">${tools}</div></div>`;
+      const html = `<div class="pe"><div><b>No card yet</b><span>Tap <b>READ</b> when a card is on screen, or search.</span></div><div class="ptools">${tools}</div></div>`;
       if (el.innerHTML !== html) { el.innerHTML = html; wire(el, null); }
       paintMore(null); paintStat(); sizeSoon(); return;
     }
@@ -1447,6 +1480,7 @@
     toApp({ type: "cardcomp-ext-ready" });   // the app shows the auto line, asks for state and status, sends bids our way
     state(); status();
     try { if (typeof A.room === "function") ROOM = +A.room() || 0; } catch (_) {}   // a reload: the room Derek gave the panel
+    try { if (napi() >= 9) { DOCK = !!A.docked(); document.body.classList.toggle("ph-dock", DOCK); } } catch (_) {}
     setMode("card", true);
   }
   // CardComp needs its catalog before results can render; the handshake itself can go at once

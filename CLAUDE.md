@@ -369,6 +369,30 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   without that list, so it never asks for more. Pinch (content size) now goes to 200%. Needs app Bridge 8
   (`NATIVE_API` 8, `Android.api()`); the page checks it, so an older APK keeps 🔍 = the full view, and `PHONE_API`
   stays 6. phone-check section 11.
+- READ on the panel, minimize / hide, a docked floor, two layouts (Derek, 2026-12-10: "a larger scan button"; "I dismiss the
+  overlay when multitasking ... a minimize option, an easy way back, a way to dismiss"; "it shapeshifts at the bottom, keeping
+  Whatnot's key information interactable"; "I can still tap Submit if I cover some of it, not all"; "think of the card area as a
+  safe space"; never share the entire screen, no snapping). Mockup: the "READ on the top bar" artifact. The bubble is gone. The
+  top bar is `– | READ | ⠿ | ⤢` (40 dp, 44 in the full view): READ is a `ReadButton` drawn as a bar when wider than tall (gold
+  READ, gold sweep READING, breathing edge CHECK, green DONE ✓, red AGAIN, red-edged START, "$24 COPIED"), a tap that slides
+  up to 20 dp still reads and buzzes, a real move drags the panel. – minimizes to the READ pill (`makePill`, place kept in the
+  old bubble prefs): READ reads and opens the panel at its size and place, ⤢ opens it, ✕ hides everything (`hideAll`): the
+  capture keeps running and the notification offers Show / Read / Stop (`ACTION_SHOW`); only Stop ends the capture. Double
+  tap on ⠿ swaps two saved layouts (`swapLayout`, prefs `lay` / `lay0` / `lay1` "x,y,w,h"; B starts as the bottom half, full
+  width). Floor (`computeFloor`): `WhatnotReader.controls` sends the bounds of Custom / Bid / Max bid added / Submit (press 1)
+  and the Custom sheet's amount box (press 0) plus Whatnot's window with every screen push; when one of them is more than half
+  under the small card, the card first folds its matches list (height = what it shows), then moves the least it can (4 dp
+  steps, up or down) so each is at least half visible, never deeper into the card area than at home; none fits = only the
+  buttons (Submit, Bid) must be; still none = stays home. Never while a finger is on the panel or 0.5 s after; back home when
+  the controls go. Card area (`cardZone`): the union of the last 3 reads' boxes (`Android.cardBox`, mapped from the cropped
+  frame through Whatnot's window), padded 4%, 15 min; none yet = 15-62% of Whatnot's window height. Simulated on the 2026-10
+  dumps (1080 x 2340): docked lower third + Custom sheet folds the list and clears Submit, the amount box stays under (lifting
+  would enter the card area); bottom half clears both by folding. Docked (`dockedNow`: width >= 85% of the screen, top in the
+  lower 55%; `__phone.dock`, `Android.docked()`): the page's `body.ph-dock` shows the four prices in one row, a 56 px picture,
+  and `#phonemir` mirrors the lot (current bid, timer, leader / you lead, next bid, your max) from `lotLastState`. Untested on
+  a phone: the Whatnot button bounds come from the screen reader only. `NATIVE_API` 9, bridge 0.16.9 (calls gated on
+  `napi() >= 9`). phone-check section 12. Multi-card lots (several cards shown at once, ~1 stream in 20) not built: the phone
+  has no cart; a later read could list the other cards in the frame with their boxes.
 
 ## Auto-recognition (experiment, removable)
 

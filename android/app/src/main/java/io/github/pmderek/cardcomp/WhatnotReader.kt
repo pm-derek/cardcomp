@@ -60,7 +60,7 @@ class WhatnotReader : AccessibilityService() {
         lastPush = System.currentTimeMillis()
         val svc = OverlayService.instance ?: return
         val all = try { nodes() } catch (_: Exception) { return }
-        if (all.none { it.pkg == WHATNOT && LIVE.containsMatchIn(it.text) }) return   // chat minimized: the bid row still says it is live
+        if (all.none { it.pkg == WHATNOT && LIVE.containsMatchIn(it.text) }) { svc.controls(NO_CONTROLS); return }   // chat minimized: the bid row still says it is live
         val arr = org.json.JSONArray()
         for (n in all) {
             // Whatnot's own window only (2026-10-30: in split screen the other half, Chrome on eBay / TCGplayer / CardComp,
@@ -75,6 +75,45 @@ class WhatnotReader : AccessibilityService() {
             if (arr.length() > 600) break
         }
         svc.pushScreen(arr.toString())
+        try { svc.controls(controls(all)) } catch (_: Exception) {}
+    }
+
+    /** Where Whatnot's key controls are, for the panel's floor (OverlayService.computeFloor): the Bid / Custom row and, on
+     *  the Custom sheet, Submit and the amount box. [l, t, r, b, press]: press = 1 for a button Derek taps, 0 for the box.
+     *  Plus Whatnot's window, for the card area in split screen. Bounds only; nothing is pressed. */
+    private val NO_CONTROLS = "{\"c\":[]}"
+    private val PRESS = Regex("""^(Custom|Bid \$[0-9,]+.*|Max bid added.*|Submit (Max |Exact )?Bid)$""", RegexOption.IGNORE_CASE)
+    private fun controls(all: List<N>): String {
+        val wn = all.filter { it.pkg == WHATNOT && it.node.isVisibleToUser && it.r.width() > 0 && it.r.height() > 0 }
+        val out = org.json.JSONArray()
+        val seen = HashSet<String>()
+        fun add(r: Rect, press: Int) {
+            if (r.width() <= 0 || r.height() <= 0) return
+            val k = "${r.left},${r.top},${r.right},${r.bottom}"
+            if (!seen.add(k)) return
+            out.put(org.json.JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom).put(press))
+        }
+        for (n in wn) {
+            if (!PRESS.matches(n.text)) continue
+            val c = clickable(n.node)
+            val r = Rect(); (c ?: n.node).getBoundsInScreen(r)
+            // a clickable ancestor as wide as the screen is a container, not the button: keep the text's own bounds then
+            add(if (c != null && r.height() < n.r.height() * 4) r else n.r, 1)
+        }
+        val submit = wn.firstOrNull { SUBMIT.matches(it.text) }
+        if (submit != null) {
+            val box = wn.filter { it.node.isEditable && it.r.bottom <= submit.r.top + 4 && submit.r.top - it.r.bottom < 600 && !it.text.startsWith("Say something", true) }
+                .maxByOrNull { it.r.bottom }
+            if (box != null) add(box.r, 0)
+        }
+        val win = Rect()
+        try {
+            val w = windows.firstOrNull { try { it.root?.packageName?.toString() == WHATNOT } catch (_: Exception) { false } }
+            w?.getBoundsInScreen(win)
+        } catch (_: Exception) {}
+        val o = org.json.JSONObject().put("c", out)
+        if (win.width() > 0) o.put("w", org.json.JSONArray().put(win.left).put(win.top).put(win.right).put(win.bottom))
+        return o.toString()
     }
 
     /** auction words on screen, as a signature: a new one means a new state worth a dump */
