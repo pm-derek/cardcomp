@@ -4478,7 +4478,9 @@ function parse(raw){
     [/\bcommon\b/, {label:"Common", eq:"Common"}],
     [/\brare\b/, {label:"Rare", eq:"Rare"}]
   ];
-  for(const [re,mm] of RAR){ if(re.test(text)){ f.rarity=mm; text=text.replace(re," "); break; } }
+  // "ultra" / "rare" that start a real card name stay words ("ultra ball", "ultra necrozma", "rare candy"), like type words
+  const rarName = (w) => { const n2 = text.match(new RegExp("\\b"+w+"\\s+([a-z0-9']+)")); return !!(n2 && nameBigrams().has(w+" "+n2[1])); };
+  for(const [re,mm] of RAR){ if(re.test(text)){ const w=text.match(re)[0].trim(); if((w==="ultra"||w==="rare") && rarName(w)) continue; f.rarity=mm; text=text.replace(re," "); break; } }
 
   m = text.match(/#\s*([a-z]{0,3}\d{1,3}[a-z]?)\b/) || text.match(/\b(\d{1,3})\s*\/\s*(\d{1,3})\b/);
   if(m){ f.number=m[1]; if(m[2]) f.setSize=+m[2]; text=text.replace(m[0]," "); }   // "4/102": the 102 picks sets printed out of 102
@@ -4500,8 +4502,12 @@ function parse(raw){
       if(y){ f.eraMax=Math.min(f.eraMax||9999, y); f.setName=null; f.setCode=null; f.note.push(en+" → JP by year"); }
     }
   }
-  const q = text.replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean)
-    .map(tok => (tok.length>=3 && tok.length<=4 && !NAMESET.has(tok) && ABBR.has(tok)) ? ABBR.get(tok) : tok)
+  // a word that makes a real card name with its neighbour is not an abbreviation: "ball" -> "balloon" turned "level ball"
+  // into "level balloon", and on the 2026-12-10 catalog Air Balloon outranked Level Ball (also great / ultra / nest ball)
+  const toks = text.replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean), big = nameBigrams();
+  const q = toks
+    .map((tok,i) => (tok.length>=3 && tok.length<=4 && !NAMESET.has(tok) && ABBR.has(tok)
+      && !big.has((toks[i-1]||"")+" "+tok) && !big.has(tok+" "+(toks[i+1]||""))) ? ABBR.get(tok) : tok)
     .join(" ");
   return {q,qFull,f};
 }

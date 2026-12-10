@@ -178,12 +178,15 @@ async function appPage(browser, base, blockRecog) {
   const lvx = await app.evaluate(() => {
     const look = (q) => { setGame("pkmn"); setLang("en", true); run(q); return [...document.querySelectorAll("#results .card")].map((e) => { const c = CARDS.find((x) => x.id === e.dataset.id); return c ? c.n : e.dataset.id; }); };
     const x = ["garchomp lvx", "garchomp lv x", "garchomp lv.x", "garchomp lvl x", "garchomp level x", "garchomp c lv.x", "Garchomp C LV.X"].map((q) => ({ q, n: look(q) }));
-    return { x, lvl: look("dialga lv 43"), lvl2: look("palkia lvl.48"), ball: look("level ball") };
+    return { x, lvl: look("dialga lv 43"), lvl2: look("palkia lvl.48"), ball: look("level ball"), ultra: look("ultra ball"), candy: look("rare candy"), urr: look("charizard ultra rare") };
   });
   ok(lvx.x.every((r) => r.n.length && r.n.every((n) => /garchomp/i.test(n) && /lv\.?\s*x|lvx/i.test(n))),
     "LV.X in any spelling: only Garchomp LV.X cards (" + lvx.x.map((r) => r.q + " " + r.n.length).join(", ") + ")");
   ok(lvx.lvl.length && /dialga/i.test(lvx.lvl[0]) && lvx.lvl2.length && /palkia/i.test(lvx.lvl2[0]) && lvx.ball.slice(0, 3).some((n) => /level ball/i.test(n)),
     "a level number is ignored (ball: " + lvx.ball.slice(0,3).join("|") + " dialga lv 43 -> " + lvx.lvl[0] + ", palkia lvl.48 -> " + lvx.lvl2[0] + "); 'level ball' still finds Level Ball");
+  // 2026-12-10: "ball" read as short for "balloon" and "ultra" as the Ultra Rare filter; words of a real card name stay words
+  ok(/^level ball/i.test(lvx.ball[0] || "") && /^ultra ball/i.test(lvx.ultra[0] || "") && /^rare candy/i.test(lvx.candy[0] || "") && /charizard/i.test(lvx.urr[0] || ""),
+    "card-name words are not abbreviations or filters (level ball -> " + lvx.ball[0] + ", ultra ball -> " + lvx.ultra[0] + ", rare candy -> " + lvx.candy[0] + ", charizard ultra rare -> " + lvx.urr[0] + ")");
   // scanned names with the level printed on the card (Derek, 2026-11-18: "Crobat G LV.64 30th Classic Collection never
   // returns a result"): the reading's level is dropped before matching, LV.X kept
   const lvr = await app.evaluate(() => { const one = (r) => { const m = autoMatch(Object.assign({ language: "en" }, r)), c = BY_ID.get(m.suggestion) || {}; const t = m.cards[0] || {}; return { kind: m.kind, n: m.cards.length, sug: c.n ? c.n + "|" + c.s + "|" + c.num : "", top: t.n || "", topAt: t.n ? t.n + "|" + t.s + "|" + t.num : "" }; };
@@ -327,6 +330,38 @@ async function appPage(browser, base, blockRecog) {
     global.fetch = realFetch;
     ok(r.conds.NM.market === 39.05 && r.conds.LP.market === 18.53 && r.conds.LP.low === 29 && r.conds.LP.sales[0].p === 19.5 && !r.conds.NM.sales && r.market === 18.53 && calls.length === 4,
       "fast TCGplayer read: every condition of the printing from 4 requests, other printings left out (" + r.errs.length + " errors)");
+  }
+  // Japanese product (2026-12-10, Dragonite Mystery of the Fossils 575682: "no SKUs for Holofoil (5 SKUs)"): all SKUs Japanese
+  for (const jl of ["Japanese", 7]) {
+    const calls = [], realFetch = global.fetch, J = (x) => ({ ok: true, json: async () => x });
+    const C = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"];
+    global.fetch = async (url, o) => { const u = String(url); calls.push({ u, b: o && o.body ? JSON.parse(o.body) : null });
+      if (u.includes("/details")) return J({ skus: C.map((c, i) => ({ sku: 50 + i, condition: c, variant: "Holofoil", language: jl })) });
+      if (u.includes("marketprice")) return J(JSON.parse(o.body).skuIds.map((id) => ({ skuId: id, marketPrice: { 50: 142.16, 51: 90 }[id] })));
+      if (u.includes("/listings")) { const jp = (JSON.parse(o.body).filters.term.language || [])[0] === "Japanese";
+        return J({ results: [{ results: jp ? [{ condition: "Lightly Played", printing: "Holofoil", price: 84, language: jl }] : [] }] }); }
+      if (u.includes("latestsales")) { const jp = !(JSON.parse(o.body).languages || []).includes(1);
+        return J({ data: jp ? [{ condition: "Lightly Played", variant: "Holofoil", language: jl, purchasePrice: 88, orderDate: "2026-12-01T10:00:00Z" }] : [] }); }
+      return { ok: false, status: 404 }; };
+    const { tcgFast, tcgSkus } = require(path.join(ROOT, "extension/tcgfast.js"));
+    const r = await tcgFast({ pid: "575682", printing: "Holofoil", cond: "LP" });
+    const sk = await tcgSkus({ pids: ["575682"] });
+    global.fetch = realFetch;
+    ok(!r.errs.length && r.conds.NM.market === 142.16 && r.market === 90 && r.low === 84 && r.listed === 1 && r.sales[0].p === 88 && (sk.skus["575682"] || []).length === 5,
+      "fast TCGplayer read: a Japanese product (language " + JSON.stringify(jl) + ") reads its Japanese SKUs, listings and sales (" + r.errs.join("; ") + ")");
+  }
+  {   // English product with a Japanese SKU beside it: English only, as before (no second round)
+    const calls = [], realFetch = global.fetch, J = (x) => ({ ok: true, json: async () => x });
+    global.fetch = async (url, o) => { const u = String(url); calls.push(u);
+      if (u.includes("/details")) return J({ skus: [{ sku: 11, condition: "Near Mint", variant: "Holofoil", language: "English" }, { sku: 12, condition: "Near Mint", variant: "Holofoil", language: "Japanese" }] });
+      if (u.includes("marketprice")) return J(JSON.parse(o.body).skuIds.map((id) => ({ skuId: id, marketPrice: { 11: 10, 12: 99 }[id] })));
+      if (u.includes("/listings")) return J({ results: [{ results: [] }] });
+      if (u.includes("latestsales")) return J({ data: [] });
+      return { ok: false, status: 404 }; };
+    const { tcgFast } = require(path.join(ROOT, "extension/tcgfast.js"));
+    const r = await tcgFast({ pid: "1", printing: "Holofoil", cond: "NM" });
+    global.fetch = realFetch;
+    ok(r.market === 10 && r.lang === undefined && calls.length === 4, "fast TCGplayer read: English SKUs win over another language, 4 requests");
   }
 
   // ---------- 5. auto mode, extension side: lot timer -> frame -> API (mocked) -> CardComp message + lot record
