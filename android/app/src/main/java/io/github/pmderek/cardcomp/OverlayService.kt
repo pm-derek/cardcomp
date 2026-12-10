@@ -251,7 +251,7 @@ class OverlayService : Service() {
         lp.y = y.coerceIn(0, maxOf(0, screenH - lp.height))
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (e: Exception) { Log.w(TAG, "place: ${e.message}") }
     }
-    private fun typing(on: Boolean) { if (on != typingNow) { typingNow = on; if (on) { floorY = -1; floorH = 0 } else floorSoon(150); place() } }
+    private fun typing(on: Boolean) { if (on != typingNow) { typingNow = on; if (on) { floorY = -1; floorH = 0 } else floorRedo(150); place() } }
 
     // ---------------------------------------------------------------- the floor (Derek, 2026-12-10: "if I bring the overlay to
     // the bottom and it covers the bottom of the screen, it shapeshifts ... while keeping Whatnot's key information
@@ -271,6 +271,13 @@ class OverlayService : Service() {
     private var wnRect = Rect()
     private val floorRun = Runnable { computeFloor() }
     private fun floorSoon(ms: Long) { main.removeCallbacks(floorRun); main.postDelayed(floorRun, ms) }
+    /** Derek, 2026-12-10, first stream: "while scanning or after, the overlay jumps around". During a lot the Bid / Custom row
+     *  is always there, and a scan changes the card's height several times (reading, the pictures, the priced card): each
+     *  change searched again from home and picked a new spot. Now only Whatnot's controls moving, Derek moving the panel,
+     *  the keyboard or the panel showing again search again (floorRedo); a height change keeps the panel where it is while
+     *  the buttons stay at least half visible (floorFull false). */
+    private var floorFull = true
+    private fun floorRedo(ms: Long) { floorFull = true; floorSoon(ms) }
 
     /** from WhatnotReader (any thread): {"w":[l,t,r,b],"c":[[l,t,r,b,press],...]}; an empty list = no live lot on screen */
     fun controls(json: String) {
@@ -284,9 +291,13 @@ class OverlayService : Service() {
                 val c = o.optJSONArray("c")
                 val out = ArrayList<IntArray>()
                 if (c != null) for (i in 0 until c.length()) { val a = c.getJSONArray(i); if (a.length() >= 5) out.add(IntArray(5) { a.getInt(it) }) }
+                // "Bid $12" -> "Bid $13" can nudge a button's bounds by a few px: not a move of Whatnot's controls
+                val tol = dp(6)
+                val same = out.size == ctlRects.size && out.indices.all { i -> val p = ctlRects[i]; val q = out[i]; p[4] == q[4] && (0..3).all { kotlin.math.abs(p[it] - q[it]) <= tol } }
                 ctlRects = out
+                if (same) return@post
             } catch (_: Exception) { ctlRects = emptyList() }
-            floorSoon(150)
+            floorRedo(150)
         }
     }
 
@@ -297,6 +308,7 @@ class OverlayService : Service() {
         else {
             val since = SystemClock.elapsedRealtime() - touchUpAt
             if (touching || since < 500) { floorSoon(if (touching) 300L else (500L - since).coerceAtLeast(60L)); return }
+            val full = floorFull; floorFull = false
             val x0 = lp.x; val x1 = lp.x + lp.width
             val min = GRIP + dp(40)
             val fullH = maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
@@ -329,8 +341,11 @@ class OverlayService : Service() {
                 }
                 return null
             }
+            // only the card's height changed: stay put while the buttons (Submit, Bid, Custom) are still at least half visible
+            val curY = if (py >= 0) py else homeY; val curH = if (py >= 0) foldH else fullH; val away = py >= 0 && py != homeY
+            val keep = !full && (ok(curY, curH, false, away) || ok(curY, curH, true, away))
             // all of them first; else the buttons only (Submit, Bid), the amount box may stay under; else stay home
-            val f = search(false) ?: search(true) ?: Pair(-1, 0)
+            val f = if (keep) Pair(py, if (py >= 0) foldH else 0) else search(false) ?: search(true) ?: Pair(-1, 0)
             floorY = f.first; floorH = f.second
         }
         if (floorY != py || floorH != ph) applyHeight()
@@ -382,7 +397,7 @@ class OverlayService : Service() {
         if (d != dockedNow) { dockedNow = d; js("window.__phone&&window.__phone.dock&&window.__phone.dock($d)") }
     }
     /** Derek moved or sized the panel: its new place is home; the floor works from there */
-    private fun movedByUser() { updateDocked(); floorSoon(600) }
+    private fun movedByUser() { updateDocked(); floorRedo(600) }
 
     /** Two saved layouts, a double tap on ⠿ swaps them (Derek: "sometimes bigger, sometimes half the screen"). Each keeps
      *  wherever it was last put; B starts as the bottom half, full width. */
@@ -427,7 +442,7 @@ class OverlayService : Service() {
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
         place()
         pushRoom()
-        if (!on) floorSoon(200)
+        if (!on) floorRedo(200)
     }
     /** back to the small card from anywhere: native first (works whatever the page is doing), then the page */
     private fun toCard() {
@@ -483,7 +498,7 @@ class OverlayService : Service() {
         band?.visibility = if (panelOn) View.VISIBLE else View.GONE
         pill?.visibility = if (collapsed && !hidden && !appOpen) View.VISIBLE else View.GONE
         if (noteHidden != hidden && running) { noteHidden = hidden; try { getSystemService(NotificationManager::class.java).notify(NOTE_ID, note()) } catch (_: Exception) {} }
-        if (panelOn) floorSoon(0)
+        if (panelOn) floorRedo(0)
     }
     /** MainActivity in front: hide every overlay window so nothing covers its buttons */
     fun appVisible(v: Boolean) { main.post { appOpen = v; applyVisibility() } }

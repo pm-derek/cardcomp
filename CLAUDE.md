@@ -393,6 +393,15 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   a phone: the Whatnot button bounds come from the screen reader only. `NATIVE_API` 9, bridge 0.16.9 (calls gated on
   `napi() >= 9`). phone-check section 12. Multi-card lots (several cards shown at once, ~1 stream in 20) not built: the phone
   has no cart; a later read could list the other cards in the frame with their boxes.
+- First stream on it (Derek, 2026-12-10). Jumping ("while scanning or after, the overlay jumps around"): in a lot the Bid /
+  Custom row is always there, and each change of the card's height during a scan (reading, pictures, the priced card)
+  searched again from home. Now only Whatnot's controls moving (more than 6 dp; "Bid $12" -> "$13" is not a move), Derek
+  moving the panel, the keyboard closing or the panel showing again search afresh (`floorRedo`); a height change keeps the
+  panel where it is while the buttons stay at least half visible. Simulated scan: 6 moves up and down -> 2, up only. Needs
+  the new APK. Sealed ("scanning a pack detected it, but I could not tap it to bid"): the sealed detail's postage chips are
+  `.pchip` too, `card.querySelector(".pchip.on")` took a weight chip, `prettyPrinting(undefined)` threw and the pictures
+  stayed up after the pick; now `.pchips .pchip.on` (bridge 0.16.10, reaches the installed APK through the site;
+  phone-check section 14).
 
 ## Auto-recognition (experiment, removable)
 

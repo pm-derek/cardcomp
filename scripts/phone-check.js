@@ -823,6 +823,34 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await ctx2.close(); await dp.context().close();
   }
 
+  console.log("14. sealed: a pack scan, the product picked, its SEALED tile bids (Derek, 2026-12-10: \"could not tap into the pack\")");
+  {
+    const want = await page.evaluate(() => {
+      const en = CARDS.filter((c) => c.sealed && (c.game || "pkmn") === "pkmn" && (c.lang || "en") === "en" && bestMarket(c) > 5);
+      const c = en.find((x) => /Pack Blister/.test(x.n)) || en[0]; if (!c) return null;
+      window.__rr14 = window.recogRead;
+      window.recogRead = () => Promise.resolve({ read: { card_visible: true, item: "sealed", ptype: c.kind || "", name: c.n, number: "", total: "", language: "en", rarity: "", finish: "", set: c.s, confidence: 0.85 }, ms: 900, model: "claude-sonnet-5-5", cost: 0 });
+      return { id: c.id, n: c.n };
+    });
+    ok(!!want, "a sealed product in the catalog: " + (want && want.n));
+    if (want) {
+      const e0 = errors.length;
+      await page.evaluate(() => window.__phone.readNow("bar")); await page.waitForTimeout(100);
+      await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 64; cv.height = 96; cv.getContext("2d").fillRect(0, 0, 64, 96); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560); });
+      await page.waitForTimeout(1500);
+      await page.evaluate((id) => { const p = document.querySelector(`#phonebar [data-t="pick"][data-id="${id}"]`); if (p) p.click(); }, want.id);   // a guess shows the pictures first
+      await page.waitForTimeout(600);
+      const t = await page.evaluate(() => { const b = document.querySelector('#phonebar .pb[data-c="SEALED"]'); return b ? b.textContent : ""; });
+      ok(/SEALED\s*\$\d/.test(t), "the picked product shows its SEALED tile with a bid: " + t);
+      const b14 = (await calls()).length;
+      await page.evaluate(() => { const b = document.querySelector('#phonebar .pb[data-c="SEALED"]'); if (b) b.click(); }); await page.waitForTimeout(300);
+      const bd = (await calls()).slice(b14).find((x) => x.n === "bid");
+      ok(bd && /^\d+$/.test(bd.a[0]), "a tap on it bids: " + (bd ? bd.a.join(" / ") : "no Android.bid"));
+      ok(errors.length === e0, "no page errors on the sealed card" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+      await page.evaluate(() => { window.recogRead = window.__rr14; });
+    }
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
