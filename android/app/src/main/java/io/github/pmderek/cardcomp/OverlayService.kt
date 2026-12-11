@@ -223,7 +223,9 @@ class OverlayService : Service() {
             }
             // the panel never moves by itself (Derek, 2026-12-11: "the overlay is jumping again, just remove that logic"): a card
             // taller than the room under where Derek put it is cut to that room and scrolls, instead of pushing the panel up
-            else -> maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt()).coerceAtMost(maxOf(min, screenH - homeY))
+            // userH: the height Derek dragged, taller or shorter than the card (2026-12-11: "make the overlay shorter, drag to
+            // shrink"); shorter cuts the card's bottom and it scrolls. 0 = as tall as the card
+            else -> (if (userH > 0) userH else shownContent()).coerceIn(min, (screenH * 0.94).toInt()).coerceAtMost(maxOf(min, screenH - homeY))
         }
         if (!wide) cardH = lp.height
         place()
@@ -604,7 +606,7 @@ class OverlayService : Service() {
                     lp.width = (w0 + (e.rawX - x0)).toInt().coerceIn(dp(200), screenW - lp.x)
                     if (!wide && !findNow) {
                         val bottom = top0 + h0
-                        val minH = maxOf(GRIP + dp(40), shownContent())
+                        val minH = GRIP + dp(48)   // down = shorter, to just the top bar and a strip of the card
                         val h = (h0 - (e.rawY - y0)).toInt().coerceIn(minOf(minH, bottom), bottom)
                         lp.height = h; lp.y = bottom - h
                     }
@@ -617,9 +619,9 @@ class OverlayService : Service() {
                         prefs.panelW2 = lp.width; userW = lp.width
                         if (!findNow) {
                             val bottom = lp.y + lp.height
-                            userH = if (lp.height - shownContent() < dp(28)) 0 else lp.height
+                            userH = if (kotlin.math.abs(lp.height - shownContent()) < dp(28)) 0 else lp.height
                             prefs.panelH = userH
-                            homeY = (bottom - maxOf(shownContent(), userH)).coerceAtLeast(0); prefs.panelY = homeY
+                            homeY = (bottom - (if (userH > 0) userH else shownContent())).coerceAtLeast(0); prefs.panelY = homeY
                             applyHeight()
                         }
                         movedByUser()
