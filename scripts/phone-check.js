@@ -791,8 +791,23 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(f.length === 1 && /^\d+$/.test(f[0].pid) && f[0].cond === "" && f[0].auto, "opening a card asks TCGplayer for every condition (" + JSON.stringify(f[0] || null) + ")");
     const card = await dp.evaluate((id) => { const c = CARDS.find((x) => x.id === id); return { pid: String(c.pid), keys: Object.keys(c.px) }; }, id);
     await dp.evaluate((q) => window.postMessage({ type: "cardcomp-tcg-fast-ack", req: q.req, ok: true, ms: 480, salesSeen: 25,
-      conds: { NM: { market: 512.34 }, LP: { market: 333.33, low: 320, listed: 2 }, MP: { market: 201.01 } } }, location.origin), f[0]);
+      conds: { NM: { market: 512.34 }, LP: { market: 333.33, low: 320, listed: 2 }, MP: { market: 201.01 } },
+      vol: { n: 12, seen: 25, lim: 25, oldest: Date.now() - 20 * 864e5 } }, location.origin), f[0]);
     await dp.waitForTimeout(500);
+    {   // sales volume (Derek, 2026-12-11: "a visual or a single statistic, highlight a very low-volume card")
+      const v = await dp.evaluate(() => { const o = document.querySelector(".card.open"), c = o.querySelector(".volrow .vol"), m = o.querySelector(".maxbid");
+        return { txt: c ? c.textContent : "", cls: c ? c.className : "", bars: c ? c.querySelectorAll(".vb i.on").length : -1, sent: /sell|nets \$/.test(m.textContent), tip: (m.querySelector(".mbsub[title]") || {}).title || "" }; });
+      ok(v.txt === "18 sold/mo" && v.bars === 3 && !/v[01]/.test(v.cls), "12 of the last 25 sales over 20 days: one chip, \"18 sold/mo\", 3 bars (" + v.txt + ", " + v.bars + ")");
+      ok(!v.sent && /lists \$/.test(v.tip), "the margin and sale sentences are gone from view, kept in the hover on NM %");
+      const low = await dp.evaluate((q) => { VOL[q.pid + "|" + (q.printing || "")] = { n: 1, seen: 6, lim: 25, oldest: Date.now() - 40 * 864e5, at: Date.now() }; LIVE_REDRAW();
+        const c = document.querySelector(".card.open .volrow .vol"); return { txt: c.textContent, cls: c.className }; }, f[0]);
+      ok(low.txt === "<1 sold/mo · low volume" && /\bv1\b/.test(low.cls), "1 of only 6 sales, 40 days old: a short list is read over 90 days, \"<1 sold/mo\" in red (" + low.txt + ")");
+      const none = await dp.evaluate((q) => { VOL[q.pid + "|" + (q.printing || "")] = { n: 0, seen: 25, lim: 25, oldest: Date.parse("2026-11-02T12:00:00"), at: Date.now() }; LIVE_REDRAW();
+        return document.querySelector(".card.open .volrow .vol").textContent; }, f[0]);
+      ok(none === "0 sold since Nov 2 · low volume", "none of the last 25 sales were this printing: \"0 sold since Nov 2\" (" + none + ")");
+      await dp.evaluate((q) => { delete VOL[q.pid + "|" + (q.printing || "")]; LIVE_REDRAW(); }, f[0]);
+      ok(await dp.evaluate(() => !document.querySelector(".card.open .volrow .vol")), "no read yet: no chip");
+    }
     const st = await dp.evaluate(() => ({ note: (document.querySelector(".card.open .livenote") || {}).textContent || "", grid: (document.querySelector(".card.open .condgrid") || {}).textContent || "" }));
     ok(/TCGplayer 0\.5s: NM \$512\.34 · LP \$333\.33/.test(st.note) && /333\.33/.test(st.grid), "the reply prices the grid and says so (" + st.note.slice(0, 80) + ")");
     await dp.waitForTimeout(600);
@@ -922,6 +937,20 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await feed(live(164, 2, "00:10", "", 3)); await page.waitForTimeout(300);
     await scan();
     ok(/blastoise/i.test(await shown()) && /charizard/i.test(await alt()), "chosen between lots, its lot then starts: kept, the scan's answer offered");
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
+  console.log("17. sales volume on the small card (Derek, 2026-12-11: \"a single statistic, highlight a very low-volume card\")");
+  {
+    const e0 = errors.length;
+    await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600);
+    const setVol = (v) => page.evaluate((v) => { const a = document.querySelector('#results .card .condgrid a.clink[href*="tcgplayer.com/product/"]') || document.querySelector('.condgrid a.clink[href*="tcgplayer.com/product/"]');
+      if (!a) return null; VOL[volKey(a.href)] = Object.assign({ at: Date.now() }, v); window.__phone.dock(false);
+      const i = document.querySelector("#phonebar i.vol"); return i ? { t: i.textContent, c: getComputedStyle(i).color } : { t: "", c: "" }; }, v);
+    const hi = await setVol({ n: 25, seen: 25, lim: 25, oldest: Date.now() - 10 * 864e5 });
+    ok(hi && hi.t === "75/mo", "a busy printing: \"75/mo\" beside the TCG read (" + (hi && hi.t) + ")");
+    const lo = await setVol({ n: 1, seen: 3, lim: 25, oldest: Date.now() - 30 * 864e5 });
+    ok(lo && lo.t === "<1/mo" && /255, 107, 107/.test(lo.c), "a low-volume printing: \"<1/mo\" in red (" + (lo && lo.t + " " + lo.c) + ")");
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 

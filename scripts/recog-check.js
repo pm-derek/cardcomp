@@ -330,6 +330,8 @@ async function appPage(browser, base, blockRecog) {
     global.fetch = realFetch;
     ok(r.conds.NM.market === 39.05 && r.conds.LP.market === 18.53 && r.conds.LP.low === 29 && r.conds.LP.sales[0].p === 19.5 && !r.conds.NM.sales && r.market === 18.53 && calls.length === 4,
       "fast TCGplayer read: every condition of the printing from 4 requests, other printings left out (" + r.errs.length + " errors)");
+    ok(r.vol && r.vol.n === 1 && r.vol.seen === 2 && r.vol.lim === 25 && r.vol.oldest === Date.parse("2026-10-12T10:00:00Z"),
+      "fast TCGplayer read: sales volume, this printing's sales among the product's latest (" + JSON.stringify(r.vol) + ")");
   }
   // Japanese product (2026-12-10, Dragonite Mystery of the Fossils 575682: "no SKUs for Holofoil (5 SKUs)"): all SKUs Japanese
   for (const jl of ["Japanese", 7]) {

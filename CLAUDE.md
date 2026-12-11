@@ -903,6 +903,17 @@ JP                10%   16%    20%     24%     25%     25%
 - Snapshot caveat: the inventory export has no listing dates, so months-to-sell (stock / sales rate) can only be biased toward slow. "Fast" readings are trustworthy; "slow" ones may be recent buy-ins. That is why SIR/SWSH/XY-SM/ME (1.1-1.3x) are treated as normal and JP is damped from 2.7x to 1.8x. Re-run quarterly with fresh exports before trusting the $50+ steps.
 - UI: a one-word pill next to the bid, only for fast or slow cards (normal shows nothing). Green "fast", amber "slow". The pill is a passive label, not tappable (Derek found tap-to-explain annoying in the list); tapping it opens the card like the rest of the row. The open card explains it in one sentence under the bid table (`speedExplain`), shown whenever the card is fast/slow or its margin differs from the floor: what made it fast/slow (vintage / played / promo / JP / price band), months to sell vs typical, and the resulting margin. Opening the card is the mobile "hover": no long-press or tap-to-reveal (both fought live use). Never swap text into the pill or bid column: any width change there squeezes the card name to nothing (shipped once, broke live). No icons or ratings. Keep it lean.
 
+- Sales volume (Derek, 2026-12-11: "the margin sentence and the sale line I rarely read; give me a visual or a single
+  statistic for volume, and highlight a very low-volume card"). The fast read (tcgfast.js `out.vol`, extension 0.9.31) counts
+  this printing's sales among the product's latest 25 TCGplayer sales and how far back they reach; the app keeps it in
+  `VOL["pid|Printing"]` (`volKey` from the TCGplayer link) and shows sales a month as one chip under the bid table
+  (`volHTML`: 4 bars, "18 sold/mo"; 1 bar or none red with "low volume", "0 sold since Nov 2"), and on the phone's small card
+  beside the TCG read ("18/mo", red when low; bridge 0.16.13). On the safe side (`volRate`): when fewer than 25 sales come
+  back the window is at least 90 days. Bars: 20+/mo 4, 6-19 3, 2-5 2, under 2 1 (red). The speed sentence and the sale line
+  (`speedExplain`, `saleLine`) moved into the hover of "NM 11%". Information only: bids unchanged (the speed margin still uses
+  the price-band model; feeding the real volume into it would change bids, so that waits for Derek's OK). phone-check 13 / 17,
+  recog-check 4c.
+
 ## Deliberately not doing (don't rebuild these)
 
 - Voice input for comping — fights live stream audio; fast typed search + abbreviations won.
