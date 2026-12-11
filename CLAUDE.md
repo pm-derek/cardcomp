@@ -411,6 +411,21 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   stayed up after the pick; now `.pchips .pchip.on` (bridge 0.16.10, reaches the installed APK through the site;
   phone-check section 14).
 
+- A scan keeps the card Derek chose (Derek, 2026-12-11: "if I scan when I have a card selected, don't deselect it: I might
+  have scanned by accident and already found the right card; sometimes the scan is better"). `keepAtScan` at scan start: the
+  card on the small card is kept (`KEEP`) when Derek acted on it after the last scan's answer landed (`OWN`: a real tap on
+  the small card, results or matches list, or typing; `FILL_AT`) and in the same live lot, or between lots after the last one
+  ended (the next card shown before its timer; up to 90 s), or within 20 s with no lot. A lot that ended since, or a new
+  lot, never keeps it. While the scan's answers land (`keepAgain` from the results observer) the kept card is put back in
+  front and its bids are not dimmed; the line under it says "scan: <card> · use it" (gold edge when the scan is sure) or
+  "scan agrees ✓"; "use it" shows the scan's card. Bridge 0.16.12; phone-check section 16.
+- Why the scan felt worse on 2026-12-11 (journal, 48 scans, mostly appalachian_tcg): picture match median 0.34 vs ~0.50 on
+  other days (sure 16 of 39), a stream that is hard to match; first answer right 82% vs 82-89% by week. Dragonite Fossil
+  (read set Fossil, no number): the text put Fossil #4 first, the picture (0.338 vs 0.332, unsure) sorted a Cosmos promo
+  first and pushed it out of the pictures. Unsure pictures are still right more often than the text's first card (198 vs
+  141 of 325 tapped scans, even below 0.30), so the picture still leads; the text's first card is now kept second
+  (`onPic` in auto-ui.js; right card in the first three 273 -> 277).
+
 ## Auto-recognition (experiment, removable)
 
 Plan, results, decisions: docs/auto-recognition-handoff.md. App side: `recog/automatch.js` (`autoMatch(read)`, never
