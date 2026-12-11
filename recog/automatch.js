@@ -102,7 +102,16 @@
     if (!q) return { level: 0, cards: [] };
     let cards = starts(q);
     if (cards.length) return { level: 1, cards };
-    const q2 = q.replace(QUAL, " ").replace(/\s+/g, " ").trim();
+    // Prism Star / Gold Star read as words (Derek, 2026-12-11: "prism star" scans found nothing): the catalog prints the
+    // mark, "Volcanion ◇", "Charizard ★ δ", which norm() drops. Only cards carrying that mark, so a Prism Star read never
+    // takes the plain card and the reverse.
+    const mark = /\bprism star\b/.test(q) ? /◇/ : /\bstar\b/.test(q) ? /★/ : null;
+    if (mark) {
+      const base = q.replace(/\bprism star\b|\b(gold )?star\b/g, " ").replace(/\s+/g, " ").trim();
+      cards = base ? pool.filter(c => mark.test(c.n) && norm(c.n) === base) : [];
+      if (cards.length) return { level: 1, cards };
+    }
+    const q2 =q.replace(QUAL, " ").replace(/\s+/g, " ").trim();
     if (q2 && q2 !== q) { cards = starts(q2); if (cards.length) return { level: 2, cards }; }
     const toks = q.split(" ").filter(t => t.length > 1);
     if (toks.length > 1) {

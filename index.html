@@ -4430,10 +4430,18 @@ const EN_TO_JP = {
 // cards are TCGCSV standalones/promos with an empty subtype array — so a subtype-only match drops
 // every promo GX and, with the Promo toggle on, relaxes to non-GX junk. Match the name as a fallback.
 const NAME_STAMPED = { gx:/\bgx\b/i, break:/\bbreak\b/i, vmax:/\bvmax\b/i, vstar:/\bvstar\b/i,
-  v:/(^|\s)v(\s|$)/i, ex:/(^|[\s-])ex(\s|$)/i, "lv.x":/\blv\.?\s*x\b|\blvx\b/i };   // v/ex: exact tag only, so "melmetal v" never pulls VMAX, ex or GX
+  v:/(^|\s)v(\s|$)/i, ex:/(^|[\s-])ex(\s|$)/i, "lv.x":/\blv\.?\s*x\b|\blvx\b/i,
+  // Gold Star / Prism Star by name (Derek, 2026-12-11: "prism star" found nothing, "prism" alone worked): the joined cards
+  // carry the subtype, TCGplayer standalones only the name ("Diancie Prism Star 2018 ...", JP "Volcanion Prism Star",
+  // "Latias Star 2006 ...", JP "Celebi Star"). "Team Star Grunt", "Black Star Promos", "Star Piece" are not stars.
+  star:{test:n=>/★/.test(n) || (/\bstar\b/i.test(n) && !/\bprism star\b/i.test(n) && !STAR_NOT.test(n))},
+  "prism star":/◇|\bprism star\b/i };
+const STAR_NOT=/\b(black|team|sinnoh|shiny|shooting|rainbow|rock|karaoke)\s+star\b|\bstar\s+(piece|birth|promos?|grunt|alliance|mini)\b/i;   // v/ex: exact tag only, so "melmetal v" never pulls VMAX, ex or GX
 // true if the card carries this stage/subtype tier either in its subtypes OR (for name-stamped tiers) its name
 function stampOK(tier, r){
   if((r.st||[]).map(x=>x.toLowerCase()).includes(tier)) return true;
+  if(tier==="prism star" && /prism/i.test(r.r||"")) return true;   // "Prism Rare" (JP, WCD), "Rare Prism Star"
+  if(tier==="star" && /holo star/i.test(r.r||"")) return true;    // "Rare Holo Star"
   if(tier==="lv.x" && ((r.st||[]).some(x=>/level-up/i.test(x)) || /lv\.?\s*x/i.test(r.r||""))) return true;   // "Level-Up" subtype / "Rare Holo LV.X"
   const ns = NAME_STAMPED[tier];
   return !!(ns && ns.test(r.n||""));
@@ -4445,6 +4453,7 @@ function parse(raw){
   // a set picked from a chip: those exact words mean that set, before any word inside it ("electric", "ex", "mega",
   // "delta", a code) is read as something else. Editing the words drops the pin.
   for(const [ins,pin] of SET_PINS){ if(pin.k!==GAME+"|"+LANG) continue; const at=text.indexOf(" "+ins+" "); if(at>=0){ f.setName=pin.s; text=text.slice(0,at)+" "+text.slice(at+ins.length+1); break; } }
+  text=text.replace(/◇/g," prism star ").replace(/★/g," star ");   // the marks as printed / scanned
   NICK.forEach(([re,v])=>{ if(re.test(text)){ f.exp.push(v); text = text.replace(re," "+v+" "); } });
   // LV.X and levels (Derek, 2026-11-06: "lvl x, lvl 30, lvl whatever cards are not searching well"): the catalog spells
   // it "LV.X", "LVX" or "LV X", so "lv x" in any spelling is a filter (subtype Level-Up / rarity LV.X / name), and a level
@@ -4501,7 +4510,15 @@ function parse(raw){
   // plain "v" / "ex": exact mechanic tag (subtype or name), checked separately so "charizard ex tera" still works
   if(/(^|\s)v(\s|$)/.test(text)){ f.mech="v"; text=text.replace(/(^|\s)v(?=\s|$)/g," "); }
   else if(/(^|\s)ex(\s|$)/.test(text)){ f.mech="ex"; text=text.replace(/(^|\s)ex(?=\s|$)/g," "); }
-  const SUB = [[/\bbaby\b/,"Baby"],[/\bgold star\b|\bstar\b/,"Star"],[/\bbreak\b/,"BREAK"],[/\bancient\b/,"Ancient"],[/\bfuture\b/,"Future"],[/\bmega\b/,"MEGA"],[/\bgx\b/,"GX"],[/\bprism star\b|\bprism\b/,"Prism Star"],[/\btag team\b/,"TAG TEAM"],[/\bultra beast\b|\bub\b/,"Ultra Beast"],[/\bsingle strike\b/,"Single Strike"],[/\brapid strike\b/,"Rapid Strike"],[/\bfusion( strike)?\b/,"Fusion"]];
+  // Prism Star before Star ("prism star" read as Gold Star found nothing); a bare "prism" / "star" that is part of another
+  // card name ("prism energy", "team star grunt", "star piece") stays a word; Pokemon only (Lorcana "Stitch Rock Star")
+  if(GAME==="pkmn" && !f.subtype){
+    if(/\bprism star\b/.test(text)){ f.subtype="Prism Star"; text=text.replace(/\bprism star\b/g," "); }
+    else if(/\bgold star\b/.test(text)){ f.subtype="Star"; text=text.replace(/\bgold star\b/g," "); }
+    else { const m=text.match(/(?:(\S+)\s+)?\bprism\b(?:\s+(\S+))?/); if(m && m[1]!=="ultra" && !(m[2] && nameBigrams().has("prism "+m[2]))){ f.subtype="Prism Star"; text=text.replace(/\bprism\b/," "); }
+      else if(/\bstar\b/.test(text) && !STAR_NOT.test(text)){ f.subtype="Star"; text=text.replace(/\bstar\b/," "); } }
+  }
+  const SUB = [[/\bbaby\b/,"Baby"],[/\bbreak\b/,"BREAK"],[/\bancient\b/,"Ancient"],[/\bfuture\b/,"Future"],[/\bmega\b/,"MEGA"],[/\bgx\b/,"GX"],[/\btag team\b/,"TAG TEAM"],[/\bultra beast\b|\bub\b/,"Ultra Beast"],[/\bsingle strike\b/,"Single Strike"],[/\brapid strike\b/,"Rapid Strike"],[/\bfusion( strike)?\b/,"Fusion"]];
   for(const [re,st] of SUB){ if(!f.subtype && re.test(text)){ f.subtype=st; text=text.replace(re," "); break; } }
 
   if(/\b(vintage|wotc|old|classic(?!\s+collection))\b/.test(text)){ f.eraMax=2003; text=text.replace(/\b(vintage|wotc|old|classic(?!\s+collection))\b/g," "); }   // "classic collection" is a set (Celebrations / 30th Celebration), not an era
