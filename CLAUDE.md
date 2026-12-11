@@ -402,7 +402,11 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   (no fold, `controls` keeps only Whatnot's window for `addCardBox`), and a card taller than the room under where Derek put
   it is cut to that room and scrolls (`applyHeight`) instead of pushing the panel up (`place`, the older behavior: a
   panel placed low went up and down with every height change of a scan). The panel moves by itself only for the keyboard
-  (search in the card, typing). Needs the new APK. Sealed ("scanning a pack detected it, but I could not tap it to bid"): the sealed detail's postage chips are
+  (search in the card, typing). Needs the new APK. Shorter (same day: "I want to be able to make the overlay shorter, drag
+  to shrink"): ⤢ dragged down now makes the panel shorter than the card, down to the top bar plus 48 dp (`userH` is any
+  dragged height, taller or shorter; within ~28 dp of the card's height = fit again), and the card scrolls inside it:
+  `body.ph-card` was `overflow:hidden`, so a cut card could not scroll at all (bridge 0.16.11, `overflow-y:auto`; reaches
+  the installed APK through the site; phone-check section 15). Sealed ("scanning a pack detected it, but I could not tap it to bid"): the sealed detail's postage chips are
   `.pchip` too, `card.querySelector(".pchip.on")` took a weight chip, `prettyPrinting(undefined)` threw and the pictures
   stayed up after the pick; now `.pchips .pchip.on` (bridge 0.16.10, reaches the installed APK through the site;
   phone-check section 14).

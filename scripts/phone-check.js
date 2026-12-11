@@ -851,6 +851,19 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     }
   }
 
+  console.log("15. a panel dragged shorter than the card scrolls it (Derek, 2026-12-11: \"make the overlay shorter, drag to shrink\")");
+  {
+    const vp = page.viewportSize();
+    await page.setViewportSize({ width: vp.width, height: 90 }); await page.waitForTimeout(300);
+    const sc = await page.evaluate(() => { const se = document.scrollingElement; const card = document.body.classList.contains("ph-card");
+      const oy = getComputedStyle(document.body).overflowY; const before = se.scrollTop; se.scrollTop = 60; const after = se.scrollTop; se.scrollTop = 0;
+      return { card, oy, can: se.scrollHeight > se.clientHeight, moved: after > before, h: se.scrollHeight, c: se.clientHeight }; });
+    ok(sc.card && sc.can && sc.moved && sc.oy !== "hidden", `the small card scrolls by touch in a 90 px panel (content ${sc.h} px, window ${sc.c} px, overflow ${sc.oy})`);
+    await page.setViewportSize(vp); await page.waitForTimeout(300);
+    const back = await page.evaluate(() => document.scrollingElement.scrollHeight <= document.scrollingElement.clientHeight + 1);
+    ok(back, "at its own height nothing scrolls");
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
