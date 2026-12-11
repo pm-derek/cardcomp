@@ -253,6 +253,18 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   set "... Classic Collection") pair only with each other, at any tier. 30th Classic Collection: 25 of 30 now have their
   Japanese twin (5 have no Japanese Classic Collection copy in the catalog), Celebrations Classic Collection 20 of 20;
   only 4 English cards anywhere pair by label words, all right. Check script: "Chinese twins".
+  Rarity across languages (Derek, 2026-12-11: "english to japanese matching isn't working that well"): the pairing
+  compared rarity words, and the two languages use them differently (English full art "Ultra Rare" / "Rare Ultra" =
+  Japanese "Super Rare"; Japanese gold "Ultra Rare" = English "Hyper Rare" / "Rare Secret"; English "Rare Holo V" / GX =
+  Japanese "Double Rare"; VMAX / VSTAR = "Triple Rare"; rainbow "Rare Rainbow" = "Hyper Rare"), so Mega Lucario ex #160
+  (full art) opened the Japanese gold #92 and Lugia V #138 the Japanese full arts. `twinClass` puts both on one scale
+  (sar / ar / csr / chr / ssr / shiny / prism / gold / rainbow / sr / rrr / rr / x; the Trainer Gallery, Galarian Gallery
+  and Shiny Vault subsets take theirs from the set name), `zhTierOK` uses it across languages, and `twinOrder` pairs
+  several twins of one name and class in printed order (the Nth of the English set with the Nth of the Japanese). Checked
+  on card pictures (TCGplayer photos, imgmatch.js, a pair counts when one Japanese picture is clearly the closest): English
+  -> Japanese right on 368 of 637 cards (2016+, $5+) before, 614 after (none 143 -> 21); Japanese -> English 616 of 653.
+  The misses left are off by one in printed order (an alternate art the other set numbers first). Feeds the EN / JP
+  buttons, the phone's language button and the Chinese / Korean lookups (all go through `zhCandsOne`).
   English / Japanese market beside it (Derek, 2026-11-02: "show mkt for JP and EN when showing CN, so I can catch CN priced
   higher than JP, a signal the CN price is wrong"): `zhRefHTML(res, est)` on desktop and in the phone's picked-card view
   ("EN $12.90 · JP $6.71"), the looked-up card and its twin (`res.ids`) at their top printing's market (`bestMarket`);

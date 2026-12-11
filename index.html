@@ -2249,7 +2249,51 @@ const zhNameRel=(a, b)=>{ if(a===b) return true; const [s, l]=a.length<b.length?
 // English tier); everything else needs the same rarity tier
 // (Japanese 25th: the s8a-P promo pack is the Classic Collection: Venusaur, Dark Gyarados, Shining Magikarp...)
 const zhCC=c=>c.lang==="jp" ? /classic collection/i.test(c.r||"") || /^s8a-P:/.test(c.s||"") : /classic collection/i.test(c.s||"");
-const zhTierOK=(a, b)=>((a.lang||"en")===(b.lang||"en") || zhCC(a)===zhCC(b)) && (zhTier(a.r)===zhTier(b.r) || (zhCC(a) && zhCC(b)));
+// English and Japanese name rarities differently (Derek, 2026-12-11: "english to japanese matching isn't working that well"):
+// the English full art is "Ultra Rare" / "Rare Ultra", the Japanese one "Super Rare"; the Japanese gold is "Ultra Rare",
+// the English one "Hyper Rare" / "Rare Secret"; a V / GX is "Rare Holo V" in English, "Double Rare" in Japanese; VMAX /
+// VSTAR "Triple Rare". zhTier read the words, so Mega Lucario ex #160 (full art) paired with the Japanese gold #92 and
+// Lugia V #138 with the Japanese full arts. twinClass puts both languages on one scale; the English subsets (Trainer
+// Gallery, Galarian Gallery, Shiny Vault) carry their Japanese rarity in the set name. Checked on card pictures: the twin
+// right on 368 of 637 English cards (2016+, $5+) before, 590 after the rarity scale alone.
+function twinClass(c){
+  const r=String(c.r||"").toLowerCase(), jp=c.lang==="jp", s=String(c.s||"").toLowerCase();
+  const big=/\bv\b|vmax|vstar|\bgx\b|ultra|secret/.test(r) || /(\bv|vmax|vstar|-?gx)$/i.test(String(c.n||"").trim());
+  if(!jp && /trainer gallery/.test(s)) return big ? "csr" : "chr";
+  if(!jp && /galarian gallery/.test(s)) return big ? "sar" : "ar";
+  if(!jp && /shiny vault/.test(s)) return big ? "ssr" : "shiny";
+  if(/special (illustration|art)/.test(r)) return "sar";
+  if(/illustration rare|art rare/.test(r)) return "ar";
+  if(/character super|trainer gallery.*(ultra|\bv\b|vmax|vstar|secret)/.test(r)) return "csr";
+  if(/character rare|trainer gallery/.test(r)) return "chr";
+  if(/shiny (secret|super|ultra)|rare shiny gx/.test(r)) return "ssr";
+  if(/shiny/.test(r)) return "shiny";
+  if(/prism/.test(r)) return "prism";
+  if(jp){ if(/^ultra rare/.test(r)) return "gold"; if(/^hyper rare/.test(r)) return "rainbow"; if(/^super rare$/.test(r)) return "sr";
+    if(/triple/.test(r)) return "rrr"; if(/double/.test(r)) return "rr"; return "x"; }
+  if(/hyper rare|rare secret|secret rare/.test(r)) return "gold";   // SWSH / SM: rainbow is "Rare Rainbow", gold "Rare Secret"
+  if(/rare rainbow/.test(r)) return "rainbow";
+  if(/ultra rare|rare ultra/.test(r)) return "sr";
+  if(/vmax|vstar/.test(r)) return "rrr";
+  if(/double rare|rare holo (v|gx)$/.test(r) || (/rare holo ex/.test(r) && (c.y||0)>=2012)) return "rr";
+  return "x";
+}
+const zhTierOK=(a, b)=>{ const same=(a.lang||"en")===(b.lang||"en");
+  if(!same && zhCC(a)!==zhCC(b)) return false;
+  if(zhCC(a) && zhCC(b)) return true;
+  return same ? zhTier(a.r)===zhTier(b.r) : twinClass(a)===twinClass(b); };
+// Several twins of one name and rarity (a full art and its alternate art; two Japanese SR Lugia V): paired in printed
+// order, the Nth English card of that name and rarity in its set with the Nth on the other side.
+const twinNum=c=>{ const m=String(c.num||"").match(/\d+/); return m ? +m[0] : 9999; };
+function twinOrder(card, tw){
+  if(tw.length<2) return tw;
+  const L=card.lang||"en", b=zhBase(card.n), k=twinClass(card);
+  const o=tw.slice().sort((p,q)=>twinNum(p)-twinNum(q));
+  const peers=CARDS.filter(x=>(x.lang||"en")===L && x.s===card.s && !x.sealed && (x.game||"pkmn")==="pkmn" && x.pid && zhBase(x.n)===b && twinClass(x)===k).sort((p,q)=>twinNum(p)-twinNum(q));
+  const i=Math.max(0, peers.findIndex(x=>x.id===card.id)), j=peers.length>1 ? Math.round(i*(o.length-1)/(peers.length-1)) : 0;
+  const pick=o[Math.min(j, o.length-1)];
+  return [pick].concat(o.filter(x=>x!==pick));
+}
 function zhCands(lead, extra){
   const leads=[].concat(lead||[]).filter(Boolean), out=[], seen=new Set();
   const add=c=>{ if(c && c.pid && !c.sealed && (c.game||"pkmn")==="pkmn" && !seen.has(c.id)){ seen.add(c.id); out.push(c); } };
@@ -2325,7 +2369,9 @@ function zhWire(el, res){
 // One card's Chinese price (Derek, 2026-10-29: "not every card's Chinese price, once I pick the card"): the card and its
 // other-language twin of the same tier (Chinese copies get listed on either), not the same name in other sets.
 function zhCandsOne(card){
-  return zhCands(card).filter(c=>c.id===card.id || ((c.lang||"en")!==(card.lang||"en") && zhTwinSet(card, c) && zhTierOK(c, card))).slice(0,3);
+  const all=zhCands(card), L=card.lang||"en";
+  const tw=all.filter(c=>c.id!==card.id && (c.lang||"en")!==L && zhTwinSet(card, c) && zhTierOK(c, card));
+  return all.filter(c=>c.id===card.id).concat(twinOrder(card, tw)).slice(0,3);
 }
 async function zhForCard(card, el, fl){
   fl=FL[fl]?fl:"zh"; const key=zhKey(card.id, fl), hit=ZH_CACHE.get(key);
