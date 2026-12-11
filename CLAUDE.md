@@ -381,7 +381,7 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   tap on ⠿ swaps two saved layouts (`swapLayout`, prefs `lay` / `lay0` / `lay1` "x,y,w,h"; B starts as the bottom half, full
   width). Floor (`computeFloor`): `WhatnotReader.controls` sends the bounds of Custom / Bid / Max bid added / Submit (press 1)
   and the Custom sheet's amount box (press 0) plus Whatnot's window with every screen push; when one of them is more than half
-  under the small card, the card first folds its matches list (height = what it shows), then (dropped the same day, see "First stream on it" below: it no longer moves) moved the least it can (4 dp
+  under the small card, the card first folds its matches list (height = what it shows; removed 2026-12-11, see "First stream on it" below), then (dropped the same day: it no longer moves) moved the least it can (4 dp
   steps, up or down) so each is at least half visible, never deeper into the card area than at home; none fits = only the
   buttons (Submit, Bid) must be; still none = stays home. Never while a finger is on the panel or 0.5 s after; back home when
   the controls go. Card area (`cardZone`): the union of the last 3 reads' boxes (`Android.cardBox`, mapped from the cropped
@@ -398,9 +398,11 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   of the card's height during a scan searched for a new spot. The floor now never moves the panel: its only change is
   folding the matches list (top fixed) when that leaves Whatnot's controls at least half visible (all of them, else the
   buttons); otherwise it stays exactly as placed. The card-area rule and `cardZone` are gone (`addCardBox` still keeps the
-  boxes). Whatnot's controls moving by 6 dp or less ("Bid $12" -> "$13") is no change. Still moves: a panel near the bottom
-  whose card grows taller than the room below it is pushed up to stay on screen (`place`, older behavior). Needs
-  the new APK. Sealed ("scanning a pack detected it, but I could not tap it to bid"): the sealed detail's postage chips are
+  boxes). Next day, still jumping (2026-12-11: "the overlay is jumping again, just remove that logic"): the floor is gone
+  (no fold, `controls` keeps only Whatnot's window for `addCardBox`), and a card taller than the room under where Derek put
+  it is cut to that room and scrolls (`applyHeight`) instead of pushing the panel up (`place`, the older behavior: a
+  panel placed low went up and down with every height change of a scan). The panel moves by itself only for the keyboard
+  (search in the card, typing). Needs the new APK. Sealed ("scanning a pack detected it, but I could not tap it to bid"): the sealed detail's postage chips are
   `.pchip` too, `card.querySelector(".pchip.on")` took a weight chip, `prettyPrinting(undefined)` threw and the pictures
   stayed up after the pick; now `.pchips .pchip.on` (bridge 0.16.10, reaches the installed APK through the site;
   phone-check section 14).

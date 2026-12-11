@@ -78,7 +78,7 @@ class WhatnotReader : AccessibilityService() {
         try { svc.controls(controls(all)) } catch (_: Exception) {}
     }
 
-    /** Where Whatnot's key controls are, for the panel's floor (OverlayService.computeFloor): the Bid / Custom row and, on
+    /** Where Whatnot's key controls are (OverlayService.controls keeps only Whatnot's window now; the floor is gone): the Bid / Custom row and, on
      *  the Custom sheet, Submit and the amount box. [l, t, r, b, press]: press = 1 for a button Derek taps, 0 for the box.
      *  Plus Whatnot's window, for the card area in split screen. Bounds only; nothing is pressed. */
     private val NO_CONTROLS = "{\"c\":[]}"
