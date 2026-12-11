@@ -345,6 +345,11 @@
       if (numPick && !inGrp) pic = "disagree";
       else { sug = inGrp ? textSug : ordered[0].id; pic = inGrp ? "agree" : "pick"; }
     }
+    // an unsure picture keeps the text's first card second (Derek, 2026-12-11, Dragonite Fossil: the scan put it first,
+    // a 0.34 picture of a Cosmos promo pushed it out of sight). Replay of 325 unsure phone scans: the right card in the
+    // first three 273 -> 277, first two 251 -> 249; the picture's first pick stays first (right 198 times vs the text's 141).
+    const t0 = !v.sure && !numPick && m.cards[0];
+    if (t0 && ordered[0] && ordered[0].id !== t0.id) ordered = [ordered[0], t0].concat(ordered.slice(1).filter((c) => c.id !== t0.id));
     if (sug && (numPick || !ordered.slice(0, 16).some((c) => c.id === sug))) ordered = [pool.find((c) => c.id === sug)].concat(ordered.filter((c) => c.id !== sug));
     const m2 = Object.assign({}, m, { cards: ordered.slice(0, 16), suggestion: sug, pic });
     const topC = pool.find((c) => c.id === v.top);

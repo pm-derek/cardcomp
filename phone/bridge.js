@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.11";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.12";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -51,6 +51,15 @@
   let READING = null;   // {at, phase: "frame" | "model" | "partial", what}
   let GEN = 0;          // the current scan; a dropped scan's late replies carry an older number
   const SCAN = { st: "idle", post: false, until: 0, checks: new Map(), t: 0, err: false };
+  // A scan never takes away a card Derek put on the small card himself (Derek, 2026-12-11: "if I scan when I have a card
+  // selected, don't deselect it: I might have scanned by accident and already found the right card; sometimes the scan is
+  // better"). OWN: his last action on the small card or the search (time, the live lot then); FILL_AT: when a scan's answer
+  // last filled the results. KEEP: the card shown when this scan started, kept first while its answers land; ALT: the
+  // scan's answer, one tap away on the "scan says" line. Kept only when he acted on it after the last scan's answer and in
+  // the same live lot (or between lots, after the last one ended), or within 20 s with no lot: the next lot's card must
+  // never keep the last one.
+  let OWN = { at: 0, lot: null }, FILL_AT = 0, LOT_END_AT = 0, KEEP = null, ALT = null;
+  const keepOn = () => !!(KEEP && KEEP.gen === GEN);
   const readBusy = () => !!READING && Date.now() - READING.at < 25000;
   function readState(on, phase, what) {
     if (on && P.peekHide) P.peekHide();
@@ -78,7 +87,8 @@
     if (st === "done" && Date.now() > SCAN.until) st = "idle";
     const w = wrap();
     if (w) { for (const c of ["sc-read", "sc-check", "sc-done", "sc-again"]) w.classList.toggle(c, c === "sc-" + st);
-      w.classList.toggle("reading", st === "read" || (st === "check" && !!READING)); w.classList.toggle("partial", st === "check" && !!READING); }
+      const busy = !keepOn() && (st === "read" || (st === "check" && !!READING));   // a kept card stays usable while the scan runs
+      w.classList.toggle("reading", busy); w.classList.toggle("partial", busy && st === "check"); }
     if (st !== SCAN.st) {
       SCAN.st = st;
       try { if (typeof A.scan === "function") A.scan(st); else if (typeof A.reading === "function") A.reading(st === "read" || st === "check" && !!READING); } catch (_) {}
@@ -103,6 +113,7 @@
     const req = String(++REQ);
     PENDING[req] = { at: Date.now(), src: src === "again" ? "app" : src || "app", gen: GEN };
     readState(true, "frame");
+    keepAtScan();
     let r = ""; try { r = A.grab(req); } catch (e) { r = "error: " + e.message; }
     if (r && r !== "ok") { delete PENDING[req]; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: r }); }
   };
@@ -358,7 +369,7 @@
   let prevEnd = null;
   function endLot(st) {
     if (!lot || lot.ended) return;
-    lot.ended = true; setTimeout(() => { try { paintBar(); } catch (_) {} }, 0);
+    lot.ended = true; LOT_END_AT = Date.now(); KEEP = ALT = null; setTimeout(() => { try { paintBar(); } catch (_) {} }, 0);
     // a sold screen that flickers (or comes back after the app is switched away and back) can restart the same lot; with
     // no bid seen since and the same price, it is that lot again. 3 min: domvault_card 2026-10-29 logged "#200 $4" twice
     // 90 s apart, and "#205 $20" three times
@@ -750,6 +761,9 @@
     "#phonealert .pzh span{flex:1;min-width:0}#phonealert .pzh button{flex:none;font-size:14px;color:#000;background:var(--gold);border-color:var(--gold);padding:6px 10px}" +
     "#phonebar .zl{font-size:11px;line-height:1.3;color:var(--ink);margin-top:3px}#phonebar .zl small{color:var(--dim);font-size:10px}#phonebar .zl.on b{color:var(--gold)}" +
     "#phonebar .zhb{font:inherit;font-size:16px;font-weight:800;color:#000;background:var(--gold);border:0;border-radius:8px;padding:7px 14px}#phonebar .zl .bad{color:var(--red)}" +
+    "#phonealert .palt{flex:1 1 100%;display:flex;align-items:center;gap:6px;color:var(--ink);font-size:11px;border:1px dashed var(--line);border-radius:7px;padding:3px 6px;margin:2px 0}" +
+    "#phonealert .palt span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#phonealert .palt.ok{color:#33a876;border-color:#33a876}" +
+    "#phonealert .palt.sure{border:1px solid var(--gold)}#phonealert .palt button{flex:none;font-size:13px;color:#000;background:var(--gold);border-color:var(--gold);padding:5px 9px}" +
     "#phonealert .pwarn{flex:1 1 100%;background:#c0392b;color:#fff;font-weight:800;font-size:13px;line-height:1.3;border-radius:8px;padding:8px 10px;margin:3px 0;animation:phsh .3s 3}" +
     "#phonestat .okn{color:var(--gold)}" +
     "#phonealert .na{color:var(--gold)}#phonealert button{font:inherit;font-size:11px;font-weight:700;color:var(--ink);background:rgba(255,107,107,.14);border:1px solid var(--red);border-radius:6px;padding:3px 8px}" +
@@ -1122,6 +1136,29 @@
     OWN_RENDER = true; FORCE_ID = c.id; CUR = -1; PICKED = true;
     render(list, false, false);
   }
+  // a scan started over a card Derek chose (see OWN / KEEP at the top)
+  function keepAtScan() {
+    KEEP = ALT = null;
+    const fc = focusCard(); if (!fc || MODE !== "card" || FIND || window.ZH_LAST) return;
+    if (!(OWN.at > FILL_AT)) return;   // the last scan's answer, untouched since: the new scan replaces it
+    const lk = lot && !lot.ended ? lot.startedAt : null, now = Date.now();
+    const ok = lk != null ? (OWN.lot === lk || (OWN.lot == null && OWN.at > LOT_END_AT && now - OWN.at < 90e3)) : (OWN.at > LOT_END_AT && now - OWN.at < 20e3);
+    if (ok && zhById(fc.dataset.id)) { KEEP = { id: fc.dataset.id, gen: GEN }; PICKED = true; FORCE_ID = KEEP.id; }
+    paintAlerts();
+  }
+  // the scan's answer landed: note it, then put the kept card back in front (its answer stays in the list after it)
+  function keepAgain() {
+    const a = $("#results .card.autosug") || cands()[0];
+    if (a) ALT = { id: a.dataset.id, sure: sureCard(a), sug: a.classList.contains("autosug") };
+    const k = zhById(KEEP.id); if (!k) { KEEP = null; PICKED = false; FORCE_ID = null; return; }
+    showCard(k); paintAlerts();
+  }
+  function altLine() {
+    if (!keepOn() || !ALT) return keepOn() ? '<div class="palt">scanning: your card stays</div>' : "";
+    if (ALT.id === KEEP.id) return '<div class="palt ok">scan agrees ✓</div>';
+    const c = zhById(ALT.id); if (!c) return "";
+    return `<div class="palt${ALT.sure ? " sure" : ""}"><span>scan${ALT.sure ? " (sure)" : ALT.sug ? "" : " (unsure)"}: ${esc(c.n)} · ${esc(c.s || "")}${c.num ? " #" + esc(c.num) : ""}</span><button data-t="alt">use it</button></div>`;
+  }
   function langTo(id, to) {
     const r = zhById(id); if (!r) return;
     const t = twins(r);
@@ -1406,6 +1443,7 @@
       const zb = zh.querySelector(".zhbid"), txt = (zh.textContent || "").replace(zb ? zb.textContent : "", "").replace(/\s+/g, " ").trim();
       out.push(`<div class="pzh"><span>中 ${esc(txt)}</span>${zb ? `<button data-t="zhbid">${esc(zb.textContent.trim())}</button>` : ""}</div>`);
     } else if (am && /chinese/i.test(am.textContent || "") && typeof window.zhLookup === "function" && fromRead()) out.push(`<div class="pzh"><span>中 Chinese card: checking Chinese copy prices on TCGplayer…</span></div>`);
+    { const al2 = altLine(); if (al2) out.unshift(al2); }
     if (WARN && WARN.until > Date.now()) out.unshift(`<div class="pwarn">${esc(WARN.txt)}</div>`);
     // The screen reader (Android Accessibility) is off: bids are only copied, never entered in Custom, and no lot is read
     // (Derek, 2026-11-30: "tapping prices no longer puts the price in Custom", right after an app update: Android had turned
@@ -1416,6 +1454,7 @@
     if (al.innerHTML !== html) {
       al.innerHTML = html;
       const b = al.querySelector('[data-t="nudge"]'); if (b) b.onclick = (e) => { e.preventDefault(); touched(); const n = $("#lotstrip .lotnudge"); if (n) n.click(); };
+      const ab = al.querySelector('[data-t="alt"]'); if (ab) ab.onclick = (e) => { e.preventDefault(); const c = ALT && zhById(ALT.id); KEEP = ALT = null; if (c) showCard(c); paintAlerts(); };
       const zb = al.querySelector('[data-t="zhbid"]'); if (zb) zb.onclick = (e) => { e.preventDefault(); touched(); const o = $("#automsg .zhauto .zhbid"); if (o) o.click(); };
       sizeSoon();
     }
@@ -1458,12 +1497,19 @@
     if (r && !r.ok && r.why && !/^(copied|under|sold)$/.test(r.why)) log("custom fill: " + r.why);
     FLASH = { txt, cond: (typeof LAST_TAP !== "undefined" && LAST_TAP && LAST_TAP.cond) || "NM", until: Date.now() + 2500 }; paintBar(); setTimeout(paintBar, 2600);
   }
+  const own = () => { OWN = { at: Date.now(), lot: lot && !lot.ended ? lot.startedAt : null }; };
+  document.addEventListener("pointerdown", (e) => { if (e.isTrusted && e.target && e.target.closest && e.target.closest("#phonecard,#results,#phonemore")) own(); }, true);
+  document.addEventListener("input", (e) => { if (e.isTrusted && e.target && e.target.id === "q") own(); }, true);
   let barTimer = 0;
   const results = $("#results");
   const mo = new MutationObserver((recs) => {
     if (recs.some((x) => x.type === "childList" && x.target === results)) {   // new results: back to the best guess / the picker
       CUR = -1; OPENED = null; SHOW_PICK = false;
-      if (OWN_RENDER) OWN_RENDER = false; else { PICKED = false; FORCE_ID = null; }
+      if (OWN_RENDER) OWN_RENDER = false;
+      else if (fromRead()) {
+        FILL_AT = Date.now();
+        if (keepOn()) keepAgain(); else { PICKED = false; FORCE_ID = null; }
+      } else { PICKED = false; FORCE_ID = null; KEEP = ALT = null; }
     }
     clearTimeout(barTimer); barTimer = setTimeout(paintBar, 120);
   });

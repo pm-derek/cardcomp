@@ -864,6 +864,67 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(back, "at its own height nothing scrolls");
   }
 
+  console.log("16. a scan keeps the card Derek chose, its answer one tap away (Derek, 2026-12-11: \"if I scan when I have a card selected, don't deselect it\")");
+  {
+    const e0 = errors.length;
+    await page.evaluate(() => { window.__phone.setMode("card"); if (window.__phone.find()) window.__phone.blur(); });
+    const scan = async () => {
+      await page.evaluate(() => window.__phone.readNow("bar")); await page.waitForTimeout(100);
+      await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 64; cv.height = 96; cv.getContext("2d").fillRect(0, 0, 64, 96); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560); });
+      await page.waitForTimeout(2000);
+    };
+    const shown = () => page.evaluate(() => { const b = document.querySelector("#phonebar .pn b"); return b ? b.textContent.trim() : "picker: " + document.querySelector("#phonebar").innerText.split("\n")[0]; });   // an unsure answer shows the likely cards as pictures
+    const alt = () => page.evaluate(() => { const a = document.querySelector("#phonealert .palt"); return a ? a.textContent.replace(/\s+/g, " ").trim() : ""; });
+    // the last answer on screen, nothing touched since: a new scan replaces it as before
+    await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600);
+    const s0 = await shown();
+    await scan();
+    const s1 = await shown(), a1 = await alt();
+    ok(/blastoise/i.test(s0) && /charizard/i.test(s1) && !a1, `untouched: the scan replaces the card (${s0} -> ${s1})`);
+    // Derek searched and tapped the card: the scan keeps it and offers its answer
+    await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600);
+    await page.tap("#phonebar .pn"); await page.waitForTimeout(100);
+    await scan();
+    const s2 = await shown(), a2 = await alt();
+    ok(/blastoise/i.test(s2), "a card Derek chose stays through the scan: " + s2);
+    ok(/scan.*charizard/i.test(a2) && /use it/.test(a2), "the scan's answer is on the line under it: " + a2);
+    const tiles = await page.evaluate(() => !document.querySelector("#phonecard").classList.contains("reading"));
+    ok(tiles, "the kept card's bids are not dimmed");
+    await page.tap('#phonealert [data-t="alt"]'); await page.waitForTimeout(500);
+    const s3 = await shown(), a3 = await alt();
+    ok(/charizard/i.test(s3) && !a3, `"use it" switches to the scan's card (${s3})`);
+    // the same card chosen and scanned: says it agrees
+    await page.tap("#phonebar .pn"); await page.waitForTimeout(100);
+    await scan();
+    ok(/agrees/.test(await alt()) && /charizard/i.test(await shown()), "scanning the card already chosen: scan agrees");
+    // Derek chose a card in a lot, the lot sold, the seller shows the next card: the scan replaces it (the next lot's
+    // card never keeps the last one), both between lots and once the next lot is live
+    await feed(live(160, 2, "00:09", "onestop_collectables", 3)); await page.waitForTimeout(300);
+    await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600);
+    await page.tap("#phonebar .pn"); await page.waitForTimeout(100);
+    await scan();
+    ok(/blastoise/i.test(await shown()), "chosen in the live lot: kept through a scan in that lot");
+    await feed(sold(160, 3, "caydenarterbury")); await page.waitForTimeout(300);
+    await scan();
+    let s5 = await shown(), a5 = await alt();
+    ok(!/blastoise/i.test(s5) && !a5, `the lot sold: the next scan replaces it (${s5})`);
+    const choose = async () => { await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600); await page.tap("#phonebar .pn"); await page.waitForTimeout(100); };
+    await feed(live(162, 2, "00:10", "", 3)); await page.waitForTimeout(300);
+    await choose();
+    await feed(sold(162, 3, "caydenarterbury")); await page.waitForTimeout(3000);
+    await feed(live(163, 2, "00:10", "", 3)); await page.waitForTimeout(300);
+    await scan();
+    s5 = await shown(); a5 = await alt();
+    ok(!/blastoise/i.test(s5) && !a5, `chosen in the last lot, the next lot live: the scan replaces it (${s5})`);
+    // chosen between lots (the seller showing the next card before its timer): that card is kept once its lot starts
+    await feed(sold(163, 3, "caydenarterbury")); await page.waitForTimeout(3000);
+    await choose();
+    await feed(live(164, 2, "00:10", "", 3)); await page.waitForTimeout(300);
+    await scan();
+    ok(/blastoise/i.test(await shown()) && /charizard/i.test(await alt()), "chosen between lots, its lot then starts: kept, the scan's answer offered");
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
