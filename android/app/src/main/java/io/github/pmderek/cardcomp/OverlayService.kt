@@ -207,7 +207,6 @@ class OverlayService : Service() {
     private fun setContentHeight(cssPx: Int) {
         contentPx = (cssPx * resources.displayMetrics.density).roundToInt() + GRIP
         applyHeight()
-        if (ctlRects.isNotEmpty()) floorSoon(150)
     }
     /** where the keyboard starts: learned from the keyboard's overlap with the panel, else an estimate (Gboard ~44%) */
     private var keyTopSeen = 0
@@ -222,8 +221,9 @@ class OverlayService : Service() {
                 val kt = keyTop() - dp(4); val roomHere = kt - homeY; val full = maxOf(contentPx, userH)
                 (if (full <= roomHere) full else if (contentPx <= roomHere) roomHere else minOf(contentPx, kt - dp(8))).coerceAtLeast(min)
             }
-            floorH > 0 -> floorH.coerceIn(min, (screenH * 0.94).toInt())   // Whatnot's buttons came up under it: the list folds first
-            else -> maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
+            // the panel never moves by itself (Derek, 2026-12-11: "the overlay is jumping again, just remove that logic"): a card
+            // taller than the room under where Derek put it is cut to that room and scrolls, instead of pushing the panel up
+            else -> maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt()).coerceAtMost(maxOf(min, screenH - homeY))
         }
         if (!wide) cardH = lp.height
         place()
@@ -239,7 +239,7 @@ class OverlayService : Service() {
         js("window.__phone && window.__phone.room && window.__phone.room($r)")
     }
 
-    /** Where Derek put the panel (homeY); a taller panel is lifted only as far as it must, and returns when it shrinks.
+    /** Where Derek put the panel (homeY); it stays there (a taller card is cut to the room below and scrolls).
      *  Typing: a panel in the lower 3/4 moves to the top until the keyboard closes. */
     private var homeY = 0
     private fun place() {
@@ -247,80 +247,28 @@ class OverlayService : Service() {
         val b = band ?: return
         val top = (screenH * 0.06).toInt()
         val y = if (findNow && !wide) { val kt = keyTop() - dp(4); if (homeY + lp.height <= kt) homeY else maxOf(0, kt - lp.height) }
-            else if (typingNow && homeY > (screenH * 0.25).toInt()) top else if (floorY >= 0 && !wide && !typingNow) floorY else homeY
+            else if (typingNow && homeY > (screenH * 0.25).toInt()) top else homeY
         lp.y = y.coerceIn(0, maxOf(0, screenH - lp.height))
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (e: Exception) { Log.w(TAG, "place: ${e.message}") }
     }
-    private fun typing(on: Boolean) { if (on != typingNow) { typingNow = on; if (on) { floorY = -1; floorH = 0 } else floorSoon(150); place() } }
+    private fun typing(on: Boolean) { if (on != typingNow) { typingNow = on; place() } }
 
-    // ---------------------------------------------------------------- the floor (Derek, 2026-12-10: "if I bring the overlay to
-    // the bottom and it covers the bottom of the screen, it shapeshifts ... while keeping Whatnot's key information
-    // interactable"; "I can still tap Submit if I cover some of it, not all of it"; "think of the card area as a safe space").
-    // When Whatnot's Bid / Custom row or its Custom sheet (amount box, Submit) comes up under the small card, the card folds
-    // the extra matches list (its top stays put) when that leaves each of those controls at least half visible, never while
-    // a finger is on the panel or for 0.5 s after, and unfolds when the controls go away. It never moves: the first live
-    // stream (2026-12-10) moved it to clear the buttons and Derek said "once I place it somewhere I don't want to chase it
-    // down". Folding is not enough: it stays as Derek put it. Whatnot's buttons are never pressed or copied.
-    private var floorY = -1
-    private var floorH = 0
-    @Volatile private var touching = false
-    @Volatile private var touchUpAt = 0L
-    /** Whatnot's controls on screen [l, t, r, b, press] (press = Submit / Bid / Custom, 0 = the amount box) and its window */
-    private var ctlRects: List<IntArray> = emptyList()
-    private var ctlSig = ""
+    // ---------------------------------------------------------------- the floor is gone (Derek, 2026-12-10 "once I place it
+    // somewhere I don't want to chase it down"; 2026-12-11 "the overlay is jumping again, just remove that logic"): the panel no
+    // longer folds or moves for Whatnot's Bid / Custom / Submit. WhatnotReader still reports them; only Whatnot's window is kept
+    // (it maps the card boxes below).
     private var wnRect = Rect()
-    private val floorRun = Runnable { computeFloor() }
-    private fun floorSoon(ms: Long) { main.removeCallbacks(floorRun); main.postDelayed(floorRun, ms) }
-
-    /** from WhatnotReader (any thread): {"w":[l,t,r,b],"c":[[l,t,r,b,press],...]}; an empty list = no live lot on screen */
+    private var ctlSig = ""
+    /** from WhatnotReader (any thread): {"w":[l,t,r,b],"c":[...]} */
     fun controls(json: String) {
         main.post {
             if (json == ctlSig) return@post
             ctlSig = json
             try {
-                val o = JSONObject(json)
-                val w = o.optJSONArray("w")
+                val w = JSONObject(json).optJSONArray("w")
                 wnRect = if (w != null && w.length() == 4) Rect(w.getInt(0), w.getInt(1), w.getInt(2), w.getInt(3)) else Rect()
-                val c = o.optJSONArray("c")
-                val out = ArrayList<IntArray>()
-                if (c != null) for (i in 0 until c.length()) { val a = c.getJSONArray(i); if (a.length() >= 5) out.add(IntArray(5) { a.getInt(it) }) }
-                // "Bid $12" -> "Bid $13" can nudge a button's bounds by a few px: not a move of Whatnot's controls
-                val tol = dp(6)
-                val same = out.size == ctlRects.size && out.indices.all { i -> val p = ctlRects[i]; val q = out[i]; p[4] == q[4] && (0..3).all { kotlin.math.abs(p[it] - q[it]) <= tol } }
-                ctlRects = out
-                if (same) return@post
-            } catch (_: Exception) { ctlRects = emptyList() }
-            floorSoon(150)
+            } catch (_: Exception) {}
         }
-    }
-
-    private fun computeFloor() {
-        val lp = bandLp ?: return
-        val py = floorY; val ph = floorH
-        if (wide || findNow || typingNow || collapsed || hidden || appOpen || ctlRects.isEmpty()) { floorY = -1; floorH = 0 }
-        else {
-            val since = SystemClock.elapsedRealtime() - touchUpAt
-            if (touching || since < 500) { floorSoon(if (touching) 300L else (500L - since).coerceAtLeast(60L)); return }
-            val x0 = lp.x; val x1 = lp.x + lp.width
-            val min = GRIP + dp(40)
-            val fullH = maxOf(shownContent(), userH).coerceIn(min, (screenH * 0.94).toInt())
-            val foldH = shownContent().coerceIn(min, fullH)
-            // a control is "clear" when at least half of it shows beside or under the panel at its place, at height h
-            fun clear(h: Int, pressOnly: Boolean): Boolean {
-                for (c in ctlRects) {
-                    if (pressOnly && c[4] == 0) continue
-                    val ix = minOf(x1, c[2]) - maxOf(x0, c[0]); val iy = minOf(homeY + h, c[3]) - maxOf(homeY, c[1])
-                    if (ix > 0 && iy > 0) { val area = (c[2] - c[0]).toLong() * (c[3] - c[1]); if (area > 0 && ix.toLong() * iy * 2 > area) return false }
-                }
-                return true
-            }
-            // folding the matches list is the only change (the top never moves); it helps when it clears every control, else
-            // at least the buttons (Submit, Bid; the amount box may stay under); else nothing changes
-            val fold = foldH < fullH && !clear(fullH, false) && (clear(foldH, false) || (!clear(fullH, true) && clear(foldH, true)))
-            val f = if (fold) Pair(homeY, foldH) else Pair(-1, 0)
-            floorY = f.first; floorH = f.second
-        }
-        if (floorY != py || floorH != ph) applyHeight()
     }
 
     // the card boxes of the last 3 reads, in screen px (kept for later: the panel no longer moves, so nothing reads them yet)
@@ -355,8 +303,8 @@ class OverlayService : Service() {
         val d = lp.width >= screenW * 0.85 && homeY >= screenH * 0.45
         if (d != dockedNow) { dockedNow = d; js("window.__phone&&window.__phone.dock&&window.__phone.dock($d)") }
     }
-    /** Derek moved or sized the panel: its new place is home; the floor works from there */
-    private fun movedByUser() { updateDocked(); floorSoon(600) }
+    /** Derek moved or sized the panel: its new place is home */
+    private fun movedByUser() { updateDocked(); applyHeight() }
 
     /** Two saved layouts, a double tap on ⠿ swaps them (Derek: "sometimes bigger, sometimes half the screen"). Each keeps
      *  wherever it was last put; B starts as the bottom half, full width. */
@@ -375,8 +323,6 @@ class OverlayService : Service() {
         homeY = y.coerceIn(0, maxOf(0, screenH - dp(80)))
         userH = if (h > 0) h.coerceAtMost(screenH - homeY) else 0
         prefs.panelX = lp.x; prefs.panelY = homeY; prefs.panelW2 = lp.width; prefs.panelH = userH; prefs.lay = next
-        floorY = -1; floorH = 0
-        applyHeight()
         movedByUser()
         toast(if (next == 0) "layout A (double-tap ⠿ for B)" else "layout B (double-tap ⠿ for A)")
     }
@@ -401,7 +347,6 @@ class OverlayService : Service() {
         if (b.isAttachedToWindow) try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
         place()
         pushRoom()
-        if (!on) floorSoon(200)
     }
     /** back to the small card from anywhere: native first (works whatever the page is doing), then the page */
     private fun toCard() {
@@ -457,7 +402,6 @@ class OverlayService : Service() {
         band?.visibility = if (panelOn) View.VISIBLE else View.GONE
         pill?.visibility = if (collapsed && !hidden && !appOpen) View.VISIBLE else View.GONE
         if (noteHidden != hidden && running) { noteHidden = hidden; try { getSystemService(NotificationManager::class.java).notify(NOTE_ID, note()) } catch (_: Exception) {} }
-        if (panelOn) floorSoon(0)
     }
     /** MainActivity in front: hide every overlay window so nothing covers its buttons */
     fun appVisible(v: Boolean) { main.post { appOpen = v; applyVisibility() } }
@@ -467,8 +411,6 @@ class OverlayService : Service() {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_OUTSIDE -> { setFocusable(false, false); js("window.__phone&&(window.__phone.blur&&window.__phone.blur(),window.__phone.outside&&window.__phone.outside())") }
-                MotionEvent.ACTION_DOWN -> touching = true   // the panel never moves by itself under a finger (the floor waits)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; touchUpAt = SystemClock.elapsedRealtime() }
             }
             return super.dispatchTouchEvent(ev)
         }
@@ -624,7 +566,7 @@ class OverlayService : Service() {
         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         lp.fitInsetsTypes = 0   // the drag clamps use the full display: let the window go there (nav bar strip included)
 
-        val savePos = { if (!wide) { prefs.panelX = lp.x; userX = lp.x }; prefs.panelY = lp.y; homeY = lp.y; typingNow = false; floorY = -1; floorH = 0; movedByUser() }
+        val savePos = { if (!wide) { prefs.panelX = lp.x; userX = lp.x }; prefs.panelY = lp.y; homeY = lp.y; typingNow = false; movedByUser() }
         var dotsTapAt = 0L
         dots.setOnTouchListener(dragListener(lp, root, onTap = {
             val now = SystemClock.elapsedRealtime()
@@ -678,7 +620,6 @@ class OverlayService : Service() {
                             userH = if (lp.height - shownContent() < dp(28)) 0 else lp.height
                             prefs.panelH = userH
                             homeY = (bottom - maxOf(shownContent(), userH)).coerceAtLeast(0); prefs.panelY = homeY
-                            floorY = -1; floorH = 0
                             applyHeight()
                         }
                         movedByUser()
