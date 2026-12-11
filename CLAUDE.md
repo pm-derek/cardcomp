@@ -188,6 +188,12 @@ The toggle relabels per game (Full Art / Enchanted+ / Chase).
 - Type words (fire, lightning/electric, colorless...) filter by Pokémon type, except when the word plus the next word is part of a real card name (`nameBigrams`): "double colorless energy", "lightning energy", "metal saucer" stay name searches. Energy aliases in `NICK`: electric/yellow -> lightning, dark/black -> darkness, steel/silver -> metal, red/blue/green/purple -> fire/water/grass/psychic ("electric energy" is Lightning Energy on TCGplayer).
 - LV.X (Derek, 2026-11-06: "lvl x, lvl 30, lvl whatever cards are not searching well"): the catalog spells it "LV.X" (60), "LVX" (95) or "LV X" (2), so "lv x" / "lv.x" / "lvx" / "lvl x" / "level x" is a filter (`f.subtype = "LV.X"`; `stampOK` "lv.x": subtype Level-Up, rarity "Rare Holo LV.X", or the name), not words to match. A level number ("lv 43", "lvl.48", "level 40") is dropped from the query: names do not carry it, and the number read as a card number. "level ball" is untouched (no digits).
 - `shining` filters rarity "Shining" or a name starting "Shining" (promo reprints like Shining Lugia SM82 carry rarity "Promo"). EN has no Shining Legends Shining Lugia; only JP does.
+- Prism Star / Gold Star (Derek, 2026-12-11: a scan filled "volcanion prism star" and found nothing, "prism" alone worked):
+  "star" was the Gold Star filter and was checked before "prism star". Now "prism star" (and a bare "prism") is Prism Star,
+  "gold star" / "star" Gold Star, ◇ / ★ typed or scanned read the same; a word of another card name stays a word ("prism
+  energy", "star piece", "team star grunt", "black star promos": `STAR_NOT`, `nameBigrams`); Pokemon only. `stampOK` also takes
+  the name ("Diancie Prism Star 2018 ...", JP "Volcanion Prism Star", "Latias Star 2006 ...") and the rarity (Prism Rare,
+  Rare Prism Star, Rare Holo Star), since only the joined cards carry the subtype.
 - Printing selector: `first`/`1st`/`shadowless`/`unlimited` filter to that printing and auto-select it in the detail (`PRINT_HINT`). `1st` + `shadowless` together (any order) mean the Shadowless 1st Edition printing.
 - Tiles (Derek, 2026-10: he bids straight from results on streams where he knows the card): in collapsed tiles the margin bid (`.bm b.rounded`) is a gold chip ~40-46 x 33-36 px and b/e (`.bp b`) a smaller outlined chip; tapping copies / sends without opening the card. The chip flashes short text ("✓ $3", "need $4", "sold") so it never outgrows a 4-column tile. List view's bid column is untouched (widening it once squeezed card names to nothing). Rendered at 660px (3 and 4 columns) and 380px.
 - Condition grid: the `NM ↗` label and the market price both open TCGplayer listings for that printing and condition; the bid copies. Layout (Derek, 2026-10: "things are so small"): the max bid is a wide bordered button in a `minmax(92px,1fr)` middle column, 17px, ~41px tall; links get 10px vertical padding; cart `+ add` is a fixed 48x40 button. Under 440px wide the `% mkt` column is hidden so nothing overflows. Checked by rendering the real app in headless Chromium at 660px (side panel) and 380px (phone). Price column is "est." (what bids use); under each row a full-width line (`condDetail`, Derek 2026-10-23: "show market, lowest listed, and our estimate in case of wild fluctuations or spreads"): TCG market (age), cheapest listed (count), last sale or "no LP sale in last 25", and how the est. was reached ("est. = TCG", "est. NM×60%", "×0.57 (MP)", "capped at LP", "under listing", "= cheapest listed"). Before any read: NM shows the catalog market and lowest listing (any condition), other rows their tier. Amber with ⚠ when the est. is 25%+ from TCG's market or listings are 2x+ away from it. Rendered at 660 / 380.
@@ -253,6 +259,18 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   set "... Classic Collection") pair only with each other, at any tier. 30th Classic Collection: 25 of 30 now have their
   Japanese twin (5 have no Japanese Classic Collection copy in the catalog), Celebrations Classic Collection 20 of 20;
   only 4 English cards anywhere pair by label words, all right. Check script: "Chinese twins".
+  Rarity across languages (Derek, 2026-12-11: "english to japanese matching isn't working that well"): the pairing
+  compared rarity words, and the two languages use them differently (English full art "Ultra Rare" / "Rare Ultra" =
+  Japanese "Super Rare"; Japanese gold "Ultra Rare" = English "Hyper Rare" / "Rare Secret"; English "Rare Holo V" / GX =
+  Japanese "Double Rare"; VMAX / VSTAR = "Triple Rare"; rainbow "Rare Rainbow" = "Hyper Rare"), so Mega Lucario ex #160
+  (full art) opened the Japanese gold #92 and Lugia V #138 the Japanese full arts. `twinClass` puts both on one scale
+  (sar / ar / csr / chr / ssr / shiny / prism / gold / rainbow / sr / rrr / rr / x; the Trainer Gallery, Galarian Gallery
+  and Shiny Vault subsets take theirs from the set name), `zhTierOK` uses it across languages, and `twinOrder` pairs
+  several twins of one name and class in printed order (the Nth of the English set with the Nth of the Japanese). Checked
+  on card pictures (TCGplayer photos, imgmatch.js, a pair counts when one Japanese picture is clearly the closest): English
+  -> Japanese right on 368 of 637 cards (2016+, $5+) before, 614 after (none 143 -> 21); Japanese -> English 616 of 653.
+  The misses left are off by one in printed order (an alternate art the other set numbers first). Feeds the EN / JP
+  buttons, the phone's language button and the Chinese / Korean lookups (all go through `zhCandsOne`).
   English / Japanese market beside it (Derek, 2026-11-02: "show mkt for JP and EN when showing CN, so I can catch CN priced
   higher than JP, a signal the CN price is wrong"): `zhRefHTML(res, est)` on desktop and in the phone's picked-card view
   ("EN $12.90 · JP $6.71"), the looked-up card and its twin (`res.ids`) at their top printing's market (`bestMarket`);
@@ -569,6 +587,8 @@ blurred, glare, a thumb, JPEG 45-80, the official SAMPLE watermark) against TCGp
 real imgmatch.js in Chromium: top right 99% (hard frames 101 / 102), sure 95%, none wrong, no group mixing a regular with
 its alternate art. Synthetic frames, not a stream: the first live One Piece lots are the real test (is the code readable
 at stream size). Extension 0.9.26, bridge 0.16.6.
+Prism Star / Gold Star reads (2026-12-11): "Volcanion Prism Star", "Charizard Gold Star" matched nothing (the catalog
+prints ◇ / ★, which `norm` drops); `byName` now matches them to the marked card only. recog-check section 2.
 Rules: a strong suggestion is never the wrong card; no closest-by-name fallback; never open a card or bid.
 Any new hook line in an existing file gets the `RECOG` tag.
 
@@ -902,6 +922,16 @@ JP                10%   16%    20%     24%     25%     25%
 - fast = vintage (pre-2014), played (LP or worse), promos. normal = everything else. Price band uses the condition row's own price (spec §12). Rare/Holo Rare was dropped as a fast trait: split by era, modern NM rares sell only x0.85 vs their price band (the fast reading was vintage holos); modern NM promos hold up at x0.58.
 - Snapshot caveat: the inventory export has no listing dates, so months-to-sell (stock / sales rate) can only be biased toward slow. "Fast" readings are trustworthy; "slow" ones may be recent buy-ins. That is why SIR/SWSH/XY-SM/ME (1.1-1.3x) are treated as normal and JP is damped from 2.7x to 1.8x. Re-run quarterly with fresh exports before trusting the $50+ steps.
 - UI: a one-word pill next to the bid, only for fast or slow cards (normal shows nothing). Green "fast", amber "slow". The pill is a passive label, not tappable (Derek found tap-to-explain annoying in the list); tapping it opens the card like the rest of the row. The open card explains it in one sentence under the bid table (`speedExplain`), shown whenever the card is fast/slow or its margin differs from the floor: what made it fast/slow (vintage / played / promo / JP / price band), months to sell vs typical, and the resulting margin. Opening the card is the mobile "hover": no long-press or tap-to-reveal (both fought live use). Never swap text into the pill or bid column: any width change there squeezes the card name to nothing (shipped once, broke live). No icons or ratings. Keep it lean.
+
+- Sales volume (Derek, 2026-12-11: "the margin sentence and the sale line I rarely read; give me a visual or a single
+  statistic for volume, and highlight a very low-volume card"). The fast read (tcgfast.js `out.vol`, extension 0.9.31) counts
+  this printing's sales among the product's latest 25 TCGplayer sales and how far back they reach; the app keeps it in
+  `VOL["pid|Printing"]` (`volKey` from the TCGplayer link) and shows sales a month as one chip under the bid table
+  (`volHTML`: 4 bars, "18 sold/mo"; 1 bar or none red with "low volume", "0 sold since Nov 2"), and on the phone's small card
+  beside the TCG read ("18/mo", red when low; bridge 0.16.13). On the safe side (`volRate`): when fewer than 25 sales come
+  back the window is at least 90 days. Bars: 20+/mo 4, 6-19 3, 2-5 2, under 2 1 (red). The speed sentence and the sale line
+  (`speedExplain`, `saleLine`) moved into the hover of "NM 11%". Information only: bids unchanged (the speed margin still uses
+  the price-band model; feeding the real volume into it would change bids, so that waits for Derek's OK). phone-check 13 / 17.
 
 ## Deliberately not doing (don't rebuild these)
 

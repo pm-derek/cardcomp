@@ -187,6 +187,20 @@ async function appPage(browser, base, blockRecog) {
   // 2026-12-10: "ball" read as short for "balloon" and "ultra" as the Ultra Rare filter; words of a real card name stay words
   ok(/^level ball/i.test(lvx.ball[0] || "") && /^ultra ball/i.test(lvx.ultra[0] || "") && /^rare candy/i.test(lvx.candy[0] || "") && /charizard/i.test(lvx.urr[0] || ""),
     "card-name words are not abbreviations or filters (level ball -> " + lvx.ball[0] + ", ultra ball -> " + lvx.ultra[0] + ", rare candy -> " + lvx.candy[0] + ", charizard ultra rare -> " + lvx.urr[0] + ")");
+  // Prism Star / Gold Star (Derek, 2026-12-11: the scan filled "prism star" and found nothing, "prism" alone worked):
+  // "star" was the Gold Star filter before "prism star" was looked at; the reader matched the words, the catalog the mark
+  const stars = await app.evaluate(() => {
+    const look = (q, l) => { setGame("pkmn"); setLang(l || "en", true); run(q); return [...document.querySelectorAll("#results .card")].map((e) => { const c = BY_ID.get(e.dataset.id); return c ? c.n : e.dataset.id; }); };
+    const am = (r) => { const m = autoMatch(Object.assign({ language: "en" }, r)), c = BY_ID.get(m.suggestion) || {}; return (c.n || "-") + "|" + m.strength; };
+    return { vps: look("volcanion prism star"), vpsC: look("Volcanion Prism StaR"), vp: look("volcanion prism"), vd: look("volcanion ◇"), cyrus: look("cyrus prism star"),
+      cgs: look("charizard gold star"), cs: look("charizard star"), pe: look("prism energy"), sp: look("star piece"), jp: look("volcanion prism star", "jp"),
+      a1: am({ name: "Volcanion Prism Star", number: "31", total: "131" }), a2: am({ name: "Lunala Prism Star" }), a3: am({ name: "Charizard Gold Star" }), a4: am({ name: "Volcanion" }) }; });
+  ok(stars.vps[0] === "Volcanion ◇" && stars.vpsC[0] === "Volcanion ◇" && stars.vp[0] === "Volcanion ◇" && stars.vd[0] === "Volcanion ◇" && stars.cyrus[0] === "Cyrus ◇" && /Volcanion Prism Star/.test(stars.jp[0] || ""),
+    "prism star searches find the Prism Star (" + [stars.vps[0], stars.vpsC[0], stars.vd[0], stars.cyrus[0], stars.jp[0]].join(", ") + ")");
+  ok(/★/.test(stars.cgs[0] || "") && /★/.test(stars.cs[0] || "") && /^Prism Energy/.test(stars.pe[0] || "") && stars.pe.every((n) => /^Prism Energy/.test(n)) && stars.sp[0] === "Star Piece",
+    "gold star finds the star; prism energy / star piece stay names (" + [stars.cgs[0], stars.pe[0], stars.sp[0]].join(", ") + ")");
+  ok(stars.a1 === "Volcanion ◇|strong" && /^Lunala ◇/.test(stars.a2) && /^Charizard ★/.test(stars.a3) && !/◇/.test(stars.a4),
+    "scan reads of Prism Star / Gold Star match the marked card (" + [stars.a1, stars.a2, stars.a3].join(", ") + "; plain Volcanion -> " + stars.a4 + ")");
   // scanned names with the level printed on the card (Derek, 2026-11-18: "Crobat G LV.64 30th Classic Collection never
   // returns a result"): the reading's level is dropped before matching, LV.X kept
   const lvr = await app.evaluate(() => { const one = (r) => { const m = autoMatch(Object.assign({ language: "en" }, r)), c = BY_ID.get(m.suggestion) || {}; const t = m.cards[0] || {}; return { kind: m.kind, n: m.cards.length, sug: c.n ? c.n + "|" + c.s + "|" + c.num : "", top: t.n || "", topAt: t.n ? t.n + "|" + t.s + "|" + t.num : "" }; };
@@ -330,6 +344,8 @@ async function appPage(browser, base, blockRecog) {
     global.fetch = realFetch;
     ok(r.conds.NM.market === 39.05 && r.conds.LP.market === 18.53 && r.conds.LP.low === 29 && r.conds.LP.sales[0].p === 19.5 && !r.conds.NM.sales && r.market === 18.53 && calls.length === 4,
       "fast TCGplayer read: every condition of the printing from 4 requests, other printings left out (" + r.errs.length + " errors)");
+    ok(r.vol && r.vol.n === 1 && r.vol.seen === 2 && r.vol.lim === 25 && r.vol.oldest === Date.parse("2026-10-12T10:00:00Z"),
+      "fast TCGplayer read: sales volume, this printing's sales among the product's latest (" + JSON.stringify(r.vol) + ")");
   }
   // Japanese product (2026-12-10, Dragonite Mystery of the Fossils 575682: "no SKUs for Holofoil (5 SKUs)"): all SKUs Japanese
   for (const jl of ["Japanese", 7]) {

@@ -71,6 +71,10 @@
   .bidtbl .pc{font-size:10.5px;color:var(--dim);line-height:1.2}
   .bidtbl .nt{font-size:11px;font-weight:600;line-height:1.2}
   .maxbid .mbsub{color:var(--faint);font-size:11px;line-height:1.45}
+  .volrow{margin:2px 0 6px}.vol{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--ink);white-space:nowrap}
+  .vol .vb{display:inline-flex;align-items:flex-end;gap:2px}.vol .vb i{width:3px;background:var(--line);border-radius:1px}
+  .vol.v4 .vb i.on,.vol.v3 .vb i.on{background:var(--green)}.vol.v2 .vb i.on{background:var(--ink)}
+  .vol.v1,.vol.v0{color:var(--red);border-color:var(--red);background:rgba(255,107,107,.10)}.vol.v1 .vb i.on{background:var(--red)}
   /* stream stats panel (under the sticky search row, opened from "stats" in the lot strip) */
   /* a bottom sheet over the results, not a block between search and results (Derek: it pushed the results down) */
   #lotstats{position:fixed;left:0;right:0;bottom:0;z-index:45;max-width:680px;margin:0 auto;max-height:75vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-bottom:none;border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.55);padding:12px 12px 14px;font-size:12.5px}
@@ -1913,6 +1917,33 @@ function tcgProductUrl(pid, printing, cond){
   if(cond && TCG_COND[cond]) q.push("Condition="+encodeURIComponent(TCG_COND[cond]));
   return "https://www.tcgplayer.com/product/"+pid+"?"+q.join("&");
 }
+// Sales volume (Derek, 2026-12-11: "I rarely read the sentence; give me a visual or a single statistic for volume, and
+// highlight a very low-volume card"). The fast read (tcgfast.js 0.9.31+) counts this printing's sales among the product's
+// latest 25 and how far back they reach: VOL["pid|Printing"]. Sales a month on the safe side: when fewer than 25 came
+// back, the window is at least 90 days (a short list means few sales, not a short window).
+const VOL={};
+function volKey(url){ try{ const u=new URL(url), pid=(u.pathname.match(/\/product\/(\d+)/)||[])[1]; return pid ? pid+"|"+(u.searchParams.get("Printing")||"") : ""; }catch(_){ return ""; } }
+function volRate(v){
+  if(!v || !(v.seen>=0)) return null;
+  if(!v.seen || !v.n) return 0;
+  const span=(v.at-v.oldest)/864e5, days=v.seen>=v.lim ? Math.max(span, 3) : Math.max(span, 90);
+  return v.n*30/days;
+}
+function volInfo(url){
+  const v=VOL[volKey(url)], r=volRate(v); if(r==null) return null;
+  const k=r>=100 ? 100 : r>=1 ? Math.round(r) : r>0 ? 0.5 : 0;
+  const t=k>=20 ? 4 : k>=6 ? 3 : k>=2 ? 2 : k>0 ? 1 : 0;
+  const num=k>=100 ? "100+" : k>=1 ? String(k) : k>0 ? "<1" : "0";
+  const since=v.oldest ? new Date(v.oldest).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "";
+  const tip=v.seen ? `${v.n} of the product's last ${v.seen} TCGplayer sales were this printing, back to ${since}` : "no TCGplayer sales of this product";
+  return {t, num, tip, txt: t ? num+" sold/mo" : (v.seen ? "0 sold since "+since : "no sales")};
+}
+function volHTML(url){   // open card: 4 bars + "12 sold/mo"; 1 bar or none is red with "low volume"
+  const i=volInfo(url); if(!i) return "";
+  const bars=[0,1,2,3].map(n=>`<i class="${n<i.t?"on":""}" style="height:${5+n*3}px"></i>`).join("");
+  return `<span class="vol v${i.t}" title="${escH(i.tip)}"><span class="vb">${bars}</span>${i.txt}${i.t<=1?" · low volume":""}</span>`;
+}
+function volTag(url){ const i=volInfo(url); return i ? `<i class="vol v${i.t}" title="${escH(i.tip)}">${i.t ? i.num+"/mo" : "0 sold"}</i>` : ""; }   // phone small card
 function pctMkt(bid, mkt, sfx){ return mkt>0 ? Math.round(bid/mkt*100)+"%"+(sfx||"") : ""; }   // bid as % of market, for a fast live read
 // Collector numbers are printed zero-padded ("095", "095/095") but ingest de-pads them to "95",
 // so a typed "Cynthia 095" never matched. Compare with padding stripped from both sides.
@@ -2218,7 +2249,51 @@ const zhNameRel=(a, b)=>{ if(a===b) return true; const [s, l]=a.length<b.length?
 // English tier); everything else needs the same rarity tier
 // (Japanese 25th: the s8a-P promo pack is the Classic Collection: Venusaur, Dark Gyarados, Shining Magikarp...)
 const zhCC=c=>c.lang==="jp" ? /classic collection/i.test(c.r||"") || /^s8a-P:/.test(c.s||"") : /classic collection/i.test(c.s||"");
-const zhTierOK=(a, b)=>((a.lang||"en")===(b.lang||"en") || zhCC(a)===zhCC(b)) && (zhTier(a.r)===zhTier(b.r) || (zhCC(a) && zhCC(b)));
+// English and Japanese name rarities differently (Derek, 2026-12-11: "english to japanese matching isn't working that well"):
+// the English full art is "Ultra Rare" / "Rare Ultra", the Japanese one "Super Rare"; the Japanese gold is "Ultra Rare",
+// the English one "Hyper Rare" / "Rare Secret"; a V / GX is "Rare Holo V" in English, "Double Rare" in Japanese; VMAX /
+// VSTAR "Triple Rare". zhTier read the words, so Mega Lucario ex #160 (full art) paired with the Japanese gold #92 and
+// Lugia V #138 with the Japanese full arts. twinClass puts both languages on one scale; the English subsets (Trainer
+// Gallery, Galarian Gallery, Shiny Vault) carry their Japanese rarity in the set name. Checked on card pictures: the twin
+// right on 368 of 637 English cards (2016+, $5+) before, 590 after the rarity scale alone.
+function twinClass(c){
+  const r=String(c.r||"").toLowerCase(), jp=c.lang==="jp", s=String(c.s||"").toLowerCase();
+  const big=/\bv\b|vmax|vstar|\bgx\b|ultra|secret/.test(r) || /(\bv|vmax|vstar|-?gx)$/i.test(String(c.n||"").trim());
+  if(!jp && /trainer gallery/.test(s)) return big ? "csr" : "chr";
+  if(!jp && /galarian gallery/.test(s)) return big ? "sar" : "ar";
+  if(!jp && /shiny vault/.test(s)) return big ? "ssr" : "shiny";
+  if(/special (illustration|art)/.test(r)) return "sar";
+  if(/illustration rare|art rare/.test(r)) return "ar";
+  if(/character super|trainer gallery.*(ultra|\bv\b|vmax|vstar|secret)/.test(r)) return "csr";
+  if(/character rare|trainer gallery/.test(r)) return "chr";
+  if(/shiny (secret|super|ultra)|rare shiny gx/.test(r)) return "ssr";
+  if(/shiny/.test(r)) return "shiny";
+  if(/prism/.test(r)) return "prism";
+  if(jp){ if(/^ultra rare/.test(r)) return "gold"; if(/^hyper rare/.test(r)) return "rainbow"; if(/^super rare$/.test(r)) return "sr";
+    if(/triple/.test(r)) return "rrr"; if(/double/.test(r)) return "rr"; return "x"; }
+  if(/hyper rare|rare secret|secret rare/.test(r)) return "gold";   // SWSH / SM: rainbow is "Rare Rainbow", gold "Rare Secret"
+  if(/rare rainbow/.test(r)) return "rainbow";
+  if(/ultra rare|rare ultra/.test(r)) return "sr";
+  if(/vmax|vstar/.test(r)) return "rrr";
+  if(/double rare|rare holo (v|gx)$/.test(r) || (/rare holo ex/.test(r) && (c.y||0)>=2012)) return "rr";
+  return "x";
+}
+const zhTierOK=(a, b)=>{ const same=(a.lang||"en")===(b.lang||"en");
+  if(!same && zhCC(a)!==zhCC(b)) return false;
+  if(zhCC(a) && zhCC(b)) return true;
+  return same ? zhTier(a.r)===zhTier(b.r) : twinClass(a)===twinClass(b); };
+// Several twins of one name and rarity (a full art and its alternate art; two Japanese SR Lugia V): paired in printed
+// order, the Nth English card of that name and rarity in its set with the Nth on the other side.
+const twinNum=c=>{ const m=String(c.num||"").match(/\d+/); return m ? +m[0] : 9999; };
+function twinOrder(card, tw){
+  if(tw.length<2) return tw;
+  const L=card.lang||"en", b=zhBase(card.n), k=twinClass(card);
+  const o=tw.slice().sort((p,q)=>twinNum(p)-twinNum(q));
+  const peers=CARDS.filter(x=>(x.lang||"en")===L && x.s===card.s && !x.sealed && (x.game||"pkmn")==="pkmn" && x.pid && zhBase(x.n)===b && twinClass(x)===k).sort((p,q)=>twinNum(p)-twinNum(q));
+  const i=Math.max(0, peers.findIndex(x=>x.id===card.id)), j=peers.length>1 ? Math.round(i*(o.length-1)/(peers.length-1)) : 0;
+  const pick=o[Math.min(j, o.length-1)];
+  return [pick].concat(o.filter(x=>x!==pick));
+}
 function zhCands(lead, extra){
   const leads=[].concat(lead||[]).filter(Boolean), out=[], seen=new Set();
   const add=c=>{ if(c && c.pid && !c.sealed && (c.game||"pkmn")==="pkmn" && !seen.has(c.id)){ seen.add(c.id); out.push(c); } };
@@ -2294,7 +2369,9 @@ function zhWire(el, res){
 // One card's Chinese price (Derek, 2026-10-29: "not every card's Chinese price, once I pick the card"): the card and its
 // other-language twin of the same tier (Chinese copies get listed on either), not the same name in other sets.
 function zhCandsOne(card){
-  return zhCands(card).filter(c=>c.id===card.id || ((c.lang||"en")!==(card.lang||"en") && zhTwinSet(card, c) && zhTierOK(c, card))).slice(0,3);
+  const all=zhCands(card), L=card.lang||"en";
+  const tw=all.filter(c=>c.id!==card.id && (c.lang||"en")!==L && zhTwinSet(card, c) && zhTierOK(c, card));
+  return all.filter(c=>c.id===card.id).concat(twinOrder(card, tw)).slice(0,3);
 }
 async function zhForCard(card, el, fl){
   fl=FL[fl]?fl:"zh"; const key=zhKey(card.id, fl), hit=ZH_CACHE.get(key);
@@ -2355,10 +2432,13 @@ window.addEventListener("message", e=>{
     liveNote(`fast read failed (${(d.errs&&d.errs[0])||"no reply"}), `+(q.auto?"tap a condition to read the page":"reading the page instead"), true);
     return;
   }
+  if(d.vol) VOL[q.pid+"|"+(q.printing||"")]=Object.assign({at:Date.now()}, d.vol);   // sales volume, drawn by the redraws below
+  let applied=0;
   const parts=[];
   for(const c of CONDS){ const o=(d.conds||{})[c]; if(!o) continue;
-    if(o.market>0||o.low>0) applyLive(Object.assign({pid:q.pid, printing:q.printing, cond:c, fast:true, salesSeen:d.salesSeen}, o));
+    if(o.market>0||o.low>0){ applyLive(Object.assign({pid:q.pid, printing:q.printing, cond:c, fast:true, salesSeen:d.salesSeen}, o)); applied++; }
     parts.push(`${c} ${o.market>0?"$"+o.market.toFixed(2):"no market"}`); }
+  if(!applied && d.vol && LIVE_REDRAW) LIVE_REDRAW();
   const t=(d.conds||{})[q.cond]||{}, ls=t.sales&&t.sales[0];
   const dt=ms=>new Date(ms).toLocaleDateString("en-US",{month:"short",day:"numeric"});
   liveNote(`TCGplayer ${((d.ms||0)/1000).toFixed(1)}s: ${parts.join(" · ")}`+(q.cond?` · ${q.cond} ${ls?`last sold $${ls.p.toFixed(2)} ${dt(ls.at)} (${t.salesN} of the last ${d.salesSeen} sales)`:"no recent sale"}${t.listed?`, ${t.listed}${d.listMore?"+":""} listed from $${t.low.toFixed(2)}`:", none listed"}`:""));
@@ -3903,7 +3983,7 @@ function renderPrices(host, data, prices, src){
   const card=data.card||null;
   if(card && card.sealed){ return renderSealed(host, prices, card, pid); }
   const OVR_BTN="background:rgba(245,179,1,.12);border:1px solid var(--gold);border-radius:7px;color:var(--ink);cursor:pointer;font:inherit;font-size:13px;padding:7px 10px";
-  host.innerHTML=`<div class="pchips"></div><div class="maxbid"></div>
+  host.innerHTML=`<div class="pchips"></div><div class="maxbid"></div><div class="volrow"></div>
     <div class="ovr" style="display:flex;align-items:center;gap:6px;margin:8px 0 9px"><span class="blab" style="color:var(--faint);font-size:10px">your bid $</span><button class="ovrdn" style="${OVR_BTN};padding:7px 9px">−1</button><input class="ovrin" type="text" inputmode="numeric" pattern="[0-9]*" style="width:52px;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);font:inherit;font-size:14px;padding:6px 6px"><button class="ovrup" style="${OVR_BTN};padding:7px 9px">+1</button><button class="ovrsend" style="${OVR_BTN}">send</button><span class="ovrnet" style="font-size:12px;white-space:nowrap"></span></div>
     <div class="ovrgo" style="display:none;flex-wrap:wrap;align-items:center;gap:6px;margin:-3px 0 9px"></div>
     <div class="condgrid"></div>
@@ -3969,7 +4049,10 @@ function renderPrices(host, data, prices, src){
     const fl=getNum("tgtmargin",10)/100, fb=bidForMargin(nm, fl, nc);
     const spdTxt = "";   // the why now gets its own sentence below (speedExplain)
     const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
-    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub">NM ${Math.round(sp.margin*100)}%${spdTxt}${flatTxt}${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>${speedExplain(sp, nm)?`<span class="mbsub" style="display:block;margin-top:4px">${speedExplain(sp, nm)}</span>`:""}${saleLine(nm, nc)?`<span class="mbsub bsale" style="display:block;margin-top:4px" title="what the bids assume: the card sells at the Pull Sheet's list price and nets what that channel pays, after fees and shipping (settings: sale channel)">NM ${saleLine(nm, nc)}</span>`:""}`+invLine(card);
+    // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
+    const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
+    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>NM ${Math.round(sp.margin*100)}%${spdTxt}${flatTxt}${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>`+invLine(card);
+    const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,
     // otherwise the header keeps quoting 1st Edition while the detail is showing Unlimited
     const cardEl=host.closest?host.closest(".card"):null;
@@ -4347,10 +4430,18 @@ const EN_TO_JP = {
 // cards are TCGCSV standalones/promos with an empty subtype array — so a subtype-only match drops
 // every promo GX and, with the Promo toggle on, relaxes to non-GX junk. Match the name as a fallback.
 const NAME_STAMPED = { gx:/\bgx\b/i, break:/\bbreak\b/i, vmax:/\bvmax\b/i, vstar:/\bvstar\b/i,
-  v:/(^|\s)v(\s|$)/i, ex:/(^|[\s-])ex(\s|$)/i, "lv.x":/\blv\.?\s*x\b|\blvx\b/i };   // v/ex: exact tag only, so "melmetal v" never pulls VMAX, ex or GX
+  v:/(^|\s)v(\s|$)/i, ex:/(^|[\s-])ex(\s|$)/i, "lv.x":/\blv\.?\s*x\b|\blvx\b/i,
+  // Gold Star / Prism Star by name (Derek, 2026-12-11: "prism star" found nothing, "prism" alone worked): the joined cards
+  // carry the subtype, TCGplayer standalones only the name ("Diancie Prism Star 2018 ...", JP "Volcanion Prism Star",
+  // "Latias Star 2006 ...", JP "Celebi Star"). "Team Star Grunt", "Black Star Promos", "Star Piece" are not stars.
+  star:{test:n=>/★/.test(n) || (/\bstar\b/i.test(n) && !/\bprism star\b/i.test(n) && !STAR_NOT.test(n))},
+  "prism star":/◇|\bprism star\b/i };
+const STAR_NOT=/\b(black|team|sinnoh|shiny|shooting|rainbow|rock|karaoke)\s+star\b|\bstar\s+(piece|birth|promos?|grunt|alliance|mini)\b/i;   // v/ex: exact tag only, so "melmetal v" never pulls VMAX, ex or GX
 // true if the card carries this stage/subtype tier either in its subtypes OR (for name-stamped tiers) its name
 function stampOK(tier, r){
   if((r.st||[]).map(x=>x.toLowerCase()).includes(tier)) return true;
+  if(tier==="prism star" && /prism/i.test(r.r||"")) return true;   // "Prism Rare" (JP, WCD), "Rare Prism Star"
+  if(tier==="star" && /holo star/i.test(r.r||"")) return true;    // "Rare Holo Star"
   if(tier==="lv.x" && ((r.st||[]).some(x=>/level-up/i.test(x)) || /lv\.?\s*x/i.test(r.r||""))) return true;   // "Level-Up" subtype / "Rare Holo LV.X"
   const ns = NAME_STAMPED[tier];
   return !!(ns && ns.test(r.n||""));
@@ -4362,6 +4453,7 @@ function parse(raw){
   // a set picked from a chip: those exact words mean that set, before any word inside it ("electric", "ex", "mega",
   // "delta", a code) is read as something else. Editing the words drops the pin.
   for(const [ins,pin] of SET_PINS){ if(pin.k!==GAME+"|"+LANG) continue; const at=text.indexOf(" "+ins+" "); if(at>=0){ f.setName=pin.s; text=text.slice(0,at)+" "+text.slice(at+ins.length+1); break; } }
+  text=text.replace(/◇/g," prism star ").replace(/★/g," star ");   // the marks as printed / scanned
   NICK.forEach(([re,v])=>{ if(re.test(text)){ f.exp.push(v); text = text.replace(re," "+v+" "); } });
   // LV.X and levels (Derek, 2026-11-06: "lvl x, lvl 30, lvl whatever cards are not searching well"): the catalog spells
   // it "LV.X", "LVX" or "LV X", so "lv x" in any spelling is a filter (subtype Level-Up / rarity LV.X / name), and a level
@@ -4418,7 +4510,15 @@ function parse(raw){
   // plain "v" / "ex": exact mechanic tag (subtype or name), checked separately so "charizard ex tera" still works
   if(/(^|\s)v(\s|$)/.test(text)){ f.mech="v"; text=text.replace(/(^|\s)v(?=\s|$)/g," "); }
   else if(/(^|\s)ex(\s|$)/.test(text)){ f.mech="ex"; text=text.replace(/(^|\s)ex(?=\s|$)/g," "); }
-  const SUB = [[/\bbaby\b/,"Baby"],[/\bgold star\b|\bstar\b/,"Star"],[/\bbreak\b/,"BREAK"],[/\bancient\b/,"Ancient"],[/\bfuture\b/,"Future"],[/\bmega\b/,"MEGA"],[/\bgx\b/,"GX"],[/\bprism star\b|\bprism\b/,"Prism Star"],[/\btag team\b/,"TAG TEAM"],[/\bultra beast\b|\bub\b/,"Ultra Beast"],[/\bsingle strike\b/,"Single Strike"],[/\brapid strike\b/,"Rapid Strike"],[/\bfusion( strike)?\b/,"Fusion"]];
+  // Prism Star before Star ("prism star" read as Gold Star found nothing); a bare "prism" / "star" that is part of another
+  // card name ("prism energy", "team star grunt", "star piece") stays a word; Pokemon only (Lorcana "Stitch Rock Star")
+  if(GAME==="pkmn" && !f.subtype){
+    if(/\bprism star\b/.test(text)){ f.subtype="Prism Star"; text=text.replace(/\bprism star\b/g," "); }
+    else if(/\bgold star\b/.test(text)){ f.subtype="Star"; text=text.replace(/\bgold star\b/g," "); }
+    else { const m=text.match(/(?:(\S+)\s+)?\bprism\b(?:\s+(\S+))?/); if(m && m[1]!=="ultra" && !(m[2] && nameBigrams().has("prism "+m[2]))){ f.subtype="Prism Star"; text=text.replace(/\bprism\b/," "); }
+      else if(/\bstar\b/.test(text) && !STAR_NOT.test(text)){ f.subtype="Star"; text=text.replace(/\bstar\b/," "); } }
+  }
+  const SUB = [[/\bbaby\b/,"Baby"],[/\bbreak\b/,"BREAK"],[/\bancient\b/,"Ancient"],[/\bfuture\b/,"Future"],[/\bmega\b/,"MEGA"],[/\bgx\b/,"GX"],[/\btag team\b/,"TAG TEAM"],[/\bultra beast\b|\bub\b/,"Ultra Beast"],[/\bsingle strike\b/,"Single Strike"],[/\brapid strike\b/,"Rapid Strike"],[/\bfusion( strike)?\b/,"Fusion"]];
   for(const [re,st] of SUB){ if(!f.subtype && re.test(text)){ f.subtype=st; text=text.replace(re," "); break; } }
 
   if(/\b(vintage|wotc|old|classic(?!\s+collection))\b/.test(text)){ f.eraMax=2003; text=text.replace(/\b(vintage|wotc|old|classic(?!\s+collection))\b/g," "); }   // "classic collection" is a set (Celebrations / 30th Celebration), not an era

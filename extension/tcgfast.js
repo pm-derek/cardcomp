@@ -94,6 +94,11 @@ async function tcgFast(q) {
       const s = await tcgJson(`https://mpapi.tcgplayer.com/v2/product/${pid}/latestsales`, { conditions: [], languages: typeof lk === "number" ? [lk] : [], variants: [], listingType: "All", limit: 25, offset: 0 });
       const all = tcgList(s), at = (x) => Date.parse(x.orderDate || x.date || "");
       out.salesSeen = all.length;
+      // volume (Derek, 2026-12-11: "a single statistic for sales volume, highlight low-volume cards"): this printing's sales
+      // among the latest 25 of the product, and how far back those 25 reach, so the app can work out sales a month
+      let vn = 0, old = 0;
+      for (const x of all) { const t = at(x); if (!(t > 0)) continue; if (!old || t < old) old = t; if (tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language)) vn++; }
+      out.vol = { n: vn, seen: all.length, lim: 25, oldest: old };
       for (const x of all) {
         const c = codeOf(x.condition), p = +x.purchasePrice, t = at(x);
         if (!c || !(p > 0) || !(t > 0) || !tcgPrintOK(x.variant || x.printing, printing) || !langOK(x.language)) continue;
