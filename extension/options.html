@@ -35,7 +35,7 @@ code{color:#f5b301}.dim{color:#8b97a5;font-size:13px}#st{margin-top:10px;min-hei
 <h2 style="margin-top:28px">Auto-recognition (experiment)</h2>
 <p class="dim">Reads the card on stream at each lot with Claude (the key above) and fills CardComp's search. Switch it on and pick the model in the CardComp panel ("auto off" under the lot strip).</p>
 <h3 style="margin-top:22px">CardSight, side by side</h3>
-<p class="dim">With a CardSight key (cardsight.ai, API Keys page), read-nows and lot-start reads also go to CardSight. Each read, a coin picks whose answer fills CardComp; the other is only recorded, so the log shows which is right more often. Calls are spread over the month so you never run out early. The key stays in this browser and is sent only to api.cardsight.ai.</p>
+<p class="dim">With a CardSight key (cardsight.ai, API Keys page), read-nows and lot-start reads also go to CardSight. CardSight's answer fills CardComp first (it is faster); Claude checks it: when Claude reads another card the line says so, and CardSight's pick is marked sure only when Claude agrees. Both are recorded in the log. Calls are spread over the month so you never run out early. The key stays in this browser and is sent only to api.cardsight.ai.</p>
 <label>CardSight API key<br><input id="cskey" type="password" placeholder="paste the key from cardsight.ai"></label>
 <label style="display:block;margin-top:8px">Calls a month on your plan<br><input id="csmonth" type="number" min="1" placeholder="750 (Free)"></label>
 <button id="cssave">Save</button> <button id="cstest">Test</button> <button id="csclear">Remove</button>

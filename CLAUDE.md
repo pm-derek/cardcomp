@@ -536,6 +536,19 @@ is empty or fails, the other fills (`fallback`). The log row carries `recog.src`
 lots (before the picture match, which only runs on the shown one). Undocumented for us until a live call: the exact
 Pokemon `setName` / `number` format; `recog.cs` keeps the raw reply so the mapping can be checked from the log.
 Extension 0.9.0 (host api.cardsight.ai). The key stays in chrome.storage.local, never in the repo or chat.
+CardSight first (Derek, 2026-12-12: "show CardSight's answer first. When Claude disagrees, flag it on screen. Never
+silently swap answers"; decision card: "sure only if Claude agrees"). After the set fix (PR 80: Pokemon replies say setName
+"Checklist", the set is in releaseName), `node scripts/recog-rematch.js <cardcomp-data>` re-ran 834 logged lots through
+today's matcher: CardSight right 453 vs Claude 461, 0.7 s vs 2.3 s, but CardSight's sure picks were wrong 32 of 428 vs 7 of
+178 (another printing under the same number: Base Set 2 vs Legendary Collection, a set card vs its promo); when both pick a
+card and agree, right 318 of 328; when Claude picks another, Claude right 21 of 51. So recog-bg.js shows CardSight by default
+(`csForce` "claude" / "coin" for tests), and auto-ui.js caps a CardSight sure pick to a best guess (`csSure`, line "sure once
+Claude agrees") until Claude's shadow agrees (`judge`: the mark and the tile turn sure, "Claude agrees"); Claude picking
+another card (or a different name with no pick, CardSight's card not in its list) shows "⚠ Claude reads X" and "show
+Claude's", which fills Claude's match only on that tap (`VS_FILL`), plus a red "Claude" badge on that tile. Claude with no
+answer: "Claude: no answer". Results never change by themselves. The log row carries `recog.vs` (agree / disagree / unsure /
+none). CardSight still only on read-nows and lot-start reads, within its daily share; otherwise Claude alone, as before.
+Extension 0.9.32; recog-check section 6 (CardSight first, flag, show Claude's, agree).
 Chinese card read (Derek, 2026-10-28; 2026-10-29: "not every card's Chinese price, once I pick the card"): a reading of
 kind `foreign` / Chinese looks nothing up. It publishes the candidates (`window.ZH_LAST` + a `cardcomp-zh` event: the
 Japanese card with the number read first, since Traditional Chinese follows the Japanese numbering, then the English
