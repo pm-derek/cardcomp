@@ -122,8 +122,10 @@ const recogBetter = (z, a) => !!(z && z.card_visible !== false && z.name && (!a 
 // "I don't want to switch between CardSight and ours; show me one or the other at random and compare in the
 // background." On read-nows and lot-start reads, within a monthly allowance spread over the days left, the same frame
 // also goes to CardSight (cardsight.ai, a card recognition API: POST /v1/identify/card/pokemon, multipart "image",
-// X-API-Key). A coin decides which answer fills CardComp; the other one is sent as a "shadow" that CardComp only
-// records, so the auction log carries both and scripts/recog-score-log.js scores each against the card Derek tapped.
+// X-API-Key). CardSight's answer fills CardComp first (Derek, 2026-12-12: after the set fix, 834 logged lots: right 453 vs
+// Claude 461, 0.7 s vs 2.3 s; it was a coin until then). Claude's answer is sent as a "shadow": CardComp flags it when it
+// disagrees and gives CardSight's pick the sure mark only when Claude agrees (recog/auto-ui.js `judge`); never swapped
+// silently. The auction log carries both and scripts/recog-score-log.js scores each against the card Derek tapped.
 // If the shown one comes back empty, the other one fills instead. Key and monthly calls on the Options page.
 const CS_URL = "https://api.cardsight.ai/v1/identify/card/pokemon";
 const csGet = () => new Promise((res) => chrome.storage.local.get(["csKey", "csMonthly", "csUse", "csForce"], (r) => res(r || {})));
@@ -221,11 +223,11 @@ async function recogOnFrame(msg, tab) {
     recogToApp(Object.assign(head, { error }), tab); return;
   }
   const fr = { n, trigger: msg.trigger || "start", diff: msg.diff, sinceStart: msg.sinceStart, w: frame.w, h: frame.h, luma: frame.luma, method: frame.method, kb: Math.round(frame.img.length * 0.75 / 1024), img: frame.img };
-  // CardSight side by side: same frame, a coin for which answer fills CardComp (the other is a shadow, recorded only)
+  // CardSight side by side: same frame, CardSight's answer fills CardComp, Claude's is the shadow (flagged when it disagrees)
   let cs = null;
   if ((s.recogGame || "pkmn") === "pkmn" && (msg.trigger === "manual" || (msg.trigger === "start" && n === 1))) {   // CardSight is asked for Pokemon only (its identify endpoint here is /card/pokemon)
-    const b = await csBudget();
-    if (b.ok) { cs = { shown: b.force === "cs" ? true : b.force === "claude" ? false : Math.random() < 0.5, done: null, sentShown: false }; cs.p = csIdentify(frame.img, b.key).then((r) => (cs.done = r)); }
+    const b = await csBudget();   // CardSight first (2026-12-12); csForce "claude" / "coin" for tests
+    if (b.ok) { cs = { shown: b.force === "claude" ? false : b.force === "coin" ? Math.random() < 0.5 : true, done: null, sentShown: false }; cs.p = csIdentify(frame.img, b.key).then((r) => (cs.done = r)); }
   }
   const csUsable = () => !!(cs && cs.done && cs.done.read && cs.done.read.name && cs.done.read.card_visible !== false);
   const csMsg = (shadow) => Object.assign({}, head, { src: "cardsight", read: cs.done.read || null, error: cs.done.error || "", model: "cardsight", ms: cs.done.ms || 0, cost: 0, short: 0, cs: cs.done.cs || null, shadow, fallback: !!cs.fallback });

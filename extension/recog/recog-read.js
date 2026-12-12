@@ -108,7 +108,7 @@ function recogErr(status, txt) {
 }
 const RECOG_DROP = {};
 // game: the game selected in CardComp ("pkmn" default, "onepiece"); other games read as Pokemon until they get a prompt
-async function recogRead(img, modelKey, apiKey, onPartial, game) {
+async function recogReadOnce(img, modelKey, apiKey, onPartial, game, signal) {
   const G = RECOG_GAMES[game] || RECOG_GAMES.pkmn, gk = RECOG_GAMES[game] ? game : "pkmn";
   const model = RECOG_MODELS[modelKey] || RECOG_MODELS.haiku;
   const drop = RECOG_DROP[model] = RECOG_DROP[model] || {};   // options this model rejected once: never sent again
@@ -118,6 +118,7 @@ async function recogRead(img, modelKey, apiKey, onPartial, game) {
   const data = String(img).replace(/^data:image\/\w+;base64,/, "");
   const t0 = Date.now();
   for (let attempt = 0; attempt < 5; attempt++) {
+    if (signal && signal.aborted) return { error: "cancelled", ms: Date.now() - t0, model };
     const body = {
       model, max_tokens: 2000, system: G.system, stream: true,
       messages: [{ role: "user", content: [
@@ -132,6 +133,7 @@ async function recogRead(img, modelKey, apiKey, onPartial, game) {
     const headers = { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
     if (think) body.thinking = think;
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 25000);
+    if (signal) signal.addEventListener("abort", () => ctl.abort(), { once: true });
     let r, txt = "", sse = null, sent = false;
     const early = (t) => { if (sent || !onPartial) return; const p = recogPartial(t); if (p) { sent = true; if (gk !== "pkmn") p.game = gk; onPartial(p, Date.now() - t0); } };
     try {
@@ -139,6 +141,7 @@ async function recogRead(img, modelKey, apiKey, onPartial, game) {
       if (r.ok && /event-stream/.test(r.headers.get("content-type") || "")) sse = await recogSSE(r, early); else txt = await r.text();
     }
     catch (e) {
+      if (signal && signal.aborted) return { error: "cancelled", ms: Date.now() - t0, model };
       if (!(e && e.name === "AbortError") && !netRetried) { netRetried = true; await new Promise((s) => setTimeout(s, 600)); continue; }
       return { error: e && e.name === "AbortError" ? "timed out (25 s)" : "network: " + (e && e.message), ms: Date.now() - t0, model };
     }
@@ -168,4 +171,25 @@ async function recogRead(img, modelKey, apiKey, onPartial, game) {
     return Object.assign(base, { read: out });
   }
   return { error: "API options rejected", ms: Date.now() - t0, model };
+}
+// Slow spells (Derek, 2026-12-12: "scans this morning are really slow"; the phone's journal: most reads 1.6-2.5 s, then
+// 3.7 / 3.7 / 3.7 / 7.1 / 12.1 s in a row from 13:58, the API itself, not the app). A read that has not started
+// answering after RECOG_HEDGE_MS gets a second, identical request in parallel; the first good answer wins and the other
+// is cancelled. Partial fills come from one request only (the first to stream them). About 1 read in 12 is past 3.5 s, so
+// the extra cost is small; a slow request no longer sets the pace.
+const RECOG_HEDGE_MS = 3500;
+async function recogRead(img, modelKey, apiKey, onPartial, game) {
+  const t0 = Date.now(), ctls = [new AbortController(), new AbortController()];
+  let from = -1, done = false;
+  const part = (i) => onPartial ? (p) => { if (done) return; if (from < 0) from = i; if (from === i) onPartial(p, Date.now() - t0); } : null;
+  const run = (i) => recogReadOnce(img, modelKey, apiKey, part(i), game, ctls[i].signal).then((r) => ({ i, r }));
+  const a = run(0);
+  let tm; const wait = new Promise((res) => { tm = setTimeout(() => res(null), RECOG_HEDGE_MS); });
+  const fast = await Promise.race([a, wait]); clearTimeout(tm);
+  if (fast || from >= 0) { const x = fast || await a; done = true; return x.r; }   // answered (or already streaming) in time
+  const b = run(1), good = (x) => !!(x.r && x.r.read);
+  let win = await Promise.race([a, b]);
+  if (!good(win)) { const other = await (win.i === 0 ? b : a); if (good(other)) win = other; }
+  done = true; ctls[1 - win.i].abort();
+  return Object.assign(win.r, { ms: Date.now() - t0, hedged: win.i === 1 ? "second" : "first" });
 }

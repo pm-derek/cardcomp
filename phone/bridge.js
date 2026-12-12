@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.13";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.14";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -195,7 +195,7 @@
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
     toApp(Object.assign({}, head, { read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short }));
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
-    if (je) Object.assign(je, { read: res.read || null, err: res.error || "", model: res.model || modelKey, ms: res.ms || 0, short, tap2reply: Date.now() - p.at });
+    if (je) Object.assign(je, { read: res.read || null, err: res.error || "", model: res.model || modelKey, ms: res.ms || 0, hedged: res.hedged || "", short, tap2reply: Date.now() - p.at });
     const r = res.read, zoomIt = r && r.card_visible !== false && r.name && r.item !== "sealed" && (!r.number || (r.confidence || 0) < 0.7) && Array.isArray(r.box) && r.box.length === 4;
     checkOn("grace", 700);   // the app asks for the picture match and the prices right after the reply
     if (zoomIt) checkOn("zoom", 15000);

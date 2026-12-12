@@ -35,7 +35,7 @@
     ".autobadge.strong{background:var(--gold);color:#000}.autobadge.weak{border:1px solid var(--gold);color:var(--gold)}.card.autosug{border-color:var(--gold)}" +
     // the mark says who picked (Derek, 2026-10-20): gold = the auto read, blue = the picture alone, green = both agree
     ".card.autosug{box-shadow:0 0 0 1px var(--gold)}.card.autosug.bypic{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}.card.autosug.byboth{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}" +
-    ".autobadge.zh{border:1px solid var(--red);color:var(--red)}.autobadge.pic{border:1px solid var(--blue);color:var(--blue)}.autobadge.both{background:var(--green);color:#000}";
+    ".autobadge.zh{border:1px solid var(--red);color:var(--red)}.autobadge.pic{border:1px solid var(--blue);color:var(--blue)}.autobadge.both{background:var(--green);color:#000}.autobadge.claude{border:1px solid var(--red);color:var(--red)}";
   document.head.appendChild(css);
 
   function lineEl() {
@@ -59,6 +59,7 @@
     paintRead();
     const zb = $("#autoline .zhauto"); if (zb && ZH_SHOWN && typeof window.zhWire === "function") window.zhWire(zb, ZH_SHOWN);
     const ms = $("#automodel"); if (ms) ms.onchange = () => post({ type: "cardcomp-auto-config", model: ms.value });
+    const cl = $("#autoclaude"); if (cl && VS_FILL) cl.onclick = () => { TOUCH = ENGAGED = Date.now(); fill(VS_FILL.m, VS_FILL.r); };   // Derek's tap only
     const sh = $("#autoshow"); if (sh && SHOW) sh.onclick = () => { fill(SHOW.m, SHOW.r); const a = Object.values(AUTO).find((x) => x.best && x.best.m === SHOW.m); if (a) zhBadges(a.zh); };
   }
 
@@ -81,7 +82,7 @@
       if (top && top !== m.printing) what += ` <span class="bad">&middot; tile bid is ${esc(top)} $${pm(top).toFixed(2)}, read ${esc(m.printing)} $${pm(m.printing).toFixed(2)}: open the card</span>`;
     }
     const t = `${d.src === "cardsight" ? "CardSight" : MODELS[Object.keys(MODELS).find((k) => (d.model || "").includes(k))] || d.model || ""} ${((d.ms || 0) / 1000).toFixed(1)}s`;
-    return `${d.pre ? "before start: " : d.manual ? "read now: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>`;
+    return `${d.pre ? "before start: " : d.manual ? "read now: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
   }
   // The read button (Derek, 2026-10: "read now" was too small a target, and he presses it every lot because he is
   // faster than the automatic trigger). A tall button left of the search box, in the sticky row, so it never moves.
@@ -199,6 +200,48 @@
   // CardSight side by side (extension/recog/recog-bg.js): the reading that lost the coin arrives as a shadow. It never
   // touches the screen; its match is kept on the lot so the log row carries both answers (rec.recog.alt).
   const ctxOf = (d) => ({ short: d.src === "cardsight" ? 0 : d.short || 0, model: d.model || "" });   // CardSight's number comes from its catalog, not a low-res read
+  // CardSight first (Derek, 2026-12-12: "show CardSight's answer first. When Claude disagrees, flag it on screen. Never
+  // silently swap answers"; card: "sure only if Claude agrees"). Rematch of 834 logged lots: CardSight right 453, Claude 461,
+  // but CardSight's sure (exact set + number) picks were wrong 32 of 428 vs Claude 7 of 178, mostly another printing under
+  // the same number. So a CardSight pick shows as a best guess until Claude's shadow agrees; a disagreeing Claude is named
+  // on the line with "show Claude's" (fills only on that tap) and a red "Claude" badge on its tile when it is listed.
+  let VS_FILL = null;   // Claude's match behind the line's "show Claude's"
+  const nameKey = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  function judge(a) {
+    const b = a.best, c = a.altM;
+    if (!b || b.d.src !== "cardsight" || !c || c.forKey !== b.d.key + "|" + (b.d.n || 1)) return false;
+    const was = a.vs && a.vs.v, cs = b.m.suggestion, sum = a.alt || {}, cl = sum.sug && sum.sug.id;
+    if (!c.m) a.vs = { v: "none" };
+    else if (cs && cl === cs) { a.vs = { v: "agree" }; if (b.m.csSure && b.m.strength !== "strong") b.m = Object.assign({}, b.m, { strength: "strong" }); }
+    else if (cl && cl !== cs) a.vs = { v: "disagree", sug: sum.sug, m: c.m, r: c.r };
+    else if (cs && !(sum.ids || []).includes(cs) && c.r && nameKey(c.r.name) !== nameKey((b.r || {}).name)) a.vs = { v: "disagree", name: c.r.name, m: c.m, r: c.r };
+    else a.vs = { v: "unsure" };
+    return was !== a.vs.v;
+  }
+  function vsNote(m, d) {
+    if (d.src !== "cardsight") return "";
+    const a = AUTO[ADOPT[d.key] || d.key]; if (!a || !a.best || a.best.d !== d) return "";
+    const v = a.vs;
+    if (!v) return m.csSure ? ' <span style="color:var(--faint)">&middot; sure once Claude agrees</span>' : "";
+    if (v.v === "agree") return ' &middot; <span class="gold">Claude agrees</span>';
+    if (v.v === "disagree") VS_FILL = { m: v.m, r: v.r };
+    if (v.v === "disagree") return ` &middot; <span class="bad">&#9888; Claude reads ${v.sug ? `<b>${cardTxt(v.sug)}</b>` : `<b>${esc(v.name)}</b>`}</span> <a id="autoclaude">show Claude's</a>`;
+    if (v.v === "none") return ' <span style="color:var(--faint)">&middot; Claude: no answer</span>';
+    return "";
+  }
+  // the tiles: a sure mark once Claude agrees, a red "Claude" badge on the card Claude read when it disagrees
+  function markVs(a) {
+    if (!a.vs || !a.best) return;
+    const tile = (id) => id && document.querySelector(`#results .card[data-id="${CSS.escape(id)}"] .nm`);
+    if (a.vs.v === "agree" && a.best.m.strength === "strong") { const t = tile(a.best.m.suggestion), w = t && t.querySelector(".autobadge.weak"); if (w) w.outerHTML = '<span class="autobadge strong">&#10003; auto</span>'; }
+    if (a.vs.v === "disagree" && a.vs.sug) { const t = tile(a.vs.sug.id); if (t && !t.querySelector(".autobadge.claude")) t.insertAdjacentHTML("beforeend", '<span class="autobadge claude" title="Claude read this card">Claude</span>'); }
+  }
+  function repaintVs(a) {
+    const bd = a.best.d; if ((bd.capAt || bd.key) < LATEST) return;
+    if (a.filledAt) markVs(a);
+    MSG = describe(a.best.m, a.best.r, bd) + (a.picNote || "") + (SHOW ? ' &middot; <a id="autoshow">show</a>' : "");
+    paint();
+  }
   function onShadow(d) {
     const ak = ADOPT[d.key] || d.key, a = AUTO[ak] = AUTO[ak] || {}, r = d.read;
     const sum = { src: d.src || "claude", model: (d.model || "").replace("claude-", ""), ms: d.ms || 0, zoom: d.zoom || 0, err: d.error || "", cs: d.cs || null };
@@ -206,8 +249,9 @@
       const m = window.autoMatch(r, ctxOf(d)), sg = m.suggestion && m.cards.find((x) => x.id === m.suggestion);
       Object.assign(sum, { read: { name: r.name || "", number: r.number || "", total: r.total || "", rarity: r.rarity || "", set: r.set || "", lang: r.language || "", conf: r.confidence },
         kind: m.kind, strength: m.strength || null, sug: sg ? { id: sg.id, n: sg.n, s: sg.s, num: sg.num, r: sg.r || "" } : null, ids: m.cards.slice(0, 8).map((x) => x.id) });
-      if (!a.alt || !a.alt.kind || (RANK[m.kind] || 0) >= (RANK[a.alt.kind] || 0)) a.alt = sum;
-    } else if (!a.alt) a.alt = Object.assign(sum, { kind: r ? "no-card" : "error" });
+      if (!a.alt || !a.alt.kind || (RANK[m.kind] || 0) >= (RANK[a.alt.kind] || 0)) { a.alt = sum; a.altM = { forKey: d.key + "|" + (d.n || 1), m, r }; }
+    } else if (!a.alt) { a.alt = Object.assign(sum, { kind: r ? "no-card" : "error" }); a.altM = { forKey: d.key + "|" + (d.n || 1), m: null, r: null }; }
+    if (d.src === "claude" && judge(a)) repaintVs(a);
     post({ type: "cardcomp-auto-match", key: d.key, n: d.n, shadow: true, src: sum.src, kind: sum.kind || "", strength: sum.strength || null, suggestion: sum.sug ? sum.sug.id : null, filled: false });
   }
   function onAuto(d) {
@@ -226,7 +270,8 @@
       return;
     }
     if (typeof window.autoMatch !== "function") return;
-    const m = window.autoMatch(r, ctxOf(d));
+    let m = window.autoMatch(r, ctxOf(d));
+    if (d.src === "cardsight" && m.strength === "strong") m = Object.assign({}, m, { strength: "weak", csSure: true });   // sure only once Claude agrees (judge)
     const cards = m.cards.slice(0, 8).map((c) => ({ id: c.id, n: c.n, s: c.s, num: c.num, r: c.r, m: typeof bestMarket === "function" ? bestMarket(c) : 0 }));
     // keep the better of a lot's readings (a read you asked for always shows; its zoomed re-read only when it ranks higher
     // or picks where the first could not)
@@ -235,7 +280,8 @@
       post({ type: "cardcomp-auto-match", key: d.key, n: d.n, kind: m.kind, strength: m.strength, suggestion: m.suggestion, printing: m.printing || "", note: m.note, why: m.why, cards, filled: false });
       return;
     }
-    a.best = { m, r, d };
+    a.best = { m, r, d }; a.vs = null; a.picNote = "";
+    judge(a); m = a.best.m;   // Claude's shadow can land first
     // Derek typed or tapped a result for THIS card (within 1.5 s before the frame, or while it was being read):
     // leave his search alone. Measured from the frame, not the lot: the lot can exist well before its card is shown,
     // and a tap on the previous card then blocked the new one (live test).
@@ -243,6 +289,7 @@
     const touched = d.zoom ? TOUCH > (d.capAt || d.key) - 1500 : !d.manual && (engaged() || TOUCH > (d.capAt || d.key) - 1500);
     if (!touched) fill(m, r);
     a.filledAt = touched ? 0 : Date.now(); a.pic = null;
+    if (!touched) markVs(a);
     askPic(d, m, a);
     askZh(d, m, a, ctxOf(d));
     if (d.manual) ENGAGED = Date.now();
@@ -361,7 +408,10 @@
     if (canFill) { fill(m2, r); a.filledAt = Date.now(); SHOW = null; }
     else if (fresh) SHOW = { m: m2, r };
     if (!fresh) return;
-    MSG = describe(m2, r, bd) + ` &middot; <span title="${tip}">${note}</span>` + (!canFill ? ' &middot; <a id="autoshow">show</a>' : "");
+    a.best.m = Object.assign({}, m2, { strength: a.best.m.strength });   // keeps a sure mark Claude gave meanwhile
+    a.picNote = ` &middot; <span title="${tip}">${note}</span>`;
+    if (canFill) markVs(a);
+    MSG = describe(a.best.m, r, bd) + a.picNote + (!canFill ? ' &middot; <a id="autoshow">show</a>' : "");
     paint();
   }
 
@@ -387,7 +437,7 @@
         read: { name: rd.name || "", number: rd.number || "", total: rd.total || "", rarity: rd.rarity || "", finish: rd.finish || "", stamp: rd.stamp || "", set: rd.set || "", lang: rd.language || "", conf: rd.confidence },
         kind: b.m.kind, strength: b.m.strength || null, printing: b.m.printing || "",
         sug: sg ? { id: sg.id, n: sg.n, s: sg.s, num: sg.num, r: sg.r || "" } : null, ids: b.m.cards.slice(0, 8).map((x) => x.id),
-        pic: AUTO[key].pic || null, zh: zhLog(AUTO[key].zh), cs: b.d.cs || null, alt: AUTO[key].alt || null };   // alt: the side-by-side reading that was not shown
+        pic: AUTO[key].pic || null, zh: zhLog(AUTO[key].zh), cs: b.d.cs || null, alt: AUTO[key].alt || null, vs: AUTO[key].vs ? AUTO[key].vs.v : "" };   // vs: Claude agrees / disagrees with a CardSight pick   // alt: the side-by-side reading that was not shown
     } catch (_) {}
     post({ type: "cardcomp-auto-outcome", key, outcome: { card: c ? { id: c.id, n: c.n, s: c.s, num: c.num, r: c.r || "", label: c.label, cond: c.cond, printing: c.printing || "", multi: !!c.multi, myMax: c.myMax || null } : null, placedMax: rec.placedMax != null ? rec.placedMax : null,
       final: rec.final, winner: rec.winner || "", me: !!rec.me, bids: rec.bids, title: rec.title || "", at: rec.at || Date.now() } });

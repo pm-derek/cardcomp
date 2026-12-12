@@ -50,6 +50,32 @@ async function appPage(browser, base, blockRecog) {
   const browser = await chromium.launch();
   const { srv, base } = await serve(ROOT, { "/__mock": fs.readFileSync(path.join(__dirname, "recog-mock.html"), "utf8") });
 
+  // ---------- 0. slow reads (2026-12-12): a read not answering after 3.5 s gets a second request, first good answer wins ----------
+  {
+    console.log("0. hedged reads (recog-read.js, mocked fetch)");
+    const vm = require("vm"), src = fs.readFileSync(path.join(ROOT, "extension/recog/recog-read.js"), "utf8");
+    const scen = async (delays) => {
+      let n = 0; const calls = [];
+      const body = (text, d, sig) => new ReadableStream({ async start(c) { const enc = new TextEncoder(), ev = (o) => c.enqueue(enc.encode("data: " + JSON.stringify(o) + "\n\n"));
+        ev({ type: "message_start", message: { model: "claude-sonnet-5-5", usage: {} } });
+        try { await new Promise((r, j) => { const t = setTimeout(r, d); sig.addEventListener("abort", () => { clearTimeout(t); j(Object.assign(new Error("aborted"), { name: "AbortError" })); }); }); } catch (e) { c.error(e); return; }
+        ev({ type: "content_block_delta", delta: { type: "text_delta", text } }); ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }); c.close(); } });
+      const ctx = { console, setTimeout, clearTimeout, TextDecoder, TextEncoder, AbortController, ReadableStream,
+        fetch: async (u, o) => { const i = n++; calls.push({ aborted: false }); o.signal.addEventListener("abort", () => (calls[i].aborted = true));
+          const t = JSON.stringify({ visible: true, item: "card", name: "Pikachu " + i, lang: "en", num: "25", total: "102", rarity: "", stamp: "", finish: "", set: "", ptype: "", conf: 0.9, box: [] });
+          return { ok: true, status: 200, headers: { get: () => "text/event-stream" }, body: body(t, delays[i], o.signal), text: async () => "" }; } };
+      vm.createContext(ctx); vm.runInContext(src + "\n;this.recogRead = recogRead;", ctx);
+      const parts = [], t0 = Date.now(), r = await ctx.recogRead("data:image/jpeg;base64,AAAA", "sonnet", "k", (p) => parts.push(p.name), "pkmn");
+      await new Promise((r) => setTimeout(r, 50));
+      return { took: Date.now() - t0, name: r.read && r.read.name, hedged: r.hedged || "", calls: calls.length, aborted: calls.filter((c) => c.aborted).length, parts };
+    };
+    let h = await scen([800]);
+    ok(h.calls === 1 && h.name === "Pikachu 0" && !h.hedged && h.took < 1500, "a read answering in 0.8 s: one request, no second (" + h.took + " ms)");
+    h = await scen([9000, 1000]);
+    ok(h.calls === 2 && h.name === "Pikachu 1" && h.hedged === "second" && h.aborted === 1 && h.took < 5500 && h.parts.join() === "Pikachu 1", "a 9 s request: the second request answers at ~4.5 s, the slow one is cancelled, one partial fill (" + h.took + " ms)");
+    h = await scen([4000, 3000]);
+    ok(h.calls === 2 && h.name === "Pikachu 0" && h.hedged === "first" && h.aborted === 1, "the first request still wins when it answers first; the second is cancelled (" + h.took + " ms)");
+  }
   // ---------- 1. fixtures ----------
   console.log("1. fixtures: autoMatch on 20 confirmed frames");
   const truth = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/recog-reads/truth.json"), "utf8"));
@@ -552,6 +578,8 @@ async function appPage(browser, base, blockRecog) {
     ok(x.cs === 1 && x.claude === 1 && x.shown.length === 1 && sh.src === "cardsight" && sh.read.name === "Mega Golurk ex" && sh.read.number === "109" && sh.read.total === "076" && sh.read.language === "jp" && sh.short === 0 &&
       x.shadow.length === 1 && x.shadow[0].src === "claude" && !x.m.some((y) => y.partial) && csCalls[csCalls.length - 1].key === "cs_test_key_0123456789" && /multipart\/form-data/.test(csCalls[csCalls.length - 1].ct) && csCalls[csCalls.length - 1].size > 5000,
       "CardSight drew the coin: its answer fills (Golurk 109/076, Japanese), Claude only recorded, no early Claude fill; multipart image + X-API-Key (" + x.shown.map((y) => y.src).join(",") + " / shadow " + x.shadow.map((y) => y.src).join(",") + ")");
+    await sold(); x = await csRead("");
+    ok(x.shown.length === 1 && x.shown[0].src === "cardsight" && x.shadow.length === 1 && x.shadow[0].src === "claude", "no setting: CardSight fills first, Claude is the shadow (2026-12-12)");
     await sold(); x = await csRead("claude");
     ok(x.shown.length === 1 && x.shown[0].src === "claude" && x.shadow.length === 1 && x.shadow[0].src === "cardsight" && x.shadow[0].read.name === "Mega Golurk ex", "Claude drew the coin: Claude fills, CardSight recorded as the shadow");
     await sold(); x = await csRead("cs", "500");
@@ -699,12 +727,31 @@ async function appPage(browser, base, blockRecog) {
     await send({ type: "cardcomp-auto", key: ck, capAt: ck, n: 1, manual: true, shadow: true, src: "claude", model: "claude-sonnet-5-5", ms: 2100, short: 1080,
       read: { card_visible: true, name: "Honchkrow V", number: "161", total: "172", language: "en", rarity: "full art", confidence: 0.8 } });
     await ap.waitForTimeout(250);
-    const cst = await ap.evaluate(() => ({ q: document.querySelector("#q").value, first: (document.querySelector("#results .card") || {}).dataset.id, line: document.querySelector("#autoline").textContent }));
+    const cst = await ap.evaluate(() => ({ q: document.querySelector("#q").value, first: (document.querySelector("#results .card") || {}).dataset.id, line: document.querySelector("#autoline").textContent,
+      claudeLink: !!document.querySelector("#autoclaude"), sure: !!document.querySelector('#results .card[data-id="sv8-238"] .autobadge.strong'), weak: !!document.querySelector('#results .card[data-id="sv8-238"] .autobadge.weak') }));
     const crec = await ap.evaluate((k) => { const rec = { startedAt: k, at: k + 20000, card: { id: "sv8-238", n: "Pikachu ex", label: "tap" }, final: 3, me: false }; window.recogLotDone(rec); return rec.recog; }, ck);
     const shm = (await posted()).filter((m) => m.type === "cardcomp-auto-match" && m.shadow).pop();
-    ok(cst.q === "Pikachu ex 238/191" && cst.first === "sv8-238" && /CardSight 0\.4s/.test(cst.line) && !/Honchkrow/.test(cst.line), "side by side: CardSight's answer fills and is labelled, Claude's shadow (Honchkrow) never shows (" + cst.line.replace(/\s+/g, " ").slice(0, 80) + ")");
+    ok(cst.q === "Pikachu ex 238/191" && cst.first === "sv8-238" && /CardSight 0\.4s/.test(cst.line) && /Claude reads Honchkrow V/.test(cst.line) && cst.claudeLink && !cst.sure && cst.weak,
+      "CardSight first: its answer fills and stays (no swap), Claude's other card is flagged on the line with show Claude's, the pick is not marked sure (" + cst.line.replace(/\s+/g, " ").slice(0, 120) + ")");
+    await ap.evaluate(() => document.querySelector("#autoclaude").click()); await ap.waitForTimeout(250);
+    const cst2 = await ap.evaluate(() => ({ q: document.querySelector("#q").value, first: (document.querySelector("#results .card") || {}).dataset.id }));
+    ok(/Honchkrow/.test(cst2.q) && cst2.first === "swsh9-162", "show Claude's: fills Claude's card only on the tap (" + cst2.q + ")");
     ok(crec && crec.src === "cardsight" && crec.sug && crec.sug.id === "sv8-238" && crec.cs && crec.cs.req === "r9" && crec.alt && crec.alt.src === "claude" && crec.alt.read.name === "Honchkrow V" && crec.alt.sug && crec.alt.sug.id === "swsh9-162" && shm && shm.src === "claude",
       "side by side: the log row carries both answers (shown CardSight Pikachu ex, other Claude Honchkrow #162), the shadow match reported to the extension");
+    ok(crec && crec.vs === "disagree", "the log row says Claude disagreed (vs)");
+    // Claude agrees: the CardSight pick gets its sure mark
+    await lotEnd(); await ap.waitForTimeout(1600); const ak2 = Date.now() + 20;
+    await send({ type: "cardcomp-auto", key: ak2, capAt: ak2, n: 1, manual: true, src: "cardsight", model: "cardsight", ms: 400, short: 0, cs: null,
+      read: { card_visible: true, name: "Pikachu ex", number: "238", total: "191", language: "en", rarity: "Special Illustration Rare", confidence: 0.95, box: [] } });
+    await ap.waitForTimeout(250);
+    const pre = await ap.evaluate(() => document.querySelector("#autoline").textContent);
+    await send({ type: "cardcomp-auto", key: ak2, capAt: ak2, n: 1, manual: true, shadow: true, src: "claude", model: "claude-sonnet-5-5", ms: 2100, short: 1080,
+      read: { card_visible: true, name: "Pikachu ex", number: "238", total: "191", language: "en", rarity: "Special Illustration Rare", confidence: 0.9 } });
+    await ap.waitForTimeout(250);
+    const agr = await ap.evaluate(() => ({ line: document.querySelector("#autoline").textContent, sure: !!document.querySelector('#results .card[data-id="sv8-238"] .autobadge.strong') }));
+    const arec = await ap.evaluate((k) => { const rec = { startedAt: k, at: k + 20000, card: { id: "sv8-238", n: "Pikachu ex", label: "tap" }, final: 3, me: false }; window.recogLotDone(rec); return rec.recog; }, ak2);
+    ok(/sure once Claude agrees/.test(pre) && /Claude agrees/.test(agr.line) && /\u2713 Pikachu ex/.test(agr.line) && agr.sure && arec && arec.vs === "agree" && arec.strength === "strong",
+      "Claude agrees: the CardSight pick turns sure on the line and the tile (" + agr.line.replace(/\s+/g, " ").slice(0, 100) + ")");
   }
   // read before the timer: shown as "before start"; the lot (created earlier, older key) reuses it; outcome maps to the lot
   await lotEnd(); await ap.waitForTimeout(50); const lotKey = Date.now(); await ap.waitForTimeout(30); const preKey = Date.now();
