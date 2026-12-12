@@ -549,6 +549,12 @@ Claude's", which fills Claude's match only on that tap (`VS_FILL`), plus a red "
 answer: "Claude: no answer". Results never change by themselves. The log row carries `recog.vs` (agree / disagree / unsure /
 none). CardSight still only on read-nows and lot-start reads, within its daily share; otherwise Claude alone, as before.
 Extension 0.9.32; recog-check section 6 (CardSight first, flag, show Claude's, agree).
+Slow spells (Derek, 2026-12-12: "scans this morning are really slow"): the phone's read journal showed the API itself
+slow (most reads 1.6-2.5 s, then 7.1 / 3.7 / 3.7 / 3.7 / 2.8 / 12.1 s in a row from 13:58 PST; median over the day 2.0 s,
+no slower than the week). `recogRead` (recog-read.js, phone and desktop) is now a hedge around `recogReadOnce`: a read
+with nothing streamed after `RECOG_HEDGE_MS` (3.5 s) sends the same request again, the first good answer wins, the other
+is aborted, partial fills come from one request only; `res.hedged` ("first" / "second") rides on the phone journal. About
+1 read in 12 passes 3.5 s, so the extra cost is small. Bridge 0.16.14; recog-check section 0 (mocked fetch).
 Chinese card read (Derek, 2026-10-28; 2026-10-29: "not every card's Chinese price, once I pick the card"): a reading of
 kind `foreign` / Chinese looks nothing up. It publishes the candidates (`window.ZH_LAST` + a `cardcomp-zh` event: the
 Japanese card with the number read first, since Traditional Chinese follows the Japanese numbering, then the English

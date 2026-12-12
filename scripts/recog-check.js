@@ -50,6 +50,32 @@ async function appPage(browser, base, blockRecog) {
   const browser = await chromium.launch();
   const { srv, base } = await serve(ROOT, { "/__mock": fs.readFileSync(path.join(__dirname, "recog-mock.html"), "utf8") });
 
+  // ---------- 0. slow reads (2026-12-12): a read not answering after 3.5 s gets a second request, first good answer wins ----------
+  {
+    console.log("0. hedged reads (recog-read.js, mocked fetch)");
+    const vm = require("vm"), src = fs.readFileSync(path.join(ROOT, "extension/recog/recog-read.js"), "utf8");
+    const scen = async (delays) => {
+      let n = 0; const calls = [];
+      const body = (text, d, sig) => new ReadableStream({ async start(c) { const enc = new TextEncoder(), ev = (o) => c.enqueue(enc.encode("data: " + JSON.stringify(o) + "\n\n"));
+        ev({ type: "message_start", message: { model: "claude-sonnet-5-5", usage: {} } });
+        try { await new Promise((r, j) => { const t = setTimeout(r, d); sig.addEventListener("abort", () => { clearTimeout(t); j(Object.assign(new Error("aborted"), { name: "AbortError" })); }); }); } catch (e) { c.error(e); return; }
+        ev({ type: "content_block_delta", delta: { type: "text_delta", text } }); ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }); c.close(); } });
+      const ctx = { console, setTimeout, clearTimeout, TextDecoder, TextEncoder, AbortController, ReadableStream,
+        fetch: async (u, o) => { const i = n++; calls.push({ aborted: false }); o.signal.addEventListener("abort", () => (calls[i].aborted = true));
+          const t = JSON.stringify({ visible: true, item: "card", name: "Pikachu " + i, lang: "en", num: "25", total: "102", rarity: "", stamp: "", finish: "", set: "", ptype: "", conf: 0.9, box: [] });
+          return { ok: true, status: 200, headers: { get: () => "text/event-stream" }, body: body(t, delays[i], o.signal), text: async () => "" }; } };
+      vm.createContext(ctx); vm.runInContext(src + "\n;this.recogRead = recogRead;", ctx);
+      const parts = [], t0 = Date.now(), r = await ctx.recogRead("data:image/jpeg;base64,AAAA", "sonnet", "k", (p) => parts.push(p.name), "pkmn");
+      await new Promise((r) => setTimeout(r, 50));
+      return { took: Date.now() - t0, name: r.read && r.read.name, hedged: r.hedged || "", calls: calls.length, aborted: calls.filter((c) => c.aborted).length, parts };
+    };
+    let h = await scen([800]);
+    ok(h.calls === 1 && h.name === "Pikachu 0" && !h.hedged && h.took < 1500, "a read answering in 0.8 s: one request, no second (" + h.took + " ms)");
+    h = await scen([9000, 1000]);
+    ok(h.calls === 2 && h.name === "Pikachu 1" && h.hedged === "second" && h.aborted === 1 && h.took < 5500 && h.parts.join() === "Pikachu 1", "a 9 s request: the second request answers at ~4.5 s, the slow one is cancelled, one partial fill (" + h.took + " ms)");
+    h = await scen([4000, 3000]);
+    ok(h.calls === 2 && h.name === "Pikachu 0" && h.hedged === "first" && h.aborted === 1, "the first request still wins when it answers first; the second is cancelled (" + h.took + " ms)");
+  }
   // ---------- 1. fixtures ----------
   console.log("1. fixtures: autoMatch on 20 confirmed frames");
   const truth = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/recog-reads/truth.json"), "utf8"));
