@@ -2613,6 +2613,7 @@ function syncLots(since){   // no since: the full 120 days, once per load; since
 function resyncSoon(){ if(!WN_EXT) return; clearTimeout(RESYNC_T); RESYNC_T=setTimeout(()=>syncLots(Date.now()-2*86400000), 90000); }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-log-read-ack" || !lotFromExt(e)) return;
+  if(EXPORT_LOG && d.ok && Array.isArray(d.rows) && d.rows.some(r=>r && r.at>0 && r.at<Date.now()-3*86400000)){ const f=EXPORT_LOG; EXPORT_LOG=null; f(d); return; }   // the purchases export's full read (a 2-day resync never reaches back 3 days)
   const since=LOTS_SINCE; LOTS_SINCE=0;
   if(!d.ok || !Array.isArray(d.rows)){ if(!since) LOTS_SYNCED=false; return; }
   try{   // the log is the record: replace this browser's rows with it (from `since` on, for a refresh), keeping local lots newer than the log (not flushed yet)
@@ -2629,8 +2630,9 @@ window.addEventListener("message", e=>{
 });
 // Parsed once per stored version (the dashboard asks ~3,400 times a paint: shipping per win, buyers). Callers share the
 // array: copy before sorting in place, and save (setItem) after changing a row, which makes the next call re-read.
-let LOTS_MEMO={raw:null, rows:[]};
+let LOTS_MEMO={raw:null, rows:[]}, LOTS_OVERRIDE=null, EXPORT_LOG=null;
 function loadLots(){
+  if(LOTS_OVERRIDE) return LOTS_OVERRIDE;   // the purchases export, for one synchronous pass over the whole log
   let raw; try{ raw=localStorage.getItem(LOTS_KEY)||"[]"; }catch(_){ return []; }
   if(raw===LOTS_MEMO.raw) return LOTS_MEMO.rows;
   let rows; try{ rows=JSON.parse(raw)||[]; }catch(_){ rows=[]; }
@@ -2702,8 +2704,11 @@ function lotRow(rec){
 }
 function storeLotRows(add){   // merge rows into this browser's stats by lot key
   BUYERS=null;
-  const cut=Date.now()-120*86400000;
-  let rows=loadLots().filter(r=>r.at>=cut);
+  const rows=mergeLotRows(loadLots(), add, Date.now()-120*86400000);
+  localStorage.setItem(LOTS_KEY, JSON.stringify(rows.slice(-4000)));   // this browser keeps the newest 4,000 lots (localStorage holds ~5 MB); the export reads the whole log
+}
+function mergeLotRows(base, add, cut){
+  let rows=base.filter(r=>r.at>=cut);
   const at=new Map(rows.map((r,i)=>[r.k,i]));
   // the same lot logged by the phone and this browser (own timestamps each): same seller, title, final, winner within 2 min
   const across=(a,b)=>a.t && a.t===b.t && (a.src||"")!==(b.src||"") && a.s===b.s && a.f===b.f && (a.w||"")===(b.w||"") && Math.abs(a.at-b.at)<120000;
@@ -2718,7 +2723,7 @@ function storeLotRows(add){   // merge rows into this browser's stats by lot key
       if(row.ac>0 && !(o.ac>=row.ac)) o.ac=row.ac; if(row.st>0 && !(o.st>0 && o.st<=row.st)) o.st=row.st; }
   }
   rows.sort((a,b)=>a.at-b.at);
-  localStorage.setItem(LOTS_KEY, JSON.stringify(rows.slice(-4000)));
+  return rows;
 }
 function recordLotStat(rec){
   try{ storeLotRows([lotRow(rec)]); }catch(_){ }
@@ -3402,7 +3407,15 @@ function skusFor(list, printing){   // this printing's SKUs; blank printing only
 async function exportPurchases(btn){
   const say=t=>{ if(btn) btn.textContent=t; };
   if(typeof CARDS!=="undefined" && !DASH_IDX){ DASH_IDX=new Map(); for(const c of CARDS) DASH_IDX.set(c.id, c); }
-  const wins=loadLots().filter(r=>r && r.me && r.f>0).slice().sort((a,b)=>a.at-b.at);
+  // every lot since the log began (Derek, 2026-12-14: "the export isn't going all the way back"): this browser keeps only
+  // the newest 4,000 lots (about two weeks by December), so ask the extension for the whole log and merge it like a sync
+  let all=loadLots(), whole=false;
+  if(WN_EXT){
+    say("reading your whole log…");
+    const d=await new Promise(ok=>{ EXPORT_LOG=ok; extPost({type:"cardcomp-log-read", since:0}); setTimeout(()=>{ if(EXPORT_LOG===ok){ EXPORT_LOG=null; ok(null); } }, 90000); });
+    if(d){ try{ all=mergeLotRows(all.filter(r=>r.at>d.rows.reduce((m,r)=>Math.max(m,r.at||0),0)), d.rows.filter(r=>r && r.at && !r.empty).map(lotRow), 0); whole=!(d.failed||[]).length; }catch(_){ } }
+  }
+  const wins=all.filter(r=>r && r.me && r.f>0).slice().sort((a,b)=>a.at-b.at);
   const pidOf=r=>{ if(r.pid) return r.pid; const c=r.id && DASH_IDX && DASH_IDX.get(r.id); if(!c) return "";
     const pr=c.px && (c.px[r.pr] || (!r.pr && c.px[topPrint(c)])); return String((pr&&pr.p)||c.pid||""); };
   // a cart lot is one row per card (Derek, 2026-11-16): price, coupon and shipping split by each card's share of the lot's
@@ -3426,19 +3439,21 @@ async function exportPurchases(btn){
   const ymd=t=>{ const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
   const head=["Key","Won","Won At","Seller","Card","Number","Set","Language","Printing","Condition","Label","Price","Coupon","Cost","Ship Share",
               "Product ID","SKU","SKUs (printing)","Flag","Card ID","Market at buy","NM market at buy"];   // market at buy: the price CardComp bid from (that condition), last so older readers keep their columns
-  let withSku=0;
-  const out=lines.map(({r, x, part, key, flag:cartFlag})=>{
+  let withSku=0, out;
+  LOTS_OVERRIDE=all; STREAM_MEMO={all:null, ids:null}; SHIP_CACHE=null;   // shipping shares and streams over the same rows
+  try{ out=lines.map(({r, x, part, key, flag:cartFlag})=>{
     const c=x.id && DASH_IDX && DASH_IDX.get(x.id), pid=pidOf(x), list=skusFor(cache[pid], x.pr || (c && !x.pr ? topPrint(c) : ""));
     const own=list.find(s=>s.c===x.c), flag=cartFlag || (r.mu ? `cart lot (${r.mu} cards)` : !r.n ? "no card" : likelyOther(r) ? "likely another printing" : r.lab==="view" ? "opened only" : "");
     if(list.length) withSku++;
     return [key, ymd(r.at), new Date(r.at).toISOString(), r.s, x.n||"", x.nu||(c&&c.num)||"", x.se||(c&&c.s)||"", x.la||(c&&(c.lang||"en"))||"",
       x.pr||"", x.c||"", r.lab||"", (r.f*part).toFixed(2), ((+r.cp||0)*part).toFixed(2), (costOf(r)*part).toFixed(2), (shipOf(r)*part).toFixed(2),
       pid, own?own.s:"", list.map(s=>s.c+":"+s.s).join(" "), flag, x.id||"", x.m>0&&!x.mu?(+x.m).toFixed(2):"", x.nm>0?(+x.nm).toFixed(2):""];   // a cart lot's row: that card's own market at buy
-  });
+  }); } finally { LOTS_OVERRIDE=null; STREAM_MEMO={all:null, ids:null}; SHIP_CACHE=null; }
   const csv=[head].concat(out).map(row=>row.map(v=>{ v=String(v==null?"":v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(",")).join("\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv], {type:"text/csv"}));
   a.download=`CardComp purchases ${ymd(Date.now())}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-  say(`exported ${wins.length} wins${out.length>wins.length?` (${out.length} rows: cart lots one per card)`:""} · ${withSku} with SKUs${WN_EXT?"":" (no extension: SKUs need desktop)"}`);
+  const from=wins.length ? ymd(wins[0].at) : "";
+  say(`exported ${wins.length} wins${from?` since ${from}`:""}${out.length>wins.length?` (${out.length} rows: cart lots one per card)`:""} · ${withSku} with SKUs${WN_EXT?(whole?"":" · could not read the whole log, this browser's lots only"):" (no extension: this browser's lots only, SKUs need desktop)"}`);
   setTimeout(()=>say("export purchases"), 8000);
 }
 window.exportPurchases=exportPurchases; window.skusFor=skusFor;
