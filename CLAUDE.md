@@ -667,7 +667,33 @@ measure did not hold up.
   steps, or Derek scrolls / clicks / types (trusted events), then puts the page back where it was (left alone if he took over).
   On load and when he comes back to the tab after 5+ min. No stream page, nothing else. The requests are Whatnot's own
   scroll paging.
-- `node scripts/scout-check.js` (54 checks, the mock feed adds tiles on scroll). Extension 0.9.34.
+- Smaller rooms and fixes (Derek, same night, after the first live look: "labeling shows with 200+ users as good fit, that's
+  not true, I need smaller shows"; "the formatting is broken, alignment"; "don't think the scroll is working"). Room size is
+  his rule, over the log's lean to 50+ rooms: 5-40 viewers +2, 41-60 0, 61-100 -1, over 100 -2 ("big room"), under 5 -1; the
+  sort chip is "Small rooms" (smallest first, under 5 after the rest), green 5-40, gold under 5 or over 60. Chinese-copy
+  sellers (`zhSellers`, domvault_card) show 中 for $25+ and $/hr and get no points from them (their numbers are at English
+  market). The column heads now sit inside the scrolling list (sticky), so the list's scrollbar no longer shifts the rows
+  under them; number cells and heads share padding; watch is a fixed column. Auto-scroll did nothing live: Whatnot is one
+  app (Browse > Pokémon Cards changes the address in place, and the old check ran once when the script started), the tiles
+  draw seconds after load (a pass that found none gave up), and more tiles load only when the grey `cursor-wait`
+  placeholders under the last tile come into view (a jump that put the last tile at the bottom edge left them off screen).
+  Now: the address is checked every 1.5 s (one pass per feed address, again after 5+ min away from the tab), and it scrolls
+  like a person, 90% of a screen every 0.7 s, stopping after 4 steps at the bottom with no new show (80 steps max), on your
+  own scroll / click / key, then goes back. The mock feed in scout-check is built that way (fails on the old code).
+- Revisit vs Try (Derek, same night: "be more thoughtful about which rooms new to me are worth trying and which existing
+  streams are best to revisit; it's margin that matters, so does dollar per hour"). Log re-read (181 sittings, net = market
+  x0.8 - price - $0.50): a return visit ~$31/hr at 17% margin, a first visit ~$19/hr at 13%; which known seller is best is noise
+  (past $/hr or margin vs the next sitting: corr -0.2 to 0.1, also with 5+ wins or 1h+ only); $25+ share held a little ($34/hr
+  at 30%+ vs $22 under 10%); first visits by tile signal barely separate, small rooms (5-40) 15% margin vs 10% in bigger ones
+  (more $/hr there). So the box has two groups, Revisit (sellers in the log) then Try (new to you), each sort inside both.
+  Revisit scores margin (+2 at 4 pts over your average, +1 at it, -1 4 pts under), $/hr (+1 at your average, -1 under half),
+  $25+ share, room size, $1 / singles; margin and $/hr are first pulled toward your average by the sample (`SCOUT_K_COST` $150
+  of buys, `SCOUT_K_MS` 1 h: `mgS` / `hrS` in `scoutList`), shown raw with "14 won" / "1h" under them, faded and tagged "thin
+  data" under 5 priced wins or 1 h. Try: room size, $1 starts +1 (was +2; $2 now 0), singles; badge "try" at 4. Columns 👀 /
+  margin / $/hr / $25+; sorts Best fit / Small rooms / Margin / $/hr / $25+ cards. Stream titles were never logged, so each
+  logged lot now carries the seller's last tile (`rec.show` {t, g tags, v viewers, c category, at}; `scoutTilesKeep`,
+  localStorage `cardcomp_scout_tiles`, 6 h, 300 sellers): re-read which kinds of new room pay once a few weeks are in.
+- `node scripts/scout-check.js` (62 checks). Extension 0.9.35.
 
 ## Feedback thank-yous (extension/feedback/)
 

@@ -75,13 +75,15 @@ async function appChecks(browser, base) {
   ok((await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-sellers").length)) === 1, "a second push within 10 min waits");
 
   const sc = await page.evaluate(() => { const st = scoutStats(), b = SCOUT_BASE;
-    return { one: scoreShow({ title: "$1 START SINGLES", viewers: 64, s: "bigwin" }, st, b), two: scoreShow({ title: "$2 starts", viewers: 6, s: "thin" }, st, b),
+    return { one: scoreShow({ title: "$1 START SINGLES", viewers: 25, s: "bigwin" }, st, b), two: scoreShow({ title: "$2 starts", viewers: 6, s: "thin" }, st, b),
       brk: scoreShow({ title: "PSA slab spins + breaks", viewers: 80 }, st, b), mix: scoreShow({ title: "$1 singles + packs", viewers: 20 }, st, b),
       pk: scoreShow({ title: "Booster packs ripped live", viewers: 20 }, st, b),
       free: scoreShow({ title: "ALL GAS NO BRAKES | SUDDEN ☠️ FREE 151 PACKS", tags: "$1 Starts, Sudden Death, Vintage", viewers: 289 }, st, b),
       tagg: scoreShow({ title: "PRIME TIME POKEMON AUCTION PARTY", tags: "$1 Starts, Pokemon 151, Graded Cards", viewers: 444 }, st, b),
-      tw: scoreShow({ title: "🔥$2 STARTS ALL DAY🔥", tags: "$1 Starts", viewers: 40 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b) }; });
-  ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w]) => /^you: \+\$\d+\/hr/.test(w)), `$1 singles, 64 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
+      tw: scoreShow({ title: "🔥$2 STARTS ALL DAY🔥", tags: "$1 Starts", viewers: 40 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b),
+      big: scoreShow({ title: "$1 Rapid Fire SD Singles", viewers: 283, s: "nobody" }, st, b), small: scoreShow({ title: "$1 Rapid Fire SD Singles", viewers: 18, s: "nobody" }, st, b),
+      tiny: scoreShow({ title: "$1 singles", viewers: 2, s: "nobody" }, st, b), zh: scoreShow({ title: "$2 start CHN&JPN single card show", viewers: 47, s: "domvault_card" }, st, b) }; });
+  ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w, c]) => /^margin \d+% on \d+ wins/.test(w) && c === "g") && sc.one.why.some(([w]) => /^\+\$\d+\/hr over/.test(w)), `$1 singles, 25 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
   ok(sc.two.sc < sc.one.sc && sc.two.why.some(([w]) => w === "$2 starts"), `$2 starts with 6 watching scores lower (${sc.two.sc})`);
   ok(sc.brk.skip && sc.pk.skip, `breaks / spins and a packs show are skipped (${sc.brk.skip}, ${sc.pk.skip})`);
   ok(!sc.mix.skip, "\"$1 singles + packs\" is not skipped");
@@ -89,11 +91,14 @@ async function appChecks(browser, base) {
   ok(!sc.tagg.skip, "\"Graded Cards\" in the seller's standing tags is not skipped");
   ok(sc.tw.why.some(([w]) => w === "$2 starts"), "the title's $2 wins over a $1 tag");
   ok(sc.nw.why.some(([w]) => w === "new to you"), "a seller not in your log says so");
+  ok(sc.small.sc - sc.big.sc === 4 && sc.big.why.some(([w, c]) => /big room/.test(w) && c === "a"), `your rule: a 5-40 viewer room +2, a 200+ room -2 (18 watching ${sc.small.sc} vs 283 ${sc.big.sc})`);
+  ok(sc.tiny.sc < sc.small.sc, "under 5 watching is marked down too");
+  ok(sc.zh.zh && sc.zh.hr === null && sc.zh.hiP === null && sc.zh.why.some(([w]) => /Chinese-copy seller/.test(w)), "a Chinese-copy seller's $/hr (English prices) is left out");
 
   await page.evaluate(() => { LOT = { seller: "thin", title: "x" };
     window.postMessage({ type: "cardcomp-scout-live-get-ack", ok: true, checkedAt: Date.now() - 60000, shows: [
       { id: "pppppppp-0001", s: "someone", title: "$2 starts", viewers: 8 },
-      { id: "pppppppp-0002", s: "bigwin", title: "$1 START SINGLES", viewers: 64 },
+      { id: "pppppppp-0002", s: "bigwin", title: "$1 START SINGLES", viewers: 25 },
       { id: "pppppppp-0003", s: "breaker", title: "Breaks and spins", viewers: 200 },
       { id: "pppppppp-0004", s: "thin", title: "$1 singles (you are here)", viewers: 40 },
       { id: "pppppppp-0005", s: "jaysjewels", title: "$1 JEWELRY SHOW", cat: "Gold & Silver Jewelry", viewers: 419 },
@@ -113,19 +118,43 @@ async function appChecks(browser, base) {
   ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
   const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvchip")].map((b) => b.textContent), on: ($("#livebox .lvchip.on") || {}).textContent,
     best: [...document.querySelectorAll("#livebox .lvrow.lvbest b")].map((b) => b.textContent), nums: [...document.querySelectorAll("#livebox .lvrow")][0].querySelectorAll(".lvnum").length }));
-  ok(cols.head.join("|") === "Best fit|Viewers|$25+ cards|Your $/hr" && cols.on === "Best fit" && cols.nums === 3, `sort chips and three number columns (${cols.head.join(", ")})`);
+  ok(cols.head.join("|") === "Best fit|Small rooms|Margin|$/hr|$25+ cards" && cols.on === "Best fit" && cols.nums === 4, `sort chips and four number columns (${cols.head.join(", ")})`);
+  const grp = await page.evaluate(() => { const el = $("#livebox .lvlist"), kids = [...el.children];
+    const sec = kids.filter((k) => k.classList.contains("lvsec")).map((k) => k.firstChild.textContent);
+    const i = (t) => kids.findIndex((k) => k.classList.contains("lvsec") && k.textContent.startsWith(t));
+    const after = (t) => { const a = i(t); const r = []; for (let j = a + 1; j < kids.length && kids[j].classList.contains("lvrow"); j++) r.push(kids[j].querySelector("b").textContent); return r; };
+    const nr = kids.find((k) => k.classList.contains("lvrow") && k.querySelector("b").textContent === "someone");
+    return { sec, k: after("Revisit"), n: after("Try"), newCell: nr && nr.querySelector(".lvnew") && nr.querySelector(".lvnew").textContent, newFit: nr && nr.querySelector(".lvfit").textContent }; });
+  ok(grp.sec.length === 2 && /^Revisit: sellers you know \(1\)/.test(grp.sec[0]) && /^Try: new to you \(1\)/.test(grp.sec[1]) && grp.k.join() === "bigwin" && grp.n.join() === "someone",
+    `two groups: sellers you know, then new to you (${JSON.stringify(grp)})`);
+  ok(grp.newCell === "new to you" && /try|ok|weak/.test(grp.newFit), `a new room spans the history columns with "new to you" (${grp.newCell}, ${grp.newFit})`);
   ok(cols.best.join(",") === "bigwin", `the strong room stands out (${cols.best.join(",")})`);
   const srt = await page.evaluate(() => {
     const R = [{ s: "a", sc: 1, viewers: 300, hiP: 0.05, hr: null }, { s: "b", sc: 6, viewers: 40, hiP: 0.4, hr: 12 }, { s: "c", sc: 3, viewers: null, hiP: null, hr: 50 },
       { s: "d", sc: 9, viewers: 999, hiP: 0.9, hr: 99, skip: "breaks" }];
     const by = (k) => { LIVE_SORT = k; return liveSorted(R).map((x) => x.s).join(""); };
     const o = { fit: by("fit"), vw: by("vw"), hi: by("hi"), hr: by("hr") }; LIVE_SORT = "fit"; return o; });
-  ok(srt.fit === "bcad" && srt.vw === "abcd" && srt.hi === "bacd" && srt.hr === "cbad", `each sort orders by its number, unknowns after, skipped last (${JSON.stringify(srt)})`);
+  const srt2 = await page.evaluate(() => {
+    const R = [{ s: "thin", sc: 1, mg: 0.9, mgS: 0.15, hr: 200, hrS: 40 }, { s: "deep", sc: 1, mg: 0.3, mgS: 0.28, hr: 60, hrS: 58 }];
+    const by = (k) => { LIVE_SORT = k; return liveSorted(R).map((x) => x.s).join(","); }; const o = { mg: by("mg"), hr: by("hr") }; LIVE_SORT = "fit"; return o; });
+  ok(srt2.mg === "deep,thin" && srt2.hr === "deep,thin", `margin and $/hr sort on the numbers pulled toward your average, so 2 lucky wins do not top 40 (${JSON.stringify(srt2)})`);
+  const shr = await page.evaluate(() => { const st = new Map([["lucky", { s: "lucky", pw: 2, min: 20, mg: 1.5, mgS: 0.2, hr: null, hrS: 15, wins: 2, lab: 2, hi: 2, last: Date.now() }],
+      ["solid", { s: "solid", pw: 30, min: 400, mg: 0.3, mgS: 0.29, hr: 45, hrS: 44, wins: 30, lab: 40, hi: 14, last: Date.now() }]]);
+    const a = scoreShow({ title: "$1 singles", viewers: 20, s: "lucky" }, st, 20, 0.15), b = scoreShow({ title: "$1 singles", viewers: 20, s: "solid" }, st, 20, 0.15);
+    return { a: a.sc, at: a.thin, aw: a.why.map((w) => w[0]).join(" · "), b: b.sc, bt: b.thin }; });
+  ok(shr.at && !shr.bt && shr.b > shr.a && /thin data/.test(shr.aw), `a deep record outranks 2 lucky wins, which say "thin data" (${JSON.stringify(shr)})`);
+  ok(srt.fit === "bcad" && srt.vw === "bacd" && srt.hi === "bacd" && srt.hr === "cbad", `each sort orders by its number, unknowns after, skipped last (${JSON.stringify(srt)})`);
   await page.click('#livebox .lvchip[data-sort="vw"]');
-  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on").textContent === "Viewers" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
+  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on").textContent === "Small rooms" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
   await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
+  const tile = await page.evaluate(() => { const t = scoutTileFor("bigwin"), none = scoutTileFor("nobody-here");
+    const rec = { seller: "bigwin", title: "x", final: 3, at: Date.now(), startedAt: Date.now() - 60000 }; LAST_REAL_TO = 0;
+    finishLot(rec, Date.now() - 60000, Date.now(), Date.now() - 60000);
+    return { t, none, show: rec.show }; });
+  ok(tile.t && tile.t.t === "$1 START SINGLES" && tile.t.v === 25 && tile.none === null && tile.show && tile.show.t === "$1 START SINGLES",
+    `each seller's last tile is kept and goes on the lots logged there (${JSON.stringify(tile.show)})`);
   posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-live-get"));
   ok(posts.length >= 1, "opening it asks the extension again");
 
@@ -217,39 +246,51 @@ async function pageChecks(browser, base) {
   ok(l2.shows.length === 4 && !l2.shows.some((x) => x.id === "aaaaaaaa-1111"), "inside a stream: that stream is not listed");
   await p2.close();
 
-  // Load every show: a mock Whatnot feed that adds 10 tiles when you scroll near the bottom, up to 60.
-  const FEEDHTML = `<!doctype html><body style="margin:0"><div id="feed"></div><script>
-    let n=0; const add=(k)=>{ for(let i=0;i<k&&n<60;i++,n++){ const d=document.createElement("div"); d.style.height="200px";
-      d.innerHTML='<a href="/live/feed0000-'+String(n).padStart(4,"0")+'">show '+n+'</a> <a href="/user/s'+n+'">s'+n+'</a> Live · '+(100-n);
-      document.getElementById("feed").appendChild(d); } };
-    add(20); window.__loads=0;
-    addEventListener("scroll",()=>{ if(innerHeight+scrollY>document.body.scrollHeight-300 && n<60){ window.__loads++; setTimeout(()=>add(10),150); } });
+  // Load every show: a mock built like Whatnot's Pokémon page (saved 2026-12-15): one app (the feed is reached by changing
+  // the address in place), tiles drawn a few seconds late in data-testid="home-feed-items", grey cursor-wait placeholders
+  // after them, and 10 more tiles only when a placeholder comes into view (IntersectionObserver, no margin), up to 60.
+  const FEEDHTML = `<!doctype html><body style="margin:0;min-height:3000px"><main><div data-testid="home-feed-items" id="feed"></div></main><footer style="height:500px">footer</footer><script>
+    let n=0; const feed=document.getElementById("feed"), io=new IntersectionObserver((es)=>{ if(es.some(e=>e.isIntersecting) && n<60){ io.disconnect(); setTimeout(add,300); } });
+    function add(){ feed.querySelectorAll(".cursor-wait").forEach(x=>x.remove());
+      for(let i=0;i<10&&n<60;i++,n++){ const d=document.createElement("section"); d.style.height="200px";
+        d.innerHTML='<a href="/live/feed0000-'+String(n).padStart(4,"0")+'">show '+n+'</a> <a href="/user/s'+n+'">s'+n+'</a> Live · '+(100-n); feed.appendChild(d); }
+      if(n<60){ for(let i=0;i<8;i++){ const k=document.createElement("div"); k.className="cursor-wait"; k.style.height="200px"; feed.appendChild(k); } io.observe(feed.querySelector(".cursor-wait")); }
+      document.body.style.minHeight=""; }
+    window.__draw=()=>setTimeout(()=>{ add(); add(); },3500);
+    if(/feedId=/.test(location.search)) __draw();
   <\/script></body>`;
   const feed = async (url) => {
     const pg = await browser.newPage({ viewport: { width: 1000, height: 800 } });
     await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: FEEDHTML }));
     await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); }, lastError: null },
       storage: { local: { get: (k, cb) => cb({}) }, onChanged: { addListener() {} } } }; });
-    await pg.goto(url); await pg.evaluate((s) => { window.scrollTo(0, 400); const t = document.createElement("script"); t.textContent = s; document.head.appendChild(t); }, src);
+    await pg.goto(url); await pg.evaluate((s) => { const t = document.createElement("script"); t.textContent = s; document.head.appendChild(t); }, src);
     return pg;
   };
-  const f1 = await feed("https://www.whatnot.com/?feedId=TABBED_CATEGORY_FEED_V2:abc");
-  await f1.waitForFunction(() => window.__ccScoutAuto && !window.__ccScoutAuto.busy() && document.querySelectorAll('a[href*="/live/"]').length >= 60, null, { timeout: 60000 }).catch(() => {});
-  await f1.waitForTimeout(3000);
+  const f1 = await feed("https://www.whatnot.com/");   // the home page; then Browse > Pokémon Cards changes the address in place
+  await f1.waitForTimeout(2000);
+  await f1.evaluate(() => { history.pushState({}, "", "/?feedId=TABBED_CATEGORY_FEED_V2:abc&filters=x"); __draw(); });
+  await f1.waitForFunction(() => document.querySelectorAll('a[href*="/live/"]').length >= 20, null, { timeout: 10000 });
+  await f1.evaluate(() => window.scrollTo(0, 400));
+  await f1.waitForFunction(() => window.__ccScoutAuto.busy(), null, { timeout: 8000 }).catch(() => {});
+  await f1.waitForFunction(() => !window.__ccScoutAuto.busy(), null, { timeout: 90000 }).catch(() => {});
+  await f1.waitForTimeout(2500);
   const r1 = await f1.evaluate(() => { const s = window.__sent, l = s[s.length - 1] || { shows: [] }; return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, y: scrollY, busy: window.__ccScoutAuto.busy() }; });
-  ok(r1.tiles === 60 && r1.read === 60 && !r1.busy, `feed page: scrolled until every show loaded and read them all (${r1.tiles} tiles, ${r1.read} read)`);
+  ok(r1.tiles === 60 && r1.read === 60 && !r1.busy, `feed reached in place, tiles drawn late, more only when the grey placeholders show: scrolled until every show loaded and read them all (${r1.tiles} tiles, ${r1.read} read)`);
   ok(r1.y === 400, `then went back to where the page was (scrollY ${r1.y})`);
   await f1.close();
   const f2 = await feed("https://www.whatnot.com/?feedId=FOLLOWING_FEED");
-  await f2.waitForFunction(() => window.__ccScoutAuto && window.__ccScoutAuto.busy(), null, { timeout: 8000 }).catch(() => {});
+  await f2.waitForFunction(() => window.__ccScoutAuto && window.__ccScoutAuto.busy(), null, { timeout: 12000 }).catch(() => {});
+  await f2.waitForTimeout(1200);
   await f2.mouse.move(500, 400); await f2.mouse.wheel(0, -100);
   await f2.waitForTimeout(1500);
   const r2 = await f2.evaluate(() => ({ tiles: document.querySelectorAll('a[href*="/live/"]').length, busy: window.__ccScoutAuto.busy() }));
   ok(!r2.busy && r2.tiles < 60, `stops the moment you scroll yourself (${r2.tiles} tiles loaded)`);
   await f2.close();
   const f3 = await feed("https://www.whatnot.com/live/feed0000-0001");
-  await f3.waitForTimeout(4000);
-  ok(await f3.evaluate(() => scrollY === 400 && document.querySelectorAll('a[href*="/live/"]').length === 20), "never scrolls a stream page (or any page that is not a feed)");
+  await f3.evaluate(() => { __draw(); });
+  await f3.waitForTimeout(7000);
+  ok(await f3.evaluate(() => scrollY === 0 && document.querySelectorAll('a[href*="/live/"]').length === 20), "never scrolls a stream page (or any page that is not a feed)");
   await f3.close();
 }
 

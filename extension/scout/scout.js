@@ -88,19 +88,25 @@
   // Load every show (Derek, 2026-12-15: "I have to scroll down manually a lot for all of them to render"). Whatnot's feed
   // pages add tiles as you scroll, so this does the scrolling he did by hand, nothing more: only on a Whatnot feed page
   // (whatnot.com/?feedId=..., the Pokémon Cards and Following pages), only while the tab is on screen (a hidden tab does not
-  // load more tiles), one screen at a time about every 0.8 s, stops when 3 steps bring no new show, after 40 steps, or the
-  // moment Derek scrolls, clicks or types himself, then goes back to where the page was. Again when he comes back to the tab
-  // after 5+ min. It only scrolls: the requests are the ones Whatnot's own page makes when you scroll.
+  // load more tiles), a screen at a time, stops at the bottom when no new show comes, or the moment Derek
+  // scrolls, clicks or types himself, then goes back to where the page was. It only scrolls: the requests are the ones
+  // Whatnot's own page makes when you scroll.
+  // First version did nothing live (Derek, same night: "don't think the scroll is working"), three reasons, from the saved page:
+  // - Whatnot is one app: Browse > Pokémon Cards changes the address without loading a page, so a check made once when the
+  //   script started (on the home page) never saw the feed. The address is now checked every 1.5 s.
+  // - The tiles draw a few seconds after the page; a pass that found none at 2.5 s gave up for good. Now it waits for them.
+  // - Below the last tile Whatnot draws grey placeholder tiles (`cursor-wait`) and loads more when those come into view.
+  //   Jumping the last real tile to the bottom edge left them just off screen. Now it scrolls like a person: 90% of a screen
+  //   every 0.7 s, so every placeholder passes through view; it stops after 4 steps at the bottom with no new show, or 80 steps.
   const FEED = () => location.hostname.replace(/^www\./, "") === "whatnot.com" && /[?&]feedId=/.test(location.search) && !here();
-  let SC = null, SC_AT = 0;
+  let SC = null, SC_AT = 0, SC_URL = "", SC_HID = 0;   // SC_AT: last pass (tests)
   function scrollers(el) { const out = []; for (let p = el && el.parentElement; p && p !== document.body; p = p.parentElement) { const cs = getComputedStyle(p); if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 4) out.push(p); } return out; }
   function stopScroll(e) { if (SC && (!e || e.isTrusted)) SC.stop = true; }
+  const links = () => document.querySelectorAll('a[href*="/live/"]');
   function autoScroll(why) {
-    if (SC || !FEED() || document.hidden || Date.now() - SC_AT < 5 * 60000) return;
-    const links = () => document.querySelectorAll('a[href*="/live/"]');
-    if (!links().length) return;
-    SC_AT = Date.now();
-    const first = links()[links().length - 1], boxes = scrollers(first), saved = [[null, window.scrollY], ...boxes.map((b) => [b, b.scrollTop])];
+    if (SC || !FEED() || document.hidden || !links().length) return false;
+    SC_AT = Date.now(); SC_URL = location.href;
+    const L0 = links(), boxes = scrollers(L0[L0.length - 1]), saved = [[null, window.scrollY], ...boxes.map((b) => [b, b.scrollTop])];
     SC = { stop: false, steps: 0, still: 0, n: read().length, why };
     const ev = ["wheel", "touchstart", "keydown", "mousedown"];
     ev.forEach((t) => window.addEventListener(t, stopScroll, { capture: true, passive: true }));
@@ -109,24 +115,35 @@
       const byHand = SC.stop; SC = null; soon();
       if (!byHand) saved.forEach(([b, y]) => { if (b) b.scrollTop = y; else window.scrollTo(0, y); });   // back where it was; left alone if he took over
     };
+    const atEnd = () => boxes.length ? boxes.every((b) => b.scrollTop + b.clientHeight >= b.scrollHeight - 2) : window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
     const step = () => {
-      if (!SC || SC.stop || document.hidden || SC.steps >= 40) return done();
-      const L = links(); if (L.length) L[L.length - 1].scrollIntoView({ block: "end" });
+      if (!SC || SC.stop || document.hidden || SC.steps >= 80 || !FEED()) return done();
+      if (boxes.length) boxes.forEach((b) => { b.scrollTop += Math.round(b.clientHeight * 0.9); });
+      else window.scrollBy(0, Math.round(window.innerHeight * 0.9));
       SC.steps++;
       setTimeout(() => {
         if (!SC) return;
         const n = read().length;
-        if (n > SC.n) { SC.n = n; SC.still = 0; } else SC.still++;
-        if (SC.still >= 3) return done();
+        if (n > SC.n) { SC.n = n; SC.still = 0; } else if (atEnd()) SC.still++;   // passing tiles already there is not "nothing new"
+        if (SC.still >= 4) return done();
         step();
-      }, 800);
+      }, 700);
     };
     step();
+    return true;
   }
-  if (FEED()) {
-    setTimeout(() => autoScroll("load"), 2500);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(() => autoScroll("back"), 1200); });
-  }
+  // Runs once per feed page (address), and again when he comes back to the tab after 5+ min away.
+  let BACK = false;
+  setInterval(() => {
+    if (SC || !FEED() || document.hidden) return;
+    const fresh = location.href !== SC_URL;
+    if ((fresh || BACK) && autoScroll(fresh ? "page" : "back")) BACK = false;
+  }, 1500);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { SC_HID = SC_HID || Date.now(); return; }
+    if (SC_HID && Date.now() - SC_HID > 5 * 60000) BACK = true;
+    SC_HID = 0;
+  });
   window.__ccScoutRead = read;   // tests
-  window.__ccScoutAuto = { run: (w) => { SC_AT = 0; autoScroll(w || "test"); }, busy: () => !!SC };
+  window.__ccScoutAuto = { run: (w) => autoScroll(w || "test"), busy: () => !!SC };
 })();

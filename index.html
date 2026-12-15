@@ -182,20 +182,22 @@
   #livebox .lvchip{background:none;border:1px solid var(--line);color:var(--dim);border-radius:14px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
   #livebox .lvchip.on{background:var(--gold);border-color:var(--gold);color:#111;font-weight:600}
   #livebox .lvlist{overflow:auto;min-height:0;flex:1 1 auto}
-  #livebox .lvcols,#livebox .lvrow{display:grid;grid-template-columns:44px minmax(0,1fr) 46px 46px 58px auto;gap:8px;align-items:center}
-  #livebox .lvcols{padding:0 0 4px;font-size:11px} #livebox .lvh{background:none;border:0;color:var(--faint);font:inherit;cursor:pointer;padding:0;width:100%;text-align:right}
+  #livebox .lvcols,#livebox .lvrow{display:grid;grid-template-columns:44px minmax(0,1fr) 40px 54px 54px 44px 74px;gap:6px;align-items:center}
+  #livebox .lvcols{position:sticky;top:0;z-index:1;background:var(--panel);padding:0 0 4px 6px;font-size:11px;border-left:3px solid transparent} #livebox .lvh{background:none;border:0;color:var(--faint);font:inherit;cursor:pointer;padding:0 3px;width:100%;text-align:right;white-space:nowrap}
   #livebox .lvcols>div:first-child .lvh{text-align:center} #livebox .lvh.on{color:var(--gold)}
   #livebox .lvrow{padding:8px 0 8px 6px;border-top:1px solid var(--line);border-left:3px solid transparent}
   #livebox .lvbest{border-left-color:var(--green);background:rgba(95,214,160,.06)}
   #livebox .lvfit{border:1px solid;border-radius:6px;text-align:center;font-size:11px;padding:3px 0;font-weight:600}
   #livebox .lvmain{min-width:0} #livebox .lvt{color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #livebox .lvtags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px} #livebox .lvtag{border:1px solid;border-radius:4px;font-size:10.5px;padding:0 4px;opacity:.9}
-  #livebox .lvnum{text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;font-weight:600} #livebox .lvnum.lvs{background:rgba(245,179,1,.08);border-radius:4px;padding:2px 3px}
+  #livebox .lvnum{text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;font-weight:600;padding:2px 3px;white-space:nowrap} #livebox .lvnum.lvs{background:rgba(245,179,1,.08);border-radius:4px}
   #livebox .lvna{color:var(--faint);font-weight:400;font-size:11.5px}
   #livebox .lvskip{opacity:.5}
-  #livebox .lvgo{flex:none;color:#111;background:var(--gold);border-radius:8px;padding:9px 12px;font-weight:600;text-decoration:none;font-size:13px}
+  #livebox .lvgo{flex:none;text-align:center;white-space:nowrap;color:#111;background:var(--gold);border-radius:8px;padding:9px 12px;font-weight:600;text-decoration:none;font-size:13px}
   #livebox .lvx{color:var(--faint);font-size:11.5px;margin:4px 0}
-  @media (max-width:700px){ #livebox .lvcols,#livebox .lvrow{grid-template-columns:40px minmax(0,1fr) 40px 40px 48px auto;gap:6px} #livebox .lvgo{padding:8px 8px} }
+  @media (max-width:700px){ #livebox .lvcols,#livebox .lvrow{grid-template-columns:40px minmax(0,1fr) 34px 46px 48px 38px 62px;gap:5px} #livebox .lvgo{padding:8px 6px;font-size:12px} #livebox .lvnum{font-size:12.5px} }
+  #livebox .lvsub{display:block;color:var(--faint);font-weight:400;font-size:10.5px;margin-top:1px} #livebox .lvthin{opacity:.55} #livebox .lvnew{color:var(--faint);font-size:11.5px;text-align:center}
+  #livebox .lvsec{margin:10px 0 2px;padding:6px 0 4px 6px;font-weight:600;color:var(--ink);font-size:12.5px;border-left:3px solid var(--blue)} #livebox .lvsec.k{border-left-color:var(--green)} #livebox .lvsec span{display:block;font-weight:400;color:var(--faint);font-size:11px}
   #statsbtn.on{color:var(--ink);border-color:var(--gold)}
   /* stats moved to the header (Derek, 2026-11-06): the strip keeps its stats link on phones only, where the header buttons hide */
   @media (min-width:601px){ body:not(.phone) h1{margin-bottom:8px} }   /* room for the header row (two-line timer, buttons): the sticky search row clipped their bottoms */
@@ -2791,29 +2793,38 @@ function recordLotStat(rec){
   try{ paintSrcTimer(); }catch(_){ }
 }
 //SCOUT-BEGIN Live now + weak room (Derek, 2026-12-15: "a quick way to find the best streams for me", "on a single tap,
-// it takes me directly to their stream"; and the log read of 181 sittings: your own $/hr in the first 30 min predicts the
-// rest of the sitting (corr 0.40), a seller's past $/hr does not (-0.13), rooms whose read cards are 30%+ $25 and up pay
-// ~3x the ones under 10%, $1-start rooms beat $2-start, 50+ viewers beat small rooms).
+// it takes me directly to their stream"; then "it's margin that matters, so does dollar per hour": new rooms to try and
+// sellers to revisit are two questions, so two groups).
+// Log read, 181 sittings / 130 h (net = market x0.8 - price - $0.50 on wins): a return visit paid ~$31/hr at 17% margin, a
+// first visit ~$19/hr at 13%, so sellers you know come first. WHICH known seller is noisy: past $/hr or margin barely
+// predicts the next sitting (corr -0.2 to 0.1, also with 5+ wins or 1h+ only), so a seller's numbers are pulled toward your
+// average by how much you have there (SCOUT_K_COST $ of buys, SCOUT_K_MS 1 h) before they score; the $25+ share held up a
+// little ($34/hr at 30%+ vs $22 under 10%). New rooms: the tile signals barely separate first visits; small rooms (5-40)
+// ran 15% margin vs 10% in bigger ones (more $/hr there, thinner), which backs Derek's room-size rule. Stream titles were
+// never logged, so each logged lot now carries the seller's last tile (rec.show) to learn from.
 // - scoutList: every seller in the log with 5+ lots and your numbers there; goes to the extension (cardcomp-scout-sellers),
 //   which uses the names to spot a seller on a Whatnot show tile.
 // - Live now (#livebtn / #livebox): the live shows the extension read off Whatnot pages Derek already has open
-//   (extension/scout/scout.js; nothing is fetched in the background), ranked by what the tile says (title words, viewers)
-//   and your history with that seller. One tap opens the stream (https://www.whatnot.com/live/<id>, built from the id).
+//   (extension/scout/scout.js; nothing is fetched in the background). Revisit (sellers you know) then Try (new to you).
+//   One tap opens the stream (https://www.whatnot.com/live/<id>, built from the id).
 // - Weak room (strip): after 30 min sourcing in a stream, a tag when it is not paying (scoutWeak).
-const SCOUT_MIN_MS=30*60000, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10;
-let SCOUT_AT=0, SCOUT_BASE=null;
+const SCOUT_MIN_MS=30*60000, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10, SCOUT_K_COST=150, SCOUT_K_MS=3600e3;
+let SCOUT_AT=0, SCOUT_BASE=null, SCOUT_BASE_MG=null;
 function scoutList(rows){
   rows=rows||viewLots();
-  const all=haul(rows), base=Math.max(SCOUT_FLOOR_HR, all.hr!=null?all.hr:0), by={};
+  const all=haul(rows), base=Math.max(SCOUT_FLOOR_HR, all.hr!=null?all.hr:0), bm=all.margin!=null?all.margin:0.1, by={};
   rows.forEach(r=>{ if(r.s) (by[r.s]=by[r.s]||[]).push(r); });
-  const out=[];
+  const out=[], r2=v=>Math.round(v*1000)/1000;
   for(const s in by){ const rs=by[s]; if(rs.length<5) continue;
-    const x=dashSum(rs), hr=x.priced.length>=SCOUT_MIN_PRICED && x.time.ms>=SCOUT_MIN_MS ? perHr(x.net, x.time.ms) : null;
-    out.push({ s, hr:hr!=null?Math.round(hr):null, net:Math.round(x.net), wins:x.wins.length, min:Math.round(x.time.ms/60000),
+    const x=dashSum(rs), ms=x.time.ms, hr=x.priced.length>=SCOUT_MIN_PRICED && ms>=SCOUT_MIN_MS ? perHr(x.net, ms) : null;
+    // pulled toward your average by the sample: $150 of buys / 1 h of your average count as much as what you saw there
+    const mgS=x.priced.length?(x.net+bm*SCOUT_K_COST)/(x.pSpent+SCOUT_K_COST):null, hrS=x.priced.length?(x.net+base*SCOUT_K_MS/3.6e6)/((ms+SCOUT_K_MS)/3.6e6):null;
+    out.push({ s, hr:hr!=null?Math.round(hr):null, net:Math.round(x.net), wins:x.wins.length, min:Math.round(ms/60000),
+      pw:x.priced.length, cost:Math.round(x.pSpent), mg:x.margin!=null?r2(x.margin):null, mgS:mgS!=null?r2(mgS):null, hrS:hrS!=null?Math.round(hrS):null,
       hi:x.lab.filter(r=>r.m>=25).length, lab:x.lab.length,
       sell:x.sellPct!=null?Math.round(x.sellPct*100):null, last:rs.reduce((m,r)=>Math.max(m,r.at||0),0) }); }
-  SCOUT_BASE=Math.round(base);
-  return { base:SCOUT_BASE, list:out.sort((a,b)=>(b.hr==null?-1e9:b.hr)-(a.hr==null?-1e9:a.hr) || b.last-a.last).slice(0,400) };
+  SCOUT_BASE=Math.round(base); SCOUT_BASE_MG=r2(bm);
+  return { base:SCOUT_BASE, baseMg:SCOUT_BASE_MG, list:out.sort((a,b)=>(b.hr==null?-1e9:b.hr)-(a.hr==null?-1e9:a.hr) || b.last-a.last).slice(0,400) };
 }
 function scoutPush(force){
   if(!WN_EXT || (!force && Date.now()-SCOUT_AT<10*60e3)) return; SCOUT_AT=Date.now();
@@ -2828,32 +2839,61 @@ function scoutStats(){ if(!SCOUT_STATS){ try{ const L=scoutList(); SCOUT_STATS=n
 // are a seller's standing list ("$1 Starts, Pokemon 151, Graded Cards"), too broad to skip on.
 const SCOUT_SKIP=/\b(breaks?|break ?spots?|spins?|wheel|mystery|repacks?)\b/i, SCOUT_SKIP_SOFT=/\b(packs?|boxe?s|booster|etb|slabs?|graded|psa|cgc|bgs|cases?|sealed)\b/i;
 const SCOUT_FREE=/\bfree\s+(?:\d+\s+)?(?:[a-z0-9]+\s+){0,2}(?:packs?|booster boxe?s|boxe?s|etbs?)\b/gi;
-function scoreShow(sh, stats, base){
+function scoreShow(sh, stats, base, baseMg){
+  base=base!=null?base:SCOUT_FLOOR_HR; baseMg=baseMg!=null?baseMg:(SCOUT_BASE_MG!=null?SCOUT_BASE_MG:0.1);
   const ti=(sh.title||"").toLowerCase().replace(SCOUT_FREE," "), t=(ti+" | "+(sh.tags||"")).toLowerCase(), why=[]; let sc=0;
   const skip=t.match(SCOUT_SKIP) || (!/\bsingles?\b/.test(ti) && ti.match(SCOUT_SKIP_SOFT));   // "RAPID SLAB AUCTIONS" with "Singles + Slabs" in its tags is a slab show
   const one=x=>/\$\s?1\b|\b1\s?\$|\bpenny\b|\bdollar\b/.test(x), two=x=>/\$\s?2\b/.test(x), tg=(sh.tags||"").toLowerCase();   // the title says what tonight is; the tags only when it is silent
-  if(one(ti) || (!two(ti) && one(tg))){ sc+=2; why.push(["$1 starts","g"]); }
-  else if(two(ti) || two(tg)){ sc-=1; why.push(["$2 starts","a"]); }
+  // $1 starts +1 (first visits: $1 $19/hr 15% margin, $2 $15/hr 18%: close, so one point and $2 costs none)
+  if(one(ti) || (!two(ti) && one(tg))){ sc+=1; why.push(["$1 starts","g"]); }
+  else if(two(ti) || two(tg)) why.push(["$2 starts","a"]);
   if(/\bsingles?\b/.test(t)){ sc+=1; why.push(["singles","g"]); }
+  // Room size (Derek, 2026-12-15: "I need smaller shows"; his rule from the start: 5-40 viewers). The log agrees on margin
+  // (first visits 15% in 5-40 rooms vs 10% in bigger ones): 5-40 +2, 41-60 0, 61-100 -1, over 100 -2, under 5 -1.
   const v=sh.viewers;
-  if(v!=null){ if(v>=50){ sc+=2; why.push([v+" watching","g"]); } else if(v>=30){ sc+=1; why.push([v+" watching","g"]); } else if(v<10){ sc-=1; why.push([v+" watching","a"]); } else why.push([v+" watching",""]); }
+  if(v!=null){ const w=v+" watching";
+    if(v>=5 && v<=40){ sc+=2; why.push([w,"g"]); } else if(v<5){ sc-=1; why.push([w,"a"]); } else if(v<=60) why.push([w,""]);
+    else if(v<=100){ sc-=1; why.push([w,"a"]); } else { sc-=2; why.push([w+" (big room)","a"]); } }
   const o=stats && sh.s ? stats.get(sh.s.toLowerCase()) : null;
-  if(o){
-    if(o.hr!=null){ const ok=o.hr>=base; if(ok) sc+=1; else if(o.hr<base/3) sc-=1; why.push([`you: ${o.hr<0?"−":"+"}$${Math.abs(o.hr)}/hr over ${durTxt(o.min*60000)}, ${o.wins} won`, ok?"g":o.hr<base/3?"a":""]); }
-    else why.push([`you: ${o.wins} won in ${durTxt(o.min*60000)}`,""]);
-    if(o.lab>=10){ const p=o.hi/o.lab; if(p>=0.3){ sc+=1; why.push([Math.round(p*100)+"% of cards $25+","g"]); } else if(p<0.1){ sc-=1; why.push(["few $25+ cards","a"]); } }
-  } else why.push(["new to you",""]);
+  // Chinese-copy sellers (zhSellers, e.g. domvault_card): your numbers there are priced at the English market, so they say
+  // nothing. Shown as "中", no points either way.
+  const zh=!!(sh.s && zhSellers().has(sh.s.toLowerCase()));
+  const P=x=>Math.round(x*100)+"%", thin=!!o && (o.pw<SCOUT_MIN_PRICED || o.min<60);
+  if(o && !zh){
+    // Margin first (Derek: "it's margin that matters, so does dollar per hour"), each pulled toward your average by the sample.
+    if(o.mgS!=null){ const d=o.mgS-baseMg, txt=`margin ${P(o.mg)} on ${o.pw} win${o.pw===1?"":"s"} (you avg ${P(baseMg)})`;
+      if(d>=0.04){ sc+=2; why.push([txt,"g"]); } else if(d>=0){ sc+=1; why.push([txt,"g"]); } else if(d<-0.04){ sc-=1; why.push([txt,"a"]); } else why.push([txt,""]); }
+    if(o.hrS!=null){ const txt=`${o.hr!=null?(o.hr<0?"−":"+")+"$"+Math.abs(o.hr)+"/hr":"$/hr not settled"} over ${durTxt(o.min*60000)}`;
+      if(o.hrS>=base){ sc+=1; why.push([txt,"g"]); } else if(o.hrS<base/2){ sc-=1; why.push([txt,"a"]); } else why.push([txt,""]); }
+    else why.push([`${o.wins} won in ${durTxt(o.min*60000)}, none priced`,""]);
+    if(o.lab>=10){ const p=o.hi/o.lab; if(p>=0.3){ sc+=1; why.push([P(p)+" of cards $25+","g"]); } else if(p<0.1){ sc-=1; why.push(["few $25+ cards","a"]); } }
+    if(thin) why.push(["thin data: pulled toward your average",""]);
+  } else if(zh) why.push(["Chinese-copy seller: your numbers there are at English prices, left out",""]);
+  else why.push(["new to you",""]);
   const st=one(ti)||(!two(ti)&&one(tg))?"1":(two(ti)||two(tg))?"2":"";
-  return { sc, skip:skip?skip[0].toLowerCase():"", why, start:st, singles:/\bsingles?\b/.test(t), known:!!o,
-    hr:o&&o.hr!=null?o.hr:null, min:o?o.min:0, wins:o?o.wins:0, hiP:o&&o.lab>=10?o.hi/o.lab:null, hiN:o?o.hi:0, hiL:o?o.lab:0 };
+  const res={ sc, skip:skip?skip[0].toLowerCase():"", why, start:st, singles:/\bsingles?\b/.test(t), known:!!o, grp:o?"known":"new",
+    min:o?o.min:0, wins:o?o.wins:0, pw:o?o.pw:0, last:o?o.last:0, thin };
+  if(zh) return Object.assign(res, { zh:true, hr:null, hrS:null, mg:null, mgS:null, hiP:null, hiN:0, hiL:0 });
+  return Object.assign(res, { hr:o&&o.hr!=null?o.hr:null, hrS:o?o.hrS:null, mg:o?o.mg:null, mgS:o?o.mgS:null,
+    hiP:o&&o.lab>=10?o.hi/o.lab:null, hiN:o?o.hi:0, hiL:o?o.lab:0 });
 }
 let LIVE_NOW=null, LIVE_SEQ=0, LIVE_OPEN=false;
+// Each seller's last tile (title, tags, viewers), kept 6 h, put on the lots logged in that stream as rec.show: the log never had
+// the stream title, so which kinds of new room pay could not be measured. Text only, capped.
+const SCOUT_TILES_KEY="cardcomp_scout_tiles", SCOUT_TILE_MS=6*3600e3;
+function scoutTilesKeep(shows){ try{
+  const m=JSON.parse(localStorage.getItem(SCOUT_TILES_KEY)||"{}"), now=Date.now();
+  shows.forEach(x=>{ if(x.s) m[String(x.s).toLowerCase().slice(0,40)]={ t:String(x.title||"").slice(0,140), g:String(x.tags||"").slice(0,140), v:typeof x.viewers==="number"?x.viewers:null, c:String(x.cat||"").slice(0,40), at:now }; });
+  const ks=Object.keys(m).filter(k=>now-m[k].at<SCOUT_TILE_MS).sort((a,b)=>m[b].at-m[a].at).slice(0,300), out={}; ks.forEach(k=>out[k]=m[k]);
+  localStorage.setItem(SCOUT_TILES_KEY, JSON.stringify(out)); }catch(_){ } }
+function scoutTileFor(seller){ try{ const m=JSON.parse(localStorage.getItem(SCOUT_TILES_KEY)||"{}"), x=seller&&m[String(seller).toLowerCase()]; return x && Date.now()-x.at<SCOUT_TILE_MS ? x : null; }catch(_){ return null; } }
 function liveAsk(){ if(WN_EXT && !document.hidden) extPost({type:"cardcomp-scout-live-get", req:"lv"+(++LIVE_SEQ)}); }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-scout-live-get-ack") return;
   const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
   if(!(fromSelf||fromPanel) || !d.ok || !Array.isArray(d.shows)) return;
   LIVE_NOW={ at:Date.now(), checkedAt:+d.checkedAt||0, shows:d.shows.filter(x=>x && /^[A-Za-z0-9-]{6,64}$/.test(x.id||"")) };
+  scoutTilesKeep(LIVE_NOW.shows);
   paintLiveBtn(); if(LIVE_OPEN) paintLiveBox();
 });
 setInterval(liveAsk, 20e3);
@@ -2866,68 +2906,78 @@ function liveRanked(){
   if(!LIVE_NOW) return [];
   const stats=scoutStats(), base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, cur=(LOT&&LOT.seller||"").toLowerCase();
   return LIVE_NOW.shows.filter(sh=>!(cur && (sh.s||"").toLowerCase()===cur) && scoutCatOK(sh))
-    .map(sh=>Object.assign({}, sh, scoreShow(sh, stats, base)))
+    .map(sh=>Object.assign({}, sh, scoreShow(sh, stats, base, SCOUT_BASE_MG)))
     .sort((a,b)=>(!!a.skip)-(!!b.skip) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
 }
+const liveGood=x=>!x.skip && x.sc>=4;
 function paintLiveBtn(){
   const b=$("#livebtn"); if(!b) return;
   if(!WN_EXT){ b.style.display="none"; return; } b.style.display="";
-  const R=liveRanked(), good=R.filter(x=>!x.skip && x.sc>=4).length, n=R.filter(x=>!x.skip).length;
+  const R=liveRanked(), good=R.filter(liveGood).length, n=R.filter(x=>!x.skip).length;
   b.classList.toggle("on", !!LIVE_OPEN);
   b.innerHTML=`◉<span class="gl"> live</span>${n?` <span style="color:${good?"var(--green)":"var(--dim)"}">${good||n}</span>`:""}`;
   b.title=n?`${n} live show${n===1?"":"s"} read off your Whatnot tabs${good?`, ${good} look good`:""}`:"live shows: open Whatnot's Following or a browse page in a tab";
   try{ fitHdr(); }catch(_){ }
 }
-// Sort and columns (Derek, 2026-12-15: "sorting logic to prioritize, a KPI or two that matters, maybe three; make it really easy to
-// identify what I want"). Three numbers, each from the log read: viewers (live, off the tile: 50+ rooms paid ~$41/hr vs ~$21 under
-// 30), $25+ cards (share of the cards you read with that seller that were $25+: rooms 30%+ paid ~3x the ones under 10%; across
-// sittings with the same seller 30%+ went on paying ~$38/hr vs ~$23), and your $/hr there (your history; says least about the next
-// sitting, shown because you know these rooms). "Best fit" adds them up with the title ($1 starts, singles).
-const LIVE_SORTS=[["fit","Best fit","Title ($1 starts, singles), viewers and your history with the seller, added up"],
-  ["vw","Viewers","Watching now, off the Whatnot tile. In your log 50+ viewer rooms paid about $41/hr, under 30 about $21/hr"],
-  ["hi","$25+ cards","Share of the cards you read with this seller that were $25+. Rooms at 30%+ paid about 3x the ones under 10%"],
-  ["hr","Your $/hr","Your net per hour with this seller so far (30+ min, 5+ priced wins). Your history; it predicts the next sitting least of the three"]];
+// Two groups (Derek, 2026-12-15: "which existing streams would be the best for me to revisit ... it's margin that matters, so
+// does dollar per hour" and "what types of rooms are good candidates for me to try out"): Revisit = sellers in your log, ranked
+// by margin, $/hr, $25+ cards (each pulled toward your average by the sample) and room size; Try = new to you, ranked by the
+// tile (room size, $1 starts, singles). Each sort works inside both groups; skipped shows last.
+const LIVE_SORTS=[["fit","Best fit","Revisit: margin, $/hr, $25+ cards and room size, added up. Try: room size, $1 starts, singles"],
+  ["vw","Small rooms","Watching now, off the Whatnot tile, smallest first (5-40 is your sweet spot; under 5 last)"],
+  ["mg","Margin","Your margin with this seller (net on priced wins / what you paid), pulled toward your average when the sample is small"],
+  ["hr","$/hr","Your net per hour with this seller, pulled toward your average when you have under an hour or a few wins there"],
+  ["hi","$25+ cards","Share of the cards you read with this seller that were $25+. Across return visits 30%+ paid ~$34/hr vs ~$22 under 10%"]];
 let LIVE_SORT=(()=>{ try{ const v=localStorage.getItem("cardcomp_livesort"); return LIVE_SORTS.some(s=>s[0]===v)?v:"fit"; }catch(_){ return "fit"; } })();
-function liveSortVal(x, k){ return k==="vw"?x.viewers : k==="hi"?x.hiP : k==="hr"?x.hr : x.sc; }
+function liveSortVal(x, k){ return k==="vw"?(x.viewers==null?null:x.viewers<5?-1e6+x.viewers:-x.viewers) : k==="hi"?x.hiP : k==="hr"?(x.hrS!=null?x.hrS:x.hr) : k==="mg"?(x.mgS!=null?x.mgS:x.mg) : x.sc; }   // small rooms: smallest first, under 5 after the rest
 function liveSorted(R){
   const k=LIVE_SORT, nul=v=>v==null||!isFinite(v);
   return R.slice().sort((a,b)=>(!!a.skip)-(!!b.skip) || (nul(liveSortVal(a,k))-nul(liveSortVal(b,k))) || ((liveSortVal(b,k)||0)-(liveSortVal(a,k)||0)) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
 }
-function fitOf(sc){ return sc>=6?["top","var(--green)"]:sc>=4?["good","var(--green)"]:sc>=2?["ok","var(--dim)"]:["weak","var(--gold)"]; }   // $1 singles with 50+ watching is 5: "top" also needs your history or $25+ cards
+// Revisit tops out at 9 (room 2, $1 1, singles 1, margin 2, $/hr 1, $25+ 1); Try at 4 (a 5-40 room with $1 singles).
+function fitOf(sc, known){ return known ? (sc>=6?["top","var(--green)"]:sc>=4?["good","var(--green)"]:sc>=2?["ok","var(--dim)"]:["weak","var(--gold)"])
+  : (sc>=4?["try","var(--blue)"]:sc>=2?["ok","var(--dim)"]:["weak","var(--gold)"]); }
 function paintLiveBox(){
   let el=$("#livebox"); if(!LIVE_OPEN){ if(el) el.style.display="none"; paintLiveBtn(); return; }
   if(!el){ el=document.createElement("div"); el.id="livebox"; document.body.appendChild(el); }
   const other=LIVE_NOW?LIVE_NOW.shows.filter(sh=>!scoutCatOK(sh)).length:0;
   const R=liveSorted(liveRanked()), age=LIVE_NOW&&LIVE_NOW.checkedAt?Date.now()-LIVE_NOW.checkedAt:null, stale=age==null||age>10*60e3;
-  const base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, D="<span class=\"lvna\">–</span>";
-  const cVw=v=>v==null?D:`<span style="color:${v>=50?"var(--green)":v<10?"var(--gold)":"var(--ink)"}">${v>=1000?(v/1000).toFixed(1)+"k":v}</span>`;
-  const cHi=x=>x.hiP==null?D:`<span style="color:${x.hiP>=0.3?"var(--green)":x.hiP<0.1?"var(--gold)":"var(--ink)"}" title="${x.hiN} of ${x.hiL} cards you read were $25+">${Math.round(x.hiP*100)}%</span>`;
-  const cHr=x=>x.hr==null?(x.known?`<span class="lvna" title="${x.wins} won, not enough priced time yet">${x.wins?x.wins+" won":"–"}</span>`:`<span class="lvna">new</span>`)
-    :`<span style="color:${x.hr>=base?"var(--green)":x.hr<base/3?"var(--gold)":"var(--ink)"}" title="${x.wins} won over ${durTxt(x.min*60000)}">${x.hr<0?"−":""}$${Math.abs(x.hr)}</span>`;
+  const base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, bm=SCOUT_BASE_MG!=null?SCOUT_BASE_MG:0.1, D="<span class=\"lvna\">–</span>", S=LIVE_SORT;
+  const sub=t=>`<span class="lvsub">${t}</span>`, num=(k,inner,thin)=>`<div class="lvnum${S===k?" lvs":""}${thin?" lvthin":""}">${inner}</div>`;
+  const cVw=v=>v==null?D:`<span style="color:${v>=5&&v<=40?"var(--green)":v<5||v>60?"var(--gold)":"var(--ink)"}">${v>=1000?(v/1000).toFixed(1)+"k":v}</span>`;
+  const cMg=x=>x.zh?`<span class="lvna" title="Chinese-copy seller: your numbers there are priced at English market">中</span>`:x.mg==null?`${D}${sub(x.wins?x.wins+" won":"no wins")}`
+    :`<span style="color:${x.mgS-bm>=0?"var(--green)":x.mgS-bm<-0.04?"var(--gold)":"var(--ink)"}" title="net $ on ${x.pw} priced win${x.pw===1?"":"s"} / what you paid. Your average is ${Math.round(bm*100)}%${x.thin?". Thin: ranked as "+Math.round(x.mgS*100)+"%, pulled toward your average":""}">${Math.round(x.mg*100)}%</span>${sub(x.pw+" won")}`;
+  const cHr=x=>x.zh?`<span class="lvna">中</span>`:x.hrS==null?`${D}${sub(x.min?durTxt(x.min*60000):"")}`
+    :`<span style="color:${x.hrS>=base?"var(--green)":x.hrS<base/2?"var(--gold)":"var(--ink)"}" title="your net per hour there over ${durTxt(x.min*60000)} (your average $${base}/hr)${x.thin?". Thin: ranked as $"+x.hrS+"/hr, pulled toward your average":""}">${x.hr==null?"≈":(x.hr<0?"−":"")}$${Math.abs(x.hr!=null?x.hr:x.hrS)}</span>${sub(durTxt(x.min*60000))}`;
+  const cHi=x=>x.zh?`<span class="lvna">中</span>`:x.hiP==null?D:`<span style="color:${x.hiP>=0.3?"var(--green)":x.hiP<0.1?"var(--gold)":"var(--ink)"}" title="${x.hiN} of ${x.hiL} cards you read were $25+">${Math.round(x.hiP*100)}%</span>`;
   const tag=(t,c)=>`<span class="lvtag" style="color:${c};border-color:${c}">${escH(t)}</span>`;
-  const row=x=>{ const [fl,fc]=fitOf(x.sc), sorted=LIVE_SORT;
-    return `<div class="lvrow${x.skip?" lvskip":""}${!x.skip&&x.sc>=6?" lvbest":""}">
+  const row=x=>{ const [fl,fc]=fitOf(x.sc, x.known), best=!x.skip && (x.known?x.sc>=6:x.sc>=4);
+    const nums=x.known ? num("mg",cMg(x),x.thin)+num("hr",cHr(x),x.thin)+num("hi",cHi(x))
+      : `<div class="lvnew" style="grid-column:span 3" title="no history with this seller: the weak room tag tells you after 30 min">new to you</div>`;
+    return `<div class="lvrow${x.skip?" lvskip":""}${best?" lvbest":""}">
       <div class="lvfit" style="color:${fc};border-color:${fc}" title="fit score ${x.sc}: ${escH(x.why.map(w=>w[0]).join(" · "))}">${x.skip?"skip":fl}</div>
       <div class="lvmain"><b>${escH(x.s||"?").slice(0,24)}</b>
         <div class="lvt" title="${escH((x.title||"")+(x.tags?"\n"+x.tags:""))}">${escH(x.title||"").slice(0,80)||"&nbsp;"}</div>
-        <div class="lvtags">${x.skip?tag(`"${x.skip}"`,"var(--faint)"):""}${x.start==="1"?tag("$1 starts","var(--green)"):x.start==="2"?tag("$2 starts","var(--gold)"):""}${x.singles?tag("singles","var(--dim)"):""}${x.known?"":tag("new to you","var(--blue)")}</div></div>
-      <div class="lvnum${sorted==="vw"?" lvs":""}">${cVw(x.viewers)}</div><div class="lvnum${sorted==="hi"?" lvs":""}">${cHi(x)}</div><div class="lvnum${sorted==="hr"?" lvs":""}">${cHr(x)}</div>
+        <div class="lvtags">${x.skip?tag(`"${x.skip}"`,"var(--faint)"):""}${x.start==="1"?tag("$1 starts","var(--green)"):x.start==="2"?tag("$2 starts","var(--gold)"):""}${x.singles?tag("singles","var(--dim)"):""}${x.zh?tag("中 Chinese copies","var(--dim)"):""}${x.thin&&!x.zh?tag("thin data","var(--faint)"):""}${x.known&&x.last?`<span class="lvtag" style="color:var(--faint);border-color:transparent">last ${agoTxt(x.last)}</span>`:""}</div></div>
+      ${num("vw",cVw(x.viewers))}${nums}
       <a class="lvgo" href="https://www.whatnot.com/live/${x.id}" target="_blank" rel="noopener" title="open this stream">watch ↗</a></div>`; };
-  const live=R.filter(x=>!x.skip), skip=R.filter(x=>x.skip);
+  const live=R.filter(x=>!x.skip), known=live.filter(x=>x.known), fresh=live.filter(x=>!x.known), skip=R.filter(x=>x.skip);
   el.style.display="flex";
   const bb=$("#livebtn"), rc=bb&&bb.offsetParent?bb.getBoundingClientRect():null, bw=Math.min(640, innerWidth-16);   // under the button, kept on screen
   if(rc){ el.style.top=Math.round(rc.bottom+6)+"px"; el.style.right=Math.max(8, Math.min(Math.round(innerWidth-rc.right), innerWidth-bw-8))+"px"; }
-  const hd=(k,t)=>{ const s=LIVE_SORTS.find(z=>z[0]===k); return `<button class="lvh${LIVE_SORT===k?" on":""}" data-sort="${k}" title="${escH(s[2])}">${t}${LIVE_SORT===k?" ▾":""}</button>`; };
+  const hd=(k,t)=>{ const z=LIVE_SORTS.find(q=>q[0]===k); return `<button class="lvh${LIVE_SORT===k?" on":""}" data-sort="${k}" title="${escH(z[2])}">${LIVE_SORT===k?"▾":""}${t}</button>`; };
   const keep=el.querySelector(".lvlist"), top=keep?keep.scrollTop:0;
   el.innerHTML=`<div class="lvhead"><b>Live now</b> <span style="color:var(--faint)">${live.length} show${live.length===1?"":"s"} · ${age==null?"nothing read yet":"read "+agoTxt(LIVE_NOW.checkedAt)}</span><button class="lsclose" title="close">✕</button></div>`+
     `<div class="lvsorts">sort ${LIVE_SORTS.map(([k,t,h])=>`<button class="lvchip${LIVE_SORT===k?" on":""}" data-sort="${k}" title="${escH(h)}">${t}</button>`).join("")}</div>`+
     (stale?`<div class="lvx">Open Whatnot's Pokémon Cards page (Browse, Trading Card Games, Pokémon Cards) in a tab: the live shows on it are read from there. Nothing is fetched in the background.</div>`:"")+
-    `<div class="lvcols"><div>${hd("fit","fit")}</div><div></div><div>${hd("vw","👀")}</div><div>${hd("hi","$25+")}</div><div>${hd("hr","you/hr")}</div><div></div></div>`+
     `<div class="lvlist">`+
-    (live.length?live.map(row).join(""):(R.length?"":`<div class="lvx">No live shows on your open Whatnot pages.</div>`))+
+    `<div class="lvcols"><div>${hd("fit","fit")}</div><div></div><div>${hd("vw","👀")}</div><div>${hd("mg","margin")}</div><div>${hd("hr","$/hr")}</div><div>${hd("hi","$25+")}</div><div></div></div>`+
+    (known.length?`<div class="lvsec k">Revisit: sellers you know (${known.length})<span>Ranked by your margin, $/hr and $25+ cards there, and room size. Faded = thin data, pulled toward your average (${Math.round(bm*100)}%, $${base}/hr).</span></div>`+known.map(row).join(""):"")+
+    (fresh.length?`<div class="lvsec">Try: new to you (${fresh.length})<span>Ranked by room size (5-40 best), $1 starts, singles. The weak room tag tells you after 30 min.</span></div>`+fresh.map(row).join(""):"")+
+    (live.length?"":(R.length?"":`<div class="lvx">No live shows on your open Whatnot pages.</div>`))+
     (skip.length?`<div class="lvx" style="margin-top:6px">${skip.length} skipped (breaks, spins, packs, slabs):</div>`+skip.map(row).join(""):"")+
     (other?`<div class="lvx">${other} other show${other===1?"":"s"} left out (not ${GAME==="onepiece"?"One Piece":GAME==="lorcana"?"Lorcana":"Pokémon"}: jewelry, games, tools...).</div>`:"")+
-    `<div class="lvx">Green = a good sign, gold = a weak one, – = not known yet. Hover a column for what it means. A guess from the tile and your log: the weak room tag tells you after 30 min.</div></div>`;
+    `<div class="lvx">Why two groups: in your log a return visit paid about $31/hr at 17% margin, a first visit about $19/hr at 13%. Which known seller is best is noisier (past numbers barely predict the next sitting), so a small sample counts for less. Green = a good sign, gold = a weak one.</div></div>`;
   const nl=el.querySelector(".lvlist"); if(nl && top) nl.scrollTop=top;
   el.querySelector(".lsclose").onclick=(e)=>{ e.stopPropagation(); LIVE_OPEN=false; paintLiveBox(); };
   el.querySelectorAll("[data-sort]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); LIVE_SORT=b.dataset.sort; try{ localStorage.setItem("cardcomp_livesort", LIVE_SORT); }catch(_){ } const l=el.querySelector(".lvlist"); if(l) l.scrollTop=0; paintLiveBox(); });
@@ -3955,6 +4005,7 @@ function finishLot(rec, from, to, vFrom){
   rec.bidsSent=mine.map(t=>{ const o=Object.assign({}, t); delete o.snap; return o; });
   if(rec.me){ LOT_FLASH=`won $${rec.final}${tap?" · "+escH(tap.n)+" "+tap.cond:""}`; setTimeout(()=>{ LOT_FLASH=""; paintLot(); }, 12000); }
   if(window.recogLotDone) try{ recogLotDone(rec); }catch(_){ }   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js (before the stats row: a scan counts as sourcing time)
+  { const tl=window.scoutTileFor && scoutTileFor(rec.seller); if(tl && !rec.show) rec.show=tl; }   // SCOUT the stream's last Whatnot tile (title, tags, viewers), to learn which rooms pay
   recordLotStat(rec);
   extPost({type:"cardcomp-log-save", rec});   // stored by the extension in log-YYYY-MM-DD.json (needs the token)
   paintLot();
