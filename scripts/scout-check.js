@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// Checks for the good-streamer marks (SCOUT). Made-up sellers and lots, no network.
+// Checks for Live now + weak room (SCOUT). Made-up sellers, shows and lots, no network.
 //   node scripts/scout-check.js
-// 1. scoutList in the real app (headless Chromium): sellers at or above your overall $/hr make the list, gold from 1.5x;
-//    under 30 min sourcing or under 5 priced wins never; scoutPush posts cardcomp-scout-sellers once the extension is there.
-// 2. scout-bg.js: the list is checked field by field before it is stored (bad names, junk numbers, too many rows).
-// 3. scout.js on a mock Whatnot browse page: a good seller's show is outlined (by /user/ link or by the name as text),
-//    other shows and the stream you are in are not; the pill lists them and ✕ hides it; no pill inside a stream; a new
-//    list redraws; nothing is inserted inside Whatnot's show boxes.
-const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm"), assert = require("assert");
+// 1. The app (headless Chromium): scoutList keeps every seller with 5+ lots and your numbers there (a rate only with 30+ min
+//    and 5+ priced wins); scoutPush posts it once the extension is there; scoreShow ranks a tile ($1 starts, singles,
+//    viewers, your history, $25+ share) and skips breaks / spins / packs; the Live now box lists the shows from the
+//    extension's reply best first with a link straight into each stream, leaves out the stream you are in and groups the
+//    skipped ones; scoutWeak flags a stream under $5/hr after 30 min, or one with few $25+ cards; the strip shows the tag.
+// 2. scout-bg.js: the seller list and every show are checked field by field; shows only from a Whatnot tab; a tab's newest
+//    page replaces its older one; stale pages and closed tabs drop out; the link is rebuilt from the id.
+// 3. scout.js on a mock Whatnot browse page: reads each show (id, seller by /user/ link or by a known name, title,
+//    viewers), skips the stream you are in, changes nothing on the page.
+const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm");
 let chromium; try { ({ chromium } = require("playwright")); } catch (_) { ({ chromium } = require("/opt/node22/lib/node_modules/playwright")); }
 const ROOT = path.resolve(__dirname, "..");
 let fails = 0;
@@ -15,10 +18,10 @@ const ok = (cond, msg) => { console.log((cond ? "  ok   " : "  FAIL ") + msg); i
 
 const MOCK = `<!doctype html><html><head><title>Whatnot</title></head><body><div id="root">
 <div class="grid">
-  <div class="card"><a href="/live/aaaaaaaa-1111"><img alt=""><div class="t">$1 START SINGLES</div></a><a href="/user/GoodSeller"><span>GoodSeller</span></a><span>23 watching</span></div>
+  <div class="card"><a href="/live/aaaaaaaa-1111"><img alt=""><div class="t">$1 START SINGLES all night</div></a><a href="/user/GoodSeller"><span>GoodSeller</span></a><span>64 watching</span></div>
   <div class="card"><a href="/live/bbbbbbbb-2222"><div class="t">Vintage singles</div><div class="u">okseller</div></a><span>11 watching</span></div>
   <div class="card"><a href="/live/cccccccc-3333"><div class="t">Breaks all night</div></a><a href="/user/someoneelse">someoneelse</a></div>
-  <div class="card"><a href="/live/dddddddd-4444"><div class="t">GoodSeller fan stream</div></a><a href="/user/fan1">fan1</a></div>
+  <div class="card"><a href="/live/dddddddd-4444"><div class="t">stranger with no link</div><div>unknownname</div></a></div>
 </div></div></body></html>`;
 
 function serve() {
@@ -45,103 +48,150 @@ function sitting(s, t0, n, f, m, np) {
 }
 
 async function appChecks(browser, base) {
-  console.log("1. scoutList in the app");
+  console.log("1. the app");
   const page = await browser.newPage();
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
   const day = 86400000, t = Date.now() - 3 * day;
   const lots = [].concat(
-    sitting("bigwin", t, 40, 6, 20, 17),          // 13 wins x ~$11 in 1 h
-    sitting("midwin", t + day / 4, 40, 12, 20, 17), // 13 wins x ~$5
-    sitting("thin", t + day / 2, 40, 16, 20, 17),   // 13 wins x ~$1
+    sitting("bigwin", t, 40, 6, 30, 26),            // 13 wins, cards $30: good rate, all $25+
+    sitting("thin", t + day / 2, 40, 16, 20, 17),   // ~$1 a win
     sitting("short", t + day, 8, 4, 20, 17),        // 12 min only
-    sitting("fewwins", t + 1.5 * day, 6, 4, 20, 17).concat(sitting("fewwins", t + 1.6 * day, 30, 3, 0, null).map((r) => Object.assign(r, { me: false, w: "other" }))));
+    sitting("tiny", t + 1.2 * day, 3, 4, 20, 17));  // 3 lots: not listed
   await page.addInitScript((rows) => { localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); window.__posts = [];
-    const pm = window.postMessage.bind(window); window.postMessage = (m, o) => { if (m && m.type === "cardcomp-scout-sellers") window.__posts.push(m); return pm(m, o); }; }, lots);
+    const pm = window.postMessage.bind(window); window.postMessage = (m, o) => { if (m && /^cardcomp-scout/.test(m.type || "")) window.__posts.push(m); return pm(m, o); }; }, lots);
   await page.goto(base + "/index.html");
-  await page.waitForFunction(() => typeof scoutList === "function" && typeof viewLots === "function", null, { timeout: 60000 });
+  await page.waitForFunction(() => typeof scoutList === "function" && typeof viewLots === "function" && window.__ready, null, { timeout: 90000 });
   const L = await page.evaluate(() => scoutList());
-  const names = L.list.map((o) => o.s);
-  ok(names[0] === "bigwin" && L.list[0].tier === "great", `bigwin first and gold (${JSON.stringify(L.list[0])})`);
-  ok(!names.includes("thin"), `thin (about $1 a win) left out, base $${L.base}/hr (${names.join(", ")})`);
-  ok(!names.includes("short"), "under 30 min sourcing left out");
-  ok(!names.includes("fewwins"), "under 5 priced wins left out");
-  ok(L.list.every((o) => o.hr >= L.base && o.min >= 30 && o.wins >= 5), "every listed seller at or above the base, 30+ min, 5+ wins");
-  ok(L.base >= 10, "base never under $10/hr");
+  const by = Object.fromEntries(L.list.map((o) => [o.s, o]));
+  ok(by.bigwin && by.bigwin.hr > 0 && by.bigwin.hi === by.bigwin.lab && by.bigwin.lab > 0, `bigwin listed with a rate, every read card $25+ (${JSON.stringify(by.bigwin)})`);
+  ok(by.thin && by.short && !by.tiny, "every seller with 5+ lots is listed (3 lots is not)");
+  ok(by.short.hr === null, "under 30 min sourcing: no rate");
+  ok(L.list[0].s === "bigwin" && L.base >= 10, `best rate first, base $${L.base}/hr, never under $10`);
   await page.evaluate(() => { WN_EXT = true; scoutPush(true); });
-  const posts = await page.evaluate(() => window.__posts);
-  ok(posts.length === 1 && posts[0].list.length === L.list.length && posts[0].base === L.base, "scoutPush posts the list to the extension");
+  let posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-sellers"));
+  ok(posts.length === 1 && posts[0].list.length === L.list.length, "scoutPush posts the list to the extension");
   await page.evaluate(() => scoutPush());
-  ok((await page.evaluate(() => window.__posts.length)) === 1, "a second push within 10 min waits");
+  ok((await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-sellers").length)) === 1, "a second push within 10 min waits");
+
+  const sc = await page.evaluate(() => { const st = scoutStats(), b = SCOUT_BASE;
+    return { one: scoreShow({ title: "$1 START SINGLES", viewers: 64, s: "bigwin" }, st, b), two: scoreShow({ title: "$2 starts", viewers: 6, s: "thin" }, st, b),
+      brk: scoreShow({ title: "PSA slab spins + breaks", viewers: 80 }, st, b), mix: scoreShow({ title: "$1 singles + packs", viewers: 20 }, st, b),
+      pk: scoreShow({ title: "Booster packs ripped live", viewers: 20 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b) }; });
+  ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w]) => /^you: \+\$\d+\/hr/.test(w)), `$1 singles, 64 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
+  ok(sc.two.sc < sc.one.sc && sc.two.why.some(([w]) => w === "$2 starts"), `$2 starts with 6 watching scores lower (${sc.two.sc})`);
+  ok(sc.brk.skip && sc.pk.skip, `breaks / spins and a packs show are skipped (${sc.brk.skip}, ${sc.pk.skip})`);
+  ok(!sc.mix.skip, "\"$1 singles + packs\" is not skipped");
+  ok(sc.nw.why.some(([w]) => w === "new to you"), "a seller not in your log says so");
+
+  await page.evaluate(() => { LOT = { seller: "thin", title: "x" };
+    window.postMessage({ type: "cardcomp-scout-live-get-ack", ok: true, checkedAt: Date.now() - 60000, shows: [
+      { id: "pppppppp-0001", s: "someone", title: "$2 starts", viewers: 8 },
+      { id: "pppppppp-0002", s: "bigwin", title: "$1 START SINGLES", viewers: 64 },
+      { id: "pppppppp-0003", s: "breaker", title: "Breaks and spins", viewers: 200 },
+      { id: "pppppppp-0004", s: "thin", title: "$1 singles (you are here)", viewers: 40 },
+      { id: "bad id <x>", s: "evil", title: "x" }] }, location.origin); });
+  await page.waitForTimeout(200);
+  const btn = await page.evaluate(() => { const b = $("#livebtn"); return { shown: getComputedStyle(b).display !== "none", txt: b.textContent }; });
+  ok(btn.shown && /live/.test(btn.txt), `header button shows with the extension (${btn.txt})`);
+  await page.click("#livebtn");
+  await page.waitForTimeout(100);
+  const box = await page.evaluate(() => ({ rows: [...document.querySelectorAll("#livebox .lvrow")].map((r) => ({ s: r.querySelector("b").textContent, href: r.querySelector("a.lvgo").href, skip: r.classList.contains("lvskip"), tgt: r.querySelector("a.lvgo").target })),
+    text: $("#livebox").textContent }));
+  ok(box.rows[0] && box.rows[0].s === "bigwin" && box.rows[0].href === "https://www.whatnot.com/live/pppppppp-0002" && box.rows[0].tgt === "_blank", `best show first, one tap into the stream (${box.rows.map((r) => r.s).join(", ")})`);
+  ok(!box.rows.some((r) => r.s === "thin"), "the stream you are in is left out");
+  ok(!box.rows.some((r) => r.s === "evil"), "a show with a bad id is dropped");
+  ok(box.rows.length === 3 && box.rows[2].s === "breaker" && box.rows[2].skip && /1 skipped/.test(box.text), "breaks and spins sit last, dimmed, under \"skipped\"");
+  ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
+  await page.keyboard.press("Escape");
+  ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
+  posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-live-get"));
+  ok(posts.length >= 1, "opening it asks the extension again");
+
+  const wk = await page.evaluate(() => {
+    const H = (hr, ms, priced) => ({ hr, ms, priced });
+    const rows = (n, m) => Array.from({ length: n }, () => ({ m, f: 3 }));
+    return { slow: scoutWeak(rows(10, 30), H(2, 45 * 60000, 3)), none: scoutWeak([], H(null, 40 * 60000, 0)), early: scoutWeak([], H(0, 20 * 60000, 0)),
+      cheap: scoutWeak(rows(10, 4), H(30, 45 * 60000, 5)), fine: scoutWeak(rows(10, 40), H(30, 45 * 60000, 5)) }; });
+  ok(wk.slow && wk.slow.lvl === "red" && wk.none && wk.none.lvl === "red", "under $5/hr (or no priced win) after 30 min: red weak room");
+  ok(!wk.early, "nothing before 30 min");
+  ok(wk.cheap && wk.cheap.lvl === "gold" && /few \$25\+/.test(wk.cheap.txt), "a good rate but no $25+ cards: amber");
+  ok(!wk.fine, "a good room: nothing");
+  const strip = await page.evaluate(() => { LOT = { seller: "thin", title: "$1 singles", cur: 3 }; VERDICT = { seller: "thin", txt: "", col: "", haul: null, weak: { lvl: "red", txt: "⚠ weak room", why: "test" } };
+    paintLot(); const w = document.querySelector("#lotstrip .lsweak"); const h0 = $("#lotstrip").offsetHeight; if (w) w.click();
+    return { tag: w && w.textContent, open: getComputedStyle($("#livebox")).display !== "none", h0, lines: $("#lotstrip").children.length }; });
+  ok(strip.tag === "⚠ weak room" && strip.lines === 3, "the strip shows the tag on its live line (no extra line)");
+  ok(strip.open, "tapping the tag opens Live now");
   await page.close();
 }
 
 function bgChecks() {
   console.log("2. scout-bg.js");
-  const store = {};
-  const ctx = { Math, Date, Array, isFinite, Object, JSON, chrome: { storage: { local: { set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); } } } } };
+  const store = {}, removed = [];
+  const local = { set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); }, get: (k, cb) => { const ks = Array.isArray(k) ? k : [k]; cb(Object.fromEntries(ks.map((x) => [x, store[x] && JSON.parse(JSON.stringify(store[x]))]))); } };
+  const ctx = { Math, Date, Array, isFinite, Object, JSON, String, Map, chrome: { storage: { local }, tabs: { onRemoved: { addListener: (f) => removed.push(f) } } } };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "extension", "scout", "scout-bg.js"), "utf8") + "\nthis.scoutHandle = scoutHandle; this.scoutClean = scoutClean;", ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "extension", "scout", "scout-bg.js"), "utf8") + "\nthis.scoutHandle = scoutHandle; this.scoutClean = scoutClean; this.scoutShows = scoutShows;", ctx);
   let got = null;
   const handled = ctx.scoutHandle({ type: "cardcomp-scout-sellers", at: 5, base: 18, list: [
-    { s: "goodseller", hr: 41.6, net: 300, wins: 12, min: 400, sell: 71, last: 123, tier: "great" },
-    { s: "<img src=x onerror=alert(1)>", hr: 99 }, { s: "a", hr: 20 }, { s: "noRate", hr: "lots" },
-    { s: "okseller", hr: 19, tier: "<b>" }] }, (r) => { got = r; });
-  ok(handled && got && got.ok && got.n === 2, "stored 2 of 5 rows (bad names and a non-number rate dropped)");
-  ok(store.scoutSellers.list[0].hr === 42 && store.scoutSellers.list[1].tier === "good" && store.scoutSellers.base === 18, "numbers rounded, unknown tier read as good");
-  ok(!ctx.scoutHandle({ type: "cardcomp-other" }, () => {}), "other messages pass through");
-  ok(ctx.scoutClean({ list: Array.from({ length: 500 }, (_, i) => ({ s: "seller" + i, hr: 20 })) }).list.length === 100, "at most 100 sellers");
+    { s: "goodseller", hr: 41.6, net: 300, wins: 12, min: 400, hi: 9, lab: 20, sell: 71, last: 123 },
+    { s: "<img src=x onerror=alert(1)>", hr: 99 }, { s: "a", hr: 20 }, { s: "noRate", hr: "lots" }, { s: "okseller", hr: null, lab: "<b>" }] }, {}, (r) => { got = r; });
+  ok(handled && got && got.ok && got.n === 3, "stored 3 of 5 sellers (bad names dropped)");
+  ok(store.scoutSellers.list[0].hr === 42 && store.scoutSellers.list[1].hr === null && store.scoutSellers.list[2].lab === null, "numbers rounded, junk numbers read as none");
+  ok(!ctx.scoutHandle({ type: "cardcomp-other" }, {}, () => {}), "other messages pass through");
+  ok(ctx.scoutClean({ list: Array.from({ length: 900 }, (_, i) => ({ s: "seller" + i })) }).list.length === 400, "at most 400 sellers");
+  const sh = ctx.scoutShows([{ id: "aaaaaaaa-1", s: "x y", title: "<script>alert(1)</script>\u0007", viewers: 12.4 }, { id: "../../evil" }, { id: "bbbbbbbb-2", viewers: -3 }]);
+  ok(sh.length === 2 && sh[0].s === "" && !/[<>\u0007]/.test(sh[0].title) && sh[0].viewers === 12 && sh[1].viewers === null, "shows: bad ids dropped, names and titles cleaned, viewers checked");
+  const wn = (id, url) => ({ tab: { id, url: url || "https://www.whatnot.com/following" } });
+  let r = null;
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/x", shows: [{ id: "zzzzzzzz-9" }] }, { tab: { id: 9, url: "https://evil.example/whatnot.com/" } }, (x) => { r = x; });
+  ok(r && r.ok === false && !store.scoutLive, "shows from a page that is not Whatnot are refused");
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/following", shows: [{ id: "aaaaaaaa-1", s: "one", viewers: 5 }, { id: "bbbbbbbb-2", s: "two" }] }, wn(1), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/category/pokemon", shows: [{ id: "bbbbbbbb-2", s: "two", viewers: 40 }, { id: "cccccccc-3", s: "three" }] }, wn(2, "https://www.whatnot.com/category/pokemon"), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/search", shows: [{ id: "dddddddd-4", s: "four" }] }, wn(2, "https://www.whatnot.com/search"), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
+  const ids = r.shows.map((x) => x.id).sort().join(",");
+  ok(ids === "aaaaaaaa-1,bbbbbbbb-2,dddddddd-4", `tab 2's newest page replaced its older one; one row per show (${ids})`);
+  ok(r.shows.every((x) => x.url === "https://www.whatnot.com/live/" + x.id) && r.checkedAt > 0, "each link rebuilt from the id, with when it was read");
+  removed.forEach((f) => f(1));
+  ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
+  ok(r.shows.map((x) => x.id).join(",") === "dddddddd-4", "a closed tab's shows drop out");
+  store.scoutLive.pages[Object.keys(store.scoutLive.pages)[0]].at = Date.now() - 21 * 60000;
+  ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
+  ok(r.shows.length === 0 && r.checkedAt === null, "a page not read for 20 min drops out");
 }
 
 async function pageChecks(browser, base) {
   console.log("3. scout.js on a mock Whatnot page");
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
-  await page.addInitScript(() => {
-    const listeners = [];
-    window.__store = { scoutSellers: { at: Date.now(), base: 15, list: [
-      { s: "GoodSeller", hr: 41, net: 300, wins: 12, min: 400, sell: 71, last: Date.now() - 86400000, tier: "great" },
-      { s: "okseller", hr: 18, net: 90, wins: 5, min: 300, sell: 80, last: Date.now() - 3 * 86400000, tier: "good" }] } };
-    window.chrome = { storage: { local: { get: (k, cb) => cb({ [k]: window.__store[k] }) }, onChanged: { addListener: (f) => listeners.push(f) } } };
-    window.__setList = (v) => { window.__store.scoutSellers = v; listeners.forEach((f) => f({ scoutSellers: { newValue: v } }, "local")); };
-  });
   const src = fs.readFileSync(path.join(ROOT, "extension", "scout", "scout.js"), "utf8");
-  await page.goto(base + "/browse");
-  const before = await page.evaluate(() => [...document.querySelectorAll(".card")].map((c) => c.innerHTML));
+  const mk = async (url) => {
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      window.__sent = [];
+      window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); }, lastError: null },
+        storage: { local: { get: (k, cb) => cb({ scoutSellers: { list: [{ s: "okseller" }, { s: "GoodSeller" }] } }) }, onChanged: { addListener() {} } } };
+    });
+    await page.goto(base + url);
+    return page;
+  };
+  const page = await mk("/browse");
+  const before = await page.evaluate(() => document.body.innerHTML);
   await page.addScriptTag({ content: src });
-  await page.waitForTimeout(300);
-  const st = () => page.evaluate(() => ({
-    marks: [...document.querySelectorAll("[data-ccscout]")].map((el) => ({ live: (el.querySelector('a[href*="/live/"]') || el).getAttribute("href"), lab: el.getAttribute("data-ccscout"), tier: el.getAttribute("data-ccscout-tier"), cls: el.className })),
-    pill: (document.getElementById("ccscout-pill") || {}).textContent || "",
-    after: getComputedStyle(document.querySelector("[data-ccscout]") || document.body, "::after").content }));
-  let s = await st();
-  ok(s.marks.length === 2, `two shows marked (${s.marks.map((m) => m.live).join(", ")})`);
-  ok(s.marks.some((m) => m.live === "/live/aaaaaaaa-1111" && m.tier === "great" && m.cls === "card"), "GoodSeller's show by its /user/ link, gold, the whole card");
-  ok(s.marks.some((m) => m.live === "/live/bbbbbbbb-2222" && m.tier === "good"), "okseller's show by the name as text");
-  ok(!s.marks.some((m) => /cccc|dddd/.test(m.live)), "other shows unmarked, also one whose title mentions a good seller");
-  ok(/CardComp \+\$41\/hr · 12 won/.test(s.after), `label drawn by CSS (${s.after})`);
-  ok(/2 of your good streamers are live here/.test(s.pill) && /★ GoodSeller · \$41\/hr/.test(s.pill), "pill lists them, best first");
-  const inside = await page.evaluate(() => [...document.querySelectorAll(".card")].map((c) => c.innerHTML.replace(/ (data-ccscout[a-z-]*|title)="[^"]*"/g, "")));
-  ok(JSON.stringify(inside) === JSON.stringify(before.map((h) => h.replace(/ title="[^"]*"/g, ""))), "nothing inserted inside the show boxes");
-  await page.click("#ccscout-pill button.x");
-  await page.waitForTimeout(1300);
-  ok(!(await page.$("#ccscout-pill")) && (await st()).marks.length === 2, "✕ hides the pill, the marks stay");
-  await page.evaluate(() => window.__setList({ at: Date.now(), base: 15, list: [{ s: "okseller", hr: 18, wins: 5, min: 300, tier: "good" }] }));
-  await page.waitForTimeout(300);
-  s = await st();
-  ok(s.marks.length === 1 && s.marks[0].live === "/live/bbbbbbbb-2222", "a new list redraws (GoodSeller no longer marked)");
-  await page.evaluate(() => window.__setList({ at: Date.now(), base: 15, list: [] }));
-  await page.waitForTimeout(300);
-  ok((await st()).marks.length === 0, "an empty list clears every mark");
-
-  const p2 = await ctx.newPage();
-  await p2.addInitScript(() => { window.chrome = { storage: { local: { get: (k, cb) => cb({ scoutSellers: { base: 15, list: [{ s: "GoodSeller", hr: 41, wins: 12, tier: "great" }, { s: "okseller", hr: 18, wins: 5, tier: "good" }] } }) }, onChanged: { addListener() {} } } }; });
-  await p2.goto(base + "/live/aaaaaaaa-1111");
+  await page.waitForTimeout(2600);
+  const sent = await page.evaluate(() => window.__sent);
+  const last = sent[sent.length - 1] || { shows: [] }, by = Object.fromEntries(last.shows.map((x) => [x.id, x]));
+  ok(last.type === "cardcomp-scout-live" && last.shows.length === 4, `four shows read (${last.shows.map((x) => x.id).join(", ")})`);
+  ok(by["aaaaaaaa-1111"].s === "GoodSeller" && by["aaaaaaaa-1111"].viewers === 64 && /\$1 START SINGLES/.test(by["aaaaaaaa-1111"].title), "seller by /user/ link, viewers, title");
+  ok(by["bbbbbbbb-2222"].s === "okseller" && by["bbbbbbbb-2222"].viewers === 11, "seller by a known name as text");
+  ok(by["dddddddd-4444"].s === "", "an unknown name with no link stays blank (never guessed)");
+  ok((await page.evaluate(() => document.body.innerHTML)) === before, "nothing on the page changed");
+  await page.close();
+  const p2 = await mk("/live/aaaaaaaa-1111");
   await p2.addScriptTag({ content: src });
-  await p2.waitForTimeout(300);
-  const s2 = await p2.evaluate(() => ({ marks: [...document.querySelectorAll("[data-ccscout]")].map((el) => el.querySelector('a[href*="/live/"]').getAttribute("href")), pill: !!document.getElementById("ccscout-pill") }));
-  ok(s2.marks.length === 1 && s2.marks[0] === "/live/bbbbbbbb-2222", "inside a stream: that stream's own box is not marked, others are");
-  ok(!s2.pill, "no pill inside a stream");
-  await ctx.close();
+  await p2.waitForTimeout(2600);
+  const s2 = await p2.evaluate(() => window.__sent);
+  const l2 = s2[s2.length - 1] || { shows: [] };
+  ok(l2.shows.length === 3 && !l2.shows.some((x) => x.id === "aaaaaaaa-1111"), "inside a stream: that stream is not listed");
+  await p2.close();
 }
 
 (async () => {

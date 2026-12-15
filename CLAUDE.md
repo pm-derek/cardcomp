@@ -614,22 +614,37 @@ Rules: a strong suggestion is never the wrong card; no closest-by-name fallback;
 Any new hook line in an existing file gets the `RECOG` tag.
 
 <!-- RECOG-END -->
-## Good streamers on Whatnot (extension/scout/)
+## Live now + weak room (extension/scout/)
 
-Derek, 2026-12-15: "when a good streamer for me, as in I get a great hourly rate, is streaming, the extension highlights it
-for me in the browser or whatever is safe". `scoutList()` (index.html, between `//SCOUT-BEGIN` / `//SCOUT-END`): per seller
-over `viewLots()`, the dashboard's Streamers $/hr (`dashSum` net over `sourcing` time). Listed with 30+ min sourcing and 5+
-priced wins (3 let one lucky card through: 859cardss, 3 wins in 35 min, $631/hr), at or above Derek's own overall $/hr (`haul(...).hr`, never under $10), "great" (gold) from 1.5x. `scoutPush`
-sends it as `cardcomp-scout-sellers` after the full log read and at most every 10 min after a lot (relays in cardcomp.js /
-panel.js); `scout/scout-bg.js` checks it field by field (names `[A-Za-z0-9_.-]{2,40}`, numbers) and keeps it in
-chrome.storage.local `scoutSellers`. `scout/scout.js` (content script on whatnot.com) only marks pages Derek has open: each
-`/live/<id>` link, climbed to the smallest box holding that one show, is matched by a `/user/<name>` link or a text line
-that is exactly the name; the mark is CSS only (`data-ccscout` outline + `::after` label "CardComp +$41/hr · 12 won", hover
-in `title`), nothing inserted into Whatnot's tree. On browse pages a pill top right lists them (tap scrolls, ✕ hides for the
-page); none inside a stream, and the stream you are in is never marked. Repaints at most once a second. Whatnot's browse
-markup was not seen (built from the `/live/<uuid>` links in the log): if nothing gets marked live, a saved page of the
-browse / following screen tells. Not built: watching streams in the background (Derek asked; first test is by hand, several
-streams open at once). `node scripts/scout-check.js`. Extension 0.9.33.
+Derek, 2026-12-15: a scout that watches streams and ranks them, then "a quick way to find the best streams for me ... on a
+single tap, it takes me directly to their stream". Read of the log first (181 sittings, net estimated as market x0.8 - price
+- $0.50): a seller's past $/hr does not predict the next sitting (corr -0.13), the room's sale % in the first 15 min barely
+does (0.10); Derek's own $/hr in the first 30 min does (0.40: under $5/hr -> ~$10/hr after, $25+/hr -> ~$40/hr), so does the
+share of $25+ cards among the lots he reads (0.48: under 10% ~$11/hr, 30%+ ~$36/hr); $1-start rooms $27/hr vs $2-start
+$17/hr; 50+ viewers ~$41/hr vs ~$21 under 30. Whatnot's data feed is behind bot protection (Kasada on POST
+/services/graphql, Cloudflare; live data over Phoenix websockets), so nothing is fetched in the background: only pages Derek
+already has open are read. Scout tabs (several streams open and logged) were not built: the early room signal they would
+measure did not hold up.
+- `scout/scout.js` (content script on whatnot.com): reads every `/live/<id>` tile on the page (the stream you are in left
+  out): seller from a `/user/` link, else a text line that is exactly a seller CardComp knows (`scoutSellers`; an unknown name
+  stays blank), title = the longest other line, viewers from "N watching / viewers / 👀". Sends `cardcomp-scout-live` when the
+  list changes, else once a minute; changes nothing on the page. Whatnot's browse / Following markup was not seen: the first
+  live test tells (a saved page if it reads nothing).
+- `scout/scout-bg.js`: `scoutSellers` (from the app, `scoutClean`, up to 400) and `scoutLive` (per tab + page; a tab's newest
+  page replaces its older one, 20 min without a read or a closed tab drops it). Shows only from a whatnot.com tab, each field
+  checked (`scoutShows`), the link always rebuilt from the id. `cardcomp-scout-live-get` -> `{checkedAt, shows}` (relays with
+  `-ack` in cardcomp.js / panel.js).
+- App (`//SCOUT-BEGIN` / `//SCOUT-END`): `scoutList` = every seller with 5+ lots and Derek's numbers there (`hr` only with 30+
+  min and 5+ priced wins, `hi` / `lab` = $25+ cards / cards read), pushed after the full log read and at most every 10 min.
+  Header "◉ live N" (`#livebtn`, extension only, not on phones) opens `#livebox`: shows ranked by `scoreShow` ($1 starts +2,
+  $2 starts -1, singles +1, 50+ viewers +2, 30+ +1, under 10 -1, your rate there at or above your overall +1, 30%+ $25 cards
+  +1, under 10% -1), each with its reasons and a "watch ↗" link into the stream; breaks / spins / giveaways (and packs / boxes
+  / slabs unless the title says singles) are listed last as skipped; asks every 20 s while visible. Stale read (10 min+):
+  the box says to open Whatnot's Following page in a tab.
+- Weak room (`scoutWeak`, set in `refreshVerdict`): after 30 min sourcing in this stream, red "⚠ weak room" under $5/hr (no
+  priced win counts as $0), else amber "⚠ few $25+ cards" when under 10% of 8+ cards read are $25+. On the strip's live line
+  (no new line), hover gives the numbers, a tap opens Live now.
+- `node scripts/scout-check.js` (41 checks). Extension 0.9.33.
 
 ## Feedback thank-yous (extension/feedback/)
 

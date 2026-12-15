@@ -1,47 +1,23 @@
-// SCOUT: good streamers on Whatnot (Derek, 2026-12-15: "when a good streamer for me, as in I get a great hourly rate, is
-// streaming, the extension highlights it for me in the browser or whatever is safe").
-// The list comes from CardComp (index.html scoutList: your net per hour sourcing in each seller's streams, from the
-// auction log) through scout-bg.js into chrome.storage.local "scoutSellers". This script only marks Whatnot pages Derek
-// already has open: it fetches nothing, opens nothing, clicks nothing.
-// Whatnot's browse markup is undocumented, so a show is found by its link (/live/<id>) and its seller by a /user/<name>
-// link or a text line that is exactly the username, inside the smallest box holding that one show. The mark is CSS
-// only (a data attribute on the show's box and an ::after label), so nothing is inserted into Whatnot's own DOM tree;
-// the one added element is the summary pill, appended to <body>.
+// SCOUT: live shows on the Whatnot pages Derek already has open (Derek, 2026-12-15: "a list of top streams that
+// highlights live streams, and on a single tap takes me directly to their stream"; "how would you know who's live?").
+// Whatnot's own pages (Following, browse, search, a stream's "more shows") list live shows as /live/<id> links with the
+// seller's name on the tile. This script reads those tiles and sends them to the extension (scout-bg.js), which keeps
+// the newest read for CardComp's "Live now" list. It fetches nothing, opens nothing, clicks nothing and changes nothing
+// on the page: Whatnot's data feed sits behind bot protection (Kasada on /services/graphql), so the only safe source is
+// what a page Derek opened already shows.
+// Whatnot's browse markup is undocumented: a show is its /live/ link, climbed to the smallest box holding that one show;
+// its seller is a /user/<name> link inside, else a text line that is exactly a seller name CardComp knows from the log.
 (() => {
   if (window.top !== window || window.__ccScout) return;
   window.__ccScout = true;
-  const ATTR = "data-ccscout", REL = "data-ccscout-rel";
-  let MAP = new Map(), BASE = null, T = 0, PILL_OFF = false;
+  let KNOWN = new Set(), T = 0, LAST_SIG = "", LAST_AT = 0;
 
-  const style = document.createElement("style");
-  style.id = "ccscout-style";
-  style.textContent = `
-[${ATTR}]{outline:3px solid #2fa46a !important;outline-offset:-3px;border-radius:10px}
-[${ATTR}][data-ccscout-tier="great"]{outline-color:#e0a91b !important}
-[${REL}]{position:relative !important}
-[${ATTR}]::after{content:attr(${ATTR});position:absolute;left:6px;bottom:6px;z-index:5;pointer-events:none;
-  font:700 11.5px/1.2 system-ui,sans-serif;color:#0d1014;background:#2fa46a;padding:3px 7px;border-radius:7px;white-space:nowrap;
-  max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis}
-[${ATTR}][data-ccscout-tier="great"]::after{background:#e0a91b}
-#ccscout-pill{position:fixed;top:72px;right:14px;z-index:2147483000;max-width:300px;background:#14181d;color:#e8ecf1;
-  border:2px solid #2fa46a;border-radius:12px;padding:9px 30px 9px 12px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35)}
-#ccscout-pill b{color:#fff}
-#ccscout-pill button.n{all:unset;cursor:pointer;display:block;margin-top:4px;color:#7fd1a5}
-#ccscout-pill button.n:hover{text-decoration:underline}
-#ccscout-pill button.x{all:unset;cursor:pointer;position:absolute;top:6px;right:9px;color:#9aa4b1;font-size:15px}`;
-  (document.head || document.documentElement).appendChild(style);
-
-  const liveId = (href) => ((href || "").match(/\/live\/([A-Za-z0-9-]{6,})/) || [])[1] || "";
-  const userOf = (href) => (((href || "").match(/\/user\/([A-Za-z0-9_.-]{2,40})/) || [])[1] || "").toLowerCase();
+  const liveId = (href) => ((href || "").match(/\/live\/([A-Za-z0-9-]{6,64})(?:[/?#]|$)/) || [])[1] || "";
+  const userOf = (href) => (((href || "").match(/\/user\/([A-Za-z0-9_.-]{2,40})(?:[/?#]|$)/) || [])[1] || "");
   const here = () => liveId(location.pathname);
-  const label = (o) => `CardComp ${o.hr >= 0 ? "+" : "−"}$${Math.abs(o.hr)}/hr · ${o.wins || 0} won`;
-  const ago = (t) => { if (!(t > 0)) return ""; const d = Math.round((Date.now() - t) / 86400000); return d <= 0 ? "today" : d === 1 ? "yesterday" : d + " days ago"; };
-  const hover = (o) => `CardComp: your net per hour sourcing in ${o.s}'s streams is $${o.hr} (${o.wins || 0} wins, ${Math.round((o.min || 0) / 6) / 10} h sourcing` +
-    `${o.sell != null ? `, lots there sell at ${o.sell}% of market` : ""}${o.last ? `, last seen ${ago(o.last)}` : ""}). ` +
-    `Marked when at or above your overall $${BASE != null ? BASE : "?"}/hr; gold from 1.5x.`;
+  const NAME = /^@?[A-Za-z0-9_.-]{2,40}$/;
 
-  // The box that holds one show: climb from the /live/ link while the parent still holds only that show.
-  function tileOf(a, id) {
+  function tileOf(a, id) {   // climb while the parent still holds only this one show
     let el = a;
     for (let i = 0; i < 5 && el.parentElement && el.parentElement !== document.body; i++) {
       const p = el.parentElement, ids = new Set([...p.querySelectorAll('a[href*="/live/"]')].map((x) => liveId(x.getAttribute("href"))).filter(Boolean));
@@ -50,80 +26,57 @@
     }
     return el;
   }
-  function sellerIn(tile) {
-    for (const u of tile.querySelectorAll('a[href*="/user/"]')) { const n = userOf(u.getAttribute("href")); if (MAP.has(n)) return MAP.get(n); }
-    const w = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT);
-    for (let t = w.nextNode(), k = 0; t && k < 200; t = w.nextNode(), k++) {
-      const s = (t.nodeValue || "").trim().replace(/^@/, "").toLowerCase();
-      if (s.length >= 2 && s.length <= 40 && MAP.has(s)) return MAP.get(s);
-    }
-    return null;
+  function lines(tile) {
+    const out = [], w = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(), k = 0; t && k < 120; t = w.nextNode(), k++) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) out.push(s); }
+    return out;
   }
-  function clear() {
-    document.querySelectorAll(`[${ATTR}]`).forEach((el) => { el.removeAttribute(ATTR); el.removeAttribute("data-ccscout-tier"); el.removeAttribute(REL);
-      if (el.dataset.ccscoutTitle === "1") { el.removeAttribute("title"); delete el.dataset.ccscoutTitle; } });
+  // "64 watching", "1.2K viewers", "64 👀"
+  function viewersOf(text) {
+    const m = text.match(/(\d[\d,.]*)\s*(k)?\s*(?:watching|viewers?|👀)/i); if (!m) return null;
+    const n = parseFloat(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
+    return isFinite(n) && n >= 0 && n < 1e6 ? Math.round(n) : null;
   }
-  function mark(tile, o) {
-    const lab = label(o);
-    if (tile.getAttribute(ATTR) === lab && tile.getAttribute("data-ccscout-tier") === o.tier) return;
-    tile.setAttribute(ATTR, lab); tile.setAttribute("data-ccscout-tier", o.tier);
-    if (getComputedStyle(tile).position === "static") tile.setAttribute(REL, "");
-    if (!tile.hasAttribute("title")) { tile.setAttribute("title", hover(o)); tile.dataset.ccscoutTitle = "1"; }
+  function readShow(a, id) {
+    const tile = tileOf(a, id), ls = lines(tile), all = ls.join(" · ");
+    let s = "";
+    for (const u of tile.querySelectorAll('a[href*="/user/"]')) { const n = userOf(u.getAttribute("href")); if (n) { s = n; break; } }
+    if (!s) { const hit = ls.find((l) => NAME.test(l) && KNOWN.has(l.replace(/^@/, "").toLowerCase())); if (hit) s = hit.replace(/^@/, ""); }
+    const title = ls.filter((l) => l.replace(/^@/, "").toLowerCase() !== s.toLowerCase() && !/^\d[\d,.]*\s*k?\s*(watching|viewers?)?$/i.test(l) && !/^live$/i.test(l))
+      .sort((x, y) => y.length - x.length)[0] || "";
+    return { id, s, title: title.slice(0, 120), viewers: viewersOf(all) };
   }
-  function paint() {
-    if (!MAP.size) { clear(); pill([]); return; }
-    const cur = here(), found = new Map(), done = new Set();
+  function read() {
+    const cur = here(), seen = new Set(), shows = [];
     for (const a of document.querySelectorAll('a[href*="/live/"]')) {
-      const id = liveId(a.getAttribute("href")); if (!id || id === cur || done.has(id)) continue;
-      const tile = tileOf(a, id), o = sellerIn(tile);
-      if (!o) { if (tile.hasAttribute(ATTR)) { tile.removeAttribute(ATTR); tile.removeAttribute(REL); } continue; }
-      done.add(id); mark(tile, o);
-      if (!found.has(o.s)) found.set(o.s, { o, tile });
+      const id = liveId(a.getAttribute("href")); if (!id || id === cur || seen.has(id)) continue;
+      seen.add(id); shows.push(readShow(a, id));
+      if (shows.length >= 120) break;
     }
-    pill([...found.values()].sort((a, b) => b.o.hr - a.o.hr));
+    return shows;
   }
-  // Summary pill on browse pages (not inside a stream, where it could cover Whatnot's controls). ✕ hides it for this page.
-  function pill(items) {
-    let el = document.getElementById("ccscout-pill");
-    if (PILL_OFF || here() || !items.length) { if (el) el.remove(); return; }
-    const sig = items.map((x) => x.o.s + x.o.hr).join("|");
-    if (el && el.dataset.sig === sig) { el._items = items; return; }
-    if (!el) { el = document.createElement("div"); el.id = "ccscout-pill"; document.body.appendChild(el); }
-    el.dataset.sig = sig; el._items = items; el.textContent = "";
-    const head = document.createElement("div");
-    const b = document.createElement("b"); b.textContent = `${items.length} of your good streamer${items.length === 1 ? " is" : "s are"} live here`;
-    head.appendChild(b); el.appendChild(head);
-    items.slice(0, 6).forEach((x, i) => {
-      const n = document.createElement("button"); n.className = "n"; n.dataset.i = String(i);
-      n.textContent = `${x.o.tier === "great" ? "★ " : ""}${x.o.s} · $${x.o.hr}/hr`; n.title = hover(x.o); el.appendChild(n);
-    });
-    const close = document.createElement("button"); close.className = "x"; close.textContent = "✕"; close.title = "hide for this page"; el.appendChild(close);
+  function send() {
+    const shows = read(), sig = JSON.stringify(shows);
+    // a changed list now; the same list once a minute, so "last checked" stays true while the page sits open
+    if (sig === LAST_SIG && Date.now() - LAST_AT < 60000) return;
+    if (!shows.length && !LAST_SIG) return;   // a page that never showed a show says nothing
+    LAST_SIG = sig; LAST_AT = Date.now();
+    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-live", page: location.pathname.slice(0, 80), shows }, () => chrome.runtime.lastError); } catch (_) {}   // extension reloaded: orphaned copy
   }
-  document.addEventListener("click", (e) => {
-    const el = document.getElementById("ccscout-pill"); if (!el || !el.contains(e.target)) return;
-    const btn = e.target.closest("button"); if (!btn) return;
-    e.preventDefault(); e.stopPropagation();
-    if (btn.classList.contains("x")) { PILL_OFF = true; el.remove(); return; }
-    const x = (el._items || [])[+btn.dataset.i];
-    if (x && x.tile && x.tile.isConnected) x.tile.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, true);
-
-  // at most once a second: a stream page changes all the time (chat, timer), so a debounce would never settle
-  const soon = () => { if (!T) T = setTimeout(() => { T = 0; paint(); }, 1000); };
+  // at most every 2 s: a stream page changes all the time (chat, timer), so a debounce would never settle
+  const soon = () => { if (!T) T = setTimeout(() => { T = 0; send(); }, 2000); };
   function load() {
     try {
       chrome.storage.local.get("scoutSellers", (r) => {
-        const v = r && r.scoutSellers, L = (v && Array.isArray(v.list)) ? v.list : [];
-        MAP = new Map(L.filter((o) => o && typeof o.s === "string").map((o) => [o.s.toLowerCase(), o]));
-        BASE = v && v.base != null ? v.base : null;
-        clear(); paint();
+        const L = (r && r.scoutSellers && Array.isArray(r.scoutSellers.list)) ? r.scoutSellers.list : [];
+        KNOWN = new Set(L.filter((o) => o && typeof o.s === "string").map((o) => o.s.toLowerCase()));
+        LAST_SIG = ""; soon();
       });
-    } catch (_) {}   // extension reloaded: this copy is orphaned
+    } catch (_) {}
   }
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.scoutSellers) load(); }); } catch (_) {}
-  let lastPath = location.pathname;
-  new MutationObserver(() => { if (location.pathname !== lastPath) { lastPath = location.pathname; PILL_OFF = false; } soon(); })
-    .observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(soon, 30000);   // the once-a-minute resend while nothing changes
   load();
-  window.__ccScoutPaint = paint;   // tests
+  window.__ccScoutRead = read;   // tests
 })();
