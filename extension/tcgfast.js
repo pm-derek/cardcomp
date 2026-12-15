@@ -91,17 +91,25 @@ async function tcgFast(q) {
   // 3. recent sales of this printing, newest first, per condition
   async function sales(lang) {
       const lk = lang == null ? 1 : tcgLangKey(lang), langOK = (l) => lang == null ? tcgEnglish(l) : l == null || l === "" || tcgLangKey(l) === lk;
-      const s = await tcgJson(`https://mpapi.tcgplayer.com/v2/product/${pid}/latestsales`, { conditions: [], languages: typeof lk === "number" ? [lk] : [], variants: [], listingType: "All", limit: 25, offset: 0 });
-      const all = tcgList(s), at = (x) => Date.parse(x.orderDate || x.date || "");
+      const at = (x) => Date.parse(x.orderDate || x.date || ""), mine = (x) => tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language);
+      // A thin printing (Derek, 2026-12-15, Jirachi Hidden Legends Reverse Holo: LP sold $100-127, but the Holo printing filled
+      // the product's last 25 sales, so none of them reached the app): page back up to 100 sales while this printing has
+      // fewer than 10 among them, so its own played sales can price NM (index.html thinNM).
+      const all = []; let lim = 0;
+      for (let off = 0; off < 100; off += 25) {
+        const s = await tcgJson(`https://mpapi.tcgplayer.com/v2/product/${pid}/latestsales`, { conditions: [], languages: typeof lk === "number" ? [lk] : [], variants: [], listingType: "All", limit: 25, offset: off });
+        const page = tcgList(s); all.push(...page); lim += 25;
+        if (page.length < 25 || all.filter(mine).length >= 10) break;
+      }
       out.salesSeen = all.length;
       // volume (Derek, 2026-12-11: "a single statistic for sales volume, highlight low-volume cards"): this printing's sales
-      // among the latest 25 of the product, and how far back those 25 reach, so the app can work out sales a month
+      // among the latest sales of the product read, and how far back they reach, so the app can work out sales a month
       let vn = 0, old = 0;
-      for (const x of all) { const t = at(x); if (!(t > 0)) continue; if (!old || t < old) old = t; if (tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language)) vn++; }
-      out.vol = { n: vn, seen: all.length, lim: 25, oldest: old };
+      for (const x of all) { const t = at(x); if (!(t > 0)) continue; if (!old || t < old) old = t; if (mine(x)) vn++; }
+      out.vol = { n: vn, seen: all.length, lim, oldest: old };
       for (const x of all) {
         const c = codeOf(x.condition), p = +x.purchasePrice, t = at(x);
-        if (!c || !(p > 0) || !(t > 0) || !tcgPrintOK(x.variant || x.printing, printing) || !langOK(x.language)) continue;
+        if (!c || !(p > 0) || !(t > 0) || !mine(x)) continue;
         const o = slot(c); (o.sales = o.sales || []).push({ p, at: t });
       }
       for (const c in out.conds) { const o = out.conds[c]; if (o.sales) { o.sales.sort((a, b) => b.at - a.at); o.salesN = o.sales.length; o.sales = o.sales.slice(0, 5); } }
