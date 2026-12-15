@@ -85,5 +85,48 @@
   new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
   setInterval(soon, 30000);   // the once-a-minute resend while nothing changes
   load();
+  // Load every show (Derek, 2026-12-15: "I have to scroll down manually a lot for all of them to render"). Whatnot's feed
+  // pages add tiles as you scroll, so this does the scrolling he did by hand, nothing more: only on a Whatnot feed page
+  // (whatnot.com/?feedId=..., the Pokémon Cards and Following pages), only while the tab is on screen (a hidden tab does not
+  // load more tiles), one screen at a time about every 0.8 s, stops when 3 steps bring no new show, after 40 steps, or the
+  // moment Derek scrolls, clicks or types himself, then goes back to where the page was. Again when he comes back to the tab
+  // after 5+ min. It only scrolls: the requests are the ones Whatnot's own page makes when you scroll.
+  const FEED = () => location.hostname.replace(/^www\./, "") === "whatnot.com" && /[?&]feedId=/.test(location.search) && !here();
+  let SC = null, SC_AT = 0;
+  function scrollers(el) { const out = []; for (let p = el && el.parentElement; p && p !== document.body; p = p.parentElement) { const cs = getComputedStyle(p); if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 4) out.push(p); } return out; }
+  function stopScroll(e) { if (SC && (!e || e.isTrusted)) SC.stop = true; }
+  function autoScroll(why) {
+    if (SC || !FEED() || document.hidden || Date.now() - SC_AT < 5 * 60000) return;
+    const links = () => document.querySelectorAll('a[href*="/live/"]');
+    if (!links().length) return;
+    SC_AT = Date.now();
+    const first = links()[links().length - 1], boxes = scrollers(first), saved = [[null, window.scrollY], ...boxes.map((b) => [b, b.scrollTop])];
+    SC = { stop: false, steps: 0, still: 0, n: read().length, why };
+    const ev = ["wheel", "touchstart", "keydown", "mousedown"];
+    ev.forEach((t) => window.addEventListener(t, stopScroll, { capture: true, passive: true }));
+    const done = () => {
+      ev.forEach((t) => window.removeEventListener(t, stopScroll, { capture: true }));
+      const byHand = SC.stop; SC = null; soon();
+      if (!byHand) saved.forEach(([b, y]) => { if (b) b.scrollTop = y; else window.scrollTo(0, y); });   // back where it was; left alone if he took over
+    };
+    const step = () => {
+      if (!SC || SC.stop || document.hidden || SC.steps >= 40) return done();
+      const L = links(); if (L.length) L[L.length - 1].scrollIntoView({ block: "end" });
+      SC.steps++;
+      setTimeout(() => {
+        if (!SC) return;
+        const n = read().length;
+        if (n > SC.n) { SC.n = n; SC.still = 0; } else SC.still++;
+        if (SC.still >= 3) return done();
+        step();
+      }, 800);
+    };
+    step();
+  }
+  if (FEED()) {
+    setTimeout(() => autoScroll("load"), 2500);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(() => autoScroll("back"), 1200); });
+  }
   window.__ccScoutRead = read;   // tests
+  window.__ccScoutAuto = { run: (w) => { SC_AT = 0; autoScroll(w || "test"); }, busy: () => !!SC };
 })();
