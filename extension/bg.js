@@ -6,6 +6,7 @@ try { importScripts("recog/recog-bg.js"); } catch (_) {}   // RECOG auto-recogni
 importScripts("feedback/feedback-bg.js");   // FEEDBACK: thank-you replies to TCGplayer feedback (drafts + order-page send)
 importScripts("payments/payments-bg.js");   // PAYMENTS: TCGplayer payout schedule -> payments.json (Sales Tracker cash forecast)
 importScripts("pricing/pricing-bg.js");   // PRICECHECK: daily Live pricing export -> cards whose market moved since priced
+importScripts("scout/scout-bg.js");   // SCOUT: good streamers outlined on Whatnot pages (list from CardComp)
 const TO_APP = new Set(["cardcomp-tcg-price", "cardcomp-lot", "cardcomp-lot-end"]);
 if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -62,6 +63,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (fbHandle(msg, sender, reply)) return true;   // FEEDBACK: cardcomp-fb-* (feedback/feedback-bg.js)
   if (pcHandle(msg, sender, reply)) return true;   // PRICECHECK: cardcomp-pc-* (pricing/pricing-bg.js)
   if (invHandle(msg, reply)) return true;   // PRICECHECK: cardcomp-inv-get, Derek's listed copies for the open card (read-only)
+  if (scoutHandle(msg, reply)) return true;   // SCOUT: cardcomp-scout-sellers from CardComp
   if (msg.type === "cardcomp-tcg-post") { tcgPostRelay(msg).then(reply); return true; }
   if (msg.type === "cardcomp-tcg-skus") { tcgSkus(msg).then(reply, (e) => reply({ ok: false, skus: {}, errs: [e.message] })); return true; }   // purchases export: SKUs per product   // CardComp's own TCGplayer listings request (Chinese copy prices)
   if (msg.type === "cardcomp-tcg-fast") {   // condition market / cheapest listing / recent sales straight from TCGplayer's data services

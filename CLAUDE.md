@@ -614,6 +614,23 @@ Rules: a strong suggestion is never the wrong card; no closest-by-name fallback;
 Any new hook line in an existing file gets the `RECOG` tag.
 
 <!-- RECOG-END -->
+## Good streamers on Whatnot (extension/scout/)
+
+Derek, 2026-12-15: "when a good streamer for me, as in I get a great hourly rate, is streaming, the extension highlights it
+for me in the browser or whatever is safe". `scoutList()` (index.html, between `//SCOUT-BEGIN` / `//SCOUT-END`): per seller
+over `viewLots()`, the dashboard's Streamers $/hr (`dashSum` net over `sourcing` time). Listed with 30+ min sourcing and 3+
+priced wins, at or above Derek's own overall $/hr (`haul(...).hr`, never under $10), "great" (gold) from 1.5x. `scoutPush`
+sends it as `cardcomp-scout-sellers` after the full log read and at most every 10 min after a lot (relays in cardcomp.js /
+panel.js); `scout/scout-bg.js` checks it field by field (names `[A-Za-z0-9_.-]{2,40}`, numbers) and keeps it in
+chrome.storage.local `scoutSellers`. `scout/scout.js` (content script on whatnot.com) only marks pages Derek has open: each
+`/live/<id>` link, climbed to the smallest box holding that one show, is matched by a `/user/<name>` link or a text line
+that is exactly the name; the mark is CSS only (`data-ccscout` outline + `::after` label "CardComp +$41/hr · 12 won", hover
+in `title`), nothing inserted into Whatnot's tree. On browse pages a pill top right lists them (tap scrolls, ✕ hides for the
+page); none inside a stream, and the stream you are in is never marked. Repaints at most once a second. Whatnot's browse
+markup was not seen (built from the `/live/<uuid>` links in the log): if nothing gets marked live, a saved page of the
+browse / following screen tells. Not built: watching streams in the background (Derek asked; first test is by hand, several
+streams open at once). `node scripts/scout-check.js`. Extension 0.9.33.
+
 ## Feedback thank-yous (extension/feedback/)
 
 Derek, 2026-11-06: "see all the feedback and generate a thank-you to send to each one; show what they said, a suggested
