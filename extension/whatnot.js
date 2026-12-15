@@ -23,7 +23,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reply({ ok: false, why: "sold" });
     return;
   }
-  pending = { amt, name: msg.name || "", at: Date.now() };
+  pending = { amt, name: msg.name || "", at: Date.now(), e: econ(msg) };
   // Already priced out (the live lot's next bid is above this max): don't open Custom bid at all
   const min0 = minBid();
   if (min0 != null && +amt < min0) {
@@ -73,7 +73,7 @@ document.addEventListener("focusin", (e) => {
   const el = e.target;
   if (!(el instanceof HTMLInputElement) || isChat(el)) return;
   if (el.dataset.cardcompFilled === pending.amt) return;
-  setTimeout(() => fill(el, pending), 0);
+  const p = pending; setTimeout(() => { if (pending === p) fill(el, p); }, 0);   // the fill that focused the box already cleared it
 }, true);
 
 function visible(el) {
@@ -134,8 +134,57 @@ function fill(el, p) {
   }
   el.dataset.cardcompFilled = v;
   const landed = el.value.replace(/[^0-9]/g, "") === v;
-  toast(landed ? `$${v} entered${p.name ? " for " + p.name : ""}. Place the bid when ready.` : `Could not enter $${v}. Type it: ${v}`, landed ? "ok" : "bad");
-  if (landed) pending = null;
+  const r0 = landed ? readOf(+v, p.e) : null;
+  toast(landed ? `$${v} entered${p.name ? " for " + p.name : ""}${r0 ? " (" + r0.txt + ")" : ""}. Place the bid when ready.` : `Could not enter $${v}. Type it: ${v}`, landed ? "ok" : "bad");
+  if (landed) { pending = null; if (p.e) readShow(el, p.e); }
+}
+
+// Bid read beside Whatnot's box (Derek, 2026-12-15: "always show percentage of market and expected net percentage"):
+// the amount in the box as % of the card's market, and its net % after fees, repainted as he edits it. CardComp sends
+// the market and what the sale nets (its own fee math) with the bid; this only does net = np - amount. Display only:
+// pointer-events none, nothing typed or pressed, gone when the box closes or the lot changes.
+function econ(msg) {
+  const m = Number(msg.mkt), n = Number(msg.np);
+  return isFinite(m) && isFinite(n) && m > 0 && m < 1e6 && Math.abs(n) < 1e6 ? { mkt: m, np: n } : null;
+}
+function readOf(v, e) {
+  if (!(v > 0) || !e) return null;
+  const pm = Math.round(v / e.mkt * 100), net = e.np - v, nm = Math.round(net / v * 100);
+  return { pm, net, nm, txt: `${pm}% of mkt, ${nm > 0 ? "+" : nm < 0 ? "−" : ""}${Math.abs(nm)}% net` };
+}
+let rdBox = null, rdState = null, rdTimer = null;
+function readShow(el, e) {
+  if (!rdBox) {
+    rdBox = document.createElement("div");
+    rdBox.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;padding:3px 8px;border-radius:6px;background:rgba(11,13,16,.92);" +
+      "font:600 12px/1.3 system-ui,sans-serif;color:#e8ecf1;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.35);display:none";
+    document.documentElement.appendChild(rdBox);
+  }
+  if (rdState && rdState.el !== el) rdState.el.removeEventListener("input", readPaint);
+  rdState = { el, e, lot };
+  el.addEventListener("input", readPaint);
+  clearInterval(rdTimer); rdTimer = setInterval(readPaint, 400);   // follows the box when the sheet moves, hides when it closes
+  readPaint();
+}
+function readHide() { if (rdBox) rdBox.style.display = "none"; if (rdState) rdState.el.removeEventListener("input", readPaint); rdState = null; clearInterval(rdTimer); }
+function readPaint() {
+  const s = rdState; if (!s) return readHide();
+  const st = lotLastState;
+  if (!s.el.isConnected || !visible(s.el) || s.lot !== lot || (lot && lot.ended) || (st && (st.ended || st.waiting))) return readHide();
+  const o = readOf(parseFloat(String(s.el.value).replace(/[^0-9.]/g, "")), s.e);
+  if (!o) { rdBox.style.display = "none"; return; }
+  rdBox.textContent = "";
+  const a = document.createElement("span"); a.textContent = o.pm + "% mkt · ";
+  const b = document.createElement("span"); b.textContent = `${o.nm > 0 ? "+" : o.nm < 0 ? "−" : ""}${Math.abs(o.nm)}% net (${o.net >= 0 ? "+" : "−"}$${Math.abs(o.net).toFixed(2)})`;
+  b.style.color = o.net > 0.005 ? "#5fd6a0" : o.net < -0.005 ? "#ff6b6b" : "#c9d1da";
+  rdBox.append(a, b);
+  rdBox.style.display = "block";
+  const r = s.el.getBoundingClientRect(), w = rdBox.offsetWidth || 160, h = rdBox.offsetHeight || 22;
+  if (r.width >= w + 70) {   // inside the box, right edge: the amount sits on the left, so this covers only empty box
+    rdBox.style.left = Math.round(r.right - w - 6) + "px"; rdBox.style.top = Math.round(r.top + (r.height - h) / 2) + "px";
+  } else {   // narrow box: just above it (Set Max Bid sits below)
+    rdBox.style.left = Math.max(4, Math.round(r.left)) + "px"; rdBox.style.top = Math.round(r.top - h - 4 >= 4 ? r.top - h - 4 : r.bottom + 4) + "px";
+  }
 }
 
 let toastEl = null, toastTimer = null;

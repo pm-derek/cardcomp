@@ -226,10 +226,14 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ["Reverse Holofoil", "Eevee 130 185 Reverse Cosmos Holo"], ["Holofoil", "Solgaleo 87 145 Water Web Holo"], ["Holofoil", "Psyduck 032 193 Love Ball Pattern"], ["Holofoil", "Charizard"], ["Reverse Holofoil", "Gengar Cosmos Holo"]]
     .map(([k, n]) => window.__phone.printParts(k, [k], n).fi));
   ok(kinds.join("|") === "COSMOS HOLO|CRACKED ICE|MIRROR HOLO|REVERSE COSMOS|WATER WEB|LOVE BALL|HOLO|REVERSE HOLO", "holo kind from the name: " + kinds.join(", "));
-  const rows = await page.evaluate(() => Array.from(document.querySelectorAll("#phonebar .pb")).map((r) => { const sm = r.querySelectorAll("small"); return { c: r.dataset.c, bid: r.querySelector("b").textContent.trim(), px: sm[0].textContent.replace("mkt", "").trim(), be: sm[1].textContent.replace("b/e", "").trim() }; }));
+  const rows = await page.evaluate(() => Array.from(document.querySelectorAll("#phonebar .pb")).map((r) => { const sm = r.querySelectorAll("small"); return { c: r.dataset.c, bid: r.querySelector("b").textContent.trim(), px: "$" + (document.querySelector(`#results .card.open .condgrid .bd.cpy[data-cond="${r.dataset.c}"]`) || { dataset: {} }).dataset.mkt, shown: sm[0].textContent.trim(), pm: (/^(\d+)%\s*of/.exec(sm[0].textContent.trim()) || [])[1], nm: (r.querySelector("em .pnm") || {}).textContent || "", be: sm[1].textContent.replace("b/e", "").trim() }; }));
   ok(rows.length === 5 && rows[4].c === "DMG" && rows.every((x) => /^\$[\d,]+$/.test(x.bid) && /^\$[\d,.]+$/.test(x.px)), "condition pills NM to DMG mirror the grid: " + rows.map((x) => `${x.c} ${x.bid} (mkt ${x.px}, b/e ${x.be})`).join(" | "));
   const beOK = await page.evaluate((rows) => rows.every((x) => { const m = +x.px.replace(/[$,]/g, ""), be = bidForProfit(m, 0, saleCtx(BY_ID.get(document.querySelector("#results .card.open").dataset.id), x.c)), shown = +x.be.replace(/[$,]/g, "");   // mkt of $100+ shows no cents, so allow $1 of rounding there
     return (m >= 100 ? Math.abs(shown - be) <= 1.5 : x.be === "$" + be.toFixed(2)) && shown >= +x.bid.slice(1).replace(/,/g, ""); }), rows);
+  // % of market and net % on each pill (Derek, 2026-12-15): the bid sent as % of the pill's market, net % = (net proceeds - bid) / bid
+  const rdOK = await page.evaluate((rows) => rows.every((x) => { const m = +x.px.replace(/[$,]/g, ""), v = +x.bid.slice(1).replace(/,/g, ""), card = BY_ID.get(document.querySelector("#results .card.open").dataset.id);
+    const o = bidRead(v, m, npOf(m, saleCtx(card, x.c))); return o && +x.pm === o.pm && x.nm === nmTxt(o) && Math.abs(o.pm - v / m * 100) <= 0.5 + (m >= 100 ? 1 : 0); }), rows);
+  ok(rdOK, "each pill shows its bid as % of market and its net %: " + rows.map((x) => `${x.c} ${x.nm} ${x.shown}`).join(" | "));
   ok(beOK, "break-even on each pill = the app's bidForProfit(price, 0) (fees only, same as the open card) with cents, never below the suggested bid: " + rows.map((x) => x.be).join(" "));
   const gridNM = await page.evaluate(() => { const b = document.querySelector("#results .card.open .condgrid .bd.cpy[data-cond='NM']"); return b ? b.dataset.bid : ""; });   // what a grid tap sends (whole dollars, rounded up when that keeps 75%+ of the profit)
   ok(gridNM && rows[0].bid.replace(/,/g, "") === "$" + gridNM, "NM pill sends what the full grid's NM sends: $" + gridNM);
@@ -395,8 +399,8 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const nb = (await calls()).filter((x) => x.n === "bid");
   ok(/checking|\d+ sold/.test(zw) && zv.calls.length === 1 && zv.calls[0][0] === zids[1], "tap a card: only that card is looked up (" + JSON.stringify(zv.calls) + "; at 80 ms: " + (/checking/.test(zw) ? "checking" : "already priced") + ")");   // the mocked lookup can beat the 80 ms read
   const zpl = await page.evaluate(() => Array.from(document.querySelectorAll("#phonebar .prow.zp .pb")).map((x) => ({ t: x.textContent, alt: x.classList.contains("alt") })));
-  ok(zpl.length === 2 && /SOLD/.test(zpl[0].t) && !zpl[0].alt && zpl[1].alt && zpl.every((x) => /mkt\$[\d.]+b\/e\$\d+\.\d\d/.test(x.t)), "Chinese bids as pills like the conditions: sold first (used), listed dashed, each bid / mkt / b/e: " + zpl.map((x) => x.t).join(" | "));
-  ok(/sold\s*\$12\.00 [A-Z][a-z]{2} \d/.test(zv.t) && /(EN|JP) \$[\d.]+/.test(zv.t) && /listed\s*\$14\.00 · \$15\.00/.test(zv.t) && /mkt\$12\.42/.test(zv.t) && /mkt\$14\.50/.test(zv.t) && zv.bid && zv.bid.zh === zids[1] && zv.bid.mkt === "12.42" && zv.tap && zv.tap.id === zids[1] && zv.tap.m === 12.42 && /^中 /.test(zv.tap.n) && nb.length === nb0 + 1 && nb[nb.length - 1].a[0] === zv.bid.bid, `its Chinese sales, listings and bid $${zv.bid && zv.bid.bid} (sent, labeled as the Chinese copy at $12.42, newest sale weighted most: ${JSON.stringify(zv.tap)})`);
+  ok(zpl.length === 2 && /SOLD/.test(zpl[0].t) && !zpl[0].alt && zpl[1].alt && zpl.every((x) => /\d+%\s*of\s*\$[\d.]+b\/e\$\d+\.\d\d/.test(x.t) && /[+−]\d+%/.test(x.t)), "Chinese bids as pills like the conditions: sold first (used), listed dashed, each bid / mkt / b/e: " + zpl.map((x) => x.t).join(" | "));
+  ok(/sold\s*\$12\.00 [A-Z][a-z]{2} \d/.test(zv.t) && /(EN|JP) \$[\d.]+/.test(zv.t) && /listed\s*\$14\.00 · \$15\.00/.test(zv.t) && /of\s*\$12\.42/.test(zv.t) && /of\s*\$14\.50/.test(zv.t) && zv.bid && zv.bid.zh === zids[1] && zv.bid.mkt === "12.42" && zv.tap && zv.tap.id === zids[1] && zv.tap.m === 12.42 && /^中 /.test(zv.tap.n) && nb.length === nb0 + 1 && nb[nb.length - 1].a[0] === zv.bid.bid, `its Chinese sales, listings and bid $${zv.bid && zv.bid.bid} (sent, labeled as the Chinese copy at $12.42, newest sale weighted most: ${JSON.stringify(zv.tap)})`);
   await page.evaluate(() => { window.zhLookup = window.__zhOrig; });
   await page.evaluate(() => { window.ZH_LAST = null; window.dispatchEvent(new Event("cardcomp-zh")); });
 
@@ -856,7 +860,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       await page.evaluate((id) => { const p = document.querySelector(`#phonebar [data-t="pick"][data-id="${id}"]`); if (p) p.click(); }, want.id);   // a guess shows the pictures first
       await page.waitForTimeout(600);
       const t = await page.evaluate(() => { const b = document.querySelector('#phonebar .pb[data-c="SEALED"]'); return b ? b.textContent : ""; });
-      ok(/SEALED\s*\$\d/.test(t), "the picked product shows its SEALED tile with a bid: " + t);
+      ok(/SEALED\s*([+−]\d+%)?\s*\$\d/.test(t), "the picked product shows its SEALED tile with a bid: " + t);
       const b14 = (await calls()).length;
       await page.evaluate(() => { const b = document.querySelector('#phonebar .pb[data-c="SEALED"]'); if (b) b.click(); }); await page.waitForTimeout(300);
       const bd = (await calls()).slice(b14).find((x) => x.n === "bid");

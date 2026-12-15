@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.14";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.15";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -850,6 +850,7 @@
     "#phonebar .pb.lot{background:rgba(245,179,1,.30);border-width:2px}" +
     "#phonebar .prow.zp .pb{flex:1 1 0;max-width:140px}" +
     "#phonebar .pb small i{font-style:normal;color:var(--faint);margin-right:3px}" +
+    "#phonebar .pb em .pnm{font-weight:700;font-size:10px}#phonebar .pb small .ppm{color:var(--ink)}#phonebar .pb small i.pof{margin:0 2px}" +
     "#phonebar .zl.z1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}" +
     "#phonebar .prow.zp .pb em{color:var(--gold)}#phonebar .prow.zp .pb.alt{border-style:dashed;background:none}#phonebar .prow.zp .pb.alt em,#phonebar .prow.zp .pb.alt b{color:var(--dim)}" +
     "#phonebar .prow.dim .pb{opacity:.45;border-style:dashed}#phonebar .pb.wait{opacity:.55}#phonebar .pb.fl{background:var(--green);border-color:var(--green)}#phonebar .pb.fl b{color:#000;font-size:12px}#phonebar .pb.fl em,#phonebar .pb.fl small{color:#000!important}" +
@@ -882,6 +883,7 @@
     "body.phone .condgrid{grid-template-columns:auto auto minmax(72px,1fr) auto;gap:5px 6px;min-width:0}" +
     "body.phone .detail .ovr{flex-wrap:wrap;row-gap:4px}body.phone .detail .ovrin{min-width:0}" +
     "body.phone .condgrid .pc,body.phone .condgrid .cadd,body.phone .condgrid .hadd{display:none!important}" +
+    "body.phone .condgrid .mgm{display:block!important}" +   // % of market under the net, since the % column is hidden
     "body.phone .condgrid .bd.cpy{font-size:20px;padding:11px 6px}" +
     "body.phone:not(.ph-det) .detail .maxbid,body.phone:not(.ph-det) .condgrid .cdet:not(.warn){display:none!important}" +
     ".phdet{display:inline-block;margin:8px 0 2px;padding:6px 2px;font-size:12px;color:var(--dim);cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}";
@@ -1077,6 +1079,13 @@
   // with cents (Derek, 2026-10-29: "b/e needs to show cents"): it is a ceiling to judge against, not a bid to send
   // break-even = what a sale nets after fees (bidForProfit at $0), same as the open card's b/e. Not bidForMargin(mkt, 0):
   // that also keeps the min profit per card ($0.25), so the small card read $0.25 under the full view (2026-10-31)
+  // Bid read on each tile (Derek, 2026-12-15: "always show percentage of market and expected net percentage"): the bid as %
+  // of the tile's market ("72% of $2.79") and its net % after fees beside the condition ("NM +17%"), from the app's own
+  // bidRead / npOf (index.html). bid: the whole dollars the tile sends.
+  const readOf = (bid, mkt, ctx) => { try { const v = typeof bid === "number" ? bid : Math.floor(parseFloat(String(bid).replace(/[^0-9.]/g, "")) || 0); return v >= 1 && mkt > 0 && typeof bidRead === "function" ? bidRead(v, mkt, npOf(mkt, ctx)) : null; } catch (_) { return null; } };
+  const nmTag = (o) => (o ? ` <span class="pnm" style="color:${nmCol(o)}">${nmTxt(o)}</span>` : "");
+  const kM = (v, m$) => (v >= 1000 ? "$" + (v >= 10000 ? Math.round(v / 1000) : (Math.round(v / 100) / 10)) + "k" : m$(v));   // $100,000 -> $100k: the % must not be cut off
+  const mktLine = (o, mkt, m$) => (o ? `<small title="the bid is ${o.pm}% of the ${m$(mkt)} market"><span class="ppm">${o.pm}%</span><i class="pof">of</i>${kM(mkt, m$)}</small>` : `<small><i>mkt</i>${mkt > 0 ? m$(mkt) : "–"}</small>`);
   const beOf = (mkt, ctx) => { try { const v = mkt > 0 && typeof bidForProfit === "function" ? bidForProfit(mkt, 0, ctx) : 0; return v > 0 ? "$" + (v >= 1000 ? Math.floor(v).toLocaleString("en-US") : v.toFixed(2)) : "–"; } catch (_) { return "–"; } };
   // Every card shown gets the TCGplayer fast read in the background (Derek, 2026-10-23): LP / MP / HP / DMG then come
   // from TCGplayer's own market, listings and sales instead of the usual shares of NM. Same request a condition link
@@ -1247,9 +1256,10 @@
       `<div class="pc">` +
         `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
-          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}</em>` +
+          const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
+          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
             `<b class="${sz.trim()}">${esc(bt)}</b>` +
-            `<small><i>mkt</i>${x.mkt > 0 ? money(x.mkt) : "–"}</small><small><i>b/e</i>${esc(beOf(x.mkt, typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined))}</small></span>`; }).join("") +
+            mktLine(rd, x.mkt, money) + `<small><i>b/e</i>${esc(beOf(x.mkt, cx))}</small></span>`; }).join("") +
         `</div>` +
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
@@ -1324,10 +1334,10 @@
   function zhPills(pk) {
     const one = (k) => {
       const s = k === "sold" ? pk.sold : pk.list; if (!s) return "";
-      const b = zhBidOf(s.est), on = pk.use === k;
+      const b = zhBidOf(s.est), on = pk.use === k, rz = b ? readOf(+b, +s.est, { zh: true, cond: "NM" }) : null;
       return `<span class="pb${on ? "" : " alt"}"${b ? ` data-t="zhbid" data-zh="${esc(ZH_PICK || "")}" data-mkt="${(+s.est).toFixed(2)}" data-zhsrc="${k}" data-zhlang="${zfl()}" data-bid="${b}"` : ""} title="max bid at ${zm(s.est)} from the ${zL(zfl()).name} ${k === "sold" ? "sales" : "listings"}">` +
-        `<em>${zL(zfl()).tag} ${k === "sold" ? "SOLD" : "LISTED"}</em><b>${b ? "$" + b : "–"}</b>` +
-        `<small><i>mkt</i>${zm(s.est)}</small><small><i>b/e</i>${esc(beOf(s.est, { zh: true, cond: "NM" }))}</small></span>`;
+        `<em>${zL(zfl()).tag} ${k === "sold" ? "SOLD" : "LISTED"}${nmTag(rz)}</em><b>${b ? "$" + b : "–"}</b>` +
+        (rz ? mktLine(rz, s.est, zm) : `<small><i>mkt</i>${zm(s.est)}</small>`) + `<small><i>b/e</i>${esc(beOf(s.est, { zh: true, cond: "NM" }))}</small></span>`;
     };
     const ks = pk.use === "listed" ? ["listed", "sold"] : ["sold", "listed"];
     return `<div class="prow zp">${ks.map(one).join("")}</div>`;
