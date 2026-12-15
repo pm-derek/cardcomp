@@ -3617,6 +3617,11 @@ function invIndex(rows, cards, grp, sz){
 const CQ_READS_KEY="cardcomp_confirm_reads", CQ_LOG_KEY="cardcomp_confirm_wins", CQ_HOLD_MS=4000, CQ_READS_FROM=Date.UTC(2026,9,28,7);   // the phone keeps scans since Oct 28
 let CQ={ on:false, key:"", sel:"", pr:"", cond:"", q:"", res:null, skip:[], pend:null, toast:"", err:"", loading:"", done:0, all:false };
 let CQ_READS=null, CQ_ACKS={}, CQ_SEQ=0, CQ_RD={}, CQ_LOADING=false, CQ_LOG=null, CQ_LOG_RUN=false, CQ_CANDN=new Map();
+// scan pictures (Derek, 2026-12-15: "i want to see the image of what was scanned, the text doesnt help because im not sure
+// the text is correct"): this computer's frames (30 days) and the picture saved with each win (phone and desktop, from
+// CQ_PIC_FROM), through the extension (scanpics.js). Kept in memory only: a few pictures of ~25 KB each.
+const CQ_PIC_FROM=new Date(2026,11,16).getTime(), CQ_PIC_KEEP=30*864e5;
+let CQ_PICS=new Map(), CQ_PICQ=new Set(), CQ_PICOLD="";
 function cqIsOn(){ return CQ.on; }
 // why a win is in the queue ("" = it is not): your single-card wins without a card you tapped or set by hand
 function cqWhy(r){
@@ -3737,7 +3742,7 @@ function cqPaint(){
   const el=$("#cq"); if(!el || !CQ.on) return;
   const D0=v=>"$"+Math.round(v).toLocaleString(), D2=v=>"$"+(+v).toFixed(2);
   const list=cqList(), r=cqCur(list), cnt=cqCounts();
-  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; }
+  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.pi=0; CQ.big=""; }
   const grp=(i,lab)=>cnt.n[i]?`<span class="cqg${r&&cqGroup(r)===i?" on":""}">${lab} <b>${cnt.n[i]}</b> ${D0(cnt.d[i])}</span>`:"";
   const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}${CQ.done?`<span class="cqg">${CQ.done} done</span>`:""}</span>
     ${CQ.loading?`<span class="cqld">${escH(CQ.loading)}</span>`:""}<button class="cqclose" title="close (Esc)" aria-label="close">✕</button></header>`;
@@ -3749,9 +3754,10 @@ function cqPaint(){
   const readHTML=reads.length ? reads.map((x,i)=>{ const d=x.rd, num=d.u?`#${escH(d.u)}${d.t?"/"+escH(d.t):""}`:"no number";
       return `<div class="cqread${i?" more":""}"><b>${escH(d.n)}</b><span>${[d.s?escH(d.s):"set not read", num].join(" · ")}</span><span class="mut">${[d.y,d.f,d.l&&d.l!=="en"?d.l.toUpperCase():""].filter(Boolean).map(escH).join(" · ")}</span><span class="src">${x.src==="phone"?"phone":"desktop"} scan${x.at?" · "+tm(x.at):""}</span></div>`; }).join("")
     : `<div class="cqnoscan">No scan on this lot.${cqAsk(r)?"":"<span>Search for the card on the right.</span>"}</div>`;
+  const picHTML=cqPicHTML(r, reads);
   const opened=r.lab==="view" && r.n ? `<div class="cqrow"><span>Opened</span><b>${escH(r.n)}${r.c?" "+escH(r.c):""}</b></div>` : "";
   const saw=`<section class="cqsaw" aria-label="what CardComp saw">
-    <div class="cql">What the scan read</div>${readHTML}
+    ${picHTML}<div class="cql">What the scan read</div>${readHTML}
     <div class="cqlot">
       <div class="cqpaid">${D2(r.f)}<span>paid${r.cp>0?` · ${D2(r.cp)} coupon`:""}</span></div>
       <div class="cqrow"><span>Seller</span><b>${escH(r.s)}</b></div>
@@ -3794,8 +3800,45 @@ function cqPaint(){
     ${bar}</section>`;
   const keys=`<div class="cqkeys">${ask?"X not my win · Y yes, I won it · ":""}${cands.length&&!ask?"number keys pick · ":""}${ask?"":"Enter confirm · N none of these · "}S skip · Z undo · / search · Esc close</div>`;
   const qf=document.activeElement && document.activeElement.id==="cqq", qs=qf?document.activeElement.selectionStart:0;
-  el.innerHTML=`<div class="cqw">${head}${err}<div class="cqmain">${saw}${pick}</div>${keys}${toast}</div>`;
+  const big=CQ.big?`<div class="cqbig" role="dialog" aria-label="scan picture"><img src="${escH(CQ.big)}" alt="the scanned card"><span>click or Esc to close</span></div>`:"";
+  el.innerHTML=`<div class="cqw">${head}${err}<div class="cqmain">${saw}${pick}</div>${keys}${toast}</div>${big}`;
+  if(!CQ_PICS.has(r.k)) setTimeout(cqLoadPics, 0);
   if(qf){ const q=$("#cqq"); if(q){ q.focus(); try{ q.setSelectionRange(qs, qs); }catch(_){ } } }
+}
+function cqPicHTML(r, reads){
+  const pics=CQ_PICS.get(r.k), tm=t=>t?new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):"";
+  if(pics && pics.length){
+    const i=Math.min(CQ.pi||0, pics.length-1), p=pics[i];
+    return `<div class="cql">What was scanned</div><div class="cqpic">
+      <button class="cqpicb" title="click to enlarge"><img src="${escH(p.img)}" alt="the scanned card"></button>
+      ${pics.length>1?`<div class="cqthumbs">${pics.map((x,j)=>`<button data-pi="${j}" class="${j===i?"on":""}" aria-pressed="${j===i}" title="scan ${j+1}"><img src="${escH(x.img)}" alt=""></button>`).join("")}</div>`:""}
+      <span class="src">${p.src==="saved"?"saved with the win":"desktop scan"}${p.at?" · "+tm(p.at):""}${pics.length>1?` · ${i+1} of ${pics.length}`:""}</span></div>`;
+  }
+  if(!reads.length) return "";
+  let why="";
+  if(!WN_EXT) why="Pictures come through the extension.";
+  else if(!pics) why=CQ_PICQ.has(r.k)?"Loading the picture…":"";
+  else if(CQ_PICOLD) why=CQ_PICOLD;
+  else if(reads.some(x=>x.src==="phone") && r.at<CQ_PIC_FROM) why="The phone kept only the text of scans before Dec 16. Wins from now on keep a picture.";
+  else if(Date.now()-r.at>CQ_PIC_KEEP) why="This computer keeps scan pictures 30 days.";
+  else why="No picture of this scan was kept.";
+  return why?`<div class="cql">What was scanned</div><div class="cqpic none">${escH(why)}</div>`:"";
+}
+async function cqLoadPics(){
+  if(!CQ.on || !WN_EXT) return;
+  const list=cqList(), cur=cqCur(list); if(!cur) return;
+  const i0=Math.max(0, list.indexOf(cur)), want=list.slice(i0, i0+4).filter(r=>!CQ_PICS.has(r.k) && !CQ_PICQ.has(r.k) && r.st>0);
+  if(!want.length) return;
+  want.forEach(r=>CQ_PICQ.add(r.k));
+  const req="cqp"+(++CQ_SEQ);
+  const res=await new Promise(ok=>{ CQ_RD[req]=ok; setTimeout(()=>ok({ok:false, why:"no reply"}), 30000);
+    extPost({type:"cardcomp-scan-pics", req, wins:want.map(r=>({k:r.k, seller:r.s, from:r.st-120000, to:r.at+5000}))}); });
+  delete CQ_RD[req];
+  want.forEach(r=>CQ_PICQ.delete(r.k));
+  if(!res || !res.ok){ CQ_PICOLD=/no reply|port closed|receiving end/i.test((res&&res.why)||"") ? "Scan pictures need extension 0.9.40: reload it on chrome://extensions." : "Pictures: "+((res&&res.why)||"error"); want.forEach(r=>CQ_PICS.set(r.k, [])); }
+  else { CQ_PICOLD=""; want.forEach(r=>CQ_PICS.set(r.k, (res.pics && res.pics[r.k]) || [])); }
+  while(CQ_PICS.size>40) CQ_PICS.delete(CQ_PICS.keys().next().value);
+  if(CQ.on) cqPaint();
 }
 function cqSearch(q){
   CQ.q=q=String(q||"").trim(); CQ.sel="";
@@ -3892,11 +3935,12 @@ async function cqLoadReads(){
   CQ_LOADING=false; CQ.loading=stop; if(CQ.on) cqPaint();
 }
 window.addEventListener("message", e=>{
-  const d=e.data; if(!d || d.type!=="cardcomp-reads-get-ack" || !lotFromExt(e) || !CQ_RD[d.req]) return;
+  const d=e.data; if(!d || (d.type!=="cardcomp-reads-get-ack" && d.type!=="cardcomp-scan-pics-ack") || !lotFromExt(e) || !CQ_RD[d.req]) return;
   CQ_RD[d.req](d);
 });
 function cqWire(el){
   el.addEventListener("click", e=>{
+    if(CQ.big && e.target.closest(".cqbig")){ CQ.big=""; cqPaint(); return; }
     const t=e.target.closest("button"); if(!t) return;
     if(t.classList.contains("cqt")) cqSelect(t.dataset.id);
     else if(t.dataset.pr!=null){ CQ.pr=t.dataset.pr; cqPaint(); }
@@ -3910,6 +3954,8 @@ function cqWire(el){
     else if(t.classList.contains("cqundo")) cqUndo();
     else if(t.classList.contains("cqback")){ CQ.res=null; CQ.q=""; CQ.sel=""; cqPaint(); }
     else if(t.classList.contains("cqerrx")){ CQ.err=""; cqPaint(); }
+    else if(t.classList.contains("cqpicb")){ const im=t.querySelector("img"); CQ.big=im?im.getAttribute("src"):""; cqPaint(); }
+    else if(t.dataset.pi!=null){ CQ.pi=+t.dataset.pi; cqPaint(); }
     else if(t.classList.contains("cqclose")) cqOpen(false);
   });
   let st=0;
@@ -3927,7 +3973,7 @@ document.addEventListener("keydown", e=>{
     return;
   }
   if(e.ctrlKey && k.toLowerCase()!=="z") return;
-  if(k==="Escape"){ take(); if(CQ.sel){ CQ.sel=""; cqPaint(); } else cqOpen(false); }
+  if(k==="Escape"){ take(); if(CQ.big){ CQ.big=""; cqPaint(); } else if(CQ.sel){ CQ.sel=""; cqPaint(); } else cqOpen(false); }
   else if(/^[1-9]$/.test(k)){ const b=document.querySelectorAll("#cq .cqt")[+k-1]; if(b){ take(); cqSelect(b.dataset.id); } }
   else if(k==="Enter"){ if(CQ.sel){ take(); cqConfirm(); } }
   else if(k==="n" || k==="N"){ take(); cqNone(); }
@@ -3970,6 +4016,15 @@ window.addEventListener("pagehide", cqFlush);
   #cq .cqread.more{border-left-color:var(--line);padding:8px 12px} #cq .cqread.more b{font-size:14.5px}
   #cq .cqnoscan{background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:14px;color:var(--ink);display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
   #cq .cqnoscan span{color:var(--faint)}
+  #cq .cqpic{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+  #cq .cqpic.none{background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:12px 14px;color:var(--faint);font-size:12.5px;line-height:1.4}
+  #cq .cqpicb{display:block;background:#000;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:0;overflow:hidden;cursor:zoom-in;width:100%}
+  #cq .cqpicb img{display:block;width:100%;max-height:340px;object-fit:contain}
+  #cq .cqthumbs{display:flex;gap:6px} #cq .cqthumbs button{background:#000;border:1px solid var(--line);border-radius:6px;padding:0;overflow:hidden;width:46px;height:62px;opacity:.6}
+  #cq .cqthumbs button.on{opacity:1;border-color:var(--gold)} #cq .cqthumbs img{width:100%;height:100%;object-fit:cover}
+  #cq .cqpic .src{font-size:11.5px;color:var(--faint)}
+  #cq .cqbig{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:zoom-out}
+  #cq .cqbig img{max-width:94vw;max-height:88vh;object-fit:contain;border-radius:8px} #cq .cqbig span{color:var(--faint);font-size:12px}
   #cq .cqlot{margin-top:14px;display:flex;flex-direction:column;gap:7px}
   #cq .cqpaid{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:30px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1}
   #cq .cqpaid span{font-family:system-ui,sans-serif;font-weight:400;font-size:12.5px;color:var(--faint);margin-left:7px}

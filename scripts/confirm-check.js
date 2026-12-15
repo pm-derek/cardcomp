@@ -95,6 +95,10 @@ async function appChecks(browser, base) {
         window.__exports = (window.__exports || 0) + 1;
         setTimeout(() => pm({ type: "cardcomp-log-export-ack", req: m.req, ok: true, failed: [], first, rows: logRows.filter((r) => r.at >= m.since && r.at < m.until) }, location.origin), 10);
       }
+      if (m && m.type === "cardcomp-scan-pics") {
+        window.__picAsks = (window.__picAsks || []).concat(m.wins.map((w) => w.k));
+        setTimeout(() => pm({ type: "cardcomp-scan-pics-ack", req: m.req, ok: true, failed: [], pics: Object.fromEntries(m.wins.map((w) => [w.k, (window.__pics || {})[w.k] || []])) }, location.origin), 20);
+      }
       if (m && /^cardcomp-(log-edit|reads-get)$/.test(m.type || "")) {
         window.__posts.push(m);
         if (m.type === "cardcomp-reads-get") setTimeout(() => pm({ type: "cardcomp-reads-get-ack", req: m.req, ok: true, failed: [], reads: Object.fromEntries(m.wins.map((w) => [w.k, window.__reads[w.k] || []])) }, location.origin), 20);
@@ -106,6 +110,8 @@ async function appChecks(browser, base) {
   await page.goto(base + "/index.html");
   await page.waitForFunction(() => window.__ready && typeof cqList === "function", null, { timeout: 90000 });
   await page.evaluate(() => { WN_EXT = true; });
+  await page.evaluate((k) => { const cv = document.createElement("canvas"); cv.width = 60; cv.height = 84; const g = cv.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(0, 0, 60, 84);
+    window.__pics = { [k]: [{ at: Date.now() - 3600e3, src: "desktop", img: cv.toDataURL("image/jpeg") }, { at: Date.now() - 3500e3, src: "saved", img: cv.toDataURL("image/png") }] }; }, rows[0].k);
 
   const L = await page.evaluate(() => cqList().map((r) => [r.f, cqWhy(r)]));
   ok(JSON.stringify(L.map((x) => x[0])) === "[12,40,60,570]", `queued: with a scan or the card opened, then did you win?; not tapped / set by hand / none / cart / others' / no scan (${JSON.stringify(L)})`);
@@ -124,6 +130,19 @@ async function appChecks(browser, base) {
   const lg = await page.evaluate(() => ({ n: window.__exports, q: cqList().map((r) => r.f), rows: cqLog().rows.map((r) => r.f) }));
   ok(lg.n >= 5 && lg.q.includes(77) && !lg.q.includes(66) && JSON.stringify(lg.rows) === "[77]", `reads the whole log in windows and queues its older unconfirmed wins (${JSON.stringify(lg)})`);
   ok(await page.evaluate(() => /show 1 with no scan/.test(document.querySelector("#cq .cqall").textContent)), "the header offers the folded wins with no scan");
+
+  // the picture of what was scanned (Derek, 2026-12-15: "i want to see the image of what was scanned")
+  await page.waitForFunction(() => !!document.querySelector("#cq .cqpicb img"), null, { timeout: 10000 });
+  const pic = await page.evaluate(() => ({ th: document.querySelectorAll("#cq .cqthumbs button").length, cap: document.querySelector("#cq .cqpic .src").textContent, asks: window.__picAsks.length }));
+  ok(pic.th === 2 && /desktop scan/.test(pic.cap) && /1 of 2/.test(pic.cap) && pic.asks >= 1 && pic.asks <= 4, `the scan's picture shows above what it read, a thumbnail per scan (${JSON.stringify(pic)})`);
+  await page.click("#cq .cqthumbs button:nth-child(2)");
+  ok(await page.evaluate(() => /saved with the win/.test(document.querySelector("#cq .cqpic .src").textContent)), "a thumbnail switches the picture");
+  await page.click("#cq .cqpicb");
+  ok(await page.evaluate(() => !!document.querySelector("#cq .cqbig img")), "a click enlarges it");
+  await page.keyboard.press("Escape");
+  ok(await page.evaluate(() => !document.querySelector("#cq .cqbig") && CQ.on), "Esc closes the large picture, not the queue");
+  const noPic = await page.evaluate(async (k) => { CQ_PICS.set(k, []); const r = cqList(true).find((x) => x.k === k); return cqPicHTML(r, cqReadsOf(r)); }, rows[9].k);
+  ok(/phone kept only the text of scans before Dec 16/.test(noPic), "an old phone scan says why there is no picture: " + noPic.replace(/<[^>]+>/g, " ").trim());
 
   // the first win: scan read + its candidates, nothing chosen
   const first = await page.evaluate(() => ({ read: document.querySelector("#cq .cqread b").textContent, tiles: [...document.querySelectorAll("#cq .cqt")].map((t) => ({ id: t.dataset.id, on: t.classList.contains("on"), tags: t.querySelector(".cqtags") ? t.querySelector(".cqtags").textContent : "" })), go: !!document.querySelector("#cq .cqgo") }));
@@ -233,11 +252,53 @@ async function appChecks(browser, base) {
   await page.close();
 }
 
+// extension/scanpics.js in a real browser (IndexedDB, OffscreenCanvas): this computer's frames cut to the card, the
+// pictures saved with wins on GitHub, one save per desktop win
+async function picChecks(browser, base) {
+  console.log("3. scanpics.js");
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => { console.log("  FAIL page error: " + e.message); fails++; });
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+  await page.goto(base + "/index.html?nodata");
+  await page.addScriptTag({ content: "var LOG = { owner: 'o', repo: 'r', branch: 'main' }; var token = async () => 'tok'; var module = { exports: {} };" });
+  await page.addScriptTag({ content: fs.readFileSync(path.join(ROOT, "extension/scanpics.js"), "utf8") });
+  const r = await page.evaluate(async () => {
+    const t0 = Date.now() - 3600e3, cv = document.createElement("canvas"); cv.width = 1000; cv.height = 600;
+    const g = cv.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, 1000, 600); g.fillStyle = "#e33"; g.fillRect(400, 150, 200, 300);
+    const frame = cv.toDataURL("image/jpeg", 0.9);
+    await new Promise((ok) => { const q = indexedDB.open("cardcomp-recog", 2); q.onupgradeneeded = () => { q.result.createObjectStore("frames", { keyPath: "id", autoIncrement: true }); q.result.createObjectStore("lots", { keyPath: "key" }); };
+      q.onsuccess = () => { const tx = q.result.transaction("lots", "readwrite"), st = tx.objectStore("lots");
+        st.put({ key: t0, at: t0, seller: "sellerA", frames: [{ n: 1, img: frame }], reads: [{ n: 1, read: { name: "X", box: [400, 250, 600, 750] } }] });
+        st.put({ key: t0 + 5000, at: t0 + 5000, seller: "other", frames: [{ n: 1, img: frame }], reads: [{ n: 1, read: { name: "Y", box: [0, 0, 1000, 1000] } }] });
+        st.put({ key: t0 - 600000, at: t0 - 600000, seller: "sellerA", frames: [{ n: 1, img: frame }], reads: [{ n: 1, read: { name: "Z" } }] });
+        tx.oncomplete = () => { q.result.close(); ok(); }; }; });
+    const day = spDay(t0), names = [`${t0 + 1000}-sellera.jpg`, `${t0 + 2000}-someone-else.jpg`, `${t0 - 900000}-sellera.jpg`, "notes.txt"], calls = [];
+    const fetch2 = async (u, o) => { calls.push(String(u)); if (/scan-pics\/[\d-]+\?/.test(u)) return { ok: true, status: 200, json: async () => names.map((n) => ({ type: "file", name: n })) };
+      if (/\.jpg/.test(u)) return { ok: true, status: 200, blob: async () => new Blob([new Uint8Array([255, 216, 255, 1])], { type: "image/jpeg" }) }; return { ok: false, status: 404 }; };
+    const res = await scanPics([{ k: "w", seller: "sellerA", from: t0 - 120000, to: t0 + 60000 }], { fetch: fetch2, token: "tok" });
+    const p = res.pics.w || [], local = p.find((x) => x.src === "desktop");
+    const dim = local ? await new Promise((ok) => { const im = new Image(); im.onload = () => ok([im.width, im.height]); im.src = local.img; }) : null;
+    const puts = []; const fetch3 = async (u, o) => { puts.push({ u: String(u), b: JSON.parse(o.body) }); return { ok: true, status: 201 }; };
+    const rec = { me: true, sold: true, startedAt: t0 - 50000, at: t0 + 30000, seller: "sellerA" };
+    const s1 = await scanPicSave(rec, { fetch: fetch3, token: "tok" }), s2 = await scanPicSave(rec, { fetch: fetch3, token: "tok" });
+    const lost = await scanPicSave({ me: false, sold: true, startedAt: t0 - 40000, at: t0 + 30000, seller: "sellerA" }, { fetch: fetch3, token: "tok" });
+    const phone = await scanPicSave({ me: true, sold: true, src: "phone", startedAt: t0 - 30000, at: t0 + 30000, seller: "sellerA" }, { fetch: fetch3, token: "tok" });
+    return { n: p.length, srcs: p.map((x) => x.src), dim, gets: calls.filter((u) => /\.jpg/.test(u)).length, s1, s2, lost, phone, puts: puts.length, day };
+  });
+  ok(r.n === 2 && r.srcs.join() === "desktop,saved", `a win's pictures: this computer's frame of that seller in the window and the one saved with it, not another seller's or an older lot's (${JSON.stringify(r.srcs)})`);
+  ok(r.dim && r.dim[1] <= 420 && r.dim[0] < r.dim[1], `the frame is cut to the card's box (${JSON.stringify(r.dim)})`);
+  ok(r.gets === 1, "only the saved picture inside the window and of that seller is downloaded");
+  ok(/^scan-pics\/\d{4}-\d\d-\d\d\/\d{13}-sellera\.jpg$/.test(r.s1 || "") && r.s2 === null && r.lost === null && r.phone === null && r.puts === 1, `a desktop win saves one picture; again, a loss or a phone win nothing (${r.s1})`);
+  await page.close();
+}
+
 (async () => {
   try { await readsChecks(); } catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
   const { srv, base } = await serve();
   const browser = await chromium.launch();
   try { await appChecks(browser, base); }
+  catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  try { await picChecks(browser, base); }
   catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
   await browser.close(); srv.close();
   console.log(fails ? `${fails} failed` : "all passed");
