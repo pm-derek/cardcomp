@@ -285,7 +285,7 @@ function sameLotAcross(a, b) {
 }
 function mergeAcross(a, b) {
   const keep = richness(b) > richness(a) ? b : a, other = keep === a ? b : a, out = Object.assign({}, keep);
-  for (const f of ["card", "recog", "placedMax", "ship", "viewers", "giveaway", "sub", "sellerCond", "coupon", "noCard"]) if (out[f] == null && other[f] != null) out[f] = other[f];
+  for (const f of ["card", "recog", "placedMax", "ship", "viewers", "giveaway", "sub", "sellerCond", "coupon", "noCard", "notMine", "mineOK"]) if (out[f] == null && other[f] != null) out[f] = other[f];
   const ea = editAt(a), eb = editAt(b);
   if (ea || eb) {   // a hand edit on either copy decides the card: the latest edit, and a cleared card stays cleared
     const w = eb > ea ? b : a;
@@ -295,7 +295,7 @@ function mergeAcross(a, b) {
   if (out.bids == null && other.bids != null) out.bids = other.bids;
   if (!(out.bidsSent || []).length && (other.bidsSent || []).length) out.bidsSent = other.bidsSent;
   if ((other.hist || []).length > (out.hist || []).length) { out.hist = other.hist; out.leaders = other.leaders; }
-  out.me = !!(a.me || b.me); out.iLed = !!(a.iLed || b.iLed);
+  out.me = !!(a.me || b.me) && !out.notMine; out.iLed = !!(a.iLed || b.iLed);   // "Not my win" on either copy stays
   out.seenBy = [...new Set([devOf(a), devOf(b), ...(a.seenBy || []), ...(b.seenBy || [])])];
   return out;
 }
@@ -310,7 +310,7 @@ function mergeRows(rows) {
     }
     { const o = out[at.get(k)]; if (!r.recog && o.recog) r.recog = o.recog; else if (r.recog && !o.recog) o.recog = r.recog; }   // RECOG keep the auto reading whichever CardComp copy logged it, removed by scripts/strip-recog.js
     { const o = out[at.get(k)]; if (r.coupon == null && o.coupon != null) r.coupon = o.coupon; else if (o.coupon == null && r.coupon != null) o.coupon = r.coupon; }   // a coupon typed on either copy stays
-    { const o = out[at.get(k)]; if (r.noCard == null && o.noCard != null) r.noCard = o.noCard; else if (o.noCard == null && r.noCard != null) o.noCard = r.noCard; }   // "none of these" in the confirm-wins queue stays
+    { const o = out[at.get(k)]; for (const f of ["noCard", "notMine", "mineOK"]) { if (r[f] == null && o[f] != null) r[f] = o[f]; else if (o[f] == null && r[f] != null) o[f] = r[f]; } if (r.notMine) { r.me = false; o.me = false; } }   // "none of these" / "Not my win" / "yes, I won it" in the confirm-wins queue stay
     const i = at.get(k); if (richness(r) > richness(out[i])) out[i] = r;
   }
   return out;

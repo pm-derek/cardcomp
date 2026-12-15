@@ -1324,6 +1324,10 @@ async function appPage(browser, base, blockRecog) {
     ok(ed.ok && both().every((r) => r.card && r.card.n === "Kirlia" && r.card.label === "fixed" && !r.cardCleared), "editLog card: both rows get the hand-picked card, label fixed");
     m = S.mergeRows([lotA({ src: "phone", startedAt: T0 + 21000, at: T0 + 41000, card: { id: "x1", n: "Ralts", label: "tap" }, bidsSent: [{ bid: 5 }] })].concat(both().slice(0, 1)));
     ok(m.length === 1 && m[0].card.n === "Kirlia", "a hand-picked card beats an older tapped card from the other device (" + (m[0].card && m[0].card.n) + ")");
+    m = S.mergeRows([lotA({ src: "phone", startedAt: T0 + 21000, at: T0 + 41000 }), lotA({ me: false, notMine: 7 })]);
+    ok(m.length === 1 && m[0].me === false && m[0].notMine === 7, "\"Not my win\" on one device's copy keeps the lot out of your wins when the copies fold");
+    m = S.mergeRows([lotA({ me: false, notMine: 7 }), lotA({ hist: [] })]);
+    ok(m.length === 1 && m[0].me === false && m[0].notMine === 7, "and when a copy with the same key comes back with me:true");
     put(F30, [lotA(), phone]);   // desktop row with no card, phone row with the card: a condition change still works
     ed = await S.editLog(keyD, null, false, { cond: "MP", condFixedAt: 5 });
     ok(ed.ok && both().every((r) => r.card && r.card.n === "Ralts" && r.card.cond === "MP"), "editLog patch: the card shown from the phone copy gets the condition, on both rows");

@@ -731,8 +731,20 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   search, close). The read-now triggers (right-click, `) are off inside it.
 - Downstream unchanged: the Sales Tracker reads the log hourly; the purchases export now carries the card's SKUs for the
   Pull Sheet's "Match CardComp costs". The market saved is today's catalog price (no per-day price history in the app).
-- Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.38 (phone scans, `req` echo,
-  `noCard` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
+- Second pass, same day (Derek: "I don't see anything that costs $570 on this date" / "a lot of these have no scan, so I
+  can't make a confirmation"). The queue read this browser's lots only (newest 4,000, back to Dec 1: 131 of the log's wins);
+  `cqLoadLog` now reads every win from the log on open (14-day `cardcomp-log-export` windows, every 30 min at most; the
+  export and the queue share one reply slot, so `exportRead` runs one request at a time) and keeps the unconfirmed older
+  ones in localStorage `cardcomp_confirm_wins` (`cqRows` = this browser's lots + the log's wins older than them). Groups
+  (`cqGroup`): 0 something to compare (a scan, the card opened, a card in the title), 1 "Did you win this?", 2 nothing to
+  go on, folded behind "show N with no scan" in the header. The $570 livetaxi lot (Dec 3) was a phantom: the phone first
+  saw it already sold (2 ms long, start price = final, no lead); 69 log wins ($2,432) have no sign Derek bid. `lotRow`
+  `nb` (never led, bid, set a max or tapped) / `fs` (first seen sold, under 5 s); `cqAsk` rows ask first: Not my win (X)
+  = log `rowPatch {me:false, notMine}` (the Sales Tracker counts only `me && sold` rows, the export and stats only `me`;
+  store.js keeps notMine across device copies and forces me false), Yes (Y) = `mineOK`, the win stays to confirm.
+  Real log 2026-12-15 (Pacific time, phone scans read): to confirm 319 ($4,530), did you win? 70 ($2,433), no scan 122 ($2,919).
+- Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
+  `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.
 
 ## Feedback thank-yous (extension/feedback/)
