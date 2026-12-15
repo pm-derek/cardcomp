@@ -954,6 +954,16 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("18. the phone bids off the Pull Sheet's list price (Derek, 2026-12-12: \"price bids from what I actually list at, minus fees\")");
+  {
+    const r = await page.evaluate(() => { const sel = document.getElementById("cfg-listbasis"), was = sel.value; sel.value = "mkt";
+      const C = { cond: "NM", y: 1999, s: "Fossil", lang: "en", game: "pkmn" }, phone = listBasis(), s1 = saleOf(31, C);
+      document.body.classList.remove("phone"); const desk = listBasis(), s0 = saleOf(31, C); document.body.classList.add("phone"); sel.value = was;
+      return { phone, desk, l1: s1.list, l0: s0.list, sheet: sheetList(31, normCtx(C)) }; });
+    ok(r.phone === "sheet" && r.desk === "mkt", "phone: list price basis, desktop keeps its setting (" + r.phone + " / " + r.desk + ")");
+    ok(r.l0 <= 32.24 + 1e-9 && r.l1 > r.l0, "a $31 Fossil holo: phone sale from the list price $" + r.l1 + " (sheet $" + r.sheet + "), desktop $" + r.l0);
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
