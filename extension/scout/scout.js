@@ -1,0 +1,89 @@
+// SCOUT: live shows on the Whatnot pages Derek already has open (Derek, 2026-12-15: "a list of top streams that
+// highlights live streams, and on a single tap takes me directly to their stream"; "how would you know who's live?").
+// Whatnot's own pages (Following, browse, search, a stream's "more shows") list live shows as /live/<id> links with the
+// seller's name on the tile. This script reads those tiles and sends them to the extension (scout-bg.js), which keeps
+// the newest read for CardComp's "Live now" list. It fetches nothing, opens nothing, clicks nothing and changes nothing
+// on the page: Whatnot's data feed sits behind bot protection (Kasada on /services/graphql), so the only safe source is
+// what a page Derek opened already shows.
+// Whatnot's browse markup is undocumented: a show is its /live/ link, climbed to the smallest box holding that one show;
+// its seller is a /user/<name> link inside, else a text line that is exactly a seller name CardComp knows from the log.
+(() => {
+  if (window.top !== window || window.__ccScout) return;
+  window.__ccScout = true;
+  let KNOWN = new Set(), T = 0, LAST_SIG = "", LAST_AT = 0;
+
+  const liveId = (href) => ((href || "").match(/\/live\/([A-Za-z0-9-]{6,64})(?:[/?#]|$)/) || [])[1] || "";
+  const userOf = (href) => (((href || "").match(/\/user\/([A-Za-z0-9_.-]{2,40})(?:[/?#]|$)/) || [])[1] || "");
+  const here = () => liveId(location.pathname);
+  const NAME = /^@?[A-Za-z0-9_.-]{2,40}$/;
+
+  function tileOf(a, id) {   // climb while the parent still holds only this one show
+    let el = a;
+    for (let i = 0; i < 5 && el.parentElement && el.parentElement !== document.body; i++) {
+      const p = el.parentElement, ids = new Set([...p.querySelectorAll('a[href*="/live/"]')].map((x) => liveId(x.getAttribute("href"))).filter(Boolean));
+      if (ids.size !== 1 || !ids.has(id)) break;
+      el = p;
+    }
+    return el;
+  }
+  function lines(tile) {
+    const out = [], w = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(), k = 0; t && k < 120; t = w.nextNode(), k++) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) out.push(s); }
+    return out;
+  }
+  // "64 watching", "1.2K viewers", "64 👀"
+  function viewersOf(text) {
+    const m = text.match(/(\d[\d,.]*)\s*(k)?\s*(?:watching|viewers?|👀)/i); if (!m) return null;
+    const n = parseFloat(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
+    return isFinite(n) && n >= 0 && n < 1e6 ? Math.round(n) : null;
+  }
+  // A tile (saved Pokémon Cards browse page and Followed Hosts, 2026-12-15) reads, top to bottom: seller, "Live · 444",
+  // title, category ("Pokémon Cards", "Makeup", "Retro Games"), "•", the seller's tags ("$1 Starts, Sudden Death, Vintage").
+  function readShow(a, id) {
+    const tile = tileOf(a, id), ls = lines(tile), all = ls.join(" · ");
+    let s = "";
+    for (const u of tile.querySelectorAll('a[href*="/user/"]')) { const n = userOf(u.getAttribute("href")); if (n) { s = n; break; } }
+    if (!s) { const hit = ls.find((l) => NAME.test(l) && KNOWN.has(l.replace(/^@/, "").toLowerCase())); if (hit) s = hit.replace(/^@/, ""); }
+    const live = ls.findIndex((l) => /^live\s*[·•]\s*\d[\d,.]*\s*k?$/i.test(l)), dot = ls.indexOf("•");
+    let viewers = null, title = "", cat = "", tags = "";
+    if (live >= 0) { const m = ls[live].match(/(\d[\d,.]*)\s*(k)?$/i); viewers = Math.round(parseFloat(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1)); title = ls[live + 1] || ""; }
+    if (dot > 0) { cat = ls[dot - 1] || ""; tags = ls[dot + 1] || ""; if (cat === title) cat = ""; }
+    if (viewers == null) viewers = viewersOf(all);
+    if (!title) title = ls.filter((l) => l.replace(/^@/, "").toLowerCase() !== s.toLowerCase() && l !== cat && l !== tags && l !== "•" && !/^\d[\d,.]*\s*k?\s*(watching|viewers?)?$/i.test(l) && !/^live\b/i.test(l))
+      .sort((x, y) => y.length - x.length)[0] || "";
+    return { id, s, title: title.slice(0, 120), cat: cat.slice(0, 60), tags: tags.slice(0, 160), viewers };
+  }
+  function read() {
+    const cur = here(), seen = new Set(), shows = [];
+    for (const a of document.querySelectorAll('a[href*="/live/"]')) {
+      const id = liveId(a.getAttribute("href")); if (!id || id === cur || seen.has(id)) continue;
+      seen.add(id); shows.push(readShow(a, id));
+      if (shows.length >= 120) break;
+    }
+    return shows;
+  }
+  function send() {
+    const shows = read(), sig = JSON.stringify(shows);
+    // a changed list now; the same list once a minute, so "last checked" stays true while the page sits open
+    if (sig === LAST_SIG && Date.now() - LAST_AT < 60000) return;
+    if (!shows.length && !LAST_SIG) return;   // a page that never showed a show says nothing
+    LAST_SIG = sig; LAST_AT = Date.now();
+    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-live", page: location.pathname.slice(0, 80), shows }, () => chrome.runtime.lastError); } catch (_) {}   // extension reloaded: orphaned copy
+  }
+  // at most every 2 s: a stream page changes all the time (chat, timer), so a debounce would never settle
+  const soon = () => { if (!T) T = setTimeout(() => { T = 0; send(); }, 2000); };
+  function load() {
+    try {
+      chrome.storage.local.get("scoutSellers", (r) => {
+        const L = (r && r.scoutSellers && Array.isArray(r.scoutSellers.list)) ? r.scoutSellers.list : [];
+        KNOWN = new Set(L.filter((o) => o && typeof o.s === "string").map((o) => o.s.toLowerCase()));
+        LAST_SIG = ""; soon();
+      });
+    } catch (_) {}
+  }
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.scoutSellers) load(); }); } catch (_) {}
+  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(soon, 30000);   // the once-a-minute resend while nothing changes
+  load();
+  window.__ccScoutRead = read;   // tests
+})();

@@ -614,6 +614,45 @@ Rules: a strong suggestion is never the wrong card; no closest-by-name fallback;
 Any new hook line in an existing file gets the `RECOG` tag.
 
 <!-- RECOG-END -->
+## Live now + weak room (extension/scout/)
+
+Derek, 2026-12-15: a scout that watches streams and ranks them, then "a quick way to find the best streams for me ... on a
+single tap, it takes me directly to their stream". Read of the log first (181 sittings, net estimated as market x0.8 - price
+- $0.50): a seller's past $/hr does not predict the next sitting (corr -0.13), the room's sale % in the first 15 min barely
+does (0.10); Derek's own $/hr in the first 30 min does (0.40: under $5/hr -> ~$10/hr after, $25+/hr -> ~$40/hr), so does the
+share of $25+ cards among the lots he reads (0.48: under 10% ~$11/hr, 30%+ ~$36/hr); $1-start rooms $27/hr vs $2-start
+$17/hr; 50+ viewers ~$41/hr vs ~$21 under 30. Whatnot's data feed is behind bot protection (Kasada on POST
+/services/graphql, Cloudflare; live data over Phoenix websockets), so nothing is fetched in the background: only pages Derek
+already has open are read. Scout tabs (several streams open and logged) were not built: the early room signal they would
+measure did not hold up.
+- `scout/scout.js` (content script on whatnot.com): reads every `/live/<id>` tile on the page (the stream you are in left
+  out). Tile layout, from Derek's saved Pokémon Cards browse page and Followed Hosts page (2026-12-15): seller, "Live · 444"
+  (viewers), title, category ("Pokémon Cards", "Makeup", "Retro Games"), "•", the seller's tags ("$1 Starts, Sudden Death,
+  Vintage"). Seller from a `/user/` link, else a text line that is exactly a seller CardComp knows (an unknown name stays
+  blank). Sends `cardcomp-scout-live` when the list changes, else once a minute; changes nothing on the page. Saved pages:
+  Pokémon page 42 shows, all read; Followed Hosts 21, of which 10 were jewelry, makeup, tools, seafood, games (Derek: his
+  follows are mixed and the page can't be sorted), so the app lists only the current game's category. Keep the Pokémon Cards
+  page open (Browse, Trading Card Games, Pokémon Cards).
+- `scout/scout-bg.js`: `scoutSellers` (from the app, `scoutClean`, up to 400) and `scoutLive` (per tab + page; a tab's newest
+  page replaces its older one, 20 min without a read or a closed tab drops it). Shows only from a whatnot.com tab, each field
+  checked (`scoutShows`), the link always rebuilt from the id. `cardcomp-scout-live-get` -> `{checkedAt, shows}` (relays with
+  `-ack` in cardcomp.js / panel.js).
+- App (`//SCOUT-BEGIN` / `//SCOUT-END`): `scoutList` = every seller with 5+ lots and Derek's numbers there (`hr` only with 30+
+  min and 5+ priced wins, `hi` / `lab` = $25+ cards / cards read), pushed after the full log read and at most every 10 min.
+  Header "◉ live N" (`#livebtn`, extension only, not on phones) opens `#livebox`: shows ranked by `scoreShow` ($1 starts +2,
+  $2 starts -1, singles +1, 50+ viewers +2, 30+ +1, under 10 -1, your rate there at or above your overall +1, 30%+ $25 cards
+  +1, under 10% -1; the title's $1 / $2 first, the tags when the title is silent), each with its reasons and a "watch ↗"
+  link into the stream; shows of another category are left out and counted; breaks / spins / mystery / repacks (title or
+  tags) and packs / boxes / slabs / PSA / sealed in the title without "singles" there are listed last as skipped ("free
+  packs" is a giveaway promo, stripped first; tags like "Graded Cards" are a seller's standing list, never a skip). On the
+  saved Pokémon page 4 of 42 were skipped (two $50M slab-and-sealed sellouts, a PSA show, a packs show) plus the slab-only
+  title. Asks every 20 s while visible. Stale read (10 min+):
+  the box says to open Whatnot's Following page in a tab.
+- Weak room (`scoutWeak`, set in `refreshVerdict`): after 30 min sourcing in this stream, red "⚠ weak room" under $5/hr (no
+  priced win counts as $0), else amber "⚠ few $25+ cards" when under 10% of 8+ cards read are $25+. On the strip's live line
+  (no new line), hover gives the numbers, a tap opens Live now.
+- `node scripts/scout-check.js` (46 checks). Extension 0.9.33.
+
 ## Feedback thank-yous (extension/feedback/)
 
 Derek, 2026-11-06: "see all the feedback and generate a thank-you to send to each one; show what they said, a suggested

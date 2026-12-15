@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// Checks for Live now + weak room (SCOUT). Made-up sellers, shows and lots, no network.
+//   node scripts/scout-check.js
+// 1. The app (headless Chromium): scoutList keeps every seller with 5+ lots and your numbers there (a rate only with 30+ min
+//    and 5+ priced wins); scoutPush posts it once the extension is there; scoreShow ranks a tile ($1 starts, singles,
+//    viewers, your history, $25+ share) and skips breaks / spins / packs; the Live now box lists the shows from the
+//    extension's reply best first with a link straight into each stream, leaves out the stream you are in and groups the
+//    skipped ones; scoutWeak flags a stream under $5/hr after 30 min, or one with few $25+ cards; the strip shows the tag.
+// 2. scout-bg.js: the seller list and every show are checked field by field; shows only from a Whatnot tab; a tab's newest
+//    page replaces its older one; stale pages and closed tabs drop out; the link is rebuilt from the id.
+// 3. scout.js on a mock Whatnot browse page: reads each show (id, seller by /user/ link or by a known name, title,
+//    viewers), skips the stream you are in, changes nothing on the page.
+const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm");
+let chromium; try { ({ chromium } = require("playwright")); } catch (_) { ({ chromium } = require("/opt/node22/lib/node_modules/playwright")); }
+const ROOT = path.resolve(__dirname, "..");
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? "  ok   " : "  FAIL ") + msg); if (!cond) fails++; };
+
+const MOCK = `<!doctype html><html><head><title>Whatnot</title></head><body><div id="root">
+<div class="grid">
+  <div class="card"><a href="/live/aaaaaaaa-1111"><img alt=""><div class="t">$1 START SINGLES all night</div></a><a href="/user/GoodSeller"><span>GoodSeller</span></a><span>64 watching</span></div>
+  <div class="card"><a href="/live/bbbbbbbb-2222"><div class="t">Vintage singles</div><div class="u">okseller</div></a><span>11 watching</span></div>
+  <div class="card"><a href="/live/cccccccc-3333"><div class="t">Breaks all night</div></a><a href="/user/someoneelse">someoneelse</a></div>
+  <div class="card"><a href="/live/dddddddd-4444"><div class="t">stranger with no link</div><div>unknownname</div></a></div>
+  <div class="card"><a href="/live/eeeeeeee-5555"><img alt="edctcg"><span>edctcg</span><span>Live · 444</span><span>PRIME TIME POKEMON AUCTION PARTY</span><span>Pokémon Cards</span><span>•</span><span>$1 Starts, Pokemon 151, Graded Cards</span></a><a href="/user/edctcg">edctcg</a></div>
+</div></div></body></html>`;
+
+function serve() {
+  const srv = http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split("?")[0]);
+    if (u === "/browse" || u.startsWith("/live/")) { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(MOCK); }
+    const p = path.join(ROOT, u.replace(/^\/+/, "") || "index.html");
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+    const ct = p.endsWith(".json") ? "application/json" : p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8";
+    res.writeHead(200, { "content-type": ct }); fs.createReadStream(p).pipe(res);
+  });
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, base: "http://127.0.0.1:" + srv.address().port })));
+}
+
+// One seller's sitting: n lots 90 s apart from t0, each with an action, wins every 3rd lot at price f on a card whose
+// net proceeds are np (market m).
+function sitting(s, t0, n, f, m, np) {
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const at = t0 + i * 90000, me = i % 3 === 0;
+    rows.push({ s, at, st: at - 60000, ac: at - 5000, f: me ? f : 3, w: me ? "me" : "other", me, n: "Card " + i, c: "NM", lab: "tap", m, np, k: `${s}|${at - 60000}|${at}` });
+  }
+  return rows;
+}
+
+async function appChecks(browser, base) {
+  console.log("1. the app");
+  const page = await browser.newPage();
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+  const day = 86400000, t = Date.now() - 3 * day;
+  const lots = [].concat(
+    sitting("bigwin", t, 40, 6, 30, 26),            // 13 wins, cards $30: good rate, all $25+
+    sitting("thin", t + day / 2, 40, 16, 20, 17),   // ~$1 a win
+    sitting("short", t + day, 8, 4, 20, 17),        // 12 min only
+    sitting("tiny", t + 1.2 * day, 3, 4, 20, 17));  // 3 lots: not listed
+  await page.addInitScript((rows) => { localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); window.__posts = [];
+    const pm = window.postMessage.bind(window); window.postMessage = (m, o) => { if (m && /^cardcomp-scout/.test(m.type || "")) window.__posts.push(m); return pm(m, o); }; }, lots);
+  await page.goto(base + "/index.html");
+  await page.waitForFunction(() => typeof scoutList === "function" && typeof viewLots === "function" && window.__ready, null, { timeout: 90000 });
+  const L = await page.evaluate(() => scoutList());
+  const by = Object.fromEntries(L.list.map((o) => [o.s, o]));
+  ok(by.bigwin && by.bigwin.hr > 0 && by.bigwin.hi === by.bigwin.lab && by.bigwin.lab > 0, `bigwin listed with a rate, every read card $25+ (${JSON.stringify(by.bigwin)})`);
+  ok(by.thin && by.short && !by.tiny, "every seller with 5+ lots is listed (3 lots is not)");
+  ok(by.short.hr === null, "under 30 min sourcing: no rate");
+  ok(L.list[0].s === "bigwin" && L.base >= 10, `best rate first, base $${L.base}/hr, never under $10`);
+  await page.evaluate(() => { WN_EXT = true; scoutPush(true); });
+  let posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-sellers"));
+  ok(posts.length === 1 && posts[0].list.length === L.list.length, "scoutPush posts the list to the extension");
+  await page.evaluate(() => scoutPush());
+  ok((await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-sellers").length)) === 1, "a second push within 10 min waits");
+
+  const sc = await page.evaluate(() => { const st = scoutStats(), b = SCOUT_BASE;
+    return { one: scoreShow({ title: "$1 START SINGLES", viewers: 64, s: "bigwin" }, st, b), two: scoreShow({ title: "$2 starts", viewers: 6, s: "thin" }, st, b),
+      brk: scoreShow({ title: "PSA slab spins + breaks", viewers: 80 }, st, b), mix: scoreShow({ title: "$1 singles + packs", viewers: 20 }, st, b),
+      pk: scoreShow({ title: "Booster packs ripped live", viewers: 20 }, st, b),
+      free: scoreShow({ title: "ALL GAS NO BRAKES | SUDDEN ☠️ FREE 151 PACKS", tags: "$1 Starts, Sudden Death, Vintage", viewers: 289 }, st, b),
+      tagg: scoreShow({ title: "PRIME TIME POKEMON AUCTION PARTY", tags: "$1 Starts, Pokemon 151, Graded Cards", viewers: 444 }, st, b),
+      tw: scoreShow({ title: "🔥$2 STARTS ALL DAY🔥", tags: "$1 Starts", viewers: 40 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b) }; });
+  ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w]) => /^you: \+\$\d+\/hr/.test(w)), `$1 singles, 64 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
+  ok(sc.two.sc < sc.one.sc && sc.two.why.some(([w]) => w === "$2 starts"), `$2 starts with 6 watching scores lower (${sc.two.sc})`);
+  ok(sc.brk.skip && sc.pk.skip, `breaks / spins and a packs show are skipped (${sc.brk.skip}, ${sc.pk.skip})`);
+  ok(!sc.mix.skip, "\"$1 singles + packs\" is not skipped");
+  ok(!sc.free.skip && sc.free.why[0][0] === "$1 starts", "free packs as a giveaway promo are not skipped; $1 from the tags");
+  ok(!sc.tagg.skip, "\"Graded Cards\" in the seller's standing tags is not skipped");
+  ok(sc.tw.why.some(([w]) => w === "$2 starts"), "the title's $2 wins over a $1 tag");
+  ok(sc.nw.why.some(([w]) => w === "new to you"), "a seller not in your log says so");
+
+  await page.evaluate(() => { LOT = { seller: "thin", title: "x" };
+    window.postMessage({ type: "cardcomp-scout-live-get-ack", ok: true, checkedAt: Date.now() - 60000, shows: [
+      { id: "pppppppp-0001", s: "someone", title: "$2 starts", viewers: 8 },
+      { id: "pppppppp-0002", s: "bigwin", title: "$1 START SINGLES", viewers: 64 },
+      { id: "pppppppp-0003", s: "breaker", title: "Breaks and spins", viewers: 200 },
+      { id: "pppppppp-0004", s: "thin", title: "$1 singles (you are here)", viewers: 40 },
+      { id: "pppppppp-0005", s: "jaysjewels", title: "$1 JEWELRY SHOW", cat: "Gold & Silver Jewelry", viewers: 419 },
+      { id: "bad id <x>", s: "evil", title: "x" }] }, location.origin); });
+  await page.waitForTimeout(200);
+  const btn = await page.evaluate(() => { const b = $("#livebtn"); return { shown: getComputedStyle(b).display !== "none", txt: b.textContent }; });
+  ok(btn.shown && /live/.test(btn.txt), `header button shows with the extension (${btn.txt})`);
+  await page.click("#livebtn");
+  await page.waitForTimeout(100);
+  const box = await page.evaluate(() => ({ rows: [...document.querySelectorAll("#livebox .lvrow")].map((r) => ({ s: r.querySelector("b").textContent, href: r.querySelector("a.lvgo").href, skip: r.classList.contains("lvskip"), tgt: r.querySelector("a.lvgo").target })),
+    text: $("#livebox").textContent }));
+  ok(box.rows[0] && box.rows[0].s === "bigwin" && box.rows[0].href === "https://www.whatnot.com/live/pppppppp-0002" && box.rows[0].tgt === "_blank", `best show first, one tap into the stream (${box.rows.map((r) => r.s).join(", ")})`);
+  ok(!box.rows.some((r) => r.s === "thin"), "the stream you are in is left out");
+  ok(!box.rows.some((r) => r.s === "evil"), "a show with a bad id is dropped");
+  ok(!box.rows.some((r) => r.s === "jaysjewels") && /1 other show left out \(not Pokémon/.test(box.text), "a show in another category (jewelry) is left out and counted");
+  ok(box.rows.length === 3 && box.rows[2].s === "breaker" && box.rows[2].skip && /1 skipped/.test(box.text), "breaks and spins sit last, dimmed, under \"skipped\"");
+  ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
+  await page.keyboard.press("Escape");
+  ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
+  posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-live-get"));
+  ok(posts.length >= 1, "opening it asks the extension again");
+
+  const wk = await page.evaluate(() => {
+    const H = (hr, ms, priced) => ({ hr, ms, priced });
+    const rows = (n, m) => Array.from({ length: n }, () => ({ m, f: 3 }));
+    return { slow: scoutWeak(rows(10, 30), H(2, 45 * 60000, 3)), none: scoutWeak([], H(null, 40 * 60000, 0)), early: scoutWeak([], H(0, 20 * 60000, 0)),
+      cheap: scoutWeak(rows(10, 4), H(30, 45 * 60000, 5)), fine: scoutWeak(rows(10, 40), H(30, 45 * 60000, 5)) }; });
+  ok(wk.slow && wk.slow.lvl === "red" && wk.none && wk.none.lvl === "red", "under $5/hr (or no priced win) after 30 min: red weak room");
+  ok(!wk.early, "nothing before 30 min");
+  ok(wk.cheap && wk.cheap.lvl === "gold" && /few \$25\+/.test(wk.cheap.txt), "a good rate but no $25+ cards: amber");
+  ok(!wk.fine, "a good room: nothing");
+  const strip = await page.evaluate(() => { LOT = { seller: "thin", title: "$1 singles", cur: 3 }; VERDICT = { seller: "thin", txt: "", col: "", haul: null, weak: { lvl: "red", txt: "⚠ weak room", why: "test" } };
+    paintLot(); const w = document.querySelector("#lotstrip .lsweak"); const h0 = $("#lotstrip").offsetHeight; if (w) w.click();
+    return { tag: w && w.textContent, open: getComputedStyle($("#livebox")).display !== "none", h0, lines: $("#lotstrip").children.length }; });
+  ok(strip.tag === "⚠ weak room" && strip.lines === 3, "the strip shows the tag on its live line (no extra line)");
+  ok(strip.open, "tapping the tag opens Live now");
+  await page.close();
+}
+
+function bgChecks() {
+  console.log("2. scout-bg.js");
+  const store = {}, removed = [];
+  const local = { set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); }, get: (k, cb) => { const ks = Array.isArray(k) ? k : [k]; cb(Object.fromEntries(ks.map((x) => [x, store[x] && JSON.parse(JSON.stringify(store[x]))]))); } };
+  const ctx = { Math, Date, Array, isFinite, Object, JSON, String, Map, chrome: { storage: { local }, tabs: { onRemoved: { addListener: (f) => removed.push(f) } } } };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "extension", "scout", "scout-bg.js"), "utf8") + "\nthis.scoutHandle = scoutHandle; this.scoutClean = scoutClean; this.scoutShows = scoutShows;", ctx);
+  let got = null;
+  const handled = ctx.scoutHandle({ type: "cardcomp-scout-sellers", at: 5, base: 18, list: [
+    { s: "goodseller", hr: 41.6, net: 300, wins: 12, min: 400, hi: 9, lab: 20, sell: 71, last: 123 },
+    { s: "<img src=x onerror=alert(1)>", hr: 99 }, { s: "a", hr: 20 }, { s: "noRate", hr: "lots" }, { s: "okseller", hr: null, lab: "<b>" }] }, {}, (r) => { got = r; });
+  ok(handled && got && got.ok && got.n === 3, "stored 3 of 5 sellers (bad names dropped)");
+  ok(store.scoutSellers.list[0].hr === 42 && store.scoutSellers.list[1].hr === null && store.scoutSellers.list[2].lab === null, "numbers rounded, junk numbers read as none");
+  ok(!ctx.scoutHandle({ type: "cardcomp-other" }, {}, () => {}), "other messages pass through");
+  ok(ctx.scoutClean({ list: Array.from({ length: 900 }, (_, i) => ({ s: "seller" + i })) }).list.length === 400, "at most 400 sellers");
+  const sh = ctx.scoutShows([{ id: "aaaaaaaa-1", s: "x y", title: "<script>alert(1)</script>\u0007", viewers: 12.4 }, { id: "../../evil" }, { id: "bbbbbbbb-2", viewers: -3 }]);
+  ok(sh.length === 2 && sh[0].s === "" && !/[<>\u0007]/.test(sh[0].title) && sh[0].viewers === 12 && sh[1].viewers === null, "shows: bad ids dropped, names and titles cleaned, viewers checked");
+  const wn = (id, url) => ({ tab: { id, url: url || "https://www.whatnot.com/following" } });
+  let r = null;
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/x", shows: [{ id: "zzzzzzzz-9" }] }, { tab: { id: 9, url: "https://evil.example/whatnot.com/" } }, (x) => { r = x; });
+  ok(r && r.ok === false && !store.scoutLive, "shows from a page that is not Whatnot are refused");
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/following", shows: [{ id: "aaaaaaaa-1", s: "one", viewers: 5 }, { id: "bbbbbbbb-2", s: "two" }] }, wn(1), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/category/pokemon", shows: [{ id: "bbbbbbbb-2", s: "two", viewers: 40 }, { id: "cccccccc-3", s: "three" }] }, wn(2, "https://www.whatnot.com/category/pokemon"), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/search", shows: [{ id: "dddddddd-4", s: "four" }] }, wn(2, "https://www.whatnot.com/search"), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
+  const ids = r.shows.map((x) => x.id).sort().join(",");
+  ok(ids === "aaaaaaaa-1,bbbbbbbb-2,dddddddd-4", `tab 2's newest page replaced its older one; one row per show (${ids})`);
+  ok(r.shows.every((x) => x.url === "https://www.whatnot.com/live/" + x.id) && r.checkedAt > 0, "each link rebuilt from the id, with when it was read");
+  removed.forEach((f) => f(1));
+  ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
+  ok(r.shows.map((x) => x.id).join(",") === "dddddddd-4", "a closed tab's shows drop out");
+  store.scoutLive.pages[Object.keys(store.scoutLive.pages)[0]].at = Date.now() - 21 * 60000;
+  ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
+  ok(r.shows.length === 0 && r.checkedAt === null, "a page not read for 20 min drops out");
+}
+
+async function pageChecks(browser, base) {
+  console.log("3. scout.js on a mock Whatnot page");
+  const src = fs.readFileSync(path.join(ROOT, "extension", "scout", "scout.js"), "utf8");
+  const mk = async (url) => {
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      window.__sent = [];
+      window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); }, lastError: null },
+        storage: { local: { get: (k, cb) => cb({ scoutSellers: { list: [{ s: "okseller" }, { s: "GoodSeller" }] } }) }, onChanged: { addListener() {} } } };
+    });
+    await page.goto(base + url);
+    return page;
+  };
+  const page = await mk("/browse");
+  const before = await page.evaluate(() => document.body.innerHTML);
+  await page.addScriptTag({ content: src });
+  await page.waitForTimeout(2600);
+  const sent = await page.evaluate(() => window.__sent);
+  const last = sent[sent.length - 1] || { shows: [] }, by = Object.fromEntries(last.shows.map((x) => [x.id, x]));
+  ok(last.type === "cardcomp-scout-live" && last.shows.length === 5, `four shows read (${last.shows.map((x) => x.id).join(", ")})`);
+  ok(by["aaaaaaaa-1111"].s === "GoodSeller" && by["aaaaaaaa-1111"].viewers === 64 && /\$1 START SINGLES/.test(by["aaaaaaaa-1111"].title), "seller by /user/ link, viewers, title");
+  ok(by["bbbbbbbb-2222"].s === "okseller" && by["bbbbbbbb-2222"].viewers === 11, "seller by a known name as text");
+  ok(by["dddddddd-4444"].s === "", "an unknown name with no link stays blank (never guessed)");
+  const e = by["eeeeeeee-5555"] || {};
+  ok(e.viewers === 444 && e.title === "PRIME TIME POKEMON AUCTION PARTY" && e.cat === "Pokémon Cards" && e.tags === "$1 Starts, Pokemon 151, Graded Cards", `Whatnot's tile layout: "Live · 444", title, category, tags (${JSON.stringify(e)})`);
+  ok((await page.evaluate(() => document.body.innerHTML)) === before, "nothing on the page changed");
+  await page.close();
+  const p2 = await mk("/live/aaaaaaaa-1111");
+  await p2.addScriptTag({ content: src });
+  await p2.waitForTimeout(2600);
+  const s2 = await p2.evaluate(() => window.__sent);
+  const l2 = s2[s2.length - 1] || { shows: [] };
+  ok(l2.shows.length === 4 && !l2.shows.some((x) => x.id === "aaaaaaaa-1111"), "inside a stream: that stream is not listed");
+  await p2.close();
+}
+
+(async () => {
+  bgChecks();
+  const { srv, base } = await serve();
+  const browser = await chromium.launch();
+  try { await appChecks(browser, base); await pageChecks(browser, base); }
+  catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  await browser.close(); srv.close();
+  console.log(fails ? `${fails} failed` : "all passed");
+  process.exit(fails ? 1 : 0);
+})();
