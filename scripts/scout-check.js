@@ -2,7 +2,7 @@
 // Checks for the good-streamer marks (SCOUT). Made-up sellers and lots, no network.
 //   node scripts/scout-check.js
 // 1. scoutList in the real app (headless Chromium): sellers at or above your overall $/hr make the list, gold from 1.5x;
-//    under 30 min sourcing or under 3 priced wins never; scoutPush posts cardcomp-scout-sellers once the extension is there.
+//    under 30 min sourcing or under 5 priced wins never; scoutPush posts cardcomp-scout-sellers once the extension is there.
 // 2. scout-bg.js: the list is checked field by field before it is stored (bad names, junk numbers, too many rows).
 // 3. scout.js on a mock Whatnot browse page: a good seller's show is outlined (by /user/ link or by the name as text),
 //    other shows and the stream you are in are not; the pill lists them and ✕ hides it; no pill inside a stream; a new
@@ -64,8 +64,8 @@ async function appChecks(browser, base) {
   ok(names[0] === "bigwin" && L.list[0].tier === "great", `bigwin first and gold (${JSON.stringify(L.list[0])})`);
   ok(!names.includes("thin"), `thin (about $1 a win) left out, base $${L.base}/hr (${names.join(", ")})`);
   ok(!names.includes("short"), "under 30 min sourcing left out");
-  ok(!names.includes("fewwins"), "under 3 priced wins left out");
-  ok(L.list.every((o) => o.hr >= L.base && o.min >= 30 && o.wins >= 3), "every listed seller at or above the base, 30+ min, 3+ wins");
+  ok(!names.includes("fewwins"), "under 5 priced wins left out");
+  ok(L.list.every((o) => o.hr >= L.base && o.min >= 30 && o.wins >= 5), "every listed seller at or above the base, 30+ min, 5+ wins");
   ok(L.base >= 10, "base never under $10/hr");
   await page.evaluate(() => { WN_EXT = true; scoutPush(true); });
   const posts = await page.evaluate(() => window.__posts);

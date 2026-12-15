@@ -2739,10 +2739,10 @@ function recordLotStat(rec){
 //SCOUT-BEGIN Good streamers on Whatnot (Derek, 2026-12-15: "when a good streamer for me, as in I get a great hourly
 // rate, is streaming, the extension highlights it"). Per seller from the log: net per hour sourcing, the dashboard's
 // Streamers $/hr (wins at market after fees, coupons, shipping; likely another printing left out). A seller counts with
-// 30+ min sourcing and 3+ priced wins, at or above your own overall $/hr ("great" from 1.5x), never under $10/hr. The
+// 30+ min sourcing and 5+ priced wins, at or above your own overall $/hr ("great" from 1.5x), never under $10/hr. The
 // list goes to the extension (cardcomp-scout-sellers), which outlines that seller's live shows on the Whatnot pages
 // Derek opens (extension/scout/scout.js). Nothing is fetched or opened: it only marks pages already on screen.
-const SCOUT_MIN_MS=30*60000, SCOUT_MIN_PRICED=3, SCOUT_FLOOR_HR=10, SCOUT_GREAT_X=1.5;
+const SCOUT_MIN_MS=30*60000, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10, SCOUT_GREAT_X=1.5;
 let SCOUT_AT=0;
 function scoutList(rows){
   rows=rows||viewLots();

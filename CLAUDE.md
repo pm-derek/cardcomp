@@ -618,8 +618,8 @@ Any new hook line in an existing file gets the `RECOG` tag.
 
 Derek, 2026-12-15: "when a good streamer for me, as in I get a great hourly rate, is streaming, the extension highlights it
 for me in the browser or whatever is safe". `scoutList()` (index.html, between `//SCOUT-BEGIN` / `//SCOUT-END`): per seller
-over `viewLots()`, the dashboard's Streamers $/hr (`dashSum` net over `sourcing` time). Listed with 30+ min sourcing and 3+
-priced wins, at or above Derek's own overall $/hr (`haul(...).hr`, never under $10), "great" (gold) from 1.5x. `scoutPush`
+over `viewLots()`, the dashboard's Streamers $/hr (`dashSum` net over `sourcing` time). Listed with 30+ min sourcing and 5+
+priced wins (3 let one lucky card through: 859cardss, 3 wins in 35 min, $631/hr), at or above Derek's own overall $/hr (`haul(...).hr`, never under $10), "great" (gold) from 1.5x. `scoutPush`
 sends it as `cardcomp-scout-sellers` after the full log read and at most every 10 min after a lot (relays in cardcomp.js /
 panel.js); `scout/scout-bg.js` checks it field by field (names `[A-Za-z0-9_.-]{2,40}`, numbers) and keeps it in
 chrome.storage.local `scoutSellers`. `scout/scout.js` (content script on whatnot.com) only marks pages Derek has open: each
