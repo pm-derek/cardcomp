@@ -743,6 +743,33 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   = log `rowPatch {me:false, notMine}` (the Sales Tracker counts only `me && sold` rows, the export and stats only `me`;
   store.js keeps notMine across device copies and forces me false), Yes (Y) = `mineOK`, the win stays to confirm.
   Real log 2026-12-15 (Pacific time, phone scans read): to confirm 319 ($4,530), did you win? 70 ($2,433), no scan 122 ($2,919).
+- Phantom wins stopped at the source (Derek, 2026-12-15: "Merge and fix"): bridge.js marks a lot never seen running before
+  its end screen (`lot.live`) with `seenSold` on the lot end; `finishLot` keeps `me` for such a lot only with a sign Derek
+  bid (a lead, `placedMax`, "me" in `hist`, a bid tapped here), else logs it sold, `me:false`, `wonUnseen:true`. In the log
+  64 of 92 phone wins first seen sold had no such sign. A lot renamed onto its sold screen (title unreadable while it ran)
+  still counts as seen running. Bridge 0.16.16 (reaches the phone through the site); phone-check section 6.
+- Scan pictures (Derek, 2026-12-15: "i want to see the image of what was scanned, the text doesnt help because im not sure
+  the text is correct"): `extension/scanpics.js` `scanPics(wins)` (`cardcomp-scan-pics`, relays echo `-ack`) returns, per win,
+  this computer's frames from the card reader's own IndexedDB store (30 days, local; that seller, lot start - 2 min to sold;
+  cut to the model's box + 6%, 420 px tall) and the pictures saved with wins in cardcomp-data
+  `scan-pics/YYYY-MM-DD/<lot start ms>-<seller slug>.jpg`. Saved: a desktop win on `cardcomp-log-save` (`scanPicSave`, once per
+  lot, never a phone row) and a phone win at lot end (bridge.js `cropKeep` keeps a ~25 KB crop of each read for 20 min,
+  `cropSave` puts the newest one of the lot; only a lot seen running, led or with a max). Phone scans before 2026-12-16 kept
+  text only: no picture exists for them (`CQ_PIC_FROM`, said on screen). Confirm screen: "What was scanned" above what it read,
+  thumbnails per scan, click to enlarge (Esc closes it first); pictures held in memory only (`CQ_PICS`, 40 wins), fetched for
+  the current win and the next 3. Bridge 0.16.17, extension 0.9.40; confirm-check sections 2-3, phone-check 3e.
+- Stack cards (Derek, 2026-12-15: "of the cards that were uploaded to TCGplayer, these cards didn't have a cost. Thus,
+  those cards are likely candidates to match with the missing, unmatched purchases on CardComp"; "sometimes I'll offset days
+  of when I upload light play versus near mint, so it might take a week"). The Pull Sheet (cardcomp-data `pull-sheet/`,
+  `sendOpenRows_`, run by every Match CardComp costs) writes `locations-open.json` to cardcomp-data: Locations rows with no
+  cost intaken in the last 120 days {b, pos, n, num, c, pr, sku, q, d} and `landed` (each matched purchase key -> batch).
+  `extension/locopen.js` (`cardcomp-locs-get`, read-only, 10 min cache) adds set / number / market by SKU from
+  pricecheck.json (Locations has no set column; a SKU no longer listed gets none). App `//CQLOC-BEGIN`: rows tied to a
+  catalog card by `invIndex` (rows it cannot tie are left out, never guessed); a row is offered for a win only when intaken
+  0-30 days after it AND in a batch where that seller's wins landed (same stream within 8 h ranks first) or the card is one
+  the scan suggests (then the scan tile gets "in your stack: batch 41 #7"). Others show as "In your stack, no cost yet";
+  picking one takes the row's printing and condition, the log edit carries `card.loc {b, pos, sku}`, and the row is not
+  offered again on this computer (localStorage `cardcomp_confirm_locused`, 21 days). Extension 0.9.41; confirm-check 4.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
   `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.

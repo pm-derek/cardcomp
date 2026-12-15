@@ -418,6 +418,20 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const jl = jr[jr.length - 1] || {}, je = jl.e || {};
   ok(jr.length >= 1 && /phone-reads\/\d{4}-\d\d-\d\d\/\d{6}-/.test(jl.u) && !je.frame && JSON.stringify(je).length < 4000 && je.read && je.read.name && je.match && je.match.kind && "shown" in je,
     `read saved (the previous read is saved when the next starts): ${jl.u ? jl.u.split("/contents/")[1] : "none"} (read ${je.read && je.read.name}, match ${je.match && je.match.kind}, ${JSON.stringify(je).length} bytes, no picture)`);
+  // a small picture of the card is kept from each read; a win saves the newest one taken during its lot (Derek, 2026-12-15:
+  // "i want to see the image of what was scanned")
+  const spc = await page.evaluate(async () => {
+    const of = window.fetch, puts = []; window.fetch = (u, o) => { if (/contents\/scan-pics\//.test(String(u))) { puts.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); } return of(u, o); };
+    const n = window.__phone.crops(), now = Date.now();
+    const lost = window.__phone.cropSave({ me: false, sold: true, startedAt: now - 60000, at: now, seller: "some_seller" });
+    const old = window.__phone.cropSave({ me: true, sold: true, startedAt: now + 600000, at: now + 700000, seller: "some_seller" });
+    const p = window.__phone.cropSave({ me: true, sold: true, startedAt: now - 60000, at: now, seller: "Some.Seller" });
+    await new Promise((r) => setTimeout(r, 50)); window.fetch = of;
+    const b = puts[0] && puts[0].b.content || "";
+    return { n, lost, old, p, puts: puts.length, jpeg: /^\/9j\//.test(b), kb: Math.round(b.length * 0.75 / 1024) };
+  });
+  ok(spc.n >= 1 && spc.lost === null && spc.old === null && /^scan-pics\/\d{4}-\d\d-\d\d\/\d{13}-some-seller\.jpg$/.test(spc.p || "") && spc.puts === 1 && spc.jpeg && spc.kb < 60,
+    `a win saves the scan picture taken during its lot, a loss or another lot none: ${JSON.stringify(spc)}`);
   await page.evaluate(() => { window.Android.key = window.__keyOrig; });
 
   await page.evaluate(() => { window.__phone.setMode("card"); window.__phone.bidAck({ ok: false, why: "exact" }); }); await page.waitForTimeout(250);
@@ -548,6 +562,16 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.waitForTimeout(200);
   const g144 = await page.evaluate(() => window.__lots.filter((r) => !r.empty && r.title === "Card on screen #144").length);
   ok(g144 === 1, `same lot after a flicker of the sold screen: logged once (${g144})`);
+
+  // first seen already sold, "You won" on it, no lead / max / tap (livetaxi $570 2026-12-03, a 2 ms lot): logged, not as a win
+  await feed(sold(145, 2, "x_bidder")); await page.waitForTimeout(200);
+  await feed([...sold(990, 570, "rewired"), T("You won", 400, 1000, 700, 1050)]);
+  await page.waitForTimeout(3500);
+  const ph = await page.evaluate(() => ({ end: window.__lots.find((r) => r.title === "Card on screen #990") || {}, save: window.__saves.find((r) => r.title === "Card on screen #990") || {} }));
+  ok(ph.end.seenSold === true && ph.save.me === false && ph.save.wonUnseen === true && ph.save.sold === true,
+    `a lot first seen on its end screen with no bid from Derek is not his win: ${JSON.stringify({ seenSold: ph.end.seenSold, me: ph.save.me, wonUnseen: ph.save.wonUnseen, sold: ph.save.sold })}`);
+  const L2b = await page.evaluate(() => (window.__saves.find((r) => r.title === "Card on screen #141") || {}).me);
+  ok(L2b === true, `a win seen running first still counts as his (${L2b})`);
 
   // 2026-10-31 audit (fixtures from real phone dumps, names made up)
   const rd = (items) => page.evaluate(([i, w, h]) => window.__phone.readLotPhone(i, w, h), [items, W, H]);
