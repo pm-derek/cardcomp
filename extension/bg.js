@@ -112,7 +112,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "cardcomp-log-prune") { pruneLog(msg.since, msg.before).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // stats panel "clear logged data"
   if (msg.type === "cardcomp-log-edit") { editLog(msg.key, msg.card, !!msg.clear, msg.patch, msg.rowPatch).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // card added to a past lot
-  if (msg.type === "cardcomp-log-read") { readLog(msg.since).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // app load: log -> browser stats
+  if (msg.type === "cardcomp-log-read") { readLog(msg.since).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }
+  if (msg.type === "cardcomp-log-export") { readLog(msg.since, msg.until, msg.req).then(reply, (e) => reply({ ok: false, why: e.message, req: msg.req })); return true; }   // purchases export: the log in windows   // app load: log -> browser stats
   if (msg.type === "cardcomp-live-test") { test().then(reply); return true; }
   if (msg.type !== "cardcomp-bid") return;
   wnFor(winOf(msg, sender)).then((t) => {   // the stream in this CardComp's window (never another window's)
