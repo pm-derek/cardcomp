@@ -227,6 +227,7 @@ function readSlim(r) {
   if (!r || typeof r !== "object") return r;
   const o = Object.assign({}, r); delete o.room;
   const g = r.recog; if (g) o.recog = { manual: g.manual, at: g.at, printing: g.printing, sug: g.sug ? { id: g.sug.id, n: g.sug.n } : undefined };
+  if (g && o.recog && r.me && !(r.card && r.card.multi) && !(r.card && (!r.card.label || r.card.label === "tap" || r.card.label === "fixed"))) { const d = g.read || {}, p = g.pic && !g.pic.err ? g.pic : null; Object.assign(o.recog, { read: g.read ? { name: d.name, set: d.set, number: d.number, total: d.total, rarity: d.rarity, finish: d.finish, lang: d.lang } : undefined, ids: (g.ids || []).slice(0, 8), pic: p ? { top: p.top, s: p.s, sure: p.sure, group: (p.group || []).slice(0, 4) } : undefined }); }   // RECOG confirm-wins queue: an unconfirmed win keeps what its scan read (a few hundred rows, small)
   return o;
 }
 // until: rows with at < until only (the purchases export reads the log in windows). req is echoed so the export can tell
@@ -284,7 +285,7 @@ function sameLotAcross(a, b) {
 }
 function mergeAcross(a, b) {
   const keep = richness(b) > richness(a) ? b : a, other = keep === a ? b : a, out = Object.assign({}, keep);
-  for (const f of ["card", "recog", "placedMax", "ship", "viewers", "giveaway", "sub", "sellerCond", "coupon"]) if (out[f] == null && other[f] != null) out[f] = other[f];
+  for (const f of ["card", "recog", "placedMax", "ship", "viewers", "giveaway", "sub", "sellerCond", "coupon", "noCard"]) if (out[f] == null && other[f] != null) out[f] = other[f];
   const ea = editAt(a), eb = editAt(b);
   if (ea || eb) {   // a hand edit on either copy decides the card: the latest edit, and a cleared card stays cleared
     const w = eb > ea ? b : a;
@@ -309,6 +310,7 @@ function mergeRows(rows) {
     }
     { const o = out[at.get(k)]; if (!r.recog && o.recog) r.recog = o.recog; else if (r.recog && !o.recog) o.recog = r.recog; }   // RECOG keep the auto reading whichever CardComp copy logged it, removed by scripts/strip-recog.js
     { const o = out[at.get(k)]; if (r.coupon == null && o.coupon != null) r.coupon = o.coupon; else if (o.coupon == null && r.coupon != null) o.coupon = r.coupon; }   // a coupon typed on either copy stays
+    { const o = out[at.get(k)]; if (r.noCard == null && o.noCard != null) r.noCard = o.noCard; else if (o.noCard == null && r.noCard != null) o.noCard = r.noCard; }   // "none of these" in the confirm-wins queue stays
     const i = at.get(k); if (richness(r) > richness(out[i])) out[i] = r;
   }
   return out;

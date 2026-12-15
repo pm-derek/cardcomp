@@ -127,7 +127,7 @@
     "pointer-events:none;animation:readring .7s ease-out forwards}@keyframes readring{from{transform:scale(.4);opacity:1}to{transform:scale(1.6);opacity:0}}";
   function ring(x, y) { const r = document.createElement("div"); r.className = "readring"; r.style.left = x + "px"; r.style.top = y + "px"; document.body.appendChild(r); setTimeout(() => r.remove(), 750); }
   const armed = () => EXT && STATE.on && STATE.hasKey;
-  const typingField = (t) => t && t.closest && t.closest("input,textarea,select,[contenteditable]");
+  const typingField = (t) => t && t.closest && t.closest("input,textarea,select,[contenteditable],#cq");   // RECOG #cq: the confirm-wins queue, no read behind it
   document.addEventListener("contextmenu", (e) => {
     if (!armed() || typingField(e.target) || e.shiftKey) return;   // Shift+right-click still opens the browser menu
     e.preventDefault(); ring(e.clientX, e.clientY); readNow();
@@ -139,7 +139,7 @@
     if (ev === "mouseup") { ring(e.clientX, e.clientY); readNow(); }
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "`" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== "`" || e.ctrlKey || e.metaKey || e.altKey || typeof cqIsOn === "function" && cqIsOn()) return;   // RECOG not behind the confirm-wins queue
     if (!(EXT && STATE.on && STATE.hasKey)) return;
     e.preventDefault(); readNow();
   }, true);
