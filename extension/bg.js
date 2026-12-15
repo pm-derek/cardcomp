@@ -2,7 +2,8 @@
 // Toolbar button opens CardComp in the side panel next to the Whatnot stream.
 importScripts("store.js");
 importScripts("phonereads.js");   // phone scans for the confirm-wins queue (read-only)
-importScripts("scanpics.js");   // scan pictures for the confirm-wins queue (read), a small one saved per desktop win
+importScripts("scanpics.js");
+importScripts("locopen.js");   // uncosted stack cards (Pull Sheet) as choices for the confirm-wins queue (read-only)   // scan pictures for the confirm-wins queue (read), a small one saved per desktop win
 importScripts("tcgfast.js");   // fast TCGplayer read (no page)
 try { importScripts("recog/recog-bg.js"); } catch (_) {}   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js
 importScripts("feedback/feedback-bg.js");   // FEEDBACK: thank-you replies to TCGplayer feedback (drafts + order-page send)
@@ -115,6 +116,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "cardcomp-log-prune") { pruneLog(msg.since, msg.before).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // stats panel "clear logged data"
   if (msg.type === "cardcomp-log-edit") { editLog(msg.key, msg.card, !!msg.clear, msg.patch, msg.rowPatch).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // card added to a past lot
   if (msg.type === "cardcomp-scan-pics") { scanPics(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: the picture of each scan
+  if (msg.type === "cardcomp-locs-get") { locOpen({ force: !!msg.force }).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: uncosted stack cards
   if (msg.type === "cardcomp-reads-get") { phoneReads(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: phone scans taken while those lots were up
   if (msg.type === "cardcomp-log-read") { readLog(msg.since).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }
   if (msg.type === "cardcomp-log-export") { readLog(msg.since, msg.until, msg.req).then(reply, (e) => reply({ ok: false, why: e.message, req: msg.req })); return true; }   // purchases export: the log in windows   // app load: log -> browser stats

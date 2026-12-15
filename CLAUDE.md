@@ -758,6 +758,18 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   text only: no picture exists for them (`CQ_PIC_FROM`, said on screen). Confirm screen: "What was scanned" above what it read,
   thumbnails per scan, click to enlarge (Esc closes it first); pictures held in memory only (`CQ_PICS`, 40 wins), fetched for
   the current win and the next 3. Bridge 0.16.17, extension 0.9.40; confirm-check sections 2-3, phone-check 3e.
+- Stack cards (Derek, 2026-12-15: "of the cards that were uploaded to TCGplayer, these cards didn't have a cost. Thus,
+  those cards are likely candidates to match with the missing, unmatched purchases on CardComp"; "sometimes I'll offset days
+  of when I upload light play versus near mint, so it might take a week"). The Pull Sheet (cardcomp-data `pull-sheet/`,
+  `sendOpenRows_`, run by every Match CardComp costs) writes `locations-open.json` to cardcomp-data: Locations rows with no
+  cost intaken in the last 120 days {b, pos, n, num, c, pr, sku, q, d} and `landed` (each matched purchase key -> batch).
+  `extension/locopen.js` (`cardcomp-locs-get`, read-only, 10 min cache) adds set / number / market by SKU from
+  pricecheck.json (Locations has no set column; a SKU no longer listed gets none). App `//CQLOC-BEGIN`: rows tied to a
+  catalog card by `invIndex` (rows it cannot tie are left out, never guessed); a row is offered for a win only when intaken
+  0-30 days after it AND in a batch where that seller's wins landed (same stream within 8 h ranks first) or the card is one
+  the scan suggests (then the scan tile gets "in your stack: batch 41 #7"). Others show as "In your stack, no cost yet";
+  picking one takes the row's printing and condition, the log edit carries `card.loc {b, pos, sku}`, and the row is not
+  offered again on this computer (localStorage `cardcomp_confirm_locused`, 21 days). Extension 0.9.41; confirm-check 4.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
   `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.

@@ -8,6 +8,9 @@
 //    the card opened, the phone's tap and the lot title; nothing is preselected; a save waits so Undo is exact, then
 //    posts the same log edit as "+ card" (label fixed, confirmedFrom queue); "none of these" saves noCard; a refused
 //    save puts the win back; phone scans are asked for and used; the dashboard button opens it.
+// 4. Stack cards (extension/locopen.js + CQLOC in index.html): uncosted Locations rows joined to their set by SKU; offered
+//    for a win only 0-30 days after it and in a batch where that seller's wins landed (or when the scan names the card);
+//    a row picked brings its own printing and condition, rides on the log edit, and is not offered again.
 const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm");
 let chromium; try { ({ chromium } = require("playwright")); } catch (_) { ({ chromium } = require("/opt/node22/lib/node_modules/playwright")); }
 const ROOT = path.resolve(__dirname, "..");
@@ -292,6 +295,79 @@ async function picChecks(browser, base) {
   await page.close();
 }
 
+async function stackChecks(browser, base) {
+  console.log("4. stack cards");
+  // locopen.js: joins each row's set, number and market from pricecheck.json by SKU; a 404 is "none yet", not an error
+  const src = fs.readFileSync(path.join(ROOT, "extension/locopen.js"), "utf8");
+  const ctx = { LOG: { owner: "o", repo: "r", branch: "main" }, token: async () => "t", module: { exports: {} }, Date, JSON, Map, String, Promise };
+  require("vm").runInNewContext(src, ctx);
+  const files = { "locations-open.json": { v: 1, built: "x", rows: [{ b: "41", pos: "#3", n: "Pikachu", num: "58/102", c: "Near Mint", pr: "Unlimited", sku: "11", q: 1, d: "2026-12-10" }, { b: "41", pos: "#4", n: "Gone", num: "1", c: "Near Mint", pr: "Normal", sku: "99", q: 1, d: "2026-12-10" }, { b: "41", pos: "#5", n: "Bad", sku: "12", d: "12/10/2026" }], landed: [{ k: "sellerA|1|2", b: "41", d: "2026-12-10", c: "Near Mint" }] },
+    "pricecheck.json": { v: 2, cols: ["sku", "qty", "price", "market", "directLow", "low", "marketThen", "since", "name", "set", "num", "cond", "line", "rarity"], rows: [["11", 1, 2, 1.5, 0, 1, 1, "2026-12-10", "Pikachu", "Base Set", "58/102", "Near Mint", "Pokemon", "Common"]] } };
+  const calls = [];
+  const f = async (u) => { calls.push(u); const k = Object.keys(files).find((x) => u.includes("/contents/" + x)); return k ? { ok: true, status: 200, text: async () => JSON.stringify(files[k]), json: async () => files[k] } : { ok: false, status: 404 }; };
+  const r = await ctx.module.exports.locOpen({ fetch: f, force: true });
+  ok(r.ok && r.rows.length === 2 && r.rows[0].s === "Base Set" && r.rows[0].m === 1.5 && r.rows[1].s === "" && r.landed.length === 1, `rows get their set and market by SKU; an unlisted SKU keeps none; a bad date is dropped (${JSON.stringify(r.rows.map((x) => x.s))})`);
+  ok(calls.every((u) => /^https:\/\/api\.github\.com\/repos\/o\/r\/contents\/(locations-open|pricecheck)\.json\?ref=main$/.test(u)), "reads only those two files");
+  const none = await ctx.module.exports.locOpen({ fetch: async () => ({ ok: false, status: 404 }), force: true });
+  ok(!none.ok && none.none, "no file yet: says none, no error");
+
+  // the app
+  const D = JSON.parse(fs.readFileSync(path.join(ROOT, "data.json"), "utf8"));
+  const mk = (c) => Math.max(...Object.values(c.px || {}).map((v) => (v.m != null ? v.m : v.l) || 0));
+  const uniq = new Map(); D.cards.forEach((c) => { const k = c.s + "|" + c.num; uniq.set(k, (uniq.get(k) || 0) + 1); });
+  const pool = D.cards.filter((c) => !c.sealed && !(c.lang && c.lang !== "en") && (c.game || "pkmn") === "pkmn" && c.num && /^\d+$/.test(c.num) && uniq.get(c.s + "|" + c.num) === 1 && c.px && mk(c) > 8 && mk(c) < 60 && Object.keys(c.px).length >= 2 && !/\(/.test(c.n));
+  const [e, g, h, sc] = pool.slice(0, 4);
+  const day = 86400000, t = new Date(); t.setHours(12, 0, 0, 0); const T = t.getTime() - 5 * day;
+  const iso = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const W = { s: "sellerA", at: T, st: T - 50000, f: Math.round(mk(e) * 0.6), b: 3, w: "me", me: true, n: "", c: "", lab: "", m: 0, np: null, id: "", pr: "", t: "$1 start #9", sc: "LP", k: `sellerA|${T - 50000}|${T}` };
+  const S = Object.assign({}, W, { s: "sellerB", at: T + 3600e3, st: T + 3550e3, k: `sellerB|${T + 3550e3}|${T + 3600e3}`, f: 9,
+    rc: { a: T, src: "phone", r: { n: sc.n, s: sc.s, u: sc.num, t: "", y: "", f: "", l: "en" }, sg: sc.id, ids: [sc.id], pt: "", ps: 0, su: false, pg: [] } });
+  const prOf = (c) => Object.keys(c.px)[1];
+  const row = (c, b, pos, d, cond) => ({ b, pos, n: c.n, num: c.num, s: c.s, m: 0, l: "Pokemon", c: cond || "Lightly Played", pr: prOf(c), sku: "s" + pos, q: 1, d, cl: 0 });
+  const locs = { ok: true, built: "b", rows: [row(e, "41", "#7", iso(T + 3 * day)), row(g, "99", "#1", iso(T + 2 * day)), row(h, "41", "#8", iso(T - 2 * day)),
+    Object.assign(row(e, "41", "#9", iso(T + 3 * day)), { s: "" }), row(sc, "50", "#2", iso(T + 4 * day), "Near Mint")],
+    landed: [{ k: `sellerA|${T - 900e3}|${T - 600e3}`, b: "41", d: iso(T + 3 * day), c: "Lightly Played" }] };
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  page.on("pageerror", (x) => { console.log("  FAIL page error: " + x.message); fails++; });
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+  await page.addInitScript(([rows, locs]) => {
+    localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); window.__posts = [];
+    const pm = window.postMessage.bind(window);
+    window.postMessage = (m, o) => {
+      const ack = (x) => setTimeout(() => pm(Object.assign({ req: m.req }, x), location.origin), 10);
+      if (m && m.type === "cardcomp-log-export") ack({ type: "cardcomp-log-export-ack", ok: true, failed: [], rows: [] });
+      if (m && m.type === "cardcomp-locs-get") { window.__locAsks = (window.__locAsks || 0) + 1; ack(Object.assign({ type: "cardcomp-locs-get-ack" }, locs)); }
+      if (m && m.type === "cardcomp-reads-get") ack({ type: "cardcomp-reads-get-ack", ok: true, failed: [], reads: {} });
+      if (m && m.type === "cardcomp-log-edit") { window.__posts.push(m); ack({ type: "cardcomp-log-edit-ack", ok: true }); }
+      return pm(m, o);
+    };
+  }, [[W, S], locs]);
+  await page.goto(base + "/index.html");
+  await page.waitForFunction(() => window.__ready && typeof cqList === "function", null, { timeout: 90000 });
+  await page.evaluate(() => { WN_EXT = true; });
+  ok(await page.evaluate(() => !cqList().some((r) => r.s === "sellerA")), "before the stack cards arrive, a win with no scan is folded away");
+  await page.evaluate(() => cqOpen(true));
+  await page.waitForFunction(() => CQ_LOCS && CQ_LOCS.rows.length === 5, null, { timeout: 15000 });
+  const r1 = await page.evaluate((k) => { CQ.key = k; cqPaint(); return { q: cqList().map((r) => r.s), c: cqCands(cqCur(cqList())).map((x) => [x.c.id, x.stack, x.loc && x.loc.pos, x.why.join("; ")]),
+    head: (document.querySelector("#cq .cqstk") || {}).textContent || "", tiles: document.querySelectorAll("#cq .cqt").length, sel: CQ.sel }; }, W.k);
+  ok(r1.q.includes("sellerA"), "with a stack card to offer, the win joins the queue");
+  ok(r1.c.length === 1 && r1.c[0][0] === e.id && r1.c[0][1] && r1.c[0][2] === "#7", `offered: the uncosted card in the batch where this stream's wins landed, intaken after the win (${JSON.stringify(r1.c)})`);
+  ok(/batch 41 #7/.test(r1.c[0][3]) && /this stream's wins are here/.test(r1.c[0][3]), "it says which batch and position, and why");
+  ok(/In your stack, no cost yet/.test(r1.head) && r1.tiles === 1 && !r1.sel, "shown as its own group; nothing preselected");
+  await page.click("#cq .cqt");
+  const s1 = await page.evaluate((pr) => ({ pr: CQ.pr, cond: CQ.cond, loc: CQ.loc && CQ.loc.pos }), prOf(e));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });   // SHOT=/path.png: a picture of the stack group
+  ok(s1.pr === prOf(e) && s1.cond === "LP" && s1.loc === "#7", `picking it takes that row's printing and condition (${JSON.stringify(s1)})`);
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => cqFlush());
+  const post = await page.evaluate(() => window.__posts.pop());
+  ok(post && post.card && post.card.id === e.id && post.card.loc && post.card.loc.b === "41" && post.card.loc.pos === "#7" && post.card.cond === "LP", "the log edit carries the card and which stack row it was");
+  ok(await page.evaluate((k) => !CQ_LOCS.rows.some((x) => cqLocCands({ s: "sellerA", at: x.day * 864e5, f: 5, k: "z", sc: "" }, new Set()).some((y) => y.loc.pos === "#7")), W.k), "that row is not offered to another win");
+  const r2 = await page.evaluate((k) => { CQ.key = k; cqPaint(); const c = cqCands(cqCur(cqList())); return c.map((x) => [x.c.id, !!x.stack, x.why.join("; ")]); }, S.k);
+  ok(r2.length === 1 && r2[0][0] === sc.id && !r2[0][1] && /in your stack: batch 50 #2/.test(r2[0][2]), `a scan's card that sits uncosted in the stack is tagged on the scan tile, not repeated (${JSON.stringify(r2)})`);
+  await page.close();
+}
+
 (async () => {
   try { await readsChecks(); } catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
   const { srv, base } = await serve();
@@ -299,6 +375,8 @@ async function picChecks(browser, base) {
   try { await appChecks(browser, base); }
   catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
   try { await picChecks(browser, base); }
+  catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  try { await stackChecks(browser, base); }
   catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
   await browser.close(); srv.close();
   console.log(fails ? `${fails} failed` : "all passed");
