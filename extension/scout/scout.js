@@ -51,19 +51,33 @@
     if (viewers == null) viewers = viewersOf(all);
     if (!title) title = ls.filter((l) => l.replace(/^@/, "").toLowerCase() !== s.toLowerCase() && l !== cat && l !== tags && l !== "•" && !/^\d[\d,.]*\s*k?\s*(watching|viewers?)?$/i.test(l) && !/^live\b/i.test(l))
       .sort((x, y) => y.length - x.length)[0] || "";
-    return { id, s, title: title.slice(0, 120), cat: cat.slice(0, 60), tags: tags.slice(0, 160), viewers };
+    return { id, s, title: title.slice(0, 120), cat: cat.slice(0, 60), tags: tags.slice(0, 160), viewers, live: live >= 0 || viewersOf(all) != null };   // "Live · N", or an explicit "N watching"
   }
+  // Only what is on air now (Derek, 2026-12-15: "the list is showing streams that are ended or not online; it needs to be
+  // exactly what is online right now"). Two holes: (1) Followed Hosts also lists scheduled shows ("Today 5:45 PM", no
+  // "Live · N"), which were read as live; a tile now counts only with its "Live · N" line
+  // (or an explicit "N watching"). (2) A feed page left open keeps
+  // the tiles it drew when it loaded, ended shows included, and the old resend once a minute kept them "fresh" for as
+  // long as the tab stayed open. Each show now carries when this page last drew or changed its tile (`at`: first seen
+  // in this load, or its text changed since), the extension drops shows not confirmed in the last 7 min, and a feed tab
+  // in the background reloads itself every 5 min (below), so its tiles are Whatnot's current list.
+  const DRAWN = new Map();   // id -> [tile text, time first drawn like this]
   function read() {
-    const cur = here(), seen = new Set(), shows = [];
+    const cur = here(), seen = new Set(), shows = [], now = Date.now();
     for (const a of document.querySelectorAll('a[href*="/live/"]')) {
       const id = liveId(a.getAttribute("href")); if (!id || id === cur || seen.has(id)) continue;
-      seen.add(id); shows.push(readShow(a, id));
+      seen.add(id);
+      const sh = readShow(a, id); if (!sh.live) continue;
+      const sig = sh.title + "|" + sh.viewers, d = DRAWN.get(id);
+      if (!d || d[0] !== sig) DRAWN.set(id, [sig, now]);
+      delete sh.live; sh.at = DRAWN.get(id)[1];
+      shows.push(sh);
       if (shows.length >= 120) break;
     }
     return shows;
   }
   function send() {
-    const shows = read(), sig = JSON.stringify(shows);
+    const shows = read(), sig = JSON.stringify(shows.map((x) => [x.id, x.at]));
     // a changed list now; the same list once a minute, so "last checked" stays true while the page sits open
     if (sig === LAST_SIG && Date.now() - LAST_AT < 60000) return;
     if (!shows.length && !LAST_SIG) return;   // a page that never showed a show says nothing
@@ -144,6 +158,16 @@
     if (SC_HID && Date.now() - SC_HID > 5 * 60000) BACK = true;
     SC_HID = 0;
   });
+  // Background refresh: a feed tab that is not on screen reloads itself once its tiles are 5+ min old, so ended shows go
+  // and new ones come. Only feed pages (Pokémon Cards, Following), never a stream; never while it is on screen (you may
+  // be reading it) or within 2 min of your own input there. A hidden tab draws only the first screen of tiles: the rest
+  // load when you look at the tab (auto-scroll above). It is the same page load as pressing refresh.
+  const LOADED = Date.now(); let INPUT_AT = 0;
+  ["wheel", "touchstart", "keydown", "mousedown"].forEach((t) => window.addEventListener(t, (e) => { if (e.isTrusted) INPUT_AT = Date.now(); }, { capture: true, passive: true }));
+  const REFRESH_MS = 5 * 60000;
+  function refreshDue(now) { return FEED() && document.hidden && !SC && now - LOADED >= REFRESH_MS && now - INPUT_AT >= 2 * 60000; }
+  setInterval(() => { if (refreshDue(Date.now())) location.reload(); }, 20000);
+  window.__ccScoutRefreshDue = refreshDue;   // tests
   window.__ccScoutRead = read;   // tests
   window.__ccScoutAuto = { run: (w) => autoScroll(w || "test"), busy: () => !!SC };
 })();

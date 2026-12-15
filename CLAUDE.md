@@ -693,7 +693,16 @@ measure did not hold up.
   margin / $/hr / $25+; sorts Best fit / Small rooms / Margin / $/hr / $25+ cards. Stream titles were never logged, so each
   logged lot now carries the seller's last tile (`rec.show` {t, g tags, v viewers, c category, at}; `scoutTilesKeep`,
   localStorage `cardcomp_scout_tiles`, 6 h, 300 sellers): re-read which kinds of new room pay once a few weeks are in.
-- `node scripts/scout-check.js` (62 checks). Extension 0.9.36 (0.9.35 was used by both this and the bid % change, PR 169).
+- Only what is on air (Derek, 2026-12-15: "the list is showing streams that are ended or not online; it needs to be exactly
+  what is online right now"). Two holes: Followed Hosts also lists scheduled shows ("Today 5:45 PM" and a follower count, no
+  "Live · N"), read as live; and a feed tab left open keeps the tiles it drew at load, ended shows included, while the resend
+  once a minute kept them fresh for as long as the tab stayed open. Now a tile counts only with "Live · N" (or "N watching");
+  each show carries `at`, when this page first drew its tile or its title / viewers last changed; scout-bg.js shows only
+  those within 7 min (`SCOUT_FRESH_MS`); and a feed tab (`?feedId=`) in the background reloads itself once its tiles are
+  5+ min old (`refreshDue`: hidden, not auto-scrolling, no input of Derek's there for 2 min; never a stream page). A
+  hidden tab draws only the first screen of tiles: the rest come when Derek looks at the tab (auto-scroll). Unverified
+  live: whether Whatnot updates a tile's viewer count in place (if so, those stay fresh without a reload).
+- `node scripts/scout-check.js` (67 checks). Extension 0.9.37.
 
 ## Feedback thank-yous (extension/feedback/)
 
