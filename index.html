@@ -2692,7 +2692,7 @@ function lotRow(rec){
       n:c?(c.n||""):"", c:c?(c.cond||""):"", zh:c&&c.zh?1:0, lab:c?(c.label||"tap"):"", m:+(+mkt).toFixed(2), np:np!=null?+np.toFixed(2):null,
       mx:c&&c.myMax>0?c.myMax:null, pm:rec.placedMax||null, nm:c&&!multi&&c.market>0?+(+c.market).toFixed(2):null,   // nm: the card's NM market when bought (top printing), for "worth today"
       id:c&&!multi?(c.id||""):"", pr:c&&!multi?(c.printing||""):"", sh:rec.ship!=null?rec.ship:null,   // id / printing: dashboard "worth today"; sh: shipping shown on the lot
-      t:(rec.title||"").slice(0,60), src:rec.src==="phone"?"phone":"", cp:rec.coupon>0?+rec.coupon:0,
+      t:(rec.title||"").slice(0,100), src:rec.src==="phone"?"phone":"", cp:rec.coupon>0?+rec.coupon:0,
       nu:c&&!multi?(c.num||""):"", se:c&&!multi?(c.s||""):"", pid:c&&!multi?(c.pid||""):"", la:c&&!multi?(c.lang||""):"", mu:multi?c.cards.length:0,
       cs:multi?c.cards.map(x=>({ n:x.n||"", c:x.cond||"", m:x.condMarket>0?+(+x.condMarket).toFixed(2):0, nm:x.market>0?+(+x.market).toFixed(2):null, id:x.id||"", pr:x.printing||"",
         nu:x.num||"", se:x.s||"", pid:x.pid||"", la:x.lang||"" })):undefined,   // cart lot: every card (Derek, 2026-11-16: "multi card wins should include the cards in the cart")
@@ -3404,6 +3404,9 @@ function skusFor(list, printing){   // this printing's SKUs; blank printing only
   const key=want && prints.includes(want) ? want : (!want && prints.length===1 ? prints[0] : null);
   return key==null ? [] : list.filter(x=>skuPrint(x.p)===key);
 }
+// The lot's number in a seller's run of one listing ("$1 Start Singles #82" -> 82; "SINGLE AS SHOWN #19 #19" -> 19;
+// "Pokémon card on screen 650" -> 650). The last "#N" in the title, else a number ending a title of several words.
+function lotNo(t){ t=String(t||""); const h=t.match(/#\s*(\d+)(?!.*#\s*\d)/); if(h) return h[1]; const e=t.match(/\S\s+(\d{1,5})$/); return e && !/\/\d+$/.test(t) ? e[1] : ""; }
 async function exportPurchases(btn){
   const say=t=>{ if(btn) btn.textContent=t; };
   if(typeof CARDS!=="undefined" && !DASH_IDX){ DASH_IDX=new Map(); for(const c of CARDS) DASH_IDX.set(c.id, c); }
@@ -3438,7 +3441,7 @@ async function exportPurchases(btn){
   }
   const ymd=t=>{ const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
   const head=["Key","Won","Won At","Seller","Card","Number","Set","Language","Printing","Condition","Label","Price","Coupon","Cost","Ship Share",
-              "Product ID","SKU","SKUs (printing)","Flag","Card ID","Market at buy","NM market at buy"];   // market at buy: the price CardComp bid from (that condition), last so older readers keep their columns
+              "Product ID","SKU","SKUs (printing)","Flag","Card ID","Market at buy","NM market at buy","Listing","Lot #"];   // Listing / Lot # (Derek, 2026-12-15): the Whatnot lot title and its number, to match cards on arrival   // market at buy: the price CardComp bid from (that condition), last so older readers keep their columns
   let withSku=0, out;
   LOTS_OVERRIDE=all; STREAM_MEMO={all:null, ids:null}; SHIP_CACHE=null;   // shipping shares and streams over the same rows
   try{ out=lines.map(({r, x, part, key, flag:cartFlag})=>{
@@ -3447,7 +3450,7 @@ async function exportPurchases(btn){
     if(list.length) withSku++;
     return [key, ymd(r.at), new Date(r.at).toISOString(), r.s, x.n||"", x.nu||(c&&c.num)||"", x.se||(c&&c.s)||"", x.la||(c&&(c.lang||"en"))||"",
       x.pr||"", x.c||"", r.lab||"", (r.f*part).toFixed(2), ((+r.cp||0)*part).toFixed(2), (costOf(r)*part).toFixed(2), (shipOf(r)*part).toFixed(2),
-      pid, own?own.s:"", list.map(s=>s.c+":"+s.s).join(" "), flag, x.id||"", x.m>0&&!x.mu?(+x.m).toFixed(2):"", x.nm>0?(+x.nm).toFixed(2):""];   // a cart lot's row: that card's own market at buy
+      pid, own?own.s:"", list.map(s=>s.c+":"+s.s).join(" "), flag, x.id||"", x.m>0&&!x.mu?(+x.m).toFixed(2):"", x.nm>0?(+x.nm).toFixed(2):"", r.t||"", lotNo(r.t)];   // a cart lot's row: that card's own market at buy
   }); } finally { LOTS_OVERRIDE=null; STREAM_MEMO={all:null, ids:null}; SHIP_CACHE=null; }
   const csv=[head].concat(out).map(row=>row.map(v=>{ v=String(v==null?"":v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(",")).join("\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv], {type:"text/csv"}));
