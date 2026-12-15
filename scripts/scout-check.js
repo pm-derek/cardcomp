@@ -83,7 +83,7 @@ async function appChecks(browser, base) {
       tw: scoreShow({ title: "🔥$2 STARTS ALL DAY🔥", tags: "$1 Starts", viewers: 40 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b),
       big: scoreShow({ title: "$1 Rapid Fire SD Singles", viewers: 283, s: "nobody" }, st, b), small: scoreShow({ title: "$1 Rapid Fire SD Singles", viewers: 18, s: "nobody" }, st, b),
       tiny: scoreShow({ title: "$1 singles", viewers: 2, s: "nobody" }, st, b), zh: scoreShow({ title: "$2 start CHN&JPN single card show", viewers: 47, s: "domvault_card" }, st, b) }; });
-  ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w]) => /^you: \+\$\d+\/hr/.test(w)), `$1 singles, 25 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
+  ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w, c]) => /^margin \d+% on \d+ wins/.test(w) && c === "g") && sc.one.why.some(([w]) => /^\+\$\d+\/hr over/.test(w)), `$1 singles, 25 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
   ok(sc.two.sc < sc.one.sc && sc.two.why.some(([w]) => w === "$2 starts"), `$2 starts with 6 watching scores lower (${sc.two.sc})`);
   ok(sc.brk.skip && sc.pk.skip, `breaks / spins and a packs show are skipped (${sc.brk.skip}, ${sc.pk.skip})`);
   ok(!sc.mix.skip, "\"$1 singles + packs\" is not skipped");
@@ -118,19 +118,43 @@ async function appChecks(browser, base) {
   ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
   const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvchip")].map((b) => b.textContent), on: ($("#livebox .lvchip.on") || {}).textContent,
     best: [...document.querySelectorAll("#livebox .lvrow.lvbest b")].map((b) => b.textContent), nums: [...document.querySelectorAll("#livebox .lvrow")][0].querySelectorAll(".lvnum").length }));
-  ok(cols.head.join("|") === "Best fit|Small rooms|$25+ cards|Your $/hr" && cols.on === "Best fit" && cols.nums === 3, `sort chips and three number columns (${cols.head.join(", ")})`);
+  ok(cols.head.join("|") === "Best fit|Small rooms|Margin|$/hr|$25+ cards" && cols.on === "Best fit" && cols.nums === 4, `sort chips and four number columns (${cols.head.join(", ")})`);
+  const grp = await page.evaluate(() => { const el = $("#livebox .lvlist"), kids = [...el.children];
+    const sec = kids.filter((k) => k.classList.contains("lvsec")).map((k) => k.firstChild.textContent);
+    const i = (t) => kids.findIndex((k) => k.classList.contains("lvsec") && k.textContent.startsWith(t));
+    const after = (t) => { const a = i(t); const r = []; for (let j = a + 1; j < kids.length && kids[j].classList.contains("lvrow"); j++) r.push(kids[j].querySelector("b").textContent); return r; };
+    const nr = kids.find((k) => k.classList.contains("lvrow") && k.querySelector("b").textContent === "someone");
+    return { sec, k: after("Revisit"), n: after("Try"), newCell: nr && nr.querySelector(".lvnew") && nr.querySelector(".lvnew").textContent, newFit: nr && nr.querySelector(".lvfit").textContent }; });
+  ok(grp.sec.length === 2 && /^Revisit: sellers you know \(1\)/.test(grp.sec[0]) && /^Try: new to you \(1\)/.test(grp.sec[1]) && grp.k.join() === "bigwin" && grp.n.join() === "someone",
+    `two groups: sellers you know, then new to you (${JSON.stringify(grp)})`);
+  ok(grp.newCell === "new to you" && /try|ok|weak/.test(grp.newFit), `a new room spans the history columns with "new to you" (${grp.newCell}, ${grp.newFit})`);
   ok(cols.best.join(",") === "bigwin", `the strong room stands out (${cols.best.join(",")})`);
   const srt = await page.evaluate(() => {
     const R = [{ s: "a", sc: 1, viewers: 300, hiP: 0.05, hr: null }, { s: "b", sc: 6, viewers: 40, hiP: 0.4, hr: 12 }, { s: "c", sc: 3, viewers: null, hiP: null, hr: 50 },
       { s: "d", sc: 9, viewers: 999, hiP: 0.9, hr: 99, skip: "breaks" }];
     const by = (k) => { LIVE_SORT = k; return liveSorted(R).map((x) => x.s).join(""); };
     const o = { fit: by("fit"), vw: by("vw"), hi: by("hi"), hr: by("hr") }; LIVE_SORT = "fit"; return o; });
+  const srt2 = await page.evaluate(() => {
+    const R = [{ s: "thin", sc: 1, mg: 0.9, mgS: 0.15, hr: 200, hrS: 40 }, { s: "deep", sc: 1, mg: 0.3, mgS: 0.28, hr: 60, hrS: 58 }];
+    const by = (k) => { LIVE_SORT = k; return liveSorted(R).map((x) => x.s).join(","); }; const o = { mg: by("mg"), hr: by("hr") }; LIVE_SORT = "fit"; return o; });
+  ok(srt2.mg === "deep,thin" && srt2.hr === "deep,thin", `margin and $/hr sort on the numbers pulled toward your average, so 2 lucky wins do not top 40 (${JSON.stringify(srt2)})`);
+  const shr = await page.evaluate(() => { const st = new Map([["lucky", { s: "lucky", pw: 2, min: 20, mg: 1.5, mgS: 0.2, hr: null, hrS: 15, wins: 2, lab: 2, hi: 2, last: Date.now() }],
+      ["solid", { s: "solid", pw: 30, min: 400, mg: 0.3, mgS: 0.29, hr: 45, hrS: 44, wins: 30, lab: 40, hi: 14, last: Date.now() }]]);
+    const a = scoreShow({ title: "$1 singles", viewers: 20, s: "lucky" }, st, 20, 0.15), b = scoreShow({ title: "$1 singles", viewers: 20, s: "solid" }, st, 20, 0.15);
+    return { a: a.sc, at: a.thin, aw: a.why.map((w) => w[0]).join(" · "), b: b.sc, bt: b.thin }; });
+  ok(shr.at && !shr.bt && shr.b > shr.a && /thin data/.test(shr.aw), `a deep record outranks 2 lucky wins, which say "thin data" (${JSON.stringify(shr)})`);
   ok(srt.fit === "bcad" && srt.vw === "bacd" && srt.hi === "bacd" && srt.hr === "cbad", `each sort orders by its number, unknowns after, skipped last (${JSON.stringify(srt)})`);
   await page.click('#livebox .lvchip[data-sort="vw"]');
   ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on").textContent === "Small rooms" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
   await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
+  const tile = await page.evaluate(() => { const t = scoutTileFor("bigwin"), none = scoutTileFor("nobody-here");
+    const rec = { seller: "bigwin", title: "x", final: 3, at: Date.now(), startedAt: Date.now() - 60000 }; LAST_REAL_TO = 0;
+    finishLot(rec, Date.now() - 60000, Date.now(), Date.now() - 60000);
+    return { t, none, show: rec.show }; });
+  ok(tile.t && tile.t.t === "$1 START SINGLES" && tile.t.v === 25 && tile.none === null && tile.show && tile.show.t === "$1 START SINGLES",
+    `each seller's last tile is kept and goes on the lots logged there (${JSON.stringify(tile.show)})`);
   posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-live-get"));
   ok(posts.length >= 1, "opening it asks the extension again");
 
