@@ -4471,6 +4471,12 @@ function finishLot(rec, from, to, vFrom){
   if(tap){ rec.card=Object.assign({}, tap); rec.card.myMax=tap.bid; delete rec.card.bid; rec.card.tapAt=tap.at; delete rec.card.at; rec.card.label="tap"; if(last.t>(rec.at||0)) rec.card.late=true; }
   else { const v=viewLabel(vFrom, rec.at||to, rec.sellerCond); if(v) rec.card=v; }   // no bid: the card Derek opened during the lot, at the seller's stated condition
   rec.bidsSent=mine.map(t=>{ const o=Object.assign({}, t); delete o.snap; return o; });
+  // Phantom wins (Derek, 2026-12-15: "$570 livetaxi Dec 3, I never bought that"): the phone sometimes first sees a lot on its
+  // end screen (2 ms long, start = final) and read it as his. A lot first seen sold counts as his only with a sign he bid:
+  // a lead, a max set in Whatnot, or a bid tapped here. Otherwise it is logged sold, not his (`wonUnseen` keeps the read).
+  if(rec.me && rec.seenSold && !rec.iLed && !(rec.placedMax>0) && !(rec.hist||[]).some(h=>h && h.u==="me") && !mine.length){
+    rec.me=false; rec.wonUnseen=true; if(rec.winner==="me") rec.winner="";
+  }
   if(rec.me){ LOT_FLASH=`won $${rec.final}${tap?" · "+escH(tap.n)+" "+tap.cond:""}`; setTimeout(()=>{ LOT_FLASH=""; paintLot(); }, 12000); }
   if(window.recogLotDone) try{ recogLotDone(rec); }catch(_){ }   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js (before the stats row: a scan counts as sourcing time)
   { const tl=window.scoutTileFor && scoutTileFor(rec.seller); if(tl && !rec.show) rec.show=tl; }   // SCOUT the stream's last Whatnot tile (title, tags, viewers), to learn which rooms pay

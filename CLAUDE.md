@@ -743,6 +743,11 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   = log `rowPatch {me:false, notMine}` (the Sales Tracker counts only `me && sold` rows, the export and stats only `me`;
   store.js keeps notMine across device copies and forces me false), Yes (Y) = `mineOK`, the win stays to confirm.
   Real log 2026-12-15 (Pacific time, phone scans read): to confirm 319 ($4,530), did you win? 70 ($2,433), no scan 122 ($2,919).
+- Phantom wins stopped at the source (Derek, 2026-12-15: "Merge and fix"): bridge.js marks a lot never seen running before
+  its end screen (`lot.live`) with `seenSold` on the lot end; `finishLot` keeps `me` for such a lot only with a sign Derek
+  bid (a lead, `placedMax`, "me" in `hist`, a bid tapped here), else logs it sold, `me:false`, `wonUnseen:true`. In the log
+  64 of 92 phone wins first seen sold had no such sign. A lot renamed onto its sold screen (title unreadable while it ran)
+  still counts as seen running. Bridge 0.16.16 (reaches the phone through the site); phone-check section 6.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
   `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.

@@ -549,6 +549,16 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const g144 = await page.evaluate(() => window.__lots.filter((r) => !r.empty && r.title === "Card on screen #144").length);
   ok(g144 === 1, `same lot after a flicker of the sold screen: logged once (${g144})`);
 
+  // first seen already sold, "You won" on it, no lead / max / tap (livetaxi $570 2026-12-03, a 2 ms lot): logged, not as a win
+  await feed(sold(145, 2, "x_bidder")); await page.waitForTimeout(200);
+  await feed([...sold(990, 570, "rewired"), T("You won", 400, 1000, 700, 1050)]);
+  await page.waitForTimeout(3500);
+  const ph = await page.evaluate(() => ({ end: window.__lots.find((r) => r.title === "Card on screen #990") || {}, save: window.__saves.find((r) => r.title === "Card on screen #990") || {} }));
+  ok(ph.end.seenSold === true && ph.save.me === false && ph.save.wonUnseen === true && ph.save.sold === true,
+    `a lot first seen on its end screen with no bid from Derek is not his win: ${JSON.stringify({ seenSold: ph.end.seenSold, me: ph.save.me, wonUnseen: ph.save.wonUnseen, sold: ph.save.sold })}`);
+  const L2b = await page.evaluate(() => (window.__saves.find((r) => r.title === "Card on screen #141") || {}).me);
+  ok(L2b === true, `a win seen running first still counts as his (${L2b})`);
+
   // 2026-10-31 audit (fixtures from real phone dumps, names made up)
   const rd = (items) => page.evaluate(([i, w, h]) => window.__phone.readLotPhone(i, w, h), [items, W, H]);
   // sudden death: "💀 00:14" on the lot card, "00:02 💀" / "+0s" / "What is Max Bid?" on the Custom sheet

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.15";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.16";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -382,7 +382,8 @@
       sold: !!st.ended, iLed: lot.iLed, placedMax: lot.placedMax != null ? lot.placedMax : null,
       leaders: [...lot.leaders], hist: lot.hist,
       ship: st.ship, seller: st.seller, url: st.url, viewers: st.viewers, viewers0: lot.viewers0, giveaway: st.giveaway,
-      room: roomSnapshot(), startedAt: lot.startedAt, at: endAt(st), hour: new Date(endAt(st)).getHours(), dow: new Date(endAt(st)).getDay()
+      room: roomSnapshot(), startedAt: lot.startedAt, at: endAt(st), hour: new Date(endAt(st)).getHours(), dow: new Date(endAt(st)).getDay(),
+      seenSold: !lot.live || undefined   // first seen on its end screen: the app keeps "me" only with a sign Derek bid
     } });
   }
   // No "Sold" / "won!" seen (Derek switched streams, left the app, or the title changed first): who won is unknown, so the
@@ -423,6 +424,7 @@
       if (st.placedMax != null) lot.placedMax = st.placedMax;
       if (st.cond && st.cond !== lot.cond && !lot.ended) { lot.cond = st.cond; setTimeout(() => { try { paintBar(); } catch (_) {} }, 0); }   // a renamed lot keeps its object: follow its seller line
       lot.seenAt = Date.now();
+      if (!st.sold) lot.live = true;   // seen running before its end screen (a lot first seen already sold has no proof of a bid)
     }
     // Derek's own leads ("You're winning!", no name) go in the hand history as "me", like the winner field
     const leadU = st.lead || (st.meLead && !st.ended ? "me" : "");
