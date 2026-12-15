@@ -220,20 +220,34 @@ async function editLog(key, card, clear, patch, rowPatch) {
 // Every logged lot with at >= since, for the app's stream stats (one list call + one GET per day file).
 // failed: days whose file could not be read (["2026-10-30", ...]); the app keeps its own rows for them instead of
 // replacing them with nothing. ok stays true when at least one file was read (or there was none to read).
-async function readLog(since) {
-  since = +since || 0;
+// A row as the app reads it. room (who was seen in the last 30 min, ~85% of the log's bytes) and the reading's detail
+// are left out: no app reader uses them, and the whole log came to 108 MB by 2026-12-15, over Chrome's 64 MB message
+// limit, so every full read failed and the app fell back to its own newest 4,000 lots (the export started Dec 1).
+function readSlim(r) {
+  if (!r || typeof r !== "object") return r;
+  const o = Object.assign({}, r); delete o.room;
+  const g = r.recog; if (g) o.recog = { manual: g.manual, at: g.at, printing: g.printing, sug: g.sug ? { id: g.sug.id, n: g.sug.n } : undefined };
+  return o;
+}
+// until: rows with at < until only (the purchases export reads the log in windows). req is echoed so the export can tell
+// its replies apart. first: the oldest day file in the log, where the export starts.
+async function readLog(since, until, req) {
+  since = +since || 0; until = +until || 0;
   const tok = await token();
   if (!tok) return { ok: false, why: "no GitHub token" };
   await restoreLog();
   const hdr = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
-  let days; try { days = await logDays(hdr, new Date(since).toISOString().slice(0, 10)); } catch (e) { return { ok: false, why: e.message }; }
+  let days; try { days = await logDays(hdr, ""); } catch (e) { return { ok: false, why: e.message, req }; }
+  const first = days.length ? days.reduce((m, f) => (f.day < m ? f.day : m), days[0].day) : "";   // the oldest day file of the whole log
+  const from = new Date(since).toISOString().slice(0, 10); days = days.filter((f) => f.day >= from);
+  if (until) { const last = new Date(until + 86400000).toISOString().slice(0, 10); days = days.filter((f) => f.day <= last); }   // files are named by the flush day, up to a day after the lot
   let rows = [], read = 0;
   const failed = [];
   for (const f of days) {
     try { rows = rows.concat((await logFile(logDayApi(f.name), hdr)).rows); read++; }
     catch (e) { failed.push(f.day); console.warn("CardComp auction log read " + f.name + ":", e.message); }
   }
-  const out = { ok: read > 0 || !failed.length, rows: mergeRows(rows.concat(inflight, pendingLog)).filter((r) => (r.at || 0) >= since), failed };
+  const out = { ok: read > 0 || !failed.length, rows: mergeRows(rows.concat(inflight, pendingLog)).filter((r) => (r.at || 0) >= since && (!until || (r.at || 0) < until)).map(readSlim), failed, first, req };
   if (!out.ok) out.why = "could not read the log (" + failed.length + " day file" + (failed.length === 1 ? "" : "s") + ")";
   return out;
 }

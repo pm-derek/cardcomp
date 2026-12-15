@@ -2669,7 +2669,6 @@ function syncLots(since){   // no since: the full 120 days, once per load; since
 function resyncSoon(){ if(!WN_EXT) return; clearTimeout(RESYNC_T); RESYNC_T=setTimeout(()=>syncLots(Date.now()-2*86400000), 90000); }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-log-read-ack" || !lotFromExt(e)) return;
-  if(EXPORT_LOG && d.ok && Array.isArray(d.rows) && d.rows.some(r=>r && r.at>0 && r.at<Date.now()-3*86400000)){ const f=EXPORT_LOG; EXPORT_LOG=null; f(d); return; }   // the purchases export's full read (a 2-day resync never reaches back 3 days)
   const since=LOTS_SINCE; LOTS_SINCE=0;
   if(!d.ok || !Array.isArray(d.rows)){ if(!since) LOTS_SYNCED=false; return; }
   try{   // the log is the record: replace this browser's rows with it (from `since` on, for a refresh), keeping local lots newer than the log (not flushed yet)
@@ -2688,6 +2687,17 @@ window.addEventListener("message", e=>{
 // Parsed once per stored version (the dashboard asks ~3,400 times a paint: shipping per win, buyers). Callers share the
 // array: copy before sorting in place, and save (setItem) after changing a row, which makes the next call re-read.
 let LOTS_MEMO={raw:null, rows:[]}, LOTS_OVERRIDE=null, EXPORT_LOG=null;
+// the purchases export's own reads (cardcomp-log-export, extension 0.9.37+): one window of the log per request
+window.addEventListener("message", e=>{
+  const d=e.data; if(!d || d.type!=="cardcomp-log-export-ack" || !lotFromExt(e) || !EXPORT_LOG) return;
+  if(d.req!=null && d.req!==EXPORT_LOG.req) return;   // no req: the relay's own failure (message too large), for the request in flight
+  const f=EXPORT_LOG.ok; EXPORT_LOG=null; f(d);
+});
+function exportRead(since, until){
+  return new Promise(ok=>{ const req="x"+Date.now()+Math.random().toString(36).slice(2,6); EXPORT_LOG={req, ok};
+    extPost({type:"cardcomp-log-export", since, until, req});
+    setTimeout(()=>{ if(EXPORT_LOG && EXPORT_LOG.req===req){ EXPORT_LOG=null; ok({ok:false, why:"no reply from the extension (reload it: needs 0.9.37 or newer)"}); } }, 60000); });
+}
 function loadLots(){
   if(LOTS_OVERRIDE) return LOTS_OVERRIDE;   // the purchases export, for one synchronous pass over the whole log
   let raw; try{ raw=localStorage.getItem(LOTS_KEY)||"[]"; }catch(_){ return []; }
@@ -3673,11 +3683,28 @@ async function exportPurchases(btn){
   if(typeof CARDS!=="undefined" && !DASH_IDX){ DASH_IDX=new Map(); for(const c of CARDS) DASH_IDX.set(c.id, c); }
   // every lot since the log began (Derek, 2026-12-14: "the export isn't going all the way back"): this browser keeps only
   // the newest 4,000 lots (about two weeks by December), so ask the extension for the whole log and merge it like a sync
-  let all=loadLots(), whole=false;
+  // 2026-12-15, the same again: one read of the whole log (108 MB) was over Chrome's 64 MB message limit, failed, and the
+  // export quietly used this browser's lots. Now the log comes in 14-day windows (rows without the room list, extension
+  // 0.9.37), and a failed window stops the export with the reason instead of writing a short file.
+  let all=loadLots();
+  const local=all;
   if(WN_EXT){
-    say("reading your whole log…");
-    const d=await new Promise(ok=>{ EXPORT_LOG=ok; extPost({type:"cardcomp-log-read", since:0}); setTimeout(()=>{ if(EXPORT_LOG===ok){ EXPORT_LOG=null; ok(null); } }, 90000); });
-    if(d){ try{ all=mergeLotRows(all.filter(r=>r.at>d.rows.reduce((m,r)=>Math.max(m,r.at||0),0)), d.rows.filter(r=>r && r.at && !r.empty).map(lotRow), 0); whole=!(d.failed||[]).length; }catch(_){ } }
+    const WIN=14*86400000, logRows=[]; let until=Date.now()+86400000, first=null, n=0;
+    for(;;){
+      const since=until-WIN;
+      say(`reading your log${first?` back to ${first}`:""}… ${logRows.length} lots`);
+      const d=await exportRead(since, until);
+      if(!d || !d.ok || !Array.isArray(d.rows) || (d.failed||[]).length){
+        say(`not exported: could not read your whole log (${(d&&d.why) || ((d&&d.failed||[]).length?"day files "+d.failed.join(", ")+" did not load":"no reply")})`);
+        return;
+      }
+      if(d.first) first=d.first;
+      for(const r of d.rows) if(r && r.at && !r.empty) logRows.push(r);
+      until=since; n++;
+      if(!first || new Date(until).toISOString().slice(0,10)<first || n>200) break;   // past the oldest day file
+    }
+    const newest=logRows.reduce((m,r)=>Math.max(m,r.at||0),0);
+    all=mergeLotRows(local.filter(r=>r.at>newest), logRows.map(lotRow), 0);   // plus this browser's lots not flushed to the log yet
   }
   const wins=all.filter(r=>r && r.me && r.f>0).slice().sort((a,b)=>a.at-b.at);
   const pidOf=r=>{ if(r.pid) return r.pid; const c=r.id && DASH_IDX && DASH_IDX.get(r.id); if(!c) return "";
@@ -3715,9 +3742,9 @@ async function exportPurchases(btn){
   }); } finally { LOTS_OVERRIDE=null; STREAM_MEMO={all:null, ids:null}; SHIP_CACHE=null; }
   const csv=[head].concat(out).map(row=>row.map(v=>{ v=String(v==null?"":v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(",")).join("\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv], {type:"text/csv"}));
-  a.download=`CardComp purchases ${ymd(Date.now())}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  a.download=`CardComp purchases ${ymd(Date.now())}${WN_EXT?"":` (this browser only, from ${wins.length?ymd(wins[0].at):"-"})`}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   const from=wins.length ? ymd(wins[0].at) : "";
-  say(`exported ${wins.length} wins${from?` since ${from}`:""}${out.length>wins.length?` (${out.length} rows: cart lots one per card)`:""} · ${withSku} with SKUs${WN_EXT?(whole?"":" · could not read the whole log, this browser's lots only"):" (no extension: this browser's lots only, SKUs need desktop)"}`);
+  say(`exported ${wins.length} wins${from?` since ${from}`:""}${out.length>wins.length?` (${out.length} rows: cart lots one per card)`:""} · ${withSku} with SKUs${WN_EXT?"":" (no extension: this browser's lots only, SKUs need desktop)"}`);
   setTimeout(()=>say("export purchases"), 8000);
 }
 window.exportPurchases=exportPurchases; window.skusFor=skusFor;
