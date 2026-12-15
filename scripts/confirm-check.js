@@ -77,14 +77,24 @@ async function appChecks(browser, base) {
     win(6, { f: 50 }),                                                                        // no scan, nothing in the title
     win(7, { f: 8, me: false, w: "other" }),                                                  // not mine
     win(8, { f: 5, n: d4.n, lab: "fixed", id: d4.id }),                                       // set by hand
+    win(9, { f: 570, nb: 1, fs: 1 }),                                                         // no sign you bid: did you win this?
+    win(10, { f: 60, nb: 1, rc: { a: t, src: "phone", r: { n: b.n, s: b.s, u: b.num, t: "", y: "", f: "", l: "en" }, sg: b.id, ids: [b.id], pt: "", ps: 0, su: false, pg: [] } }),
   ];
+  // the log's older wins, which this browser no longer keeps (newest 4,000 lots)
+  const old = { seller: "sellerB", startedAt: t - 60 * day - 50000, at: t - 60 * day, final: 77, me: true, winner: "me", title: "#3", hist: [{ t: 3, u: "me", a: 77 }],
+    recog: { at: t - 60 * day, read: { name: c3.n, set: c3.s, number: c3.num }, sug: { id: c3.id }, ids: [c3.id] } };
+  const oldTapped = Object.assign({}, old, { at: old.at + 1000, final: 66, card: { id: d4.id, n: d4.n, label: "tap" } });
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   page.on("pageerror", (e) => { console.log("  FAIL page error: " + e.message); fails++; });
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
-  await page.addInitScript((rows) => {
+  await page.addInitScript(([rows, logRows, first]) => {
     localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); window.__posts = []; window.__ackOk = true; window.__reads = {};
     const pm = window.postMessage.bind(window);
     window.postMessage = (m, o) => {
+      if (m && m.type === "cardcomp-log-export") {
+        window.__exports = (window.__exports || 0) + 1;
+        setTimeout(() => pm({ type: "cardcomp-log-export-ack", req: m.req, ok: true, failed: [], first, rows: logRows.filter((r) => r.at >= m.since && r.at < m.until) }, location.origin), 10);
+      }
       if (m && /^cardcomp-(log-edit|reads-get)$/.test(m.type || "")) {
         window.__posts.push(m);
         if (m.type === "cardcomp-reads-get") setTimeout(() => pm({ type: "cardcomp-reads-get-ack", req: m.req, ok: true, failed: [], reads: Object.fromEntries(m.wins.map((w) => [w.k, window.__reads[w.k] || []])) }, location.origin), 20);
@@ -92,23 +102,28 @@ async function appChecks(browser, base) {
       }
       return pm(m, o);
     };
-  }, rows);
+  }, [rows, [old, oldTapped], new Date(old.at).toISOString().slice(0, 10)]);
   await page.goto(base + "/index.html");
   await page.waitForFunction(() => window.__ready && typeof cqList === "function", null, { timeout: 90000 });
   await page.evaluate(() => { WN_EXT = true; });
 
   const L = await page.evaluate(() => cqList().map((r) => [r.f, cqWhy(r)]));
-  ok(JSON.stringify(L.map((x) => x[0])) === "[12,50,40]" || JSON.stringify(L.map((x) => x[0])) === "[12,40,50]", `queued: no card with a scan, no card, opened only; not tapped / set by hand / none / cart / others' (${JSON.stringify(L)})`);
+  ok(JSON.stringify(L.map((x) => x[0])) === "[12,40,60,570]", `queued: with a scan or the card opened, then did you win?; not tapped / set by hand / none / cart / others' / no scan (${JSON.stringify(L)})`);
   ok(L[0][0] === 12, "a win with a scan comes first");
-  ok(L.some((x) => x[1] === "opened only") && L.some((x) => x[1] === "no card"), "says why each win is there");
+  ok(L.some((x) => x[1] === "opened only") && L.some((x) => x[1] === "no card") && L.some((x) => x[1] === "no bid from you seen"), "says why each win is there");
+  ok(await page.evaluate(() => cqList(true).some((r) => r.f === 50) && !cqList().some((r) => r.f === 50)), "a win with no scan and nothing in its title is folded away (Derek: \"no scan, so I can't make a confirmation\")");
 
   // the dashboard button opens it
   await page.evaluate(() => dashOpen(true));
   const btn = await page.$("#dash .dcq");
-  ok(!!btn && /3/.test(await btn.textContent()), "dashboard: \"confirm wins 3\"");
+  ok(!!btn && /4/.test(await btn.textContent()), "dashboard: \"confirm wins 4\"");
   await btn.click();
   await page.waitForTimeout(300);
   ok(await page.evaluate(() => CQ.on && location.hash === "#confirm" && getComputedStyle(document.querySelector("#cq")).display === "block"), "opens full screen at #confirm");
+  await page.waitForFunction(() => !CQ_LOG_RUN && cqLog().at > 0, null, { timeout: 10000 });
+  const lg = await page.evaluate(() => ({ n: window.__exports, q: cqList().map((r) => r.f), rows: cqLog().rows.map((r) => r.f) }));
+  ok(lg.n >= 5 && lg.q.includes(77) && !lg.q.includes(66) && JSON.stringify(lg.rows) === "[77]", `reads the whole log in windows and queues its older unconfirmed wins (${JSON.stringify(lg)})`);
+  ok(await page.evaluate(() => /show 1 with no scan/.test(document.querySelector("#cq .cqall").textContent)), "the header offers the folded wins with no scan");
 
   // the first win: scan read + its candidates, nothing chosen
   const first = await page.evaluate(() => ({ read: document.querySelector("#cq .cqread b").textContent, tiles: [...document.querySelectorAll("#cq .cqt")].map((t) => ({ id: t.dataset.id, on: t.classList.contains("on"), tags: t.querySelector(".cqtags") ? t.querySelector(".cqtags").textContent : "" })), go: !!document.querySelector("#cq .cqgo") }));
@@ -147,7 +162,26 @@ async function appChecks(browser, base) {
   ok(await page.evaluate(() => cqList().some((r) => r.f === 40) && /Not saved/.test(CQ.err) && !!document.querySelector("#cq .cqerr")), "a save the log refuses puts the win back, with the reason");
   await page.evaluate(() => { window.__ackOk = true; });
 
-  // none of these
+  // did you win this? the $570 lot: Not my win
+  await page.evaluate(() => { const r = cqList().find((x) => x.f === 570); CQ.key = r.k; CQ.sel = ""; cqPaint(); });
+  ok(await page.evaluate(() => /Did you win this/.test(document.querySelector("#cq .cqask").textContent) && /already sold/.test(document.querySelector("#cq .cqask").textContent) && !!document.querySelector("#cq .cqnot") && !document.querySelector("#cq .cqnone")), "a win with no sign you bid asks \"Did you win this?\" with Not my win / Yes");
+  await page.keyboard.press("x");
+  ok(await page.evaluate(() => !!CQ.pend && CQ.pend.kind === "not"), "X holds Not my win, with Undo");
+  await page.evaluate(() => cqFlush());
+  const nm = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
+  ok(nm && nm.rowPatch && nm.rowPatch.me === false && nm.rowPatch.notMine > 0 && !nm.card, "Not my win: me false + notMine on the log row (the Sales Tracker counts only me rows)");
+  ok(await page.evaluate(() => { const r = loadLots().find((x) => x.f === 570); return r && !r.me && !cqList(true).some((x) => x.f === 570); }), "and it leaves your wins and the queue");
+  await page.evaluate(() => { const r = cqList().find((x) => x.f === 60); CQ.key = r.k; cqPaint(); });
+  await page.keyboard.press("1");
+  ok(await page.evaluate(() => !CQ.sel), "a number key picks nothing until you say it was your win");
+  await page.keyboard.press("y"); await page.evaluate(() => cqFlush());
+  const yp = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
+  ok(yp && yp.rowPatch && yp.rowPatch.mineOK > 0, "Yes, I won it saves mineOK");
+  ok(await page.evaluate(() => { const r = cqList().find((x) => x.f === 60); return r && cqWhy(r) === "no card" && cqGroup(r) === 0; }), "and the win stays, now to confirm its card");
+
+  // none of these (on a folded win: show them first)
+  await page.click("#cq .cqall");
+  ok(await page.evaluate(() => CQ.all && cqList().some((r) => r.f === 50)), "show: the wins with no scan join the end of the queue");
   await page.evaluate(() => { const r = cqList().find((x) => x.f === 50); CQ.key = r.k; cqPaint(); });
   ok(await page.evaluate(() => !!document.querySelector("#cq .cqnoscan")), "a win with no scan says so");
   await page.keyboard.press("n");
@@ -184,6 +218,14 @@ async function appChecks(browser, base) {
   ok(lr.a.rc && lr.a.rc.sg === "base1-58" && lr.a.rc.su && lr.a.sc === "LP" && lr.a.rc.r.n === "Pikachu", "lotRow keeps the scan and seller condition of an unconfirmed win");
   ok(!lr.b.rc && !lr.b.sc, "but not of a tapped win");
   ok(lr.n.nc === 9, "and \"none of these\" from the log");
+  const nb = await page.evaluate(() => {
+    const rec = { seller: "s", at: 1003, startedAt: 1001, final: 570, me: true, winner: "me", src: "phone", hist: [] };
+    return { ph: lotRow(rec), led: lotRow(Object.assign({}, rec, { hist: [{ t: 2, u: "me", a: 5 }] })), max: lotRow(Object.assign({}, rec, { at: 99999, placedMax: 9 })),
+      long: lotRow(Object.assign({}, rec, { at: 99999 })), not: lotRow(Object.assign({}, rec, { notMine: 5 })) };
+  });
+  ok(nb.ph.nb === 1 && nb.ph.fs === 1, "lotRow: no lead, bid or max seen = no bid trace; already sold when first seen");
+  ok(!nb.led.nb && !nb.max.nb && nb.long.nb === 1 && !nb.long.fs, "a lead or a max is a bid; a long lot is not first-seen-sold");
+  ok(nb.not.me === false, "a log row marked notMine is not your win");
 
   await page.keyboard.press("Escape");   // out of the search box
   await page.keyboard.press("Escape");
