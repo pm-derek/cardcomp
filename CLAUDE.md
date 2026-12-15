@@ -697,6 +697,44 @@ measure did not hold up.
   localStorage `cardcomp_scout_tiles`, 6 h, 300 sellers): re-read which kinds of new room pay once a few weeks are in.
 - `node scripts/scout-check.js` (62 checks). Extension 0.9.36 (0.9.35 was used by both this and the bid % change, PR 169).
 
+## Confirm wins (CONFIRM in index.html, extension/phonereads.js)
+
+Derek, 2026-12-15: "showing me what the card comp tool picked up on scan and then its likeliest matches. Then I'm in a position
+to confirm what that is, and that allows us to backfill and update our purchase logs"; then "make sure the ui is well built and
+easy/intuitive to use, no unnecessary fluff". Spec: the Claude Doc "Spec: confirm purchases from scans". Replaces the Pull
+Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scans are included.
+- Queue (`cqList`, `cqWhy`): your single-card wins with no card, opened only (`lab:"view"`) or likely another printing; never
+  tapped, set by hand (`fixed`), cart lots or "none of these" (`nc`). Wins with a scan first, then price paid. On the real
+  log 2026-12-15: 511 wins, $9,882; 240 with a scan, 20 more with a card named in the lot title.
+- `lotRow` keeps, for those wins only: `rc` (the scan on the log row: read, scan pick, ids, picture top / sure / group; one
+  RECOG line), `sc` (seller's condition line), `nc` (log `noCard`).
+- The log read the app gets is slimmed (`readSlim` in store.js, PR 173: no `room`, reading cut to its pick, since the whole
+  log passed Chrome's 64 MB message limit); an unconfirmed win keeps its reading's read, first 8 ids and picture top / score /
+  sure / group, so the queue still has desktop scans.
+- Phone scans not on the log row: `cardcomp-reads-get {req, wins:[{k, seller, from, to}]}` -> `phoneReads` (phonereads.js,
+  read-only): lists `phone-reads/<local day>` once per day, fetches only files whose HHMMSS is inside a window (lot start
+  - 2 min to sold), keeps reads of that seller in it, returns a compact copy. The app asks 25 wins at a time on open and
+  caches per win in localStorage `cardcomp_confirm_reads` (wins before 2026-10-28 skip: no journal then).
+- Candidates (`cqCands`, max 6): points per clue: tapped on the phone during the lot 6, sure picture 5, scan pick 4, the card
+  opened 3, unsure picture 2, then picture ranking and the scan's list. No scan: a card named in the lot title (`lotQuery` +
+  a "4/102" number). Search (`cqFind`): name words through `msq`, a number token filters by number and printed set size.
+- Nothing is preselected and nothing saves without a tap (blank beats wrong). Tap or 1-9 picks, a second tap or Enter
+  confirms; printing chips (default: the finish the scan read, else the printing opened, else the cheapest, never 1st Ed
+  by default), condition chips (default the seller's line, else NM). Price check under the pick: paid as % of that
+  printing's market, amber under 40% (`OFF_PCT`) or over 2x; graded lots (`cqSlab`, title words slab / PSA / CGC / BGS /
+  graded) say the market is a raw copy's instead.
+- Save: held `CQ_HOLD_MS` (4 s) with Undo (Z), then `fixLotCard` (the shared core of `assignPick`, label "fixed",
+  `confirmedFrom:"queue"`) + `cardcomp-log-edit` with a `req`; None of these = `rowPatch {noCard}`. A refused save (ack
+  ok:false, matched by `req`; the relays echo `req` since 0.9.38) restores the row and says why; no reply in 60 s says so
+  and keeps it. Pending saves flush on close, tab hide and pagehide. Saving needs the extension (`WN_EXT`).
+- Keys: 1-9 pick, Enter confirm, N none, S skip (to the end, this session), Z undo, / search, Esc (clear pick, leave
+  search, close). The read-now triggers (right-click, `) are off inside it.
+- Downstream unchanged: the Sales Tracker reads the log hourly; the purchases export now carries the card's SKUs for the
+  Pull Sheet's "Match CardComp costs". The market saved is today's catalog price (no per-day price history in the app).
+- Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.38 (phone scans, `req` echo,
+  `noCard` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
+  the card on each win so the queue shows the actual scan.
+
 ## Feedback thank-yous (extension/feedback/)
 
 Derek, 2026-11-06: "see all the feedback and generate a thank-you to send to each one; show what they said, a suggested

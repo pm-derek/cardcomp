@@ -1293,11 +1293,14 @@ async function appPage(browser, base, blockRecog) {
     ok(rl.ok === false && rl.failed.length === 2, "readLog: nothing readable -> ok:false (the app keeps its rows)");
     gh.failGet.clear();
     // the purchases export's windows (2026-12-15: the whole log was 108 MB, over Chrome's 64 MB message limit)
-    put(F29, [lotA({ at: T0 - 864e5, startedAt: T0 - 864e5 - 9000, title: "#2", room: { a: { leads: 1, joins: 1, min: 3 } }, recog: { manual: true, at: 5, read: { n: "x" }, pic: [1, 2], sug: { id: "c1", n: "Card", r: "R" } } })]);
+    put(F29, [lotA({ at: T0 - 864e5, startedAt: T0 - 864e5 - 9000, title: "#2", card: { id: "c1", label: "tap" }, room: { a: { leads: 1, joins: 1, min: 3 } }, recog: { manual: true, at: 5, read: { n: "x" }, pic: [1, 2], sug: { id: "c1", n: "Card", r: "R" } } })]);
     rl = await S.readLog(T0 - 2 * 864e5, T0 - 1000, "q1");
     ok(rl.ok && rl.req === "q1" && rl.first === "2026-10-29" && rl.rows.length === 1 && rl.rows[0].title === "#2", "readLog window: until leaves later lots out, req and the oldest day file come back");
     ok(!("room" in rl.rows[0]) && rl.rows[0].recog.manual === true && rl.rows[0].recog.sug.id === "c1" && !rl.rows[0].recog.pic && rl.rows[0].final === 5, "readLog: rows come without the room list and the reading's detail, the rest intact");
     ok((await S.readLog(T0 - 1000)).first === "2026-10-29", "readLog: first is the oldest day file even when since is later");
+    put(F29, [lotA({ at: T0 - 864e5, startedAt: T0 - 864e5 - 9000, title: "#3", recog: { manual: true, at: 5, read: { name: "Mew", set: "Fossil", number: "8", raw: "x".repeat(500) }, ids: ["a", "b", "c", "d", "e", "f", "g", "h", "i"], pic: { top: "a", s: 0.5, sure: true, group: ["a", "b"], all: [1, 2, 3] }, sug: { id: "a", n: "Mew" } } })]);   // a win with no card: the confirm-wins queue needs its scan
+    rl = await S.readLog(T0 - 2 * 864e5, T0 - 1000);
+    { const g = rl.rows[0].recog; ok(g.read.name === "Mew" && !g.read.raw && g.ids.length === 8 && g.pic.top === "a" && g.pic.sure === true && !g.pic.all, "readLog: an unconfirmed win keeps a trimmed scan (read, 8 ids, picture top) for the confirm-wins queue"); }
 
     // 4. pruneLog: retries a sha conflict, reports a file it could not write
     put(F29, [lotA({ at: T0 - 864e5, startedAt: T0 - 864e5 - 9000, title: "#2" }), lotA({ at: T0 - 864e5 + 60000, startedAt: T0 - 864e5, title: "#3" })]);

@@ -1615,7 +1615,7 @@ async function boot(){
   // no-cache = revalidate: a 304 when prices have not changed since the last load (no-store re-downloaded ~1.4 MB every load)
   try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; SET_GRP=d.grp||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
   catch(e){ CARDS=[]; }
-  buildIndex(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true);
+  buildIndex(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true); if(location.hash==="#confirm") cqOpen(true);
   if(window.parent!==window) document.body.classList.add("framed");   // extension side panel: tighter grid
   loadLive(); setInterval(()=>{ if(document.visibilityState!=="hidden") liveFresh(55000); }, 60000);   // verified condition prices from the live branch: every minute while visible
   const en=CARDS.filter(c=>(c.game||"pkmn")==="pkmn"&&(c.lang||"en")==="en").length;
@@ -2765,6 +2765,11 @@ function lotRow(rec){
         nu:x.num||"", se:x.s||"", pid:x.pid||"", la:x.lang||"" })):undefined,   // cart lot: every card (Derek, 2026-11-16: "multi card wins should include the cards in the cart")
       st:rec.startedAt>0?rec.startedAt:null, ac:lotAct(rec) };   // purchases export   // cp: coupon on your win   // t / src: the same lot from the phone and this browser is one lot   // st / ac: sourcing time (lot start, your last action on it)
     { const g=rec.recog, sg=!c && g && g.manual && g.sug && g.sug.id; if(sg) row.sg={ id:g.sug.id, n:g.sug.n||"", pr:g.printing||"", c:rec.sellerCond||"" }; }   // RECOG a win with no card but a scan you pressed: offered as "use X?" (never applied by itself)
+    if(rec.me){ const lab=c&&(c.label||"tap"); if(!multi && (!c || (lab!=="tap" && lab!=="fixed"))){   // CONFIRM a win whose card is not confirmed: what the queue needs
+      if(rec.sellerCond) row.sc=String(rec.sellerCond);
+      if(rec.noCard) row.nc=rec.noCard;   // "none of these" in the queue
+      { const g=rec.recog; if(g && (g.read || g.ids)){ const rd=g.read||{}, pc=g.pic&&!g.pic.err?g.pic:null; row.rc={ a:g.at||null, src:rec.src==="phone"?"phone":"desktop", r:rd.name?{ n:rd.name||"", s:rd.set||"", u:rd.number||"", t:rd.total||"", y:rd.rarity||"", f:rd.finish||"", l:rd.lang||"" }:null, sg:g.sug&&g.sug.id||"", ids:(g.ids||[]).slice(0,8), pt:pc&&pc.top||"", ps:pc&&+pc.s||0, su:!!(pc&&pc.sure), pg:pc&&pc.group?pc.group.slice(0,4):[] }; } }   // RECOG the scan read on this lot, for the confirm-wins queue
+    } }
     if(row.cs) row.n=cartName(row.cs);   // "Frigibax + Baxcalibur + Arctibax", not "3 cards" (older log rows too)
     row.k=`${rec.seller||""}|${rec.startedAt!=null?rec.startedAt:""}|${rec.at}`;   // same lot seen by two CardComp copies (or synced back from the log): keep one, the labeled one
     return row;
@@ -3354,7 +3359,7 @@ function paintDash(){
     <span class="dchips">${per.map(([k,l])=>`<span data-per="${k}" class="${DASH.per===k?"on":""}">${l}</span>`).join("")}</span>
     ${DASH.seller?`<span class="dsel" data-clr="1" title="show every seller">${escH(DASH.seller)} ✕</span><span class="dsel dzh${zhSellers().has(DASH.seller)?" on":""}" data-zhs="1" title="this seller sells Chinese copies: price their cards at Chinese sales / listings, not the English market">中 Chinese seller ${zhSellers().has(DASH.seller)?"✓":"off"}</span>`:""}
     ${ZH_NOTE?`<div class="dzhnote">${escH(ZH_NOTE)}</div>`:""}
-    <span class="dx"><button class="dexp" title="every win as a CSV for the Pull Sheet (costs by SKU)">export purchases</button>${window.parent!==window?`<a href="./#dash" target="_blank" rel="noopener">new tab ↗</a>`:""}<button class="dclose" title="close (Esc)">✕</button></span></div>`;
+    <span class="dx">${(()=>{ const n=cqList().length; return n?`<button class="dcq" title="wins without a confirmed card: check each against its scan (also cardcomp/#confirm)">confirm wins<b>${n}</b></button>`:""; })()}<button class="dexp" title="every win as a CSV for the Pull Sheet (costs by SKU)">export purchases</button>${window.parent!==window?`<a href="./#dash" target="_blank" rel="noopener">new tab ↗</a>`:""}<button class="dclose" title="close (Esc)">✕</button></span></div>`;
   if(!rows.length){
     el.innerHTML=`<div class="dw">${head}<div class="empty">No lots ${DASH.per==="1"?"today":"in this period"}${DASH.seller?" for "+escH(DASH.seller):""}.<br>Lots are logged on desktop while a Whatnot tab is open with the extension.${sellers.length?"":"<br>This device has none yet."}</div></div>`;
     dashWire(el); return;
@@ -3513,6 +3518,7 @@ function dashWire(el){
   setTimeout(zhRepriceAll, 500);   // Chinese sellers' wins still at the English market
   const x=el.querySelector(".dclose"); if(x) x.onclick=()=>dashOpen(false);
   const ex=el.querySelector(".dexp"); if(ex) ex.onclick=()=>exportPurchases(ex);
+  const cq=el.querySelector(".dcq"); if(cq) cq.onclick=()=>cqOpen(true);   // CONFIRM
   el.querySelectorAll(".dadd").forEach(b=>b.onclick=()=>{ const r=loadLots().find(x=>x.k===b.dataset.k); if(r) pickFor(r, "dash"); });
   el.querySelectorAll(".dscan").forEach(b=>b.onclick=()=>{ const r=loadLots().find(x=>x.k===b.dataset.k); if(r) useScan(r, "dash"); });
   const aw=el.querySelector(".dallw"); if(aw) aw.onclick=()=>{ DASH.allWins=true; paintDash(); };
@@ -3586,6 +3592,347 @@ function invIndex(rows, cards, grp, sz){
   return {byId:out, alias};
 }
 //INV-END
+//CONFIRM-BEGIN Confirm wins (Derek, 2026-12-15: "showing me what the card comp tool picked up on scan and then its likeliest
+// matches. Then I'm in a position to confirm what that is, and that allows us to backfill and update our purchase logs";
+// then "make sure the ui is well built and easy/intuitive to use, no unnecessary fluff"). Spec: the Claude Doc "Spec:
+// confirm purchases from scans". A queue over every win whose card is not confirmed (no card, opened only, likely another
+// printing), one at a time: what the scan read on the left, up to 6 likeliest cards on the right (scan pick, picture
+// match, the card opened, the card tapped on the phone), a search for the rest. Rules: nothing is saved without a tap (a
+// blank beats a wrong card, so nothing is preselected); a save waits CQ_HOLD_MS so Undo is exact, then goes to the log
+// with the same edit as "+ card" (label "fixed", confirmedFrom "queue"); "None of these" saves noCard on the log row so
+// the win stops coming back. Phone scans not on the log row come from phone-reads/ through the extension (phonereads.js).
+// The log is the only thing written: the Sales Tracker and the Pull Sheet pick the card up from it as before.
+const CQ_READS_KEY="cardcomp_confirm_reads", CQ_HOLD_MS=4000, CQ_READS_FROM=Date.UTC(2026,9,28,7);   // the phone keeps scans since Oct 28
+let CQ={ on:false, key:"", sel:"", pr:"", cond:"", q:"", res:null, skip:[], pend:null, toast:"", err:"", loading:"", done:0 };
+let CQ_READS=null, CQ_ACKS={}, CQ_SEQ=0, CQ_RD={}, CQ_LOADING=false;
+function cqIsOn(){ return CQ.on; }
+// why a win is in the queue ("" = it is not): your single-card wins without a card you tapped or set by hand
+function cqWhy(r){
+  if(!r || !r.me || r.mu || r.cs || r.nc) return "";
+  if(!r.n) return "no card";
+  if(r.lab==="tap" || r.lab==="fixed") return "";
+  if(r.lab==="view") return likelyOther(r) ? "likely another printing" : "opened only";
+  return likelyOther(r) ? "likely another printing" : "";
+}
+function cqReads(){ if(!CQ_READS){ try{ CQ_READS=JSON.parse(localStorage.getItem(CQ_READS_KEY)||"{}")||{}; }catch(_){ CQ_READS={}; } } return CQ_READS; }
+function cqPhone(r){ const x=cqReads()[r.k]; return (x && x.r) || []; }
+const cqHasScan=r=>!!(r.rc || cqPhone(r).some(p=>p.read || p.ids.length));
+function cqList(){
+  const pend=CQ.pend && CQ.pend.r.k, si=r=>CQ.skip.indexOf(r.k);
+  return loadLots().filter(r=>r.k!==pend && cqWhy(r)).sort((a,b)=>si(a)-si(b) || cqHasScan(b)-cqHasScan(a) || (+b.f||0)-(+a.f||0) || b.at-a.at);
+}
+function cqCur(list){ return list.find(r=>r.k===CQ.key) || list[0] || null; }
+// the likeliest cards for a win: points from every clue, best first, at most 6
+function cqCands(r){
+  const sc=new Map(), why=new Map();
+  const add=(id, pts, tag)=>{ if(!id || !BY_ID.get(id)) return; sc.set(id, (sc.get(id)||0)+pts); if(tag){ const w=why.get(id)||[]; if(!w.includes(tag)) w.push(tag); why.set(id, w); } };
+  const g=r.rc, reads=cqPhone(r);
+  for(const p of reads) if(p.tapped) add(p.tapped, 6, "tapped on phone");
+  if(r.lab==="view" && r.id) add(r.id, 3, "you opened");
+  const scan=(top, sure, sug, group, ranked, ids)=>{
+    if(top) add(top, sure?5:2, sure?"picture: sure":"picture");
+    if(sug) add(sug, 4, "scan pick");
+    (group||[]).forEach(id=>add(id, 1));
+    (ranked||[]).forEach(([id,s],i)=>add(id, Math.max(0, s*1.5-i*0.1)));
+    (ids||[]).forEach((id,i)=>add(id, Math.max(0.1, 1-i*0.12)));
+  };
+  if(g) scan(g.pt, g.su, g.sg, g.pg, null, g.ids);
+  for(const p of reads) scan(p.top, p.sure, p.sug, null, p.pic, p.ids);
+  const out=[...sc].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id])=>({ c:BY_ID.get(id), why:why.get(id)||[] }));
+  if(!out.length){ const nm=lotQuery(r.t), num=(String(r.t||"").match(/\b\d{1,3}\/\d{1,3}\b/)||[""])[0];   // no scan: a card named in the lot title
+    if(nm) cqFind(nm+(num?" "+num:"")).slice(0,6).forEach(id=>out.push({ c:BY_ID.get(id), why:["in the lot title"] })); }
+  return out;
+}
+// what the scans read, newest first, one line each, no repeats
+function cqReadsOf(r){
+  const out=[], seen=new Set(), push=(rd, src, at)=>{ if(!rd || !rd.n) return; const k=[rd.n,rd.s,rd.u].join("|").toLowerCase(); if(seen.has(k)) return; seen.add(k); out.push({rd, src, at}); };
+  cqPhone(r).slice().reverse().forEach(p=>push(p.read, "phone", p.at));
+  if(r.rc) push(r.rc.r, r.rc.src, r.rc.a);
+  return out.slice(0,3);
+}
+function cqMkt(c, cond, k){ k=k && c.px && c.px[k] ? k : topPrint(c); const v=c.px && c.px[k], nm=v?((v.m!=null?v.m:v.l)||0):0; return c.sealed ? nm : nm*condMult(cond||"NM", c.y, nm); }
+function cqPrint(c, r){   // the printing the scan saw, else the one opened, else the top one
+  const ks=Object.keys(c.px||{}); if(!ks.length) return "";
+  if(r.lab==="view" && r.id===c.id && r.pr && c.px[r.pr]) return r.pr;
+  const f=String(((cqReadsOf(r)[0]||{}).rd||{}).f||"").toLowerCase();
+  const hit=/reverse/.test(f) ? ks.find(k=>/reverse/i.test(k)) : /holo|foil/.test(f) ? ks.find(k=>/holo|foil/i.test(k) && !/reverse/i.test(k)) : /normal|non/.test(f) ? ks.find(k=>/normal/i.test(k)) : "";
+  if(hit) return hit;
+  const mk=k=>{ const v=c.px[k]; return v ? ((v.m!=null?v.m:v.l)||0) : 0; }, priced=ks.filter(k=>mk(k)>0);
+  return priced.length ? priced.reduce((a,b)=>mk(b)<mk(a)?b:a) : ks[0];   // nothing read: the plain printing (cheapest), not 1st Edition
+}
+const cqCond=r=>CONDS.includes(r.sc) ? r.sc : "NM";
+const cqSlab=r=>/\b(slabs?|psa|cgc|bgs|beckett|graded)\b/i.test(r.t||"");   // a graded lot: the catalog market is a raw card's
+const cqPct=p=>p>=2 ? (p>=10?Math.round(p):p.toFixed(1))+"x" : Math.round(p*100)+"%";
+function cqCheck(r, m){   // paid vs this card's market: amber when it looks like another card or printing
+  if(!(m>0) || !(r.f>0)) return { txt:"no market price", warn:false };
+  const p=r.f/m;
+  if(cqSlab(r)) return { pct:p, warn:false, txt:"graded lot: market is for a raw copy" };
+  return { pct:p, warn:p<OFF_PCT || p>2, txt:p<OFF_PCT ? "paid far under market: another printing?" : p>2 ? "paid over 2x market: another card?" : "" };
+}
+function cqOpen(on){
+  CQ.on=!!on;
+  let el=$("#cq"); if(!el){ el=document.createElement("div"); el.id="cq"; el.setAttribute("role","dialog"); el.setAttribute("aria-label","Confirm wins"); document.body.appendChild(el); cqWire(el); }
+  el.style.display=on?"block":"none";
+  document.body.style.overflow=on||DASH.on?"hidden":"";
+  if(on){ if(location.hash!=="#confirm") history.replaceState(null, "", "#confirm"); CQ.err=""; cqPaint(); cqLoadReads(); }
+  else { cqFlush(); if(location.hash==="#confirm") history.replaceState(null, "", DASH.on?"#dash":location.pathname+location.search); if(DASH.on) paintDash(); }
+}
+function cqPaint(){
+  const el=$("#cq"); if(!el || !CQ.on) return;
+  const D0=v=>"$"+Math.round(v).toLocaleString(), D2=v=>"$"+(+v).toFixed(2);
+  const list=cqList(), r=cqCur(list);
+  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; }
+  const left=list.reduce((a,x)=>a+(+x.f||0),0);
+  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${list.length?`${list.length} left · ${D0(left)}`:"all done"}${CQ.done?` · ${CQ.done} confirmed`:""}</span>
+    ${CQ.loading?`<span class="cqld">${escH(CQ.loading)}</span>`:""}<button class="cqclose" title="close (Esc)" aria-label="close">✕</button></header>`;
+  const toast=CQ.pend?`<div class="cqtoast" role="status">${CQ.toast} <button class="cqundo">Undo <kbd>Z</kbd></button></div>`:"";
+  const err=CQ.err?`<div class="cqerr" role="alert">${escH(CQ.err)} <button class="cqerrx" aria-label="dismiss">✕</button></div>`:"";
+  if(!r){ el.innerHTML=`<div class="cqw">${head}${err}<div class="cqempty"><b>Every win has a card.</b><span>Wins you tap on stream are confirmed already; new unconfirmed ones show up here.</span></div>${toast}</div>`; return; }
+  const why=cqWhy(r), reads=cqReadsOf(r), when=new Date(r.at).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  const tm=t=>t?new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):"";
+  const readHTML=reads.length ? reads.map((x,i)=>{ const d=x.rd, num=d.u?`#${escH(d.u)}${d.t?"/"+escH(d.t):""}`:"no number";
+      return `<div class="cqread${i?" more":""}"><b>${escH(d.n)}</b><span>${[d.s?escH(d.s):"set not read", num].join(" · ")}</span><span class="mut">${[d.y,d.f,d.l&&d.l!=="en"?d.l.toUpperCase():""].filter(Boolean).map(escH).join(" · ")}</span><span class="src">${x.src==="phone"?"phone":"desktop"} scan${x.at?" · "+tm(x.at):""}</span></div>`; }).join("")
+    : `<div class="cqnoscan">No scan on this lot.<span>Search for the card on the right.</span></div>`;
+  const opened=r.lab==="view" && r.n ? `<div class="cqrow"><span>Opened</span><b>${escH(r.n)}${r.c?" "+escH(r.c):""}</b></div>` : "";
+  const saw=`<section class="cqsaw" aria-label="what CardComp saw">
+    <div class="cql">What the scan read</div>${readHTML}
+    <div class="cqlot">
+      <div class="cqpaid">${D2(r.f)}<span>paid${r.cp>0?` · ${D2(r.cp)} coupon`:""}</span></div>
+      <div class="cqrow"><span>Seller</span><b>${escH(r.s)}</b></div>
+      <div class="cqrow"><span>Won</span><b>${escH(when)}</b></div>
+      ${r.t?`<div class="cqrow"><span>Lot</span><b>${escH(r.t)}</b></div>`:""}
+      <div class="cqrow"><span>Seller's condition</span><b>${escH(r.sc||"not shown")}</b></div>${opened}
+      <span class="cqwhy ${why==="no card"?"":"amb"}">${escH(why)}</span>
+    </div></section>`;
+  const cands=CQ.res ? CQ.res.map(id=>({c:BY_ID.get(id), why:[]})).filter(x=>x.c) : cqCands(r);
+  const cond=CQ.cond||cqCond(r);
+  const tiles=cands.map((x,i)=>{ const c=x.c, m=cqMkt(c, cond, cqPrint(c, r)), ck=cqCheck(r, m), img=imgOf(c), on=CQ.sel===c.id;
+    return `<button class="cqt${on?" on":""}" data-id="${escH(c.id)}" aria-pressed="${on}"${i<9?` title="${i+1}"`:""}>
+      ${i<9?`<span class="cqk">${i+1}</span>`:""}${on?`<span class="cqok" aria-hidden="true">✓</span>`:""}
+      <span class="cqim">${img?`<img loading="lazy" src="${escH(img)}" alt="">`:`<i>${escH(c.n)}</i>`}</span>
+      <span class="cqtn">${escH(c.n)}</span>
+      <span class="cqts">${escH(c.s)}${c.num?` · #${escH(c.num)}`:""}</span>
+      <span class="cqts">${escH(c.r||"")}${(c.lang||"en")!=="en"?" · "+escH((c.lang||"").toUpperCase()):""}</span>
+      <span class="cqtm">${m>0?`mkt ${D2(m)} · <span class="${ck.warn?"amb":""}">paid ${cqPct(ck.pct)}</span>`:`<span class="mut">no market</span>`}</span>
+      ${x.why.length?`<span class="cqtags">${x.why.map(w=>`<span class="${/sure|tapped/.test(w)?"g":/scan pick/.test(w)?"y":""}">${escH(w)}</span>`).join("")}</span>`:""}
+    </button>`; }).join("");
+  const title=CQ.res ? `${CQ.res.length?"Search results":"Nothing found"} for “${escH(CQ.q)}” <button class="cqback">back to the matches</button>` : cands.length ? "Likeliest matches" : "The scan found no card";
+  const c=CQ.sel && BY_ID.get(CQ.sel);
+  const btns=go=>`<div class="cqbtns"><button class="cqnone">None of these<kbd>N</kbd></button><button class="cqskip">Skip<kbd>S</kbd></button>${go?`<button class="cqgo"${WN_EXT?"":" disabled"}>Confirm<kbd>Enter</kbd></button>`:""}</div>`;
+  let bar=`<div class="cqbar idle"><div class="cqhint">${cands.length?`Pick the card you won${cands.length>1?` (1-${Math.min(9,cands.length)})`:""}, or search for another.`:"Press / to search for the card, or mark it None of these."}</div>${btns(false)}</div>`;
+  if(c){
+    const ks=Object.keys(c.px||{}), pr=CQ.pr && c.px && c.px[CQ.pr] ? CQ.pr : cqPrint(c, r), m=cqMkt(c, cond, pr), ck=cqCheck(r, m);
+    bar=`<div class="cqbar">
+      <div class="cqsel"><b>${escH(c.n)}</b><span>${escH(c.s)}${c.num?` #${escH(c.num)}`:""}</span></div>
+      ${ks.length>1?`<div class="cqchips" role="group" aria-label="printing"><span class="lb">Printing</span>${ks.map(k=>`<button data-pr="${escH(k)}" class="${k===pr?"on":""}" aria-pressed="${k===pr}">${escH(prettyPrinting(k))}</button>`).join("")}</div>`:""}
+      ${c.sealed?"":`<div class="cqchips" role="group" aria-label="condition"><span class="lb">Condition</span>${CONDS.map(k=>`<button data-cd="${k}" class="${k===cond?"on":""}" aria-pressed="${k===cond}">${k}</button>`).join("")}</div>`}
+      <div class="cqchk${ck.warn?" amb":""}">${m>0?`Paid ${D2(r.f)} · market ${D2(m)} · ${cqPct(ck.pct)} of market${ck.txt?" · "+ck.txt:""}`:"No market price for this printing."}</div>
+      ${WN_EXT?"":`<div class="cqchk amb">Saving needs the extension: open CardComp in its side panel or a tab with it running.</div>`}
+      ${btns(true)}
+    </div>`;
+  }
+  const pick=`<section class="cqpick" aria-label="likeliest matches">
+    <div class="cqhd"><div class="cql">${title}</div><input id="cqq" type="search" placeholder="Not here? Search  ( / )" value="${escH(CQ.q)}" autocomplete="off" aria-label="search for the card"></div>
+    ${cands.length?`<div class="cqgrid">${tiles}</div>`:""}
+    ${bar}</section>`;
+  const keys=`<div class="cqkeys">${cands.length?"number keys pick · ":""}Enter confirm · N none of these · S skip · Z undo · / search · Esc close</div>`;
+  const qf=document.activeElement && document.activeElement.id==="cqq", qs=qf?document.activeElement.selectionStart:0;
+  el.innerHTML=`<div class="cqw">${head}${err}<div class="cqmain">${saw}${pick}</div>${keys}${toast}</div>`;
+  if(qf){ const q=$("#cqq"); if(q){ q.focus(); try{ q.setSelectionRange(qs, qs); }catch(_){ } } }
+}
+function cqSearch(q){
+  CQ.q=q=String(q||"").trim(); CQ.sel="";
+  CQ.res=q ? cqFind(q) : null;
+}
+function cqFind(q){
+  const toks=q.split(/\s+/), isNum=t=>/\d/.test(t) && /^[a-z]{0,5}\d+[a-z]?(\/[a-z]{0,5}\d+)?$/i.test(t);
+  const num=toks.find(isNum), words=toks.filter(t=>t!==num).join(" ");
+  let res=words ? msq(words, {combineWith:"AND", prefix:true}) : [];
+  if(words && !res.length) res=msq(words, {prefix:true, fuzzy:0.2});
+  if(num){ const n=invNum(num), tot=invTot(num); res=(words?res:CARDS).filter(c=>invNum(c.num)===n && (!tot || !(SET_SIZE[c.s]||[]).length || (SET_SIZE[c.s]||[]).includes(tot))); if(!words) res.sort((a,b)=>bestMarket(b)-bestMarket(a)); }
+  return res.slice(0,12).map(c=>c.id);
+}
+function cqSelect(id){
+  if(CQ.sel===id){ cqConfirm(); return; }   // a second tap on the chosen card confirms it
+  CQ.sel=id; const c=BY_ID.get(id), r=cqCur(cqList()); CQ.pr=c && r ? cqPrint(c, r) : ""; cqPaint();
+}
+function cqConfirm(){
+  const r=cqCur(cqList()), c=CQ.sel && BY_ID.get(CQ.sel); if(!r || !c || !WN_EXT) return;
+  const k=CQ.pr && c.px && c.px[CQ.pr] ? CQ.pr : cqPrint(c, r), cond=c.sealed?"sealed":(CQ.cond||cqCond(r));
+  cqHold({ kind:"card", r, card:c, cond, k }, `Saved <b>${escH(c.n)}</b> ${escH(cond)}${k?" · "+escH(prettyPrinting(k)):""} to your $${escH(String(r.f))} win.`);
+}
+function cqNone(){
+  const r=cqCur(cqList()); if(!r || !WN_EXT) return;
+  cqHold({ kind:"none", r }, `Marked your $${escH(String(r.f))} win from ${escH(r.s)} as none of these.`);
+}
+function cqSkip(){ const r=cqCur(cqList()); if(!r) return; CQ.skip=CQ.skip.filter(k=>k!==r.k).concat(r.k); CQ.key=""; cqPaint(); }
+function cqHold(p, msg){
+  cqFlush(); CQ.err="";
+  p.t=setTimeout(cqFlush, CQ_HOLD_MS); CQ.pend=p; CQ.toast=msg;
+  CQ.key=""; CQ.sel=""; CQ.pr=""; CQ.cond=""; CQ.res=null; CQ.q="";
+  cqPaint();
+}
+function cqUndo(){
+  const p=CQ.pend; if(!p) return;
+  clearTimeout(p.t); CQ.pend=null; CQ.toast="";
+  CQ.key=p.r.k; cqPaint();   // back on that win, nothing chosen
+  if(p.card){ CQ.sel=p.card.id; CQ.pr=p.k||""; CQ.cond=p.cond==="sealed"?"":p.cond; cqPaint(); }
+}
+function cqFlush(){ const p=CQ.pend; if(!p) return; clearTimeout(p.t); CQ.pend=null; CQ.toast=""; cqWrite(p); if(CQ.on) cqPaint(); }
+function cqWrite(p){
+  const parts=String(p.r.k).split("|"), at=+parts[parts.length-1], st=parts[parts.length-2];
+  if(st==="" || st==null) { CQ.err="That win has no lot start in the log, so it cannot be saved from here."; return; }
+  const before=loadLots().find(x=>x.k===p.r.k), was=before?JSON.parse(JSON.stringify(before)):null, req="cq"+(++CQ_SEQ)+"-"+Date.now();
+  const key={seller:p.r.s, startedAt:+st, at:at||p.r.at};
+  if(p.kind==="card"){ const { snap }=fixLotCard(p.r.k, p.card, p.cond, p.k, { confirmedFrom:"queue" }); extPost({type:"cardcomp-log-edit", req, key, card:snap}); }
+  else { const t=Date.now(); try{ const rows=loadLots(), x=rows.find(y=>y.k===p.r.k); if(x){ x.nc=t; localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ } extPost({type:"cardcomp-log-edit", req, key, rowPatch:{noCard:t}}); }
+  CQ.done++; BUYERS=null;
+  CQ_ACKS[req]={ p, was, t:setTimeout(()=>{ if(!CQ_ACKS[req]) return; delete CQ_ACKS[req]; CQ.err=`No reply from the extension about ${p.card?p.card.n:"your $"+p.r.f+" win"} yet. It may still save; reload the dashboard later to check.`; if(CQ.on) cqPaint(); }, 60000) };
+}
+function cqAck(d){
+  const w=CQ_ACKS[d.req]; if(!w) return; delete CQ_ACKS[d.req]; clearTimeout(w.t);
+  if(d.ok) return;
+  if(w.was) try{ const rows=loadLots(), i=rows.findIndex(x=>x.k===w.was.k); if(i>=0){ rows[i]=w.was; localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }   // unconfirmed again
+  CQ.done=Math.max(0, CQ.done-1); BUYERS=null;
+  CQ.err=`Not saved: ${w.p.card?w.p.card.n:"none of these"} on your $${w.p.r.f} win (${d.why==="bad request"?"reload the extension":d.why||"error"}). It is back in the queue.`;
+  if(CQ.on) cqPaint(); if(DASH.on) paintDash();
+}
+// phone scans of the queued wins, through the extension, cached per win (a win's scans never change once it is over)
+async function cqLoadReads(){
+  if(CQ_LOADING || !WN_EXT) return;
+  const cache=cqReads(), todo=cqList().filter(r=>!cache[r.k] && r.st>0);
+  todo.filter(r=>r.at<CQ_READS_FROM).forEach(r=>cache[r.k]={t:Date.now(), r:[]});   // before the phone kept scans
+  const ask=todo.filter(r=>r.at>=CQ_READS_FROM); if(!ask.length) return;
+  CQ_LOADING=true; let done=0, stop="";
+  for(let i=0; i<ask.length && CQ.on && !stop; i+=25){
+    const part=ask.slice(i, i+25), req="cqr"+(++CQ_SEQ);
+    CQ.loading=`loading phone scans ${done}/${ask.length}`; cqPaint();
+    const res=await new Promise(ok=>{ CQ_RD[req]=ok; setTimeout(()=>ok({ok:false, why:"no reply from the extension"}), 120000);
+      extPost({type:"cardcomp-reads-get", req, wins:part.map(r=>({k:r.k, seller:r.s, from:r.st-120000, to:r.at}))}); });
+    delete CQ_RD[req];
+    if(!res || !res.ok){ stop=/port closed|receiving end|no reply/i.test((res&&res.why)||"") ? "phone scans need extension 0.9.38 (reload it on chrome://extensions)" : `phone scans: ${(res&&res.why)||"error"}`; break; }
+    const failed=(res.failed||[]).length;
+    for(const r of part){ const x=res.reads && res.reads[r.k]; if(x && (x.length || !failed)) cache[r.k]={t:Date.now(), r:x}; }   // a win whose files could not all be read is asked again next time
+    try{ localStorage.setItem(CQ_READS_KEY, JSON.stringify(cache)); }catch(_){ }
+    done+=part.length;
+  }
+  CQ_LOADING=false; CQ.loading=stop; if(CQ.on) cqPaint();
+}
+window.addEventListener("message", e=>{
+  const d=e.data; if(!d || d.type!=="cardcomp-reads-get-ack" || !lotFromExt(e) || !CQ_RD[d.req]) return;
+  CQ_RD[d.req](d);
+});
+function cqWire(el){
+  el.addEventListener("click", e=>{
+    const t=e.target.closest("button"); if(!t) return;
+    if(t.classList.contains("cqt")) cqSelect(t.dataset.id);
+    else if(t.dataset.pr!=null){ CQ.pr=t.dataset.pr; cqPaint(); }
+    else if(t.dataset.cd){ CQ.cond=t.dataset.cd; cqPaint(); }
+    else if(t.classList.contains("cqgo")) cqConfirm();
+    else if(t.classList.contains("cqnone")) cqNone();
+    else if(t.classList.contains("cqskip")) cqSkip();
+    else if(t.classList.contains("cqundo")) cqUndo();
+    else if(t.classList.contains("cqback")){ CQ.res=null; CQ.q=""; CQ.sel=""; cqPaint(); }
+    else if(t.classList.contains("cqerrx")){ CQ.err=""; cqPaint(); }
+    else if(t.classList.contains("cqclose")) cqOpen(false);
+  });
+  let st=0;
+  el.addEventListener("input", e=>{ if(e.target.id!=="cqq") return; clearTimeout(st); const v=e.target.value; st=setTimeout(()=>{ cqSearch(v); cqPaint(); }, 180); });
+  el.addEventListener("contextmenu", e=>e.stopPropagation(), true);
+}
+document.addEventListener("keydown", e=>{
+  if(!CQ.on || e.altKey || e.metaKey) return;
+  const inQ=e.target && e.target.id==="cqq", k=e.key;
+  const take=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+  if(inQ){
+    if(k==="Enter"){ take(); cqSearch(e.target.value); cqPaint(); const q=$("#cqq"); if(q && CQ.res && CQ.res.length) q.blur(); }
+    else if(k==="Escape"){ take(); if(e.target.value){ CQ.res=null; CQ.q=""; cqPaint(); } else e.target.blur(); }
+    else if(k==="`") e.stopImmediatePropagation();   // a backtick typed here is text, not "read now"
+    return;
+  }
+  if(e.ctrlKey && k.toLowerCase()!=="z") return;
+  if(k==="Escape"){ take(); if(CQ.sel){ CQ.sel=""; cqPaint(); } else cqOpen(false); }
+  else if(/^[1-9]$/.test(k)){ const b=document.querySelectorAll("#cq .cqt")[+k-1]; if(b){ take(); cqSelect(b.dataset.id); } }
+  else if(k==="Enter"){ if(CQ.sel){ take(); cqConfirm(); } }
+  else if(k==="n" || k==="N"){ take(); cqNone(); }
+  else if(k==="s" || k==="S"){ take(); cqSkip(); }
+  else if(k==="z" || k==="Z"){ if(CQ.pend){ take(); cqUndo(); } }
+  else if(k==="/"){ take(); const q=$("#cqq"); if(q){ q.focus(); q.select(); } }
+  else if(k==="`") e.stopImmediatePropagation();   // no "read now" behind the queue
+}, true);
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") cqFlush(); });
+window.addEventListener("pagehide", cqFlush);
+(function(){ const st=document.createElement("style"); st.textContent=`
+  #cq{position:fixed;inset:0;z-index:61;background:var(--bg);overflow:auto;display:none;color:var(--dim);font-size:13px}
+  #cq .cqw{max-width:1120px;margin:0 auto;padding:0 18px 96px}
+  #cq button{font:inherit;cursor:pointer}
+  #cq kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;margin-left:6px;color:var(--faint)}
+  #cq .cqh{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:12px;padding:14px 0 12px;border-bottom:1px solid var(--line);margin-bottom:16px}
+  #cq .cqh .t{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-size:19px;color:var(--ink)}
+  #cq .cqn{font-variant-numeric:tabular-nums}
+  #cq .cqld{font-size:12px;color:var(--faint)}
+  #cq .cqclose{margin-left:auto;background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);width:34px;height:34px}
+  #cq .cqmain{display:grid;grid-template-columns:272px 1fr;gap:24px;align-items:start}
+  #cq .cql{font-size:11px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.07em;margin-bottom:9px;display:flex;align-items:center;gap:10px}
+  #cq .cqback{background:none;border:none;color:var(--blue);text-transform:none;letter-spacing:0;font-weight:400;padding:0}
+  #cq .cqsaw{position:sticky;top:76px}
+  #cq .cqread{display:flex;flex-direction:column;gap:3px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+  #cq .cqread b{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-size:20px;color:var(--ink);line-height:1.2}
+  #cq .cqread span{color:var(--dim)} #cq .cqread .mut{color:var(--faint)} #cq .cqread .src{font-size:11.5px;color:var(--faint);margin-top:3px}
+  #cq .cqread.more{border-left-color:var(--line);padding:8px 12px} #cq .cqread.more b{font-size:14.5px}
+  #cq .cqnoscan{background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:14px;color:var(--ink);display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+  #cq .cqnoscan span{color:var(--faint)}
+  #cq .cqlot{margin-top:14px;display:flex;flex-direction:column;gap:7px}
+  #cq .cqpaid{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:30px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1}
+  #cq .cqpaid span{font-family:system-ui,sans-serif;font-weight:400;font-size:12.5px;color:var(--faint);margin-left:7px}
+  #cq .cqrow{display:grid;grid-template-columns:118px 1fr;gap:8px;font-size:12.5px}
+  #cq .cqrow span{color:var(--faint)} #cq .cqrow b{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+  #cq .cqwhy{align-self:flex-start;margin-top:4px;font-size:11.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  #cq .cqwhy.amb{border-color:rgba(245,179,1,.5);color:var(--gold)}
+  #cq .cqhd{display:flex;align-items:center;gap:14px;margin-bottom:10px} #cq .cqhd .cql{margin:0;flex:1 1 auto}
+  #cq .cqgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px}
+  #cq .cqt{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:3px;text-align:left;background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:6px 6px 9px;color:var(--dim);min-width:0}
+  #cq .cqt:hover{border-color:#3b4450} #cq .cqt:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  #cq .cqt.on{border-color:var(--gold);background:rgba(245,179,1,.07)}
+  #cq .cqk{position:absolute;top:6px;left:6px;z-index:1;min-width:20px;height:20px;border-radius:6px;background:rgba(11,13,16,.85);color:var(--ink);font-size:11.5px;font-weight:600;display:flex;align-items:center;justify-content:center}
+  #cq .cqok{position:absolute;top:6px;right:6px;z-index:1;width:22px;height:22px;border-radius:50%;background:var(--gold);color:#111;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center}
+  #cq .cqim{display:flex;align-items:center;justify-content:center;aspect-ratio:63/88;background:var(--panel2);border-radius:7px;overflow:hidden;margin-bottom:5px}
+  #cq .cqim img{width:100%;height:100%;object-fit:contain} #cq .cqim i{font-style:normal;font-size:12px;color:var(--faint);padding:10px;text-align:center}
+  #cq .cqtn{color:var(--ink);font-weight:600;font-size:13px;line-height:1.25}
+  #cq .cqts{font-size:11.5px;color:var(--faint);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #cq .cqtm{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;margin-top:2px}
+  #cq .amb{color:var(--gold)} #cq .mut{color:var(--faint)}
+  #cq .cqtags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  #cq .cqtags span{font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  #cq .cqtags .g{border-color:rgba(95,214,160,.45);color:var(--green)} #cq .cqtags .y{border-color:rgba(245,179,1,.45);color:var(--gold)}
+  #cq #cqq{flex:0 1 300px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;color:var(--ink);font:inherit;font-size:14px;padding:10px 12px}
+  #cq #cqq:focus{outline:none;border-color:var(--blue)}
+  #cq .cqbtns{display:flex;gap:8px;margin-left:auto;align-items:center}
+  #cq .cqbtns .cqnone,#cq .cqbtns .cqskip{background:none;border:1px solid var(--line);border-radius:9px;color:var(--dim);padding:10px 13px}
+  #cq .cqbtns .cqnone:hover,#cq .cqbtns .cqskip:hover{color:var(--ink);border-color:#3b4450}
+  #cq .cqhint{color:var(--dim)}
+  #cq .cqbar{position:sticky;bottom:12px;z-index:2;margin-top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;background:var(--panel2);border:1px solid #3b4450;border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  #cq .cqbar.idle{background:var(--panel);border-color:var(--line)}
+  #cq .cqsel{display:flex;flex-direction:column;min-width:0;flex:1 1 100%}
+  #cq .cqsel b{color:var(--ink);font-size:15px} #cq .cqsel span{font-size:12px;color:var(--faint)}
+  #cq .cqchips{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+  #cq .cqchips .lb{font-size:11px;color:var(--faint);margin-right:3px}
+  #cq .cqchips button{background:none;border:1px solid var(--line);border-radius:999px;color:var(--dim);padding:5px 11px;font-size:12px}
+  #cq .cqchips button.on{border-color:var(--gold);color:var(--ink);background:rgba(245,179,1,.12)}
+  #cq .cqchk{flex:1 1 100%;font-size:12.5px;color:var(--dim)} #cq .cqchk.amb{color:var(--gold)}
+  #cq .cqgo{background:var(--gold);color:#111;border:none;border-radius:10px;font-weight:700;font-size:14.5px;padding:11px 20px}
+  #cq .cqgo kbd{color:#4a3a00;border-color:rgba(0,0,0,.25)}
+  #cq .cqgo[disabled]{opacity:.4;cursor:not-allowed}
+  #cq .cqkeys{margin-top:22px;font-size:11.5px;color:var(--faint);text-align:center}
+  #cq .cqtoast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:12px;background:#1f2a24;border:1px solid rgba(95,214,160,.4);color:var(--ink);border-radius:11px;padding:10px 12px 10px 16px;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:calc(100vw - 24px)}
+  #cq .cqtoast button{background:none;border:1px solid rgba(95,214,160,.45);border-radius:8px;color:var(--green);padding:6px 11px;white-space:nowrap}
+  #cq .cqerr{display:flex;gap:10px;align-items:center;background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.45);color:var(--ink);border-radius:10px;padding:9px 12px;margin-bottom:14px}
+  #cq .cqerr button{margin-left:auto;background:none;border:none;color:var(--dim)}
+  #cq .cqempty{padding:70px 0;text-align:center;display:flex;flex-direction:column;gap:6px} #cq .cqempty b{color:var(--ink);font-size:17px}
+  #dash .dcq{border-color:var(--gold)!important;color:var(--ink)!important} #dash .dcq b{color:var(--gold);margin-left:4px}
+  @media (max-width:820px){ #cq .cqmain{grid-template-columns:1fr;gap:16px} #cq .cqsaw{position:static} #cq .cqgrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))} #cq .cqhd{flex-wrap:wrap} #cq #cqq{flex:1 1 100%} #cq .cqread b{font-size:17px} #cq .cqkeys{display:none} #cq kbd{display:none} }
+`; document.head.appendChild(st); })();
+//CONFIRM-END
 const INV_KEY="cardcomp_inv"; let INV_RAW=null, INV_IX=null, INV_FOR=null, INV_SEQ=0, INV_ASKED=0;
 try{ const x=JSON.parse(localStorage.getItem(INV_KEY)||"null"); if(x && Array.isArray(x.rows)) INV_RAW=x; }catch(_){ }
 setTimeout(function invBoot(){ if(CARDS.length) invMap(); else setTimeout(invBoot, 2000); }, 3000);   // index the cached list once the catalog is in
@@ -3748,7 +4095,7 @@ async function exportPurchases(btn){
   setTimeout(()=>say("export purchases"), 8000);
 }
 window.exportPurchases=exportPurchases; window.skusFor=skusFor;
-document.addEventListener("keydown", e=>{ if(e.key==="Escape" && DASH.on){ e.stopPropagation(); dashOpen(false); } }, true);
+document.addEventListener("keydown", e=>{ if(e.key==="Escape" && DASH.on && !cqIsOn()){ e.stopPropagation(); dashOpen(false); } }, true);
 window.addEventListener("hashchange", ()=>{ if(location.hash==="#dash" && !DASH.on && window.__ready) dashOpen(true); });
 window.addEventListener("message", e=>{   // "copy debug" reply: put it on the clipboard for Derek to paste
   const d=e.data; if(!d || d.type!=="cardcomp-snapshot-ack" || !lotFromExt(e)) return;
@@ -3897,14 +4244,19 @@ function addPickRow(host, card){
   row.querySelectorAll("button").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); const pk=host.querySelector(".pchip.on"); assignPick(card, b.dataset.pc, pk?pk.dataset.k:topPrint(card)); });
   host.prepend(row);
 }
-function assignPick(card, cond, k){
-  const P=PICK; if(!P) return;
+// A card set on a logged lot by hand (pick mode, the confirm-wins queue): the snapshot the log gets, and this browser's row.
+function fixLotCard(key, card, cond, k, extra){
   const v=card.px&&card.px[k], nm=v?((v.m!=null?v.m:v.l)||0):0, condM=card.sealed||cond==="sealed"?nm:nm*condMult(cond, card.y, nm);
-  const snap=Object.assign(cardSnap(card, cond, k, condM), { label:"fixed", fixedAt:Date.now() });
+  const snap=Object.assign(cardSnap(card, cond, k, condM), { label:"fixed", fixedAt:Date.now() }, extra||{});
   try{
-    const rows=loadLots(), r=rows.find(x=>x.k===P.k);
+    const rows=loadLots(), r=rows.find(x=>x.k===key);
     if(r){ Object.assign(r, { n:snap.n, c:cond, lab:"fixed", m:+condM.toFixed(2), np:condM>0?+npOf(condM, saleCtx(card, cond)).toFixed(2):null, id:card.id, pr:k||"", nm:snap.market>0?+(+snap.market).toFixed(2):null }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); }
   }catch(_){ }
+  return { snap, condM };
+}
+function assignPick(card, cond, k){
+  const P=PICK; if(!P) return;
+  const { snap, condM }=fixLotCard(P.k, card, cond, k);
   PICK=null; BUYERS=null; document.querySelectorAll(".pickrow").forEach(x=>x.remove());
   const net=condM>0?npOf(condM, saleCtx(card, cond))-P.f:null;
   PICK_MSG=`<b>Added ${escH(snap.n)} ${escH(cond)}</b>${k?" · "+escH(prettyPrinting(k)):""} to ${P.whose} $${P.f} ${P.what}${net!=null?` · net if listed <b style="color:${net>=0?"var(--green)":"var(--red)"}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</b>`:""} <span class="pickst">${WN_EXT?"· saving to your log…":"· this browser only (open CardComp with the extension to save it to the log)"}</span>`;
@@ -3963,6 +4315,7 @@ function clearLotCard(r){   // a card added to the wrong win: back to "no card",
 }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-log-edit-ack" || !lotFromExt(e)) return;
+  if(d.req && String(d.req).startsWith("cq") && typeof cqAck==="function"){ cqAck(d); return; }   // CONFIRM the queue's own save
   if(ZH_ACK){ ZH_ACK(d); return; }   // a Chinese reprice is waiting on this edit
   if(!d.ok && d.why==="bad request") d.why="reload the extension (0.9.4 or newer)";   // older ones cannot change only the condition (0.8.0) or save a coupon (0.9.3)
   const st=document.querySelector("#pickbar .pickst"); if(st) st.textContent=d.ok?"· saved to your log ✓":"· not saved to the log: "+(d.why||"error");

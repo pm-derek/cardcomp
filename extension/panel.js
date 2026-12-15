@@ -20,12 +20,13 @@ window.addEventListener("message", (e) => {
   if (d.type === "cardcomp-tcg-post") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({}, chrome.runtime.lastError ? { ok: false, err: chrome.runtime.lastError.message } : r, { type: "cardcomp-tcg-post-ack", req: d.req }), "*")); return; }   // Chinese copy prices
   if (d.type === "cardcomp-scout-live-get") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({}, chrome.runtime.lastError ? { ok: false } : r, { type: "cardcomp-scout-live-get-ack", req: d.req }), "*")); return; }   // SCOUT Live now list
   if (d.type === "cardcomp-inv-get") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({}, chrome.runtime.lastError ? { ok: false } : r, { type: "cardcomp-inv-get-ack", req: d.req }), "*")); return; }   // listed copies (pricing-bg.js)
+  if (d.type === "cardcomp-reads-get") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({}, chrome.runtime.lastError ? { ok: false, why: chrome.runtime.lastError.message } : r, { type: "cardcomp-reads-get-ack", req: d.req }), "*")); return; }   // confirm-wins queue: phone scans
   if (d.type === "cardcomp-tcg-skus") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({}, chrome.runtime.lastError ? { ok: false, skus: {} } : r, { type: "cardcomp-tcg-skus-ack", req: d.req }), "*")); return; }   // purchases export
   if (d.type === "cardcomp-tcg-fast") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({}, chrome.runtime.lastError ? { ok: false, errs: [chrome.runtime.lastError.message] } : r, { type: "cardcomp-tcg-fast-ack", req: d.req }), "*")); return; }
   if (d.type === "cardcomp-live-save" || d.type === "cardcomp-log-save" || d.type === "cardcomp-open-bg" || d.type === "cardcomp-scout-sellers") { send(d); return; }
   if (d.type === "cardcomp-snapshot") { send(d, (r) => cc.contentWindow.postMessage(Object.assign({ type: "cardcomp-snapshot-ack" }, chrome.runtime.lastError ? { ok: false, why: chrome.runtime.lastError.message } : r), "*")); return; }
   if (d.type === "cardcomp-log-prune" || d.type === "cardcomp-log-read" || d.type === "cardcomp-log-export" || d.type === "cardcomp-log-edit") {
-    send(d, (r) => cc.contentWindow.postMessage(Object.assign({ type: d.type + "-ack" }, chrome.runtime.lastError ? { ok: false, why: chrome.runtime.lastError.message } : r), "*"));
+    send(d, (r) => cc.contentWindow.postMessage(Object.assign({ type: d.type + "-ack", req: d.req }, chrome.runtime.lastError ? { ok: false, why: chrome.runtime.lastError.message } : r), "*"));
     return;
   }
   if (d.type === "cardcomp-status") {

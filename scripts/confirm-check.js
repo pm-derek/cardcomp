@@ -1,0 +1,203 @@
+#!/usr/bin/env node
+// Checks for the confirm-wins queue (CONFIRM in index.html, extension/phonereads.js). Made-up wins on real catalog cards,
+// mocked extension replies, no network.   node scripts/confirm-check.js
+// 1. phonereads.js: lists each local day's phone-reads folder once, fetches only files inside a win's window, keeps a read
+//    only for that seller and time, returns a compact copy; a missing day is no error.
+// 2. The app (headless Chromium): which wins are queued (no card, opened only, likely another printing; never tapped,
+//    hand-set, cart lots or "none of these"), order (with a scan first, then price), the likeliest cards from the scan,
+//    the card opened, the phone's tap and the lot title; nothing is preselected; a save waits so Undo is exact, then
+//    posts the same log edit as "+ card" (label fixed, confirmedFrom queue); "none of these" saves noCard; a refused
+//    save puts the win back; phone scans are asked for and used; the dashboard button opens it.
+const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm");
+let chromium; try { ({ chromium } = require("playwright")); } catch (_) { ({ chromium } = require("/opt/node22/lib/node_modules/playwright")); }
+const ROOT = path.resolve(__dirname, "..");
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? "  ok   " : "  FAIL ") + msg); if (!cond) fails++; };
+
+async function readsChecks() {
+  console.log("1. phonereads.js");
+  const pad = (n) => String(n).padStart(2, "0");
+  const t0 = new Date(2026, 11, 10, 20, 15, 0).getTime();   // local time, like the phone's file names
+  const name = (t, n) => { const d = new Date(t); return `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${n}.json`; };
+  const files = {
+    [name(t0 + 30000, "pikachu")]: { at: t0 + 30000, seller: "SellerA", read: { name: "Pikachu", set: "Base", number: "58", total: "102", rarity: "Common", finish: "", language: "en" }, match: { sug: "base1-58", ids: ["base1-58", "base4-87"] }, pic: { top: "base1-58", sure: true, ranked: [["base1-58", 0.71], ["base4-87", 0.6]] }, tapped: { id: "base1-58" } },
+    [name(t0 + 40000, "other")]: { at: t0 + 40000, seller: "someoneelse", read: { name: "Mew" }, match: {}, pic: {} },
+    [name(t0 + 900000, "late")]: { at: t0 + 900000, seller: "SellerA", read: { name: "Late" }, match: {}, pic: {} },
+  };
+  const day = `${new Date(t0).getFullYear()}-${pad(new Date(t0).getMonth() + 1)}-${pad(new Date(t0).getDate())}`;
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(url);
+    const u = decodeURIComponent(url.split("?")[0]), m = u.match(/phone-reads\/([\d-]+)(?:\/(.+))?$/);
+    if (!m) return { ok: false, status: 400 };
+    if (!m[2]) return m[1] === day ? { ok: true, status: 200, json: async () => Object.keys(files).map((n) => ({ type: "file", name: n })) } : { ok: false, status: 404 };
+    const f = files[m[2]]; return f ? { ok: true, status: 200, text: async () => JSON.stringify(f) } : { ok: false, status: 404 };
+  };
+  const ctx = { LOG: { owner: "pm-derek", repo: "cardcomp-data", branch: "main" }, module: {}, Date, JSON, Promise, Map, String, Object };
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, "extension/phonereads.js"), "utf8"), ctx);
+  const res = await ctx.module.exports.phoneReads([{ k: "w1", seller: "sellera", from: t0, to: t0 + 120000 }], { fetch, token: "x" });
+  const r = res.reads && res.reads.w1;
+  ok(res.ok && r && r.length === 1 && r[0].read.n === "Pikachu", `keeps the one read of that seller in the window (${JSON.stringify(r && r.map((x) => x.read && x.read.n))})`);
+  ok(r && r[0].tapped === "base1-58" && r[0].sure && r[0].pic[0][0] === "base1-58" && r[0].ids.length === 2 && r[0].read.u === "58", "compact copy: read, scan pick, picture, tap");
+  ok(calls.filter((u) => /phone-reads\/[\d-]+\?/.test(u)).length === 1, "lists the day's folder once");
+  ok(!calls.some((u) => /late\.json/.test(u)), "never fetches a file outside every window");
+  ok(calls.every((u) => !/\/contents\/log-/.test(u)) && res.failed.length === 0, "reads only phone-reads, writes nothing");
+  const none = await ctx.module.exports.phoneReads([{ k: "w2", seller: "x", from: t0 - 5 * 86400000, to: t0 - 5 * 86400000 + 60000 }], { fetch, token: "x" });
+  ok(none.ok && none.reads.w2.length === 0, "a day with no folder is no error");
+  const nt = await ctx.module.exports.phoneReads([{ k: "w3", seller: "x", from: t0, to: t0 + 1 }], { fetch, token: "" });
+  ok(!nt.ok && /token/.test(nt.why), "no GitHub token: says so");
+}
+
+function serve() {
+  const srv = http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split("?")[0]);
+    const p = path.join(ROOT, u.replace(/^\/+/, "") || "index.html");
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+    const ct = p.endsWith(".json") ? "application/json" : p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8";
+    res.writeHead(200, { "content-type": ct }); fs.createReadStream(p).pipe(res);
+  });
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, base: "http://127.0.0.1:" + srv.address().port })));
+}
+
+async function appChecks(browser, base) {
+  console.log("2. the app");
+  // real catalog cards, picked from today's data.json so the check survives price refreshes
+  const D = JSON.parse(fs.readFileSync(path.join(ROOT, "data.json"), "utf8"));
+  const mk = (c) => Math.max(...Object.values(c.px || {}).map((v) => (v.m != null ? v.m : v.l) || 0));
+  const pool = D.cards.filter((c) => !c.sealed && !(c.lang && c.lang !== "en") && (c.game || "pkmn") === "pkmn" && c.px && mk(c) > 5 && mk(c) < 200);
+  const two = pool.find((c) => Object.keys(c.px).length >= 2), [a, b, c3, d4] = [two].concat(pool.filter((c) => c !== two).slice(0, 3));
+  const day = 86400000, t = Date.now() - 2 * day;
+  const win = (i, o) => Object.assign({ s: "sellerA", at: t + i * 60000, st: t + i * 60000 - 50000, f: 10, b: 3, w: "me", me: true, n: "", c: "", lab: "", m: 0, np: null, id: "", pr: "", t: "$1 start #" + i, k: `sellerA|${t + i * 60000 - 50000}|${t + i * 60000}` }, o);
+  const rows = [
+    win(1, { f: 12, rc: { a: t, src: "phone", r: { n: a.n, s: a.s, u: a.num, t: "", y: a.r || "", f: "", l: "en" }, sg: a.id, ids: [a.id, b.id], pt: a.id, ps: 0.7, su: true, pg: [] } }),
+    win(2, { f: 40, n: c3.n, lab: "view", id: c3.id, m: 50, c: "NM" }),                  // opened only
+    win(3, { f: 99, n: b.n, lab: "tap", id: b.id, m: mk(b) }),                                // tapped: trusted
+    win(4, { f: 30, nc: Date.now() }),                                                        // none of these already
+    win(5, { f: 25, mu: 2, cs: [{ n: "x" }, { n: "y" }] }),                                   // cart lot
+    win(6, { f: 50 }),                                                                        // no scan, nothing in the title
+    win(7, { f: 8, me: false, w: "other" }),                                                  // not mine
+    win(8, { f: 5, n: d4.n, lab: "fixed", id: d4.id }),                                       // set by hand
+  ];
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  page.on("pageerror", (e) => { console.log("  FAIL page error: " + e.message); fails++; });
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+  await page.addInitScript((rows) => {
+    localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); window.__posts = []; window.__ackOk = true; window.__reads = {};
+    const pm = window.postMessage.bind(window);
+    window.postMessage = (m, o) => {
+      if (m && /^cardcomp-(log-edit|reads-get)$/.test(m.type || "")) {
+        window.__posts.push(m);
+        if (m.type === "cardcomp-reads-get") setTimeout(() => pm({ type: "cardcomp-reads-get-ack", req: m.req, ok: true, failed: [], reads: Object.fromEntries(m.wins.map((w) => [w.k, window.__reads[w.k] || []])) }, location.origin), 20);
+        else setTimeout(() => pm(Object.assign({ type: "cardcomp-log-edit-ack", req: m.req }, window.__ackOk ? { ok: true, file: "log.json" } : { ok: false, why: "GitHub PUT 409" }), location.origin), 20);
+      }
+      return pm(m, o);
+    };
+  }, rows);
+  await page.goto(base + "/index.html");
+  await page.waitForFunction(() => window.__ready && typeof cqList === "function", null, { timeout: 90000 });
+  await page.evaluate(() => { WN_EXT = true; });
+
+  const L = await page.evaluate(() => cqList().map((r) => [r.f, cqWhy(r)]));
+  ok(JSON.stringify(L.map((x) => x[0])) === "[12,50,40]" || JSON.stringify(L.map((x) => x[0])) === "[12,40,50]", `queued: no card with a scan, no card, opened only; not tapped / set by hand / none / cart / others' (${JSON.stringify(L)})`);
+  ok(L[0][0] === 12, "a win with a scan comes first");
+  ok(L.some((x) => x[1] === "opened only") && L.some((x) => x[1] === "no card"), "says why each win is there");
+
+  // the dashboard button opens it
+  await page.evaluate(() => dashOpen(true));
+  const btn = await page.$("#dash .dcq");
+  ok(!!btn && /3/.test(await btn.textContent()), "dashboard: \"confirm wins 3\"");
+  await btn.click();
+  await page.waitForTimeout(300);
+  ok(await page.evaluate(() => CQ.on && location.hash === "#confirm" && getComputedStyle(document.querySelector("#cq")).display === "block"), "opens full screen at #confirm");
+
+  // the first win: scan read + its candidates, nothing chosen
+  const first = await page.evaluate(() => ({ read: document.querySelector("#cq .cqread b").textContent, tiles: [...document.querySelectorAll("#cq .cqt")].map((t) => ({ id: t.dataset.id, on: t.classList.contains("on"), tags: t.querySelector(".cqtags") ? t.querySelector(".cqtags").textContent : "" })), go: !!document.querySelector("#cq .cqgo") }));
+  ok(first.read === a.n, "shows what the scan read");
+  ok(first.tiles[0] && first.tiles[0].id === a.id && /scan pick/.test(first.tiles[0].tags) && /sure/.test(first.tiles[0].tags), "the scan's sure pick is first, tagged");
+  ok(first.tiles.every((x) => !x.on) && !first.go, "nothing is preselected and there is no Confirm until a tap");
+  await page.keyboard.press("Enter");
+  ok((await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").length)) === 0, "Enter with nothing chosen saves nothing");
+
+  // pick, confirm, undo, confirm again
+  await page.keyboard.press("1");
+  ok(await page.evaluate((id) => CQ.sel === id && !!document.querySelector("#cq .cqgo"), a.id), "1 chooses the first card and shows Confirm");
+  const prs = await page.evaluate(() => [...document.querySelectorAll("#cq [data-pr]")].length);
+  ok(prs === Object.keys(a.px).length || Object.keys(a.px).length < 2, `printing chips for every printing (${prs})`);
+  await page.keyboard.press("Enter");
+  ok(await page.evaluate(() => !!CQ.pend && window.__posts.filter((m) => m.type === "cardcomp-log-edit").length === 0 && !!document.querySelector("#cq .cqundo")), "Confirm holds the save with Undo showing");
+  ok(await page.evaluate(() => cqCur(cqList()).f !== 12), "and moves to the next win");
+  await page.keyboard.press("z");
+  ok(await page.evaluate((id) => !CQ.pend && cqCur(cqList()).f === 12 && CQ.sel === id, a.id), "Z undoes: back on that win with the card still chosen");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(4400);
+  const post = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit"));
+  ok(post.length === 1 && post[0].card && post[0].card.id === a.id && post[0].card.label === "fixed" && post[0].card.confirmedFrom === "queue" && post[0].req && /^cq/.test(post[0].req), "after the hold: the log edit, label fixed, confirmedFrom queue");
+  ok(post[0] && post[0].key.seller === "sellerA" && post[0].key.at === rows[0].at && post[0].key.startedAt === rows[0].st, "for that win's key");
+  ok(post[0] && post[0].card.cond === "NM", "condition NM when the seller showed none");
+  ok(await page.evaluate(() => { const r = loadLots().find((x) => x.f === 12); return r.lab === "fixed" && !cqWhy(r); }), "the win leaves the queue (this browser's row is fixed)");
+
+  // opened only: the card opened is a candidate; a save the log refuses comes back
+  const cur = await page.evaluate(() => { const r = cqCur(cqList()); return { f: r.f, tags: [...document.querySelectorAll("#cq .cqt")].map((t) => t.dataset.id + ":" + (t.querySelector(".cqtags") ? t.querySelector(".cqtags").textContent : "")) }; });
+  if (cur.f === 40) ok(cur.tags.some((x) => x.startsWith(c3.id + ":") && /you opened/.test(x)), "opened only: the card opened is offered, tagged");
+  await page.evaluate(() => { const r = cqList().find((x) => x.f === 40); CQ.key = r.k; cqPaint(); });
+  await page.evaluate(() => { window.__ackOk = false; });
+  await page.keyboard.press("1"); await page.keyboard.press("Enter");
+  await page.evaluate(() => cqFlush());
+  await page.waitForTimeout(300);
+  ok(await page.evaluate(() => cqList().some((r) => r.f === 40) && /Not saved/.test(CQ.err) && !!document.querySelector("#cq .cqerr")), "a save the log refuses puts the win back, with the reason");
+  await page.evaluate(() => { window.__ackOk = true; });
+
+  // none of these
+  await page.evaluate(() => { const r = cqList().find((x) => x.f === 50); CQ.key = r.k; cqPaint(); });
+  ok(await page.evaluate(() => !!document.querySelector("#cq .cqnoscan")), "a win with no scan says so");
+  await page.keyboard.press("n");
+  await page.evaluate(() => cqFlush());
+  const np = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
+  ok(np && np.rowPatch && np.rowPatch.noCard > 0 && !np.card, "None of these saves noCard on the log row, no card");
+  ok(await page.evaluate(() => !cqList().some((r) => r.f === 50)), "and the win stops coming back");
+
+  // skip
+  const n0 = await page.evaluate(() => cqList().length);
+  await page.keyboard.press("s");
+  ok(await page.evaluate((n0) => cqList().length === n0, n0), "Skip saves nothing");
+
+  // phone scans: asked for each queued win with its window; the phone's tap comes first
+  const ask = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-reads-get"));
+  ok(ask.length >= 1 && ask[0].wins.every((w) => w.k && w.to > w.from && w.from > 0), `phone scans asked for with each win's window (${ask.length} request)`);
+  await page.evaluate(({ k, id }) => { const c = cqReads(); c[k] = { t: Date.now(), r: [{ at: 1, read: { n: "X" }, sug: "", ids: [], pic: [], sure: false, top: "", tapped: id }] }; CQ.key = k; cqPaint(); }, { k: rows[1].k, id: d4.id });
+  ok(await page.evaluate((id) => { const t = document.querySelector("#cq .cqt"); return t && t.dataset.id === id && /tapped on phone/.test(t.textContent); }, d4.id), "a card tapped on the phone during the lot is offered first");
+
+  // search
+  await page.keyboard.press("/");
+  await page.keyboard.type(a.n + " " + a.num);
+  await page.waitForTimeout(400);
+  ok(await page.evaluate((id) => !!CQ.res && CQ.res.includes(id), a.id), "search by name and number finds the card");
+  await page.keyboard.press("Escape");
+  ok(await page.evaluate(() => CQ.res === null), "Esc in the search goes back to the matches");
+
+  // lotRow keeps what the queue needs only for unconfirmed wins
+  const lr = await page.evaluate(() => {
+    const rec = { seller: "s", at: 2, startedAt: 1, final: 5, me: true, winner: "me", sellerCond: "LP", recog: { at: 1, manual: true, read: { name: "Pikachu", number: "58" }, sug: { id: "base1-58" }, ids: ["base1-58"], pic: { top: "base1-58", s: 0.6, sure: true, group: ["base1-58"] } } };
+    const tap = Object.assign({}, rec, { card: { id: "base1-58", n: "Pikachu", label: "tap" } });
+    return { a: lotRow(rec), b: lotRow(tap), n: lotRow(Object.assign({}, rec, { noCard: 9 })) };
+  });
+  ok(lr.a.rc && lr.a.rc.sg === "base1-58" && lr.a.rc.su && lr.a.sc === "LP" && lr.a.rc.r.n === "Pikachu", "lotRow keeps the scan and seller condition of an unconfirmed win");
+  ok(!lr.b.rc && !lr.b.sc, "but not of a tapped win");
+  ok(lr.n.nc === 9, "and \"none of these\" from the log");
+
+  await page.keyboard.press("Escape");   // out of the search box
+  await page.keyboard.press("Escape");
+  ok(await page.evaluate(() => !CQ.on && DASH.on), "Esc closes it, back on the dashboard");
+  await page.close();
+}
+
+(async () => {
+  try { await readsChecks(); } catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  const { srv, base } = await serve();
+  const browser = await chromium.launch();
+  try { await appChecks(browser, base); }
+  catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  await browser.close(); srv.close();
+  console.log(fails ? `${fails} failed` : "all passed");
+  process.exit(fails ? 1 : 0);
+})();
