@@ -111,6 +111,19 @@ async function appChecks(browser, base) {
   ok(!box.rows.some((r) => r.s === "jaysjewels") && /1 other show left out \(not Pokémon/.test(box.text), "a show in another category (jewelry) is left out and counted");
   ok(box.rows.length === 3 && box.rows[2].s === "breaker" && box.rows[2].skip && /1 skipped/.test(box.text), "breaks and spins sit last, dimmed, under \"skipped\"");
   ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
+  const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvchip")].map((b) => b.textContent), on: ($("#livebox .lvchip.on") || {}).textContent,
+    best: [...document.querySelectorAll("#livebox .lvrow.lvbest b")].map((b) => b.textContent), nums: [...document.querySelectorAll("#livebox .lvrow")][0].querySelectorAll(".lvnum").length }));
+  ok(cols.head.join("|") === "Best fit|Viewers|$25+ cards|Your $/hr" && cols.on === "Best fit" && cols.nums === 3, `sort chips and three number columns (${cols.head.join(", ")})`);
+  ok(cols.best.join(",") === "bigwin", `the strong room stands out (${cols.best.join(",")})`);
+  const srt = await page.evaluate(() => {
+    const R = [{ s: "a", sc: 1, viewers: 300, hiP: 0.05, hr: null }, { s: "b", sc: 6, viewers: 40, hiP: 0.4, hr: 12 }, { s: "c", sc: 3, viewers: null, hiP: null, hr: 50 },
+      { s: "d", sc: 9, viewers: 999, hiP: 0.9, hr: 99, skip: "breaks" }];
+    const by = (k) => { LIVE_SORT = k; return liveSorted(R).map((x) => x.s).join(""); };
+    const o = { fit: by("fit"), vw: by("vw"), hi: by("hi"), hr: by("hr") }; LIVE_SORT = "fit"; return o; });
+  ok(srt.fit === "bcad" && srt.vw === "abcd" && srt.hi === "bacd" && srt.hr === "cbad", `each sort orders by its number, unknowns after, skipped last (${JSON.stringify(srt)})`);
+  await page.click('#livebox .lvchip[data-sort="vw"]');
+  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on").textContent === "Viewers" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
+  await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
   posts = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-scout-live-get"));
@@ -203,6 +216,41 @@ async function pageChecks(browser, base) {
   const l2 = s2[s2.length - 1] || { shows: [] };
   ok(l2.shows.length === 4 && !l2.shows.some((x) => x.id === "aaaaaaaa-1111"), "inside a stream: that stream is not listed");
   await p2.close();
+
+  // Load every show: a mock Whatnot feed that adds 10 tiles when you scroll near the bottom, up to 60.
+  const FEEDHTML = `<!doctype html><body style="margin:0"><div id="feed"></div><script>
+    let n=0; const add=(k)=>{ for(let i=0;i<k&&n<60;i++,n++){ const d=document.createElement("div"); d.style.height="200px";
+      d.innerHTML='<a href="/live/feed0000-'+String(n).padStart(4,"0")+'">show '+n+'</a> <a href="/user/s'+n+'">s'+n+'</a> Live · '+(100-n);
+      document.getElementById("feed").appendChild(d); } };
+    add(20); window.__loads=0;
+    addEventListener("scroll",()=>{ if(innerHeight+scrollY>document.body.scrollHeight-300 && n<60){ window.__loads++; setTimeout(()=>add(10),150); } });
+  <\/script></body>`;
+  const feed = async (url) => {
+    const pg = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: FEEDHTML }));
+    await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); }, lastError: null },
+      storage: { local: { get: (k, cb) => cb({}) }, onChanged: { addListener() {} } } }; });
+    await pg.goto(url); await pg.evaluate((s) => { window.scrollTo(0, 400); const t = document.createElement("script"); t.textContent = s; document.head.appendChild(t); }, src);
+    return pg;
+  };
+  const f1 = await feed("https://www.whatnot.com/?feedId=TABBED_CATEGORY_FEED_V2:abc");
+  await f1.waitForFunction(() => window.__ccScoutAuto && !window.__ccScoutAuto.busy() && document.querySelectorAll('a[href*="/live/"]').length >= 60, null, { timeout: 60000 }).catch(() => {});
+  await f1.waitForTimeout(3000);
+  const r1 = await f1.evaluate(() => { const s = window.__sent, l = s[s.length - 1] || { shows: [] }; return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, y: scrollY, busy: window.__ccScoutAuto.busy() }; });
+  ok(r1.tiles === 60 && r1.read === 60 && !r1.busy, `feed page: scrolled until every show loaded and read them all (${r1.tiles} tiles, ${r1.read} read)`);
+  ok(r1.y === 400, `then went back to where the page was (scrollY ${r1.y})`);
+  await f1.close();
+  const f2 = await feed("https://www.whatnot.com/?feedId=FOLLOWING_FEED");
+  await f2.waitForFunction(() => window.__ccScoutAuto && window.__ccScoutAuto.busy(), null, { timeout: 8000 }).catch(() => {});
+  await f2.mouse.move(500, 400); await f2.mouse.wheel(0, -100);
+  await f2.waitForTimeout(1500);
+  const r2 = await f2.evaluate(() => ({ tiles: document.querySelectorAll('a[href*="/live/"]').length, busy: window.__ccScoutAuto.busy() }));
+  ok(!r2.busy && r2.tiles < 60, `stops the moment you scroll yourself (${r2.tiles} tiles loaded)`);
+  await f2.close();
+  const f3 = await feed("https://www.whatnot.com/live/feed0000-0001");
+  await f3.waitForTimeout(4000);
+  ok(await f3.evaluate(() => scrollY === 400 && document.querySelectorAll('a[href*="/live/"]').length === 20), "never scrolls a stream page (or any page that is not a feed)");
+  await f3.close();
 }
 
 (async () => {

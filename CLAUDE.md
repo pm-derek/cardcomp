@@ -651,7 +651,21 @@ measure did not hold up.
 - Weak room (`scoutWeak`, set in `refreshVerdict`): after 30 min sourcing in this stream, red "⚠ weak room" under $5/hr (no
   priced win counts as $0), else amber "⚠ few $25+ cards" when under 10% of 8+ cards read are $25+. On the strip's live line
   (no new line), hover gives the numbers, a tap opens Live now.
-- `node scripts/scout-check.js` (46 checks). Extension 0.9.33.
+- Sort and scan (Derek, 2026-12-15: "sorting logic to prioritize, a KPI or two, maybe three; make it really easy to identify
+  what I want"): the box is a table, one row a show: a fit badge (top 6+ / good 4-5 / ok 2-3 / weak; "top" needs your history
+  or $25+ cards on top of $1 singles with 50+ watching), seller, title, small tags ($1 / $2 starts, singles, new to you), then
+  three numbers: viewers (👀, green 50+, gold under 10), $25+ cards (your read cards with that seller, green 30%+, gold under
+  10%, – under 10 read), your $/hr there (green at or above your overall, gold under a third, which also costs a fit point).
+  Sort chips Best fit / Viewers / $25+ cards / Your $/hr (also the column heads; unknowns after, skipped last; localStorage
+  `cardcomp_livesort`). Top rows get a green edge. Across repeat sittings in the log (40, small): seller's past $25+ share 30%+
+  went on to ~$38/hr vs ~$23; past $/hr and viewers barely predicted (0.04): shown, ranked least.
+- Load every show (same day: "I have to scroll down manually a lot for all of them to render"): `scout.js` `autoScroll` scrolls a
+  Whatnot feed page (`whatnot.com/?feedId=...`: the Pokémon Cards filter page and Following), only while the tab is on screen
+  (a hidden tab loads no more tiles), one screen every 0.8 s by bringing the last tile into view, until 3 steps add no show, 40
+  steps, or Derek scrolls / clicks / types (trusted events), then puts the page back where it was (left alone if he took over).
+  On load and when he comes back to the tab after 5+ min. No stream page, nothing else. The requests are Whatnot's own
+  scroll paging.
+- `node scripts/scout-check.js` (54 checks, the mock feed adds tiles on scroll). Extension 0.9.34.
 
 ## Feedback thank-yous (extension/feedback/)
 
