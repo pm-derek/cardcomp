@@ -693,7 +693,7 @@ measure did not hold up.
   margin / $/hr / $25+; sorts Best fit / Small rooms / Margin / $/hr / $25+ cards. Stream titles were never logged, so each
   logged lot now carries the seller's last tile (`rec.show` {t, g tags, v viewers, c category, at}; `scoutTilesKeep`,
   localStorage `cardcomp_scout_tiles`, 6 h, 300 sellers): re-read which kinds of new room pay once a few weeks are in.
-- `node scripts/scout-check.js` (62 checks). Extension 0.9.35.
+- `node scripts/scout-check.js` (62 checks). Extension 0.9.36 (0.9.35 was used by both this and the bid % change, PR 169).
 
 ## Feedback thank-yous (extension/feedback/)
 
