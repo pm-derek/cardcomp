@@ -750,7 +750,7 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   still counts as seen running. Bridge 0.16.16 (reaches the phone through the site); phone-check section 6.
 - Scan pictures (Derek, 2026-12-15: "i want to see the image of what was scanned, the text doesnt help because im not sure
   the text is correct"): `extension/scanpics.js` `scanPics(wins)` (`cardcomp-scan-pics`, relays echo `-ack`) returns, per win,
-  this computer's frames from the reader's IndexedDB `cardcomp-recog` (30 days, local; that seller, lot start - 2 min to sold;
+  this computer's frames from the card reader's own IndexedDB store (30 days, local; that seller, lot start - 2 min to sold;
   cut to the model's box + 6%, 420 px tall) and the pictures saved with wins in cardcomp-data
   `scan-pics/YYYY-MM-DD/<lot start ms>-<seller slug>.jpg`. Saved: a desktop win on `cardcomp-log-save` (`scanPicSave`, once per
   lot, never a phone row) and a phone win at lot end (bridge.js `cropKeep` keeps a ~25 KB crop of each read for 20 min,
