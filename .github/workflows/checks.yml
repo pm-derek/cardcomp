@@ -1,0 +1,56 @@
+name: Checks
+
+# Runs the repo's checks on every pull request, so a change that breaks a rule fails here instead of reaching the
+# live app. Also runs the quick checks after each push to main (the daily price refresh), so a new rarity or a renamed
+# JP set in data.json fails loudly the day it appears. No secrets, no network beyond installing Playwright.
+#   quick:   syntax of the app and ingest.js, scripts/rules-check.js (rules from CLAUDE.md), pricing / payments / price check
+#   browser: phone / recog / scout / feedback checks in headless Chromium (pull requests only)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax (index.html's app script, ingest.js)
+        run: |
+          node -e 'const fs=require("fs");const h=fs.readFileSync("index.html","utf8");const i=h.lastIndexOf("<script>");const e=h.indexOf("</script>",i);fs.writeFileSync(process.env.RUNNER_TEMP+"/app.js",h.slice(i+8,e));'
+          node --check "$RUNNER_TEMP/app.js"
+          node --check ingest.js
+      - run: node scripts/rules-check.js
+      - run: node scripts/pricing-check.js
+      - run: node scripts/payments-check.js
+      - run: node scripts/pricecheck-check.js
+
+  browser:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # recog-check compares against the commit before the experiment
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Playwright + Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - run: node scripts/phone-check.js
+      - run: node scripts/recog-check.js
+        if: success() || failure()
+      - run: node scripts/scout-check.js
+        if: success() || failure()
+      - run: node scripts/feedback-check.js
+        if: success() || failure()
