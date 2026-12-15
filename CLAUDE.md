@@ -665,7 +665,20 @@ measure did not hold up.
   steps, or Derek scrolls / clicks / types (trusted events), then puts the page back where it was (left alone if he took over).
   On load and when he comes back to the tab after 5+ min. No stream page, nothing else. The requests are Whatnot's own
   scroll paging.
-- `node scripts/scout-check.js` (54 checks, the mock feed adds tiles on scroll). Extension 0.9.34.
+- Smaller rooms and fixes (Derek, same night, after the first live look: "labeling shows with 200+ users as good fit, that's
+  not true, I need smaller shows"; "the formatting is broken, alignment"; "don't think the scroll is working"). Room size is
+  his rule, over the log's lean to 50+ rooms: 5-40 viewers +2, 41-60 0, 61-100 -1, over 100 -2 ("big room"), under 5 -1; the
+  sort chip is "Small rooms" (smallest first, under 5 after the rest), green 5-40, gold under 5 or over 60. Chinese-copy
+  sellers (`zhSellers`, domvault_card) show 中 for $25+ and $/hr and get no points from them (their numbers are at English
+  market). The column heads now sit inside the scrolling list (sticky), so the list's scrollbar no longer shifts the rows
+  under them; number cells and heads share padding; watch is a fixed column. Auto-scroll did nothing live: Whatnot is one
+  app (Browse > Pokémon Cards changes the address in place, and the old check ran once when the script started), the tiles
+  draw seconds after load (a pass that found none gave up), and more tiles load only when the grey `cursor-wait`
+  placeholders under the last tile come into view (a jump that put the last tile at the bottom edge left them off screen).
+  Now: the address is checked every 1.5 s (one pass per feed address, again after 5+ min away from the tab), and it scrolls
+  like a person, 90% of a screen every 0.7 s, stopping after 4 steps at the bottom with no new show (80 steps max), on your
+  own scroll / click / key, then goes back. The mock feed in scout-check is built that way (fails on the old code).
+- `node scripts/scout-check.js` (57 checks). Extension 0.9.35.
 
 ## Feedback thank-yous (extension/feedback/)
 
