@@ -22,6 +22,7 @@ const MOCK = `<!doctype html><html><head><title>Whatnot</title></head><body><div
   <div class="card"><a href="/live/bbbbbbbb-2222"><div class="t">Vintage singles</div><div class="u">okseller</div></a><span>11 watching</span></div>
   <div class="card"><a href="/live/cccccccc-3333"><div class="t">Breaks all night</div></a><a href="/user/someoneelse">someoneelse</a></div>
   <div class="card"><a href="/live/dddddddd-4444"><div class="t">stranger with no link</div><div>unknownname</div></a></div>
+  <div class="card"><a href="/live/eeeeeeee-5555"><img alt="edctcg"><span>edctcg</span><span>Live · 444</span><span>PRIME TIME POKEMON AUCTION PARTY</span><span>Pokémon Cards</span><span>•</span><span>$1 Starts, Pokemon 151, Graded Cards</span></a><a href="/user/edctcg">edctcg</a></div>
 </div></div></body></html>`;
 
 function serve() {
@@ -76,11 +77,17 @@ async function appChecks(browser, base) {
   const sc = await page.evaluate(() => { const st = scoutStats(), b = SCOUT_BASE;
     return { one: scoreShow({ title: "$1 START SINGLES", viewers: 64, s: "bigwin" }, st, b), two: scoreShow({ title: "$2 starts", viewers: 6, s: "thin" }, st, b),
       brk: scoreShow({ title: "PSA slab spins + breaks", viewers: 80 }, st, b), mix: scoreShow({ title: "$1 singles + packs", viewers: 20 }, st, b),
-      pk: scoreShow({ title: "Booster packs ripped live", viewers: 20 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b) }; });
+      pk: scoreShow({ title: "Booster packs ripped live", viewers: 20 }, st, b),
+      free: scoreShow({ title: "ALL GAS NO BRAKES | SUDDEN ☠️ FREE 151 PACKS", tags: "$1 Starts, Sudden Death, Vintage", viewers: 289 }, st, b),
+      tagg: scoreShow({ title: "PRIME TIME POKEMON AUCTION PARTY", tags: "$1 Starts, Pokemon 151, Graded Cards", viewers: 444 }, st, b),
+      tw: scoreShow({ title: "🔥$2 STARTS ALL DAY🔥", tags: "$1 Starts", viewers: 40 }, st, b), nw: scoreShow({ title: "Pokemon", viewers: null, s: "nobody" }, st, b) }; });
   ok(sc.one.sc >= 5 && !sc.one.skip && sc.one.why.some(([w]) => /^you: \+\$\d+\/hr/.test(w)), `$1 singles, 64 watching, your good seller scores high (${sc.one.sc}: ${sc.one.why.map((x) => x[0]).join(" · ")})`);
   ok(sc.two.sc < sc.one.sc && sc.two.why.some(([w]) => w === "$2 starts"), `$2 starts with 6 watching scores lower (${sc.two.sc})`);
   ok(sc.brk.skip && sc.pk.skip, `breaks / spins and a packs show are skipped (${sc.brk.skip}, ${sc.pk.skip})`);
   ok(!sc.mix.skip, "\"$1 singles + packs\" is not skipped");
+  ok(!sc.free.skip && sc.free.why[0][0] === "$1 starts", "free packs as a giveaway promo are not skipped; $1 from the tags");
+  ok(!sc.tagg.skip, "\"Graded Cards\" in the seller's standing tags is not skipped");
+  ok(sc.tw.why.some(([w]) => w === "$2 starts"), "the title's $2 wins over a $1 tag");
   ok(sc.nw.why.some(([w]) => w === "new to you"), "a seller not in your log says so");
 
   await page.evaluate(() => { LOT = { seller: "thin", title: "x" };
@@ -89,6 +96,7 @@ async function appChecks(browser, base) {
       { id: "pppppppp-0002", s: "bigwin", title: "$1 START SINGLES", viewers: 64 },
       { id: "pppppppp-0003", s: "breaker", title: "Breaks and spins", viewers: 200 },
       { id: "pppppppp-0004", s: "thin", title: "$1 singles (you are here)", viewers: 40 },
+      { id: "pppppppp-0005", s: "jaysjewels", title: "$1 JEWELRY SHOW", cat: "Gold & Silver Jewelry", viewers: 419 },
       { id: "bad id <x>", s: "evil", title: "x" }] }, location.origin); });
   await page.waitForTimeout(200);
   const btn = await page.evaluate(() => { const b = $("#livebtn"); return { shown: getComputedStyle(b).display !== "none", txt: b.textContent }; });
@@ -100,6 +108,7 @@ async function appChecks(browser, base) {
   ok(box.rows[0] && box.rows[0].s === "bigwin" && box.rows[0].href === "https://www.whatnot.com/live/pppppppp-0002" && box.rows[0].tgt === "_blank", `best show first, one tap into the stream (${box.rows.map((r) => r.s).join(", ")})`);
   ok(!box.rows.some((r) => r.s === "thin"), "the stream you are in is left out");
   ok(!box.rows.some((r) => r.s === "evil"), "a show with a bad id is dropped");
+  ok(!box.rows.some((r) => r.s === "jaysjewels") && /1 other show left out \(not Pokémon/.test(box.text), "a show in another category (jewelry) is left out and counted");
   ok(box.rows.length === 3 && box.rows[2].s === "breaker" && box.rows[2].skip && /1 skipped/.test(box.text), "breaks and spins sit last, dimmed, under \"skipped\"");
   ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
   await page.keyboard.press("Escape");
@@ -179,10 +188,12 @@ async function pageChecks(browser, base) {
   await page.waitForTimeout(2600);
   const sent = await page.evaluate(() => window.__sent);
   const last = sent[sent.length - 1] || { shows: [] }, by = Object.fromEntries(last.shows.map((x) => [x.id, x]));
-  ok(last.type === "cardcomp-scout-live" && last.shows.length === 4, `four shows read (${last.shows.map((x) => x.id).join(", ")})`);
+  ok(last.type === "cardcomp-scout-live" && last.shows.length === 5, `four shows read (${last.shows.map((x) => x.id).join(", ")})`);
   ok(by["aaaaaaaa-1111"].s === "GoodSeller" && by["aaaaaaaa-1111"].viewers === 64 && /\$1 START SINGLES/.test(by["aaaaaaaa-1111"].title), "seller by /user/ link, viewers, title");
   ok(by["bbbbbbbb-2222"].s === "okseller" && by["bbbbbbbb-2222"].viewers === 11, "seller by a known name as text");
   ok(by["dddddddd-4444"].s === "", "an unknown name with no link stays blank (never guessed)");
+  const e = by["eeeeeeee-5555"] || {};
+  ok(e.viewers === 444 && e.title === "PRIME TIME POKEMON AUCTION PARTY" && e.cat === "Pokémon Cards" && e.tags === "$1 Starts, Pokemon 151, Graded Cards", `Whatnot's tile layout: "Live · 444", title, category, tags (${JSON.stringify(e)})`);
   ok((await page.evaluate(() => document.body.innerHTML)) === before, "nothing on the page changed");
   await page.close();
   const p2 = await mk("/live/aaaaaaaa-1111");
@@ -190,7 +201,7 @@ async function pageChecks(browser, base) {
   await p2.waitForTimeout(2600);
   const s2 = await p2.evaluate(() => window.__sent);
   const l2 = s2[s2.length - 1] || { shows: [] };
-  ok(l2.shows.length === 3 && !l2.shows.some((x) => x.id === "aaaaaaaa-1111"), "inside a stream: that stream is not listed");
+  ok(l2.shows.length === 4 && !l2.shows.some((x) => x.id === "aaaaaaaa-1111"), "inside a stream: that stream is not listed");
   await p2.close();
 }
 

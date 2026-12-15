@@ -23,9 +23,10 @@ function scoutShows(shows) {
   for (const o of (Array.isArray(shows) ? shows : []).slice(0, 120)) {
     if (!o || typeof o.id !== "string" || !SCOUT_ID.test(o.id)) continue;
     const s = typeof o.s === "string" && SCOUT_NAME.test(o.s) ? o.s : "";
-    const title = typeof o.title === "string" ? o.title.replace(/[\u0000-\u001f<>]/g, " ").slice(0, 120) : "";
+    const txt = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, " ").slice(0, n) : "");
+    const title = txt(o.title, 120), cat = txt(o.cat, 60), tags = txt(o.tags, 160);
     const v = scoutNum(o.viewers);
-    out.push({ id: o.id, s, title, viewers: v != null && v >= 0 && v < 1e6 ? v : null });
+    out.push({ id: o.id, s, title, cat, tags, viewers: v != null && v >= 0 && v < 1e6 ? v : null });
   }
   return out;
 }

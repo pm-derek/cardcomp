@@ -626,10 +626,13 @@ $17/hr; 50+ viewers ~$41/hr vs ~$21 under 30. Whatnot's data feed is behind bot 
 already has open are read. Scout tabs (several streams open and logged) were not built: the early room signal they would
 measure did not hold up.
 - `scout/scout.js` (content script on whatnot.com): reads every `/live/<id>` tile on the page (the stream you are in left
-  out): seller from a `/user/` link, else a text line that is exactly a seller CardComp knows (`scoutSellers`; an unknown name
-  stays blank), title = the longest other line, viewers from "N watching / viewers / 👀". Sends `cardcomp-scout-live` when the
-  list changes, else once a minute; changes nothing on the page. Whatnot's browse / Following markup was not seen: the first
-  live test tells (a saved page if it reads nothing).
+  out). Tile layout, from Derek's saved Pokémon Cards browse page and Followed Hosts page (2026-12-15): seller, "Live · 444"
+  (viewers), title, category ("Pokémon Cards", "Makeup", "Retro Games"), "•", the seller's tags ("$1 Starts, Sudden Death,
+  Vintage"). Seller from a `/user/` link, else a text line that is exactly a seller CardComp knows (an unknown name stays
+  blank). Sends `cardcomp-scout-live` when the list changes, else once a minute; changes nothing on the page. Saved pages:
+  Pokémon page 42 shows, all read; Followed Hosts 21, of which 10 were jewelry, makeup, tools, seafood, games (Derek: his
+  follows are mixed and the page can't be sorted), so the app lists only the current game's category. Keep the Pokémon Cards
+  page open (Browse, Trading Card Games, Pokémon Cards).
 - `scout/scout-bg.js`: `scoutSellers` (from the app, `scoutClean`, up to 400) and `scoutLive` (per tab + page; a tab's newest
   page replaces its older one, 20 min without a read or a closed tab drops it). Shows only from a whatnot.com tab, each field
   checked (`scoutShows`), the link always rebuilt from the id. `cardcomp-scout-live-get` -> `{checkedAt, shows}` (relays with
@@ -638,13 +641,17 @@ measure did not hold up.
   min and 5+ priced wins, `hi` / `lab` = $25+ cards / cards read), pushed after the full log read and at most every 10 min.
   Header "◉ live N" (`#livebtn`, extension only, not on phones) opens `#livebox`: shows ranked by `scoreShow` ($1 starts +2,
   $2 starts -1, singles +1, 50+ viewers +2, 30+ +1, under 10 -1, your rate there at or above your overall +1, 30%+ $25 cards
-  +1, under 10% -1), each with its reasons and a "watch ↗" link into the stream; breaks / spins / giveaways (and packs / boxes
-  / slabs unless the title says singles) are listed last as skipped; asks every 20 s while visible. Stale read (10 min+):
+  +1, under 10% -1; the title's $1 / $2 first, the tags when the title is silent), each with its reasons and a "watch ↗"
+  link into the stream; shows of another category are left out and counted; breaks / spins / mystery / repacks (title or
+  tags) and packs / boxes / slabs / PSA / sealed in the title without "singles" there are listed last as skipped ("free
+  packs" is a giveaway promo, stripped first; tags like "Graded Cards" are a seller's standing list, never a skip). On the
+  saved Pokémon page 4 of 42 were skipped (two $50M slab-and-sealed sellouts, a PSA show, a packs show) plus the slab-only
+  title. Asks every 20 s while visible. Stale read (10 min+):
   the box says to open Whatnot's Following page in a tab.
 - Weak room (`scoutWeak`, set in `refreshVerdict`): after 30 min sourcing in this stream, red "⚠ weak room" under $5/hr (no
   priced win counts as $0), else amber "⚠ few $25+ cards" when under 10% of 8+ cards read are $25+. On the strip's live line
   (no new line), hover gives the numbers, a tap opens Live now.
-- `node scripts/scout-check.js` (41 checks). Extension 0.9.33.
+- `node scripts/scout-check.js` (46 checks). Extension 0.9.33.
 
 ## Feedback thank-yous (extension/feedback/)
 

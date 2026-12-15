@@ -37,14 +37,21 @@
     const n = parseFloat(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
     return isFinite(n) && n >= 0 && n < 1e6 ? Math.round(n) : null;
   }
+  // A tile (saved Pokémon Cards browse page and Followed Hosts, 2026-12-15) reads, top to bottom: seller, "Live · 444",
+  // title, category ("Pokémon Cards", "Makeup", "Retro Games"), "•", the seller's tags ("$1 Starts, Sudden Death, Vintage").
   function readShow(a, id) {
     const tile = tileOf(a, id), ls = lines(tile), all = ls.join(" · ");
     let s = "";
     for (const u of tile.querySelectorAll('a[href*="/user/"]')) { const n = userOf(u.getAttribute("href")); if (n) { s = n; break; } }
     if (!s) { const hit = ls.find((l) => NAME.test(l) && KNOWN.has(l.replace(/^@/, "").toLowerCase())); if (hit) s = hit.replace(/^@/, ""); }
-    const title = ls.filter((l) => l.replace(/^@/, "").toLowerCase() !== s.toLowerCase() && !/^\d[\d,.]*\s*k?\s*(watching|viewers?)?$/i.test(l) && !/^live$/i.test(l))
+    const live = ls.findIndex((l) => /^live\s*[·•]\s*\d[\d,.]*\s*k?$/i.test(l)), dot = ls.indexOf("•");
+    let viewers = null, title = "", cat = "", tags = "";
+    if (live >= 0) { const m = ls[live].match(/(\d[\d,.]*)\s*(k)?$/i); viewers = Math.round(parseFloat(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1)); title = ls[live + 1] || ""; }
+    if (dot > 0) { cat = ls[dot - 1] || ""; tags = ls[dot + 1] || ""; if (cat === title) cat = ""; }
+    if (viewers == null) viewers = viewersOf(all);
+    if (!title) title = ls.filter((l) => l.replace(/^@/, "").toLowerCase() !== s.toLowerCase() && l !== cat && l !== tags && l !== "•" && !/^\d[\d,.]*\s*k?\s*(watching|viewers?)?$/i.test(l) && !/^live\b/i.test(l))
       .sort((x, y) => y.length - x.length)[0] || "";
-    return { id, s, title: title.slice(0, 120), viewers: viewersOf(all) };
+    return { id, s, title: title.slice(0, 120), cat: cat.slice(0, 60), tags: tags.slice(0, 160), viewers };
   }
   function read() {
     const cur = here(), seen = new Set(), shows = [];

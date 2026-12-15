@@ -2781,13 +2781,18 @@ function scoutPush(force){
 let SCOUT_STATS=null;
 function scoutStats(){ if(!SCOUT_STATS){ try{ const L=scoutList(); SCOUT_STATS=new Map(L.list.map(o=>[o.s.toLowerCase(), o])); }catch(_){ SCOUT_STATS=new Map(); } } return SCOUT_STATS; }
 // Rank one live show. Only what the tile says plus your own log; reasons are shown as they are.
-// not singles bidding: always skipped; product words only when the title does not also say singles ("singles + packs")
-const SCOUT_SKIP=/\b(breaks?|break ?spots?|spins?|wheel|mystery|repacks?|giveaways?)\b/i, SCOUT_SKIP_SOFT=/\b(packs?|boxe?s|booster|etb|slabs?|graded|psa|cgc|cases?|sealed)\b/i;
+// Not singles bidding: breaks / spins / wheels / mystery / repacks in the title or the seller's tags; product words (packs,
+// boxes, slabs, PSA, sealed) only in the title and only when the title does not also say singles. Free packs / boxes are a giveaway
+// promo, not what is sold (saved Pokémon page 2026-12-15: "SUDDEN ☠️ FREE 151 PACKS", "3 free packs & more"), and the tags
+// are a seller's standing list ("$1 Starts, Pokemon 151, Graded Cards"), too broad to skip on.
+const SCOUT_SKIP=/\b(breaks?|break ?spots?|spins?|wheel|mystery|repacks?)\b/i, SCOUT_SKIP_SOFT=/\b(packs?|boxe?s|booster|etb|slabs?|graded|psa|cgc|bgs|cases?|sealed)\b/i;
+const SCOUT_FREE=/\bfree\s+(?:\d+\s+)?(?:[a-z0-9]+\s+){0,2}(?:packs?|booster boxe?s|boxe?s|etbs?)\b/gi;
 function scoreShow(sh, stats, base){
-  const t=(sh.title||"").toLowerCase(), why=[]; let sc=0;
-  const skip=t.match(SCOUT_SKIP) || (!/\bsingles?\b/.test(t) && t.match(SCOUT_SKIP_SOFT));
-  if(/\$\s?1\b|\b1\s?\$|\bpenny\b/.test(t)){ sc+=2; why.push(["$1 starts","g"]); }
-  else if(/\$\s?2\b/.test(t)){ sc-=1; why.push(["$2 starts","a"]); }
+  const ti=(sh.title||"").toLowerCase().replace(SCOUT_FREE," "), t=(ti+" | "+(sh.tags||"")).toLowerCase(), why=[]; let sc=0;
+  const skip=t.match(SCOUT_SKIP) || (!/\bsingles?\b/.test(ti) && ti.match(SCOUT_SKIP_SOFT));   // "RAPID SLAB AUCTIONS" with "Singles + Slabs" in its tags is a slab show
+  const one=x=>/\$\s?1\b|\b1\s?\$|\bpenny\b|\bdollar\b/.test(x), two=x=>/\$\s?2\b/.test(x), tg=(sh.tags||"").toLowerCase();   // the title says what tonight is; the tags only when it is silent
+  if(one(ti) || (!two(ti) && one(tg))){ sc+=2; why.push(["$1 starts","g"]); }
+  else if(two(ti) || two(tg)){ sc-=1; why.push(["$2 starts","a"]); }
   if(/\bsingles?\b/.test(t)){ sc+=1; why.push(["singles","g"]); }
   const v=sh.viewers;
   if(v!=null){ if(v>=50){ sc+=2; why.push([v+" watching","g"]); } else if(v>=30){ sc+=1; why.push([v+" watching","g"]); } else if(v<10){ sc-=1; why.push([v+" watching","a"]); } else why.push([v+" watching",""]); }
@@ -2810,10 +2815,14 @@ window.addEventListener("message", e=>{
 });
 setInterval(liveAsk, 20e3);
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) liveAsk(); });
+// Whatnot's category on the tile ("Pokémon Cards", "Makeup", "Retro Games"): followed hosts sell all sorts, so only the
+// current game's category is listed; a tile with no category read is kept.
+const SCOUT_CAT={pkmn:/pok[eé]mon/i, onepiece:/one ?piece/i, lorcana:/lorcana/i};
+const scoutCatOK=sh=>!sh.cat || (SCOUT_CAT[GAME]||SCOUT_CAT.pkmn).test(sh.cat);
 function liveRanked(){
   if(!LIVE_NOW) return [];
   const stats=scoutStats(), base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, cur=(LOT&&LOT.seller||"").toLowerCase();
-  return LIVE_NOW.shows.filter(sh=>!(cur && (sh.s||"").toLowerCase()===cur))
+  return LIVE_NOW.shows.filter(sh=>!(cur && (sh.s||"").toLowerCase()===cur) && scoutCatOK(sh))
     .map(sh=>Object.assign({}, sh, scoreShow(sh, stats, base)))
     .sort((a,b)=>(!!a.skip)-(!!b.skip) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
 }
@@ -2829,20 +2838,22 @@ function paintLiveBtn(){
 function paintLiveBox(){
   let el=$("#livebox"); if(!LIVE_OPEN){ if(el) el.style.display="none"; paintLiveBtn(); return; }
   if(!el){ el=document.createElement("div"); el.id="livebox"; document.body.appendChild(el); }
+  const other=LIVE_NOW?LIVE_NOW.shows.filter(sh=>!scoutCatOK(sh)).length:0;
   const R=liveRanked(), age=LIVE_NOW&&LIVE_NOW.checkedAt?Date.now()-LIVE_NOW.checkedAt:null, stale=age==null||age>10*60e3;
   const col={g:"var(--green)",a:"var(--gold)","":"var(--dim)"};
   const row=x=>`<div class="lvrow${x.skip?" lvskip":""}"><div class="lvmain"><b>${escH(x.s||"?").slice(0,24)}</b>
-      <div class="lvt" title="${escH(x.title||"")}">${escH(x.title||"").slice(0,70)||"&nbsp;"}</div>
-      <div class="lvwhy">${x.skip?`<span style="color:var(--faint)">skipped: "${escH(x.skip)}" in the title</span> · `:""}${x.why.map(([t,c])=>`<span style="color:${col[c]}">${escH(t)}</span>`).join(" · ")}</div></div>
+      <div class="lvt" title="${escH((x.title||"")+(x.tags?"\n"+x.tags:""))}">${escH(x.title||"").slice(0,70)||"&nbsp;"}</div>
+      <div class="lvwhy">${x.skip?`<span style="color:var(--faint)">skipped: "${escH(x.skip)}" in the title or tags</span> · `:""}${x.why.map(([t,c])=>`<span style="color:${col[c]}">${escH(t)}</span>`).join(" · ")}</div></div>
       <a class="lvgo" href="https://www.whatnot.com/live/${x.id}" target="_blank" rel="noopener" title="open this stream">watch ↗</a></div>`;
   const live=R.filter(x=>!x.skip), skip=R.filter(x=>x.skip);
   el.style.display="block";
   const bb=$("#livebtn"), rc=bb&&bb.offsetParent?bb.getBoundingClientRect():null;   // under the button, kept on screen
   if(rc){ el.style.top=Math.round(rc.bottom+6)+"px"; el.style.right=Math.max(8, Math.round(innerWidth-rc.right))+"px"; }
   el.innerHTML=`<div class="lvhead"><b>Live now</b> <span style="color:var(--faint)">${age==null?"nothing read yet":"read "+agoTxt(LIVE_NOW.checkedAt)}</span><button class="lsclose" title="close">✕</button></div>`+
-    (stale?`<div class="lvx">Open Whatnot's Following page (or any browse page) in a tab: the live shows on it are read from there. Nothing is fetched in the background.</div>`:"")+
+    (stale?`<div class="lvx">Open Whatnot's Pokémon Cards page (Browse, Trading Card Games, Pokémon Cards) in a tab: the live shows on it are read from there. Nothing is fetched in the background.</div>`:"")+
     (live.length?live.map(row).join(""):(R.length?"":`<div class="lvx">No live shows on your open Whatnot pages.</div>`))+
-    (skip.length?`<div class="lvx" style="margin-top:6px">${skip.length} skipped (breaks, packs, slabs, giveaways):</div>`+skip.map(row).join(""):"")+
+    (other?`<div class="lvx">${other} other show${other===1?"":"s"} left out (not ${GAME==="onepiece"?"One Piece":GAME==="lorcana"?"Lorcana":"Pokémon"}: jewelry, games, tools...).</div>`:"")+
+    (skip.length?`<div class="lvx" style="margin-top:6px">${skip.length} skipped (breaks, spins, packs, slabs):</div>`+skip.map(row).join(""):"")+
     `<div class="lvx">Ranked by the title ($1 starts, singles), viewers (50+ is best) and your own history with the seller. A guess from the tile, not a promise: the weak room tag tells you after 30 min.</div>`;
   el.querySelector(".lsclose").onclick=(e)=>{ e.stopPropagation(); LIVE_OPEN=false; paintLiveBox(); };
   paintLiveBtn();
