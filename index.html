@@ -2149,6 +2149,7 @@ window.addEventListener("message", e=>{   // extension handshake: relabel the bi
   if(!WN_STAT_TIMER){ askStatus(); WN_STAT_TIMER=setInterval(askStatus, 4000); }
   setTimeout(syncLots, 1500);
   setTimeout(invAsk, 2500);   // listed copies (invLine)
+  setTimeout(()=>purchasesSync("load", 6*3600e3), 90000);   // the Pull Sheet's purchases.csv
   setTimeout(()=>{ paintLiveBtn(); liveAsk(); }, 3000);   // SCOUT live shows from the open Whatnot tabs
 });
 // With the extension: TCGplayer links (LP ↗, market price, "view on TCGplayer") open in a background tab so
@@ -3342,7 +3343,7 @@ function dashOpen(on){
   DASH.on=!!on;
   let el=$("#dash"); if(!el){ el=document.createElement("div"); el.id="dash"; document.body.appendChild(el); }
   el.style.display=on?"block":"none"; document.body.style.overflow=on?"hidden":"";
-  if(on){ if(location.hash!=="#dash") history.replaceState(null, "", "#dash"); paintDash(); }
+  if(on){ if(location.hash!=="#dash") history.replaceState(null, "", "#dash"); paintDash(); setTimeout(()=>purchasesSync("dashboard", 3600e3), 5000); }
   else if(location.hash==="#dash") history.replaceState(null, "", location.pathname+location.search);
 }
 function dashNow(r){   // today's price for a won card at its printing and condition, or null
@@ -3383,7 +3384,7 @@ function paintDash(){
     <span class="dchips">${per.map(([k,l])=>`<span data-per="${k}" class="${DASH.per===k?"on":""}">${l}</span>`).join("")}</span>
     ${DASH.seller?`<span class="dsel" data-clr="1" title="show every seller">${escH(DASH.seller)} ✕</span><span class="dsel dzh${zhSellers().has(DASH.seller)?" on":""}" data-zhs="1" title="this seller sells Chinese copies: price their cards at Chinese sales / listings, not the English market">中 Chinese seller ${zhSellers().has(DASH.seller)?"✓":"off"}</span>`:""}
     ${ZH_NOTE?`<div class="dzhnote">${escH(ZH_NOTE)}</div>`:""}
-    <span class="dx">${(()=>{ const n=cqList().length; return n?`<button class="dcq" title="wins without a confirmed card: check each against its scan (also cardcomp/#confirm)">confirm wins<b>${n}</b></button>`:""; })()}<button class="dexp" title="every win as a CSV for the Pull Sheet (costs by SKU)">export purchases</button>${window.parent!==window?`<a href="./#dash" target="_blank" rel="noopener">new tab ↗</a>`:""}<button class="dclose" title="close (Esc)">✕</button></span></div>`;
+    <span class="dx">${(()=>{ const n=cqList().length; return n?`<button class="dcq" title="wins without a confirmed card: check each against its scan (also cardcomp/#confirm)">confirm wins<b>${n}</b></button>`:""; })()}<button class="dexp" title="every win as a CSV for the Pull Sheet (costs by SKU)${(()=>{ const p=purchSyncState(); const tm=t=>new Date(t).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); return p.at ? `. The Pull Sheet pulls it by itself: ${p.ok?`sent ${tm(p.at)} (${p.wins} wins)`:`last try ${tm(p.at)} failed: ${escH(p.why||"")}${p.lastOk?`, last sent ${tm(p.lastOk)}`:""}`}` : ""; })()}">export purchases</button>${window.parent!==window?`<a href="./#dash" target="_blank" rel="noopener">new tab ↗</a>`:""}<button class="dclose" title="close (Esc)">✕</button></span></div>`;
   if(!rows.length){
     el.innerHTML=`<div class="dw">${head}<div class="empty">No lots ${DASH.per==="1"?"today":"in this period"}${DASH.seller?" for "+escH(DASH.seller):""}.<br>Lots are logged on desktop while a Whatnot tab is open with the extension.${sellers.length?"":"<br>This device has none yet."}</div></div>`;
     dashWire(el); return;
@@ -4163,7 +4164,7 @@ function cqWrite(p){
 }
 function cqAck(d){
   const w=CQ_ACKS[d.req]; if(!w) return; delete CQ_ACKS[d.req]; clearTimeout(w.t);
-  if(d.ok) return;
+  if(d.ok){ purchasesSoon(); return; }   // the Pull Sheet's purchases.csv follows confirmed cards
   if(w.was){ try{ const rows=loadLots(), i=rows.findIndex(x=>x.k===w.was.k); if(i>=0){ rows[i]=w.was; localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }   // unconfirmed again
     const L=cqLog(), j=L.rows.findIndex(x=>x.k===w.was.k); if(j>=0){ L.rows[j]=JSON.parse(JSON.stringify(w.was)); cqLogSave(); } }
   { const H=cqHist(); if(w.hWas) H[w.p.r.k]=w.hWas; else delete H[w.p.r.k]; cqHistSave(); if(w.skWas) cqSkipSet(w.p.r.k, true); }   // the decision did not save: as before
@@ -4452,8 +4453,9 @@ function skusFor(list, printing){   // this printing's SKUs; blank printing only
 // The lot's number in a seller's run of one listing ("$1 Start Singles #82" -> 82; "SINGLE AS SHOWN #19 #19" -> 19;
 // "Pokémon card on screen 650" -> 650). The last "#N" in the title, else a number ending a title of several words.
 function lotNo(t){ t=String(t||""); const h=t.match(/#\s*(\d+)(?!.*#\s*\d)/); if(h) return h[1]; const e=t.match(/\S\s+(\d{1,5})$/); return e && !/\/\d+$/.test(t) ? e[1] : ""; }
-async function exportPurchases(btn){
-  const say=t=>{ if(btn) btn.textContent=t; };
+// The CSV, built the same way for the download and for the Pull Sheet's copy: {csv, wins, rows, withSku, from} or {err}
+async function purchasesBuild(say){
+  say=say||(()=>{});
   if(typeof CARDS!=="undefined" && !DASH_IDX){ DASH_IDX=new Map(); for(const c of CARDS) DASH_IDX.set(c.id, c); }
   // every lot since the log began (Derek, 2026-12-14: "the export isn't going all the way back"): this browser keeps only
   // the newest 4,000 lots (about two weeks by December), so ask the extension for the whole log and merge it like a sync
@@ -4469,8 +4471,7 @@ async function exportPurchases(btn){
       say(`reading your log${first?` back to ${first}`:""}… ${logRows.length} lots`);
       const d=await exportRead(since, until);
       if(!d || !d.ok || !Array.isArray(d.rows) || (d.failed||[]).length){
-        say(`not exported: could not read your whole log (${(d&&d.why) || ((d&&d.failed||[]).length?"day files "+d.failed.join(", ")+" did not load":"no reply")})`);
-        return;
+        return {err:`could not read your whole log (${(d&&d.why) || ((d&&d.failed||[]).length?"day files "+d.failed.join(", ")+" did not load":"no reply")})`};
       }
       if(d.first) first=d.first;
       for(const r of d.rows) if(r && r.at && !r.empty) logRows.push(r);
@@ -4515,13 +4516,50 @@ async function exportPurchases(btn){
       pid, own?own.s:"", list.map(s=>s.c+":"+s.s).join(" "), flag, x.id||"", x.m>0&&!x.mu?(+x.m).toFixed(2):"", x.nm>0?(+x.nm).toFixed(2):"", r.t||"", lotNo(r.t)];   // a cart lot's row: that card's own market at buy
   }); } finally { LOTS_OVERRIDE=null; STREAM_MEMO={all:null, ids:null}; SHIP_CACHE=null; }
   const csv=[head].concat(out).map(row=>row.map(v=>{ v=String(v==null?"":v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(",")).join("\n");
+  return {csv, wins:wins.length, rows:out.length, withSku, from:wins.length ? ymd(wins[0].at) : ""};
+}
+async function exportPurchases(btn){
+  const say=t=>{ if(btn) btn.textContent=t; };
+  const ymd=t=>{ const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+  const B=await purchasesBuild(say);
+  if(B.err){ say("not exported: "+B.err); return; }
+  const {csv, withSku, from}=B, wins={length:B.wins}, out={length:B.rows};
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv], {type:"text/csv"}));
-  a.download=`CardComp purchases ${ymd(Date.now())}${WN_EXT?"":` (this browser only, from ${wins.length?ymd(wins[0].at):"-"})`}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-  const from=wins.length ? ymd(wins[0].at) : "";
+  a.download=`CardComp purchases ${ymd(Date.now())}${WN_EXT?"":` (this browser only, from ${from||"-"})`}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  if(WN_EXT) purchasesPut(csv, B);   // the Pull Sheet's copy too
   say(`exported ${wins.length} wins${from?` since ${from}`:""}${out.length>wins.length?` (${out.length} rows: cart lots one per card)`:""} · ${withSku} with SKUs${WN_EXT?"":" (no extension: this browser's lots only, SKUs need desktop)"}`);
   setTimeout(()=>say("export purchases"), 8000);
 }
 window.exportPurchases=exportPurchases; window.skusFor=skusFor;
+// The Pull Sheet pulls purchases by itself (Derek, 2026-12-15: "instead of manually loading purchases into pull sheets ...
+// we can automatically push it in now"): the same CSV goes to purchases.csv in the private cardcomp-data repo (the
+// extension writes it only when it changed), and the Pull Sheet's Fill everything / intake read it into the Purchases tab.
+// Desktop with the extension only (the phone has no SKUs). When: a minute and a half after the page connects, at most every
+// 6 h; opening the dashboard, at most hourly; 3 min after the last Confirm wins save; and every "export purchases".
+const PURCH_SYNC_KEY="cardcomp_purch_sync"; let PURCH_RUN=false, PURCH_SOON=0;
+function purchSyncState(){ try{ return JSON.parse(localStorage.getItem(PURCH_SYNC_KEY)||"{}")||{}; }catch(_){ return {}; } }
+function purchasesPut(csv, B){
+  return new Promise(res=>{
+    const req="pu"+Date.now()+Math.random().toString(36).slice(2,6), t=setTimeout(()=>{ SKU_WAIT.delete(req); done({ok:false, why:"no reply from the extension"}); }, 60000);
+    const done=d=>{ clearTimeout(t); const st={at:Date.now(), ok:!!(d&&d.ok), why:(d&&d.why)||"", n:B.rows, wins:B.wins, same:!!(d&&d.unchanged)};
+      if(!st.ok){ const o=purchSyncState(); st.lastOk=o.ok?o.at:o.lastOk||0; }
+      try{ localStorage.setItem(PURCH_SYNC_KEY, JSON.stringify(st)); }catch(_){ } res(st); };
+    SKU_WAIT.set(req, d=>{ clearTimeout(t); done(d); });   // the reply slot the SKU fetch uses (matched by req)
+    extPost({type:"cardcomp-purchases-save", req, csv, rows:B.rows});
+  });
+}
+async function purchasesSync(why, maxAge){
+  if(!WN_EXT || PURCH_RUN) return null;
+  const st=purchSyncState(); if(maxAge && st.ok && Date.now()-st.at<maxAge) return null;
+  PURCH_RUN=true;
+  try{ const B=await purchasesBuild(); if(B.err){ const s={at:Date.now(), ok:false, why:B.err, lastOk:st.ok?st.at:st.lastOk||0}; try{ localStorage.setItem(PURCH_SYNC_KEY, JSON.stringify(s)); }catch(_){ } return s; }
+    return await purchasesPut(B.csv, B); }
+  catch(e){ return {ok:false, why:e.message}; }
+  finally{ PURCH_RUN=false; }
+}
+function purchasesSoon(){ clearTimeout(PURCH_SOON); PURCH_SOON=setTimeout(()=>purchasesSync("confirm"), 180000); }
+window.addEventListener("message", e=>{ const d=e.data; if(!d || d.type!=="cardcomp-purchases-save-ack") return; const f=SKU_WAIT.get(d.req); if(f){ SKU_WAIT.delete(d.req); f(d); } });
+window.purchasesSync=purchasesSync;
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && DASH.on && !cqIsOn()){ e.stopPropagation(); dashOpen(false); } }, true);
 window.addEventListener("hashchange", ()=>{ if(location.hash==="#dash" && !DASH.on && window.__ready) dashOpen(true); });
 window.addEventListener("message", e=>{   // "copy debug" reply: put it on the clipboard for Derek to paste
