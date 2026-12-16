@@ -303,7 +303,7 @@
     <h4>bid &amp; margin</h4>
     <div class="sgrid">
       <label>target return % (margin)<input id="cfg-tgtmargin" type="number" value="10"></label>
-      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> speed-based margin (fast cards keep the target above, slow cards up to 25%)</label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 8% at $100+; 2-5: 15%; under 2: 25%)</label>
       <label>target profit $ (break-even = 0)<input id="cfg-tgtprofit" type="number" value="0"></label>
       <label>min profit per card $ (cheap cards: the bid always leaves this)<input id="cfg-minprofit" type="number" value="0.25" step="0.25" min="0"></label>
       <label>bids assume the card sells at (the phone app always uses the list price)<select id="cfg-listbasis" style="background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:13px"><option value="mkt">market +4% (cautious)</option><option value="sheet">the Pull Sheet's list price (markup + era)</option></select></label>
@@ -1861,65 +1861,42 @@ function bidForMargin(market, mf, ctx){ const np=npOf(market, ctx); return np>0 
 /* ---- Velocity-tiered margin (see CLAUDE.md "Planned: velocity-tiered margin").
    From 12 months of Derek's TCGplayer sales + one inventory snapshot. Pokemon singles only.
    Snapshot can only bias toward "slow", so fast traits are trusted and slow ones damped. ---- */
-const SPEED_RATE = 0.50, SPEED_CAP = 0.25;   // 50%/yr on capital; never ask more than 25%
+// Margin by sales volume (Derek, 2026-12-16, picked "Volume bands": "we should target 10%+ for most cards, but for very large
+// cards that move fast we can target 8%.. but varies based on volume"). Replaces the price-band months model (bandMonths,
+// fast traits, JP x1.8), which put most $50+ cards at 20-25%. Volume = this printing's TCGplayer sales a month from the
+// last fast read (VOL); none read yet = the price alone decides.
+const SPEED_CAP = 0.25, BIG_FAST = 0.08, MID_VOL_M = 0.15, BIG_AT = 100, LOW_VOL = 2, HIGH_VOL = 6;
 function speedOn(){ const el=$("#cfg-speed"); return el ? !!el.checked : true; }
-function bandMonths(p){            // $ months to sell by price band (stock / sales rate)
-  return p<2 ? 11.2 : p<5 ? 0.6 : p<10 ? 2.1 : p<25 ? 2.7 : p<50 ? 3.2 : p<100 ? 4.8 : 7.3;
-}
-const FAST_RARITY = new Set(["Promo"]);   // modern NM promos sell ~1.7x faster than price predicts; Rare/Holo Rare was only fast because of vintage
-// card: {y, lang, game, r, sealed}; price: this row's market; cond: NM/LP/MP/HP/DMG
+// card: {y, lang, game, r, sealed, px}; price: this row's market; cond: NM/LP/MP/HP/DMG; key: printing
 function speedOf(card, price, cond, key){
   const floor = getNum("tgtmargin",10)/100;
-  const flat = {tier:"", margin:floor, months:null, why:""};
+  const flat = {tier:"", margin:floor, vol:null, why:""};
   if(!speedOn() || !card || card.sealed || (card.game||"pkmn")!=="pkmn" || !(price>0)) return flat;
-  const why=[];
-  if(card.y && card.y<2014) why.push("vintage");
-  if(cond && cond!=="NM") why.push("played");
-  if(FAST_RARITY.has(card.r)) why.push("promo");
-  let mult=1;
-  if(why.length) mult=0.5;                                    // fast traits: trusted (snapshot can't fake fast)
-  // JP (damped from the measured 2.7x) counts with the fast traits, not instead of them (Derek, 2026-11-25, Sawsbuck JP:
-  // NM asked 20% and LP 10%, since "played" used to cancel "JP" outright; the played / vintage speedup was measured on
-  // mostly English cards). A Japanese played card: 0.5 x 1.8 = 0.9 of the band's time to sell.
-  if((card.lang||"en")==="jp"){ mult*=1.8; why.push("JP"); }
-  const months=bandMonths(price)*mult;
-  let margin=Math.max(floor, Math.min(SPEED_CAP, SPEED_RATE*months/12));
-  let tier = months<=1.5 ? "fast" : months>=4.5 ? "slow" : "";
-  // Low volume (Derek, 2026-12-15, Jirachi Hidden Legends Reverse Holo: "I want a conservative estimate so I don't overbid;
-  // low volume moves slow anyway, and overbidding there is extra painful"): under 2 TCGplayer sales a month of this
-  // printing (the fast read's count, VOL) bids at the 25% cap, whatever the price band says.
-  const vr=volFor(card, key);
-  if(vr!=null && vr<LOW_VOL){ margin=Math.max(margin, SPEED_CAP); tier="slow"; why.push("low volume"); }
-  if(!why.length) why.push(price<2?"bulk":"$"+(price<5?"2-5":price<10?"5-10":price<25?"10-25":price<50?"25-50":price<100?"50-100":"100+"));
-  return {tier, margin, months, why:why.join(", ")};
+  const big = price>=BIG_AT, vr = volFor(card, key);
+  if(vr==null) return {tier:"", margin: big ? Math.max(floor, MID_VOL_M) : floor, vol:null, why: big ? "no volume read, $100+" : "no volume read"};
+  if(vr<LOW_VOL) return {tier:"slow", margin:Math.max(floor, SPEED_CAP), vol:vr, why:"low volume"};
+  if(vr<HIGH_VOL) return {tier:"", margin:Math.max(floor, MID_VOL_M), vol:vr, why:"some volume"};
+  return {tier:"fast", margin: big ? Math.min(floor, BIG_FAST) : floor, vol:vr, why: big ? "high volume, $100+" : "high volume"};
 }
-const LOW_VOL=2;   // sales a month under which a printing bids at SPEED_CAP
 function volFor(card, key){   // this printing's TCGplayer sales a month from the last fast read, or null (not read this session)
   if(!card || !card.px || typeof VOL==="undefined") return null;
   key=key && card.px[key] ? key : topPrint(card);
   const v=card.px[key], pid=(v&&v.p)||card.pid, pr=tcgPrint(key);
   return pid ? volRate(VOL[pid+"|"+(TCG_PRINTINGS.has(pr)?pr:"")]) : null;
 }
-// one plain sentence for the open card: what made it fast/slow and what that did to the margin
+// one plain sentence for the open card (hover of "NM 11%"): what the volume did to the margin
 function speedExplain(sp, price){
   const floor=getNum("tgtmargin",10)/100, pct=x=>Math.round(x*100)+"%";
-  if(!sp || sp.months==null || (!sp.tier && !(sp.margin>floor+1e-9))) return "";   // plain 10% card: nothing to explain
-  const mo=x=>x<1?"under a month":"~"+(Math.round(x*10)/10)+" mo";
-  const band=price<2?"under $2":"$"+(price<5?"2-5":price<10?"5-10":price<25?"10-25":price<50?"25-50":price<100?"50-100":"100+");
-  const base=bandMonths(price), w=sp.why.split(", ");
-  const traits=w.filter(x=>["vintage","played","promo"].includes(x));
-  const marginTxt = Math.round(sp.margin*100)>Math.round(floor*100)   // 10.1% reads as your 10%, not "10% instead of your 10%"
-    ? `so the bid uses a ${pct(sp.margin)} margin instead of your ${pct(floor)} (aiming for ~50%/yr on money tied up)`
-    : `so the margin stays at your ${pct(floor)}`;
+  if(!sp || !sp.why) return "";
+  const m=Math.round(sp.margin*100)===Math.round(floor*100) ? `margin stays at your ${pct(floor)}` : `${pct(sp.margin)} margin (your setting ${pct(floor)})`;
+  const per = sp.vol==null ? "" : sp.vol<1 ? "under 1 sale a month" : `~${Math.round(sp.vol)} sales a month`;
   const lab = sp.tier==="fast" ? `<b style="color:var(--green)">Fast seller.</b> ` : sp.tier==="slow" ? `<b style="color:var(--gold)">Slow seller.</b> ` : "";
-  const cap = s => s.charAt(0).toUpperCase()+s.slice(1);
-  if(w.includes("low volume")) return `${lab}Low volume: under ${LOW_VOL} TCGplayer sales a month of this printing, ${marginTxt}.`;
-  if(traits.length && w.includes("JP")) return `${lab}${cap(traits.join(" + "))} cards sell about 2x faster, JP ~1.8x slower: ${mo(sp.months)} to sell vs ${mo(base)} typical at ${band}, ${marginTxt}.`;
-  if(traits.length) return `${lab}${cap(traits.join(" + "))} cards sell about 2x faster than others: ${mo(sp.months)} to sell vs ${mo(base)} typical at ${band}, ${marginTxt}.`;
-  if(w.includes("JP")) return `${lab}JP cards sell ~1.8x slower than English: ${mo(sp.months)} to sell at ${band} (English ${mo(base)}), ${marginTxt}.`;
-  return `${lab}${cap(band)} cards ${sp.tier==="fast"?"sell in":"take"} ${mo(sp.months)}${sp.tier==="fast"?"":" to sell"} in your sales history, ${marginTxt}.`;
+  if(sp.vol==null) return price>=BIG_AT ? `No sales volume read yet: a $100+ card bids at ${m} until a TCGplayer read shows it sells ${HIGH_VOL}+ a month.` : `No sales volume read yet: ${m}.`;
+  if(sp.vol<LOW_VOL) return `${lab}Low volume, ${per} of this printing: ${m}.`;
+  if(sp.vol<HIGH_VOL) return `${lab}${per[0].toUpperCase()+per.slice(1)} of this printing (${LOW_VOL}-${HIGH_VOL-1}): ${m}.`;
+  return `${lab}${per[0].toUpperCase()+per.slice(1)} of this printing${price>=BIG_AT?", $100+":""}: ${m}.`;
 }
-function speedReason(sp){ return `${sp.tier||"normal"}: ${sp.why}, ~${sp.months<1?"<1":Math.round(sp.months)} mo to sell, ${Math.round(sp.margin*100)}% margin`; }
+function speedReason(sp){ return `${sp.tier||"normal"}: ${sp.why}${sp.vol!=null?", ~"+Math.round(sp.vol)+"/mo":""}, ${Math.round(sp.margin*100)}% margin`; }
 function flatBidTag(sp, mkt, ctx){   // the bid at your flat settings margin, shown only when speed lowered the bid
   const floor=getNum("tgtmargin",10)/100;
   if(!sp || !(sp.margin>floor+1e-9) || !(mkt>0)) return "";
