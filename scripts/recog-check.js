@@ -405,6 +405,23 @@ async function appPage(browser, base, blockRecog) {
     global.fetch = realFetch;
     ok(r.market === 10 && r.lang === undefined && calls.length === 4, "fast TCGplayer read: English SKUs win over another language, 4 requests");
   }
+  {   // a thin printing (2026-12-15, Jirachi HL Reverse Holo): the Holo fills the first 25 sales, its own LP sales come on later pages
+    const offs = [], realFetch = global.fetch, J = (x) => ({ ok: true, json: async () => x }), t0 = Date.parse("2026-12-10T10:00:00Z");
+    global.fetch = async (url, o) => { const u = String(url);
+      if (u.includes("/details")) return J({ skus: [{ sku: 31, condition: "Near Mint", variant: "Reverse Holofoil", language: "English" }, { sku: 32, condition: "Lightly Played", variant: "Reverse Holofoil", language: "English" }] });
+      if (u.includes("marketprice")) return J(JSON.parse(o.body).skuIds.map((id) => ({ skuId: id, marketPrice: { 32: 118.2 }[id] })));
+      if (u.includes("/listings")) return J({ results: [{ results: [{ condition: "Near Mint", printing: "Reverse Holofoil", price: 450 }] }] });
+      if (u.includes("latestsales")) { const off = JSON.parse(o.body).offset; offs.push(off);
+        const holo = Array.from({ length: 25 }, (_, i) => ({ condition: "Near Mint", variant: "Holofoil", language: "English", purchasePrice: 54, orderDate: new Date(t0 - (off + i) * 864e5).toISOString() }));
+        if (off === 25) holo.splice(3, 2, { condition: "Lightly Played", variant: "Reverse Holofoil", language: "English", purchasePrice: 127, orderDate: new Date(t0 - 30 * 864e5).toISOString() }, { condition: "Lightly Played", variant: "Reverse Holofoil", language: "English", purchasePrice: 100, orderDate: new Date(t0 - 40 * 864e5).toISOString() });
+        return J({ data: off >= 75 ? holo.slice(0, 10) : holo }); }
+      return { ok: false, status: 404 }; };
+    const { tcgFast } = require(path.join(ROOT, "extension/tcgfast.js"));
+    const r = await tcgFast({ pid: "86325", printing: "Reverse Holofoil", cond: "LP" });
+    global.fetch = realFetch;
+    ok(offs.join() === "0,25,50,75" && r.conds.LP.sales.map((x) => x.p).join() === "127,100" && r.vol.n === 2 && r.vol.seen === 85 && r.vol.lim === 100,
+      "fast TCGplayer read: a thin printing pages back to 100 sales for its own (" + offs.join() + "; LP " + (r.conds.LP.sales || []).map((x) => x.p).join() + "; " + JSON.stringify(r.vol) + ")");
+  }
 
   // ---------- 5. auto mode, extension side: lot timer -> frame -> API (mocked) -> CardComp message + lot record
   console.log("5. auto mode: lot start -> frame -> model (mocked API) -> CardComp, recorded per lot");

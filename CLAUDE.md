@@ -1137,7 +1137,18 @@ JP                10%   16%    20%     24%     25%     25%
   beside the TCG read ("18/mo", red when low; bridge 0.16.13). On the safe side (`volRate`): when fewer than 25 sales come
   back the window is at least 90 days. Bars: 20+/mo 4, 6-19 3, 2-5 2, under 2 1 (red). The speed sentence and the sale line
   (`speedExplain`, `saleLine`) moved into the hover of "NM 11%". Information only: bids unchanged (the speed margin still uses
-  the price-band model; feeding the real volume into it would change bids, so that waits for Derek's OK). phone-check 13 / 17.
+  the price-band model; since 2026-12-15 under 2 sales a month bids at 25%, see below). phone-check 13 / 17.
+- Thin cards, conservative (Derek, 2026-12-15, Jirachi Hidden Legends Reverse Holo: NM only listed from $450, the catalog's
+  $118.21 "market" was the LP market, LP sold $100-127; "I want a conservative estimate so that I don't overbid ... low volume
+  is going to move slow anyways"; picked "Cautious NM + slow margin"). Three parts. (1) tcgfast.js pages the latest sales back
+  to 100 while this printing has fewer than 10 among them (the Holo printing filled the first 25, so no Reverse Holo sale
+  reached the app); `vol.lim` is what was asked. (2) `thinNM` (index.html, before `condPrices`): when NM has no TCGplayer
+  market (no read, or listing-only), NM = median of the recent LP sales (`rec.ss`, up to 5, last 180 days) / 0.75
+  (`THIN_LP`: NM only a third over LP, where the usual share says two thirds), never under the highest recent sale of a lower
+  condition, never over the cheapest NM listing; it anchors the cascade. No lower sales read: unchanged. The NM row's line is
+  amber ("no TCG NM market · LP sold $100-$127 · NM listed from $450 · est. = LP sales ÷ 0.75", `thinWhy`). (3) `speedOf(card,
+  price, cond, key)`: under 2 sales a month of the printing (`LOW_VOL`, `volFor` from `VOL`, needs a fast read this session)
+  the margin is the 25% cap, tier "slow", why "low volume". phone-check 19 (the sales paging test sits with the other fast-read tests). Extension 0.9.43.
 
 ## Deliberately not doing (don't rebuild these)
 
