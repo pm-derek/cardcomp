@@ -2656,19 +2656,33 @@ const LOTS_KEY="cardcomp_lots";
 // 120 days of the log back in, so the side panel, a CardComp tab and a second computer all show the same lots,
 // and lots restored in the repo by hand show up here.
 let LOTS_SYNCED=false, LOTS_SINCE=0, RESYNC_T=null;
-function syncLots(since){   // no since: the full 120 days, once per load; since: a refresh of the last days (the other device's lots)
-  if(!since){ if(LOTS_SYNCED) return; LOTS_SYNCED=true; }
-  LOTS_SINCE=since||0;
-  extPost({type:"cardcomp-log-read", since:since||Date.now()-120*86400000});
+// Load reads only the recent days (Derek, 2026-12-16: "the extension is still freezing"): the 120-day read pulled ~100 MB of
+// log through the extension on every load of every CardComp copy, which stalled the scans for minutes. Now: 3 days back
+// from the newest lot this browser has (21 days when it has none), and once per 10 minutes across copies (side panel +
+// tab share localStorage). Older lots stay as this browser stored them; Confirm wins reads the older log when opened.
+const LOTS_SYNC_AT="cardcomp_lots_syncat";
+function syncLots(since){   // no since: the load-time read, once per load; since: a refresh of the last days (the other device's lots)
+  if(!since){
+    if(LOTS_SYNCED) return; LOTS_SYNCED=true;
+    const now=Date.now(), last=+(localStorage.getItem(LOTS_SYNC_AT)||0), rows=loadLots();
+    const newest=rows.reduce((m,r)=>Math.max(m, +r.at||0), 0);
+    if(newest && now-last<10*60000) since=now-2*86400000;   // another copy just read: a short refresh only
+    else since=newest ? Math.max(newest-3*86400000, now-120*86400000) : now-21*86400000;
+    try{ localStorage.setItem(LOTS_SYNC_AT, String(now)); }catch(_){ }
+    LOTS_FIRST=true;
+  }
+  LOTS_SINCE=since;
+  extPost({type:"cardcomp-log-read", since});
 }
+let LOTS_FIRST=false;
 // The phone app and this browser can watch the same stream: each logs the lot, the log merges them (store.js
 // mergeRows). Re-read the last two days ~90 s after a lot ends (both devices flush within ~60 s), so a card tapped on
 // the phone shows on this browser's win during the stream, not only after a reload.
 function resyncSoon(){ if(!WN_EXT) return; clearTimeout(RESYNC_T); RESYNC_T=setTimeout(()=>syncLots(Date.now()-2*86400000), 90000); }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-log-read-ack" || !lotFromExt(e)) return;
-  const since=LOTS_SINCE; LOTS_SINCE=0;
-  if(!d.ok || !Array.isArray(d.rows)){ if(!since) LOTS_SYNCED=false; return; }
+  const since=LOTS_SINCE, first=LOTS_FIRST; LOTS_SINCE=0; LOTS_FIRST=false;
+  if(!d.ok || !Array.isArray(d.rows)){ if(first) LOTS_SYNCED=false; return; }
   try{   // the log is the record: replace this browser's rows with it (from `since` on, for a refresh), keeping local lots newer than the log (not flushed yet)
     const logRows=d.rows.filter(r=>r && r.at && !r.empty).map(lotRow), newest=logRows.reduce((m,r)=>Math.max(m,r.at),0);
     // day files the extension could not read (d.failed, UTC dates: files are named by the UTC date of the flush, which
@@ -2680,7 +2694,7 @@ window.addEventListener("message", e=>{
   }catch(_){ }
   try{ refreshVerdict((LOT&&LOT.seller)||""); }catch(_){ }
   paintLot(); if(LOTSTATS_OPEN) paintLotStats(); if(DASH.on) paintDash();
-  if(!since) scoutPush(true);   // SCOUT the full log is in: good streamers to the extension
+  if(first) scoutPush(true);   // SCOUT the load-time read is in: good streamers to the extension
 });
 // Parsed once per stored version (the dashboard asks ~3,400 times a paint: shipping per win, buyers). Callers share the
 // array: copy before sorting in place, and save (setItem) after changing a row, which makes the next call re-read.
@@ -2787,7 +2801,10 @@ function storeLotRows(add){   // merge rows into this browser's stats by lot key
 // Titles compare with spacing and case folded (Derek, 2026-12-15: a confirmed pkmonthunder win stayed in the queue because
 // the phone read "pokemon singles  #8" with two spaces and the desktop "pokemon singles #8").
 const lotTitle=t=>String(t||"").replace(/\s+/g," ").trim().toLowerCase();
-function lotTwin(a, b){ return !!a && !!b && !!a.t && lotTitle(a.t)===lotTitle(b.t) && (a.src||"")!==(b.src||"") && a.s===b.s && a.f===b.f && (a.w||"")===(b.w||"") && Math.abs(a.at-b.at)<120000; }
+// Titles can differ between devices (dragonsdenshop 2026-11-27: the phone read "ALL SALES FINAL.", the desktop "Bid #22", so 27 wins
+// tapped on the phone stayed "no card" on the desktop copy): then the two must have ended within 20 s.
+function lotTwin(a, b){ if(!a || !b || (a.src||"")===(b.src||"") || a.s!==b.s || a.f!==b.f || (a.w||"")!==(b.w||"")) return false;
+  const dt=Math.abs(a.at-b.at); return a.t && lotTitle(a.t)===lotTitle(b.t) ? dt<120000 : dt<20000; }
 function mergeLotRows(base, add, cut){
   let rows=base.filter(r=>r.at>=cut);
   const at=new Map(rows.map((r,i)=>[r.k,i]));
@@ -3655,7 +3672,7 @@ function cqIsOn(){ return CQ.on; }
 // why a win is in the queue ("" = it is not): your single-card wins without a card you tapped or set by hand
 function cqWhy(r){
   if(!r || !r.me || r.mu || r.cs) return "";
-  if(cqAsk(r)) return "no bid from you seen";
+  if(cqAsk(r)) return "";   // no sign you bid: left out (Derek, 2026-12-15: "only confirm cards that we KNOW we won, not confirm if a card was a win or not")
   if(r.nc) return "";
   if(!r.n) return "no card";
   if(r.lab==="tap" || r.lab==="fixed") return "";
@@ -3955,7 +3972,7 @@ function cqPicHTML(r, reads){
     return `<div class="cql">What was scanned</div><div class="cqpic">
       <button class="cqpicb" title="click to enlarge"><img src="${escH(p.img)}" alt="the scanned card"></button>
       ${pics.length>1?`<div class="cqthumbs">${pics.map((x,j)=>`<button data-pi="${j}" class="${j===i?"on":""}" aria-pressed="${j===i}" title="scan ${j+1}"><img src="${escH(x.img)}" alt=""></button>`).join("")}</div>`:""}
-      <span class="src">${p.src==="saved"?"saved with the win":"desktop scan"}${p.at?" · "+tm(p.at):""}${p.n?` · read as ${escH(p.n)}`:""}${pics.length>1?` · ${i+1} of ${pics.length}`:""}</span>${cqPicWarn(r, reads, p)}</div>`;
+      <span class="src">${p.src==="saved"?"saved with the win":"desktop scan"}${p.at?" · "+tm(p.at):""}${p.n?` · read as ${escH(p.n)}`:""}${pics.length>1?` · ${i+1} of ${pics.length}`:""}${pics.left?` · ${pics.left} of other cards or before the lot left out`:""}</span>${cqPicWarn(r, reads, p)}</div>`;
   }
   if(!reads.length) return "";
   let why="";
@@ -3970,6 +3987,18 @@ function cqPicHTML(r, reads){
 // a picture can be of an earlier card: the window opens 2 min before the lot, and the desktop can read the stream while the
 // phone reads the card that sold (Derek, 2026-12-15: three desktop pictures of a Mega Starmie / Gardevoir, the win was the
 // Mewtwo VSTAR the phone read at 3:17). Say so when a later scan read another card, or the picture is from before the lot.
+// Only pictures of this lot's card (Derek, 2026-12-15, a Starmie V win showed a Charizard VMAX and a Gardevoir from the cards
+// before it: "too long/early to show"): pictures read as another card than the scans / the card opened are left out when one
+// matches, and pictures from before the lot started when one is from inside it. Saved-with-the-win pictures stay.
+const cqBase=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+function cqPicKeep(r, pics){
+  const names=new Set(cqReadsOf(r).map(x=>cqBase(x.rd.n)).concat(r.n?[cqBase(r.n)]:[]).filter(Boolean));
+  const same=p=>!p.n || names.has(cqBase(p.n)), inLot=p=>!(r.st>0) || !p.at || p.at>=r.st-5000;
+  let out=pics;
+  if(names.size && out.some(p=>p.n && same(p))) out=out.filter(same);
+  if(out.some(inLot)) out=out.filter(p=>p.src==="saved" || inLot(p));
+  out.left=pics.length-out.length; return out;
+}
 function cqPicWarn(r, reads, p){
   const tm=t=>new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}), base=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const later=reads.filter(x=>x.at && p.at && x.at>p.at+5000 && x.rd && x.rd.n && (!p.n || base(x.rd.n)!==base(p.n))).sort((a,b)=>b.at-a.at)[0];
@@ -4012,7 +4041,7 @@ async function cqLoadPicsFor(rows){
   delete CQ_RD[req];
   want.forEach(r=>CQ_PICQ.delete(r.k));
   if(!res || !res.ok){ CQ_PICOLD=/no reply|port closed|receiving end/i.test((res&&res.why)||"") ? "Scan pictures need extension 0.9.40: reload it on chrome://extensions." : "Pictures: "+((res&&res.why)||"error"); want.forEach(r=>CQ_PICS.set(r.k, [])); }
-  else { CQ_PICOLD=""; want.forEach(r=>CQ_PICS.set(r.k, ((res.pics && res.pics[r.k]) || []).slice().sort((a,b)=>(b.at||0)-(a.at||0)))); }   // newest first: the scan closest to the sale
+  else { CQ_PICOLD=""; want.forEach(r=>CQ_PICS.set(r.k, cqPicKeep(r, ((res.pics && res.pics[r.k]) || []).slice().sort((a,b)=>(b.at||0)-(a.at||0))))); }   // newest first: the scan closest to the sale
   while(CQ_PICS.size>40) CQ_PICS.delete(CQ_PICS.keys().next().value);
   if(CQ.on) cqPaint();
 }

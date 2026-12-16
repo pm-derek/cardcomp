@@ -48,11 +48,14 @@ function spLocal(from, to, seller) {
         const rec = cur.value || {};
         if (!seller || !rec.seller || String(rec.seller).toLowerCase() === String(seller).toLowerCase()) {
           const frames = rec.frames || [], reads = rec.reads || [];
+          // a lot's record can hold the pre-start reads too (recog-bg concatenates them), so read numbers repeat: the k-th frame
+          // with a number goes with the k-th read of that number (2026-12-15: a Starmie V picture said "read as Charizard VMAX")
+          const seenF = {}, readOf = (fr, zoom) => { const key = fr.n + "|" + zoom, k = seenF[key] = (seenF[key] || 0) + 1;
+            return reads.filter((x) => x && x.n === fr.n && x.src !== "cardsight" && !!x.zoom === zoom && !x.error)[k - 1]; };
           for (const fr of frames) {
             if (!fr || !fr.img) continue;
-            const zoom = fr.trigger === "zoom";
-            if (!zoom && frames.some((g) => g && g.img && g.trigger === "zoom" && g.n === fr.n)) continue;   // its zoom is the better picture
-            const rd = reads.find((x) => x && x.n === fr.n && x.src !== "cardsight" && !!x.zoom === zoom && x.read);
+            const zoom = fr.trigger === "zoom", rd = readOf(fr, zoom);
+            if (!zoom && frames.some((g) => g && g.img && g.trigger === "zoom" && g.n === fr.n && Math.abs((+g.at || 0) - (+fr.at || 0)) < 30000)) continue;   // its zoom is the better picture
             if (rd && rd.read && rd.read.card_visible === false) continue;
             out.push({ at: +fr.at || +rec.at || +cur.key || 0, seller: rec.seller || "", img: fr.img, box: zoom ? null : rd && rd.read ? rd.read.box : null, n: rd && rd.read ? String(rd.read.name || "").slice(0, 60) : "" });   // n: what this frame was read as, so the queue can say which picture shows which card
           }
@@ -142,7 +145,12 @@ async function scanPicSave(rec, deps) {
   const st = +rec.startedAt, id = st + "|" + (rec.seller || "");
   if (SP_SAVED.has(id)) return null; SP_SAVED.add(id);
   const tok = deps.token != null ? deps.token : await token(); if (!tok) return null;
-  const x = (await spLocal(st - 120000, +rec.at || Date.now(), rec.seller)).pop(); if (!x) return null;
+  // the picture of the card that sold: one read as the card logged (tapped / opened) or the scan's read, else the newest from
+  // inside the lot, else the newest (2026-12-15: a Starmie V win showed the Charizard VMAX shown before it)
+  const base = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const want = new Set([rec.card && rec.card.n, rec.recog && rec.recog.read && rec.recog.read.name].map(base).filter(Boolean));
+  const all = await spLocal(st - 120000, +rec.at || Date.now(), rec.seller);
+  const x = all.filter((f) => f.n && want.has(base(f.n))).pop() || all.filter((f) => (f.at || 0) >= st - 5000).pop() || all.pop(); if (!x) return null;
   const blob = await spCut(x.img, x.box);
   const path = `${SP_DIR}/${spDay(st)}/${st}-${spSlug(rec.seller) || "seller"}.jpg`;
   const r = await (deps.fetch || fetch)(`https://api.github.com/repos/${LOG.owner}/${LOG.repo}/contents/${path}`, {

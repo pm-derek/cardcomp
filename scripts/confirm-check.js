@@ -117,19 +117,30 @@ async function appChecks(browser, base) {
   await page.goto(base + "/index.html");
   await page.waitForFunction(() => window.__ready && typeof cqList === "function", null, { timeout: 90000 });
   await page.evaluate(() => { WN_EXT = true; });
+  // load-time log read: recent days only, never the whole log (Derek, 2026-12-16: "the extension is still freezing")
+  const LS = await page.evaluate(() => {
+    const sent = [], ep = extPost; extPost = (m) => { if (m && m.type === "cardcomp-log-read") sent.push(m.since); };
+    const newest = loadLots().reduce((m, r) => Math.max(m, +r.at || 0), 0);
+    LOTS_SYNCED = false; localStorage.removeItem("cardcomp_lots_syncat"); syncLots();
+    LOTS_SYNCED = false; syncLots();   // a second copy within 10 minutes
+    extPost = ep; LOTS_SINCE = 0; LOTS_FIRST = false;
+    return { a: sent[0], b: sent[1], newest, now: Date.now() };
+  });
+  ok(Math.abs(LS.a - (LS.newest - 3 * 86400000)) < 5000 || Math.abs(LS.a - (LS.now - 120 * 86400000)) < 5000 && LS.newest - 3 * 86400000 < LS.now - 120 * 86400000, `load reads 3 days back from the newest lot kept, not 120 days (${new Date(LS.a).toISOString()})`);
+  ok(LS.now - LS.b < 2 * 86400000 + 5000, "another CardComp copy loading within 10 minutes reads only the last 2 days");
   await page.evaluate((k) => { const cv = document.createElement("canvas"); cv.width = 60; cv.height = 84; const g = cv.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(0, 0, 60, 84);
     window.__pics = { [k]: [{ at: Date.now() - 3600e3, src: "desktop", img: cv.toDataURL("image/jpeg") }, { at: Date.now() - 3500e3, src: "saved", img: cv.toDataURL("image/png") }] }; }, rows[0].k);
 
   const L = await page.evaluate(() => cqList().map((r) => [r.f, cqWhy(r)]));
-  ok(JSON.stringify(L.map((x) => x[0])) === "[12,40,60,570]", `queued: with a scan or the card opened, then did you win?; not tapped / set by hand / none / cart / others' / no scan (${JSON.stringify(L)})`);
+  ok(JSON.stringify(L.map((x) => x[0])) === "[12,40]", `queued: with a scan or the card opened (no sign you bid: left out); not tapped / set by hand / none / cart / others' / no scan (${JSON.stringify(L)})`);
   ok(L[0][0] === 12, "a win with a scan comes first");
-  ok(L.some((x) => x[1] === "opened only") && L.some((x) => x[1] === "no card") && L.some((x) => x[1] === "no bid from you seen"), "says why each win is there");
+  ok(L.some((x) => x[1] === "opened only") && L.some((x) => x[1] === "no card") && !L.some((x) => x[0] === 570 || x[0] === 60), "says why each win is there");
   ok(await page.evaluate(() => cqList(true).some((r) => r.f === 50) && !cqList().some((r) => r.f === 50)), "a win with no scan and nothing in its title is folded away (Derek: \"no scan, so I can't make a confirmation\")");
 
   // the dashboard button opens it
   await page.evaluate(() => dashOpen(true));
   const btn = await page.$("#dash .dcq");
-  ok(!!btn && /4/.test(await btn.textContent()), "dashboard: \"confirm wins 4\"");
+  ok(!!btn && /confirm wins\s*\d/.test(await btn.textContent()), "dashboard: \"confirm wins N\"");
   await btn.click();
   await page.waitForTimeout(300);
   ok(await page.evaluate(() => CQ.on && location.hash === "#confirm" && getComputedStyle(document.querySelector("#cq")).display === "block"), "opens full screen at #confirm");
@@ -141,10 +152,11 @@ async function appChecks(browser, base) {
   // the count pills in the header filter the queue (Derek: "with a picture and some of these tabs are not tappable")
   const pills = await page.evaluate(() => [...document.querySelectorAll("#cq .cqh .cqg")].map((b) => [b.tagName, b.dataset.only]));
   ok(pills.length >= 2 && pills.every((p) => p[0] === "BUTTON" && p[1] != null), `header pills are buttons (${JSON.stringify(pills)})`);
-  await page.click('#cq .cqh .cqg[data-only="1"]');
-  const only1 = await page.evaluate(() => ({ f: cqList().map((r) => r.f), want: (CQ.only = "", cqList().filter((r) => cqGroup(r) === 1).map((r) => r.f)), _: (CQ.only = "1"), on: document.querySelector('#cq .cqh .cqg[data-only="1"]').classList.contains("on"), cur: cqCur(cqList()).f }));
-  ok(only1.f.length > 0 && JSON.stringify(only1.f) === JSON.stringify(only1.want) && only1.f.includes(570) && only1.on && only1.cur === only1.f[0], `"did you win?" shows only those (${JSON.stringify(only1)})`);
-  await page.click('#cq .cqh .cqg[data-only="1"]');
+  await page.click('#cq .cqh .cqg[data-only="0"]');
+  const only0 = await page.evaluate(() => ({ f: cqList().map((r) => r.f), on: document.querySelector('#cq .cqh .cqg[data-only="0"]').classList.contains("on") }));
+  ok(only0.on && only0.f.includes(12) && only0.f.includes(40) && !only0.f.includes(570), `"to confirm" shows only those (${JSON.stringify(only0)})`);
+  await page.click('#cq .cqh .cqg[data-only="0"]');
+  ok(await page.evaluate(() => !document.querySelector('#cq .cqh .cqg[data-only="1"]')), 'no "did you win?" pill (Derek: "only confirm cards that we KNOW we won")');
   ok(await page.evaluate(() => CQ.only === "" && cqList().length === cqCounts().n[0] + cqCounts().n[1]), "a second tap shows every win again");
   await page.evaluate(() => { CQ.only = "pic"; CQ.key = ""; cqPaint(); });
   ok(await page.evaluate(() => cqList().every((r) => cqPicN(r) > 0) && cqList().length < cqCounts().n[0] + cqCounts().n[1]), "with a picture filters the queue, counts stay whole");
@@ -164,7 +176,14 @@ async function appChecks(browser, base) {
   ok(await page.evaluate(() => !!document.querySelector("#cq .cqbig img")), "a click enlarges it");
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => !document.querySelector("#cq .cqbig") && CQ.on), "Esc closes the large picture, not the queue");
-  const noPic = await page.evaluate(async (k) => { CQ_PICS.set(k, []); const r = cqList(true).find((x) => x.k === k); return cqPicHTML(r, cqReadsOf(r)); }, rows[9].k);
+  // only this lot's card (Derek: a Starmie V win showed the Charizard VMAX and Gardevoir before it, "too long/early to show")
+  const pk = await page.evaluate(() => { const r = { k: "zz", st: 100000, at: 200000, n: "Starmie V", lab: "view" };
+    const pics = [{ at: 150000, n: "Gardevoir ex", src: "desktop" }, { at: 140000, n: "Starmie V", src: "desktop" }, { at: 120000, n: "Charizard VMAX", src: "desktop" }, { at: 60000, n: "Starmie V", src: "desktop" }, { at: 190000, src: "saved" }];
+    const k = cqPicKeep(r, pics), none = cqPicKeep({ k: "zy", st: 100000, n: "" }, [{ at: 150000, n: "A" }, { at: 140000, n: "B" }]);
+    return { k: k.map((p) => p.n || p.src), left: k.left, none: none.length }; });
+  ok(JSON.stringify(pk.k) === '["Starmie V","saved"]' && pk.left === 3, `pictures read as another card, or from before the lot, are left out (${JSON.stringify(pk)})`);
+  ok(pk.none === 2, "with no name to go by, every picture from the lot stays");
+  const noPic = await page.evaluate(async (k) => { CQ_PICS.set(k, []); const r = cqRows().find((x) => x.k === k); return cqPicHTML(r, cqReadsOf(r)); }, rows[9].k);
   ok(/phone kept only the text of scans before Dec 16/.test(noPic), "an old phone scan says why there is no picture: " + noPic.replace(/<[^>]+>/g, " ").trim());
 
   // the first win: scan read + its candidates, nothing chosen
@@ -204,28 +223,8 @@ async function appChecks(browser, base) {
   ok(await page.evaluate(() => cqList().some((r) => r.f === 40) && /Not saved/.test(CQ.err) && !!document.querySelector("#cq .cqerr")), "a save the log refuses puts the win back, with the reason");
   await page.evaluate(() => { window.__ackOk = true; });
 
-  // did you win this? the $570 lot: Not my win
-  await page.evaluate(() => { const r = cqList().find((x) => x.f === 570); CQ.key = r.k; CQ.sel = ""; cqPaint(); });
-  ok(await page.evaluate(() => /Did you win this/.test(document.querySelector("#cq .cqask").textContent) && /already sold/.test(document.querySelector("#cq .cqask").textContent) && !!document.querySelector("#cq .cqnot") && !document.querySelector("#cq .cqnone")), "a win with no sign you bid asks \"Did you win this?\" with Not my win / Yes");
-  await page.keyboard.press("x");
-  ok(await page.evaluate(() => !!CQ.pend && CQ.pend.kind === "not"), "X holds Not my win, with Undo");
-  await page.evaluate(() => cqFlush());
-  const nm = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
-  ok(nm && nm.rowPatch && nm.rowPatch.me === false && nm.rowPatch.notMine > 0 && !nm.card, "Not my win: me false + notMine on the log row (the Sales Tracker counts only me rows)");
-  ok(await page.evaluate(() => { const r = loadLots().find((x) => x.f === 570); return r && !r.me && !cqList(true).some((x) => x.f === 570); }), "and it leaves your wins and the queue");
-  await page.evaluate(() => { const r = cqList().find((x) => x.f === 60); CQ.key = r.k; cqPaint(); });
-  await page.keyboard.press("1");
-  ok(await page.evaluate(() => !!CQ.sel && !!document.querySelector("#cq .cqgo") && !document.querySelector("#cq .cqmine")), "on \"Did you win this?\", picking a card is allowed and offers Confirm (Derek: \"i cant select option 8 here\")");
-  const mw = await page.evaluate(() => { const r = cqNow(), lotsWas = localStorage.getItem("cardcomp_lots"), logWas = JSON.stringify(cqLog()); const p = { kind: "card", r, card: BY_ID.get(CQ.sel), cond: "NM", k: "" };
-    const save = extPost; const got = []; extPost = (m) => got.push(m); try { cqWrite(p); } finally { extPost = save; } delete CQ_HIST[r.k]; cqHistSave(); CQ.done--; localStorage.setItem("cardcomp_lots", lotsWas); CQ_LOG = JSON.parse(logWas); cqLogSave(); BUYERS = null;
-    return got.map((m) => m.rowPatch ? "mine" : m.card ? "card" : "?"); });
-  ok(JSON.stringify(mw) === '["mine","card"]', `and confirming it saves "yes, mine" and the card (${JSON.stringify(mw)})`);
-  await page.evaluate(() => { CQ.sel = ""; cqPaint(); });
-  await page.keyboard.press("y"); await page.evaluate(() => cqFlush());
-  const yp = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
-  ok(yp && yp.rowPatch && yp.rowPatch.mineOK > 0, "Yes, I won it saves mineOK");
-  const st60 = await page.evaluate(() => { const r = cqList(true).find((x) => x.f === 60), q = cqRows().filter((x) => x.f === 60); return { inList: !!r, why: r && cqWhy(r), g: r && cqGroup(r), rows: q.map((x) => [x.k, x.mo, x.nb, cqWhy(x)]) }; });
-  ok(st60.inList && st60.why === "no card" && st60.g === 0, "and the win stays, now to confirm its card " + JSON.stringify(st60));
+  // no sign you bid: never asked (Derek, 2026-12-15: "only confirm cards that we KNOW we won, not confirm if a card was a win or not")
+  ok(await page.evaluate(() => !cqList(true).some((r) => r.f === 570 || r.f === 60) && !cqSkipped().some((r) => r.f === 570)), "wins with no sign you bid are left out of the queue, even under show all");
 
   // none of these (on a folded win: show them first)
   await page.click("#cq .cqall");
@@ -288,7 +287,7 @@ async function appChecks(browser, base) {
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
   await page.click('#cq .cqsort [data-so="lo"]');
   const lo = await page.evaluate(() => ({ f: cqList().map((r) => r.f), saved: localStorage.getItem("cardcomp_confirm_sort") }));
-  ok(lo.f.length > 1 && lo.f.every((v, i) => !i || v >= lo.f[i - 1]) && lo.saved === "lo", `$ low sorts by price paid, saved (${JSON.stringify(lo)})`);
+  ok(lo.f.length >= 1 && lo.f.every((v, i) => !i || v >= lo.f[i - 1]) && lo.saved === "lo", `$ low sorts by price paid, saved (${JSON.stringify(lo)})`);
   await page.click('#cq .cqsort [data-so="new"]');
   ok(await page.evaluate(() => { const a = cqList().map((r) => r.at); return a.every((v, i) => !i || v <= a[i - 1]); }), "Newest sorts by the win's date");
   await page.click('#cq .cqsort [data-so="best"]');
@@ -296,7 +295,7 @@ async function appChecks(browser, base) {
   // Done: every decision, open one and change it
   await page.click('#cq .cqtabs [data-v="done"]');
   const dn = await page.evaluate(() => [...document.querySelectorAll("#cq .cqlist tbody tr")].map((t) => t.textContent.replace(/\s+/g, " ")));
-  ok(dn.length >= 4 && dn.some((x) => /\$12\.00/.test(x)) && dn.some((x) => /not my win/.test(x)) && dn.some((x) => /none of these/.test(x)) && dn.some((x) => /yes, mine/.test(x)), `the Done tab lists each decision (${dn.length})`);
+  ok(dn.length >= 2 && dn.some((x) => /\$12\.00/.test(x)) && dn.some((x) => /none of these/.test(x)), `the Done tab lists each decision (${dn.length})`);
   if (process.env.SHOTDIR) await page.screenshot({ path: process.env.SHOTDIR + "/done-list.png" });
   const k12 = rows[0].k;
   await page.evaluate((k) => cqReopen(k), k12);
@@ -318,14 +317,6 @@ async function appChecks(browser, base) {
   await page.keyboard.press("n"); await page.evaluate(() => cqFlush());
   const nn = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
   ok(nn && nn.clear === true && nn.rowPatch && nn.rowPatch.noCard > 0, "card -> none of these clears the card and sets noCard in one edit");
-  // not my win -> it was mine after all: back in your wins and the queue
-  const k570 = rows[8].k;
-  await page.evaluate((k) => cqReopen(k), k570);
-  ok(await page.evaluate(() => !!document.querySelector("#cq .cqunnot") && !document.querySelector("#cq .cqgo")), "a win marked not yours offers \"It was my win after all\"");
-  await page.keyboard.press("y"); await page.evaluate(() => cqFlush());
-  const un = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
-  ok(un && un.rowPatch && un.rowPatch.notMine === 0 && un.rowPatch.me === true && un.rowPatch.mineOK > 0, "saves notMine 0, me true");
-  ok(await page.evaluate((k) => { const r = loadLots().find((x) => x.k === k); return r.me && cqList(true).some((x) => x.k === k) && !cqHist()[k]; }, k570), "the win is yours again and back in the queue");
   // decisions made elsewhere come from the log
   const lh = await page.evaluate(() => { const H = {}; const was = CQ_HIST; CQ_HIST = H;
     const rec = { seller: "z", startedAt: 1, at: 2, final: 9, me: true, card: { id: "x", n: "Pikachu", cond: "LP", label: "fixed", confirmedFrom: "queue", fixedAt: 5 } };
@@ -360,6 +351,15 @@ async function appChecks(browser, base) {
     return { tw: lotTwin(d, p), a, b }; });
   ok(tw.tw && JSON.stringify(tw.a) === JSON.stringify(["sx|1|100000", "sx|3|9e5"]), `two copies of one lot show once (${JSON.stringify(tw)})`);
   ok(JSON.stringify(tw.b) === JSON.stringify(["sx|3|9e5"]), "confirming one copy takes the other out of the queue (the pkmonthunder win that did not advance)");
+  // titles the two devices read differently ("ALL SALES FINAL." vs "Bid #22", dragonsdenshop): one lot when they ended within 20 s
+  const tt = await page.evaluate(() => { const d = { s: "dd", t: "Bid #22", f: 36, w: "me", at: 100000 }, p = { s: "dd", t: "ALL SALES FINAL.", f: 36, w: "me", at: 101000, src: "phone" };
+    return [lotTwin(d, p), lotTwin(d, Object.assign({}, p, { at: 143000 })), lotTwin(d, Object.assign({}, p, { f: 7 }))]; });
+  ok(JSON.stringify(tt) === "[true,false,false]", `copies with different titles fold only when they ended within 20 s, same price and winner (${JSON.stringify(tt)})`);
+  const st = require("vm"); const sx = { module: { exports: {} }, console, chrome: { storage: { local: { get: async () => ({}), set: async () => {} } } }, setTimeout, clearTimeout };
+  try { st.runInNewContext(fs.readFileSync(path.join(ROOT, "extension/store.js"), "utf8") + ";this.__s=sameLotAcross;", sx); const f = sx.__s;
+    const d = { seller: "dd", title: "Bid #22", final: 36, winner: "me", at: 100000 }, p = { seller: "dd", title: "ALL SALES FINAL.", final: 36, winner: "me", at: 101000, src: "phone" };
+    ok(f(d, p) && !f(d, Object.assign({}, p, { at: 143000 })) && f(Object.assign({}, d, { title: "x" }), Object.assign({}, p, { title: "x", at: 200000 })), "store.js folds the log's two copies the same way");
+  } catch (e) { ok(false, "store.js sameLotAcross: " + e.message); }
   // wins with a picture come first
   const pf = await page.evaluate(() => { CQ.sort = "best"; const L0 = cqList(); const last = L0[L0.length - 1]; CQ_HAS.set(last.k, 2); const L1 = cqList(), i = L1.findIndex((r) => r.k === last.k), ok = L1.every((r, j) => j <= i || cqPicN(r) === 0) && L1.slice(0, i).every((r) => cqPicN(r) > 0); CQ_HAS.delete(last.k); return { first: i >= 0 && ok, n: cqCounts().pic }; });
   ok(pf.first, "Best first puts a win with a scan picture at the top (Derek: \"only really able to confirm wins easily if there is a picture\")");
@@ -397,6 +397,7 @@ async function picChecks(browser, base) {
       q.onsuccess = () => { const tx = q.result.transaction("lots", "readwrite"), st = tx.objectStore("lots");
         st.put({ key: t0, at: t0, seller: "sellerA", frames: [{ n: 1, img: frame }], reads: [{ n: 1, read: { name: "X", box: [400, 250, 600, 750] } }] });
         st.put({ key: t0 + 5000, at: t0 + 5000, seller: "other", frames: [{ n: 1, img: frame }], reads: [{ n: 1, read: { name: "Y", box: [0, 0, 1000, 1000] } }] });
+        st.put({ key: t0 + 9000, at: t0 + 9000, seller: "sellerB", frames: [{ n: 1, img: frame }, { n: 1, img: frame }], reads: [{ n: 1, read: { name: "Charizard VMAX" } }, { n: 1, src: "cardsight", read: { name: "Q" } }, { n: 1, read: { name: "Starmie V" } }] });   // pre-start reads joined: numbers repeat
         st.put({ key: t0 - 600000, at: t0 - 600000, seller: "sellerA", frames: [{ n: 1, img: frame }], reads: [{ n: 1, read: { name: "Z" } }] });
         tx.oncomplete = () => { q.result.close(); ok(); }; }; });
     const day = spDay(t0), names = [`${t0 + 1000}-sellera.jpg`, `${t0 + 2000}-someone-else.jpg`, `${t0 - 900000}-sellera.jpg`, "notes.txt"], calls = [];
@@ -410,9 +411,11 @@ async function picChecks(browser, base) {
     const s1 = await scanPicSave(rec, { fetch: fetch3, token: "tok" }), s2 = await scanPicSave(rec, { fetch: fetch3, token: "tok" });
     const lost = await scanPicSave({ me: false, sold: true, startedAt: t0 - 40000, at: t0 + 30000, seller: "sellerA" }, { fetch: fetch3, token: "tok" });
     const phone = await scanPicSave({ me: true, sold: true, src: "phone", startedAt: t0 - 30000, at: t0 + 30000, seller: "sellerA" }, { fetch: fetch3, token: "tok" });
-    return { n: p.length, srcs: p.map((x) => x.src), dim, gets: calls.filter((u) => /\.jpg/.test(u)).length, s1, s2, lost, phone, puts: puts.length, day };
+    const rb = await scanPics([{ k: "b", seller: "sellerB", from: t0, to: t0 + 60000 }], { fetch: async () => ({ ok: false, status: 404 }), token: "" });
+    return { bn: (rb.pics.b || []).map((x) => x.n), n: p.length, srcs: p.map((x) => x.src), dim, gets: calls.filter((u) => /\.jpg/.test(u)).length, s1, s2, lost, phone, puts: puts.length, day };
   });
   ok(r.n === 2 && r.srcs.join() === "desktop,saved", `a win's pictures: this computer's frame of that seller in the window and the one saved with it, not another seller's or an older lot's (${JSON.stringify(r.srcs)})`);
+  ok(JSON.stringify(r.bn) === '["Charizard VMAX","Starmie V"]', `each frame says what it was read as, also when a lot's record repeats read numbers (${JSON.stringify(r.bn)})`);
   ok(r.dim && r.dim[1] <= 420 && r.dim[0] < r.dim[1], `the frame is cut to the card's box (${JSON.stringify(r.dim)})`);
   ok(r.gets === 1, "only the saved picture inside the window and of that seller is downloaded");
   ok(/^scan-pics\/\d{4}-\d\d-\d\d\/\d{13}-sellera\.jpg$/.test(r.s1 || "") && r.s2 === null && r.lost === null && r.phone === null && r.puts === 1, `a desktop win saves one picture; again, a loss or a phone win nothing (${r.s1})`);
