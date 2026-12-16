@@ -1016,9 +1016,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       // by condition (Derek, 2026-12-15: "show volume by condition, this will help influence bids"): NM 30 a month, LP 3, MP none
       VOL[vk] = { at: now, n: 33, seen: 100, lim: 100, oldest: now - 30 * d, cn: { NM: 30, LP: 3, MP: 0, HP: 0, DMG: 0 } };
       const cNM = speedOf(c, 40, "NM", key), cLP = speedOf(c, 40, "LP", key), cMP = speedOf(c, 40, "MP", key);
+      // signed out (the phone app): TCGplayer sends the 5 newest sales; all NM within 4 days is a fast card, not 1.7 a month
+      VOL[vk] = { at: now, n: 5, seen: 5, lim: 25, oldest: now - 4 * d, cn: { NM: 5, LP: 0, MP: 0, HP: 0, DMG: 0 } };
+      const capNM = speedOf(c, 40, "NM", key), capLP = speedOf(c, 40, "LP", key);
+      VOL[vk] = { at: now, n: 33, seen: 100, lim: 100, oldest: now - 30 * d, cn: { NM: 30, LP: 3, MP: 0, HP: 0, DMG: 0 } };
       const url = tcgProductUrl((c.px[key] && c.px[key].p) || c.pid, key), vhtml = volHTML(url), vtag = volTag(url, "LP"), exLP = speedExplain(cLP, 40);
       VOL[vk] = vkeep; LIVE[nmK] = keep.nm; LIVE[lpK] = keep.lp;
-      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin, noneS: noneS.margin, mid: mid.margin, midS: midS.margin, hiS: hiS.margin, jp: jp.margin, ex, byC: [cNM.margin, cLP.margin, cMP.margin, cMP.tier], vhtml, vtag, exLP });
+      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin, noneS: noneS.margin, mid: mid.margin, midS: midS.margin, hiS: hiS.margin, jp: jp.margin, ex, byC: [cNM.margin, cLP.margin, cMP.margin, cMP.tier], cap: [capNM.margin, capNM.tier, capLP.margin, capLP.why], vhtml, vtag, exLP });
     });
     if (!r) ok(false, "no Reverse Holo card over $50 in the catalog");
     else {
@@ -1033,6 +1037,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(r.none === 0.15 && r.noneS === 0.1, `no volume read: $150 ${r.none}, $40 ${r.noneS}`);
       ok(/40 sales a month/.test(r.ex) && /8% margin/.test(r.ex), "the hover says why: " + r.ex.replace(/<[^>]+>/g, ""));
       ok(r.byC[0] === 0.1 && r.byC[1] === 0.15 && r.byC[2] === 0.25 && r.byC[3] === "slow", "each condition bids by its own volume: NM 30/mo " + r.byC[0] + ", LP 3/mo " + r.byC[1] + ", MP none " + r.byC[2]);
+      ok(r.cap[0] === 0.1 && r.cap[1] === "fast" && r.cap[2] === 0.1 && /no volume/.test(r.cap[3]), "only the 5 newest sales back (signed out): NM 5 in 4 days bids at " + r.cap[0] + " (" + r.cap[1] + "), LP none of the 5 is unknown: " + r.cap[2]);
       const vt = (r.vhtml || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       ok(/33 sold\/mo/.test(vt) && /NM 30/.test(vt) && /LP 3/.test(vt) && !/MP/.test(vt), "the open card's chip: the printing, then each condition sold: " + vt);
       ok(/LP 3\/mo/.test((r.vtag || "").replace(/<[^>]+>/g, "")), "the phone's small card: the lot's condition " + (r.vtag || "").replace(/<[^>]+>/g, ""));
