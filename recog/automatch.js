@@ -371,6 +371,10 @@
     const setNear = c => setQ.length > 2 && (norm(c.s).includes(setQ) || setQ.includes(norm(c.s)));
     const stampOK = c => !!(stampF && stampF(c));
     const stampRank = c => { for (let i = 0; i < stampTs.length; i++) if (stampTs[i](c)) return stampTs.length - i; return 0; };
+    // A product named past the card's name ("Charizard Black Dot Error", "Magneton 159 Pokemon Center Exclusive") shares its
+    // number with the card; read "Charizard" means the plain card unless the extra words were read too (2026-12-16).
+    const readW = new Set(norm(read.name).split(/\s+/).filter(Boolean));
+    const extraW = c => norm(c.n).split(/\s+/).filter(w => w && !/^\d+$/.test(w) && !readW.has(w)).length;
     const score = c => (isNum(c) ? 100 : 0) + (lvOK(c) ? 90 : 0) + (isNear(c) ? 50 : 0) + (stampOK(c) ? 30 + stampRank(c) : 0) + (setExact(c) ? 20 : setNear(c) ? 8 : 0) +
       (rarityOK(c) ? 12 : 0) + (tierOK(c) ? 10 : 0) + (totalOK(c) ? 4 : 0);
     const sorted = nm.cards.slice().sort((a, b) => (score(b) - score(a)) || ((b.y || 0) - (a.y || 0)) || ((b.o || 0) - (a.o || 0)));
@@ -408,6 +412,9 @@
     if (num) {
       let ex = nm.cards.filter(isNum);
       if (ex.length > 1 && total) { const t = ex.filter(totalOK); if (t.length) ex = t; }
+      // only a TCGplayer-only product (tc:) beside the joined card, and no stamp read: stamped / Mirror products keep their tie
+      const joined = c => !/^[a-z]+:/.test(c.id);
+      if (ex.length > 1 && !stampTs.length && ex.some(c => joined(c) && !extraW(c))) { const t = ex.filter(c => joined(c) || !extraW(c)); if (t.length < ex.length) { why.push("#" + read.number + " also has " + ex.filter(extraW).map(c => c.n).join(", ") + ": not read"); ex = t; } }
       if (ex.length > 1) { const n = narrow(ex); if (n.pool.length === 1) { why.push("tie on number broken by " + n.by); return out("exact", "weak", n.pool[0]); } }
       // the level is printed large, the number tiny: a number whose card lacks the level read, when a card of that name
       // has it, is the misread (Mew LV.40 read "19/132": Expedition Mew #19, a 165-card set, vs Secret Wonders Mew LV.40 #15)
