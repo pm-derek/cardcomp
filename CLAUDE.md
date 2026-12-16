@@ -1137,7 +1137,7 @@ JP                10%   16%    20%     24%     25%     25%
   condition, never over the cheapest NM listing; it anchors the cascade. No lower sales read: unchanged. The NM row's line is
   amber ("no TCG NM market · LP sold $100-$127 · NM listed from $450 · est. = LP sales ÷ 0.75", `thinWhy`). (3) `speedOf(card,
   price, cond, key)`: under 2 sales a month of the printing (`LOW_VOL`, `volFor` from `VOL`, needs a fast read this session)
-  the margin is the 25% cap, tier "slow", why "low volume". phone-check 19 (the sales paging test sits with the other fast-read tests). Extension 0.9.42.
+  the margin is the 25% cap, tier "slow", why "low volume". phone-check 19 (the sales paging test sits with the other fast-read tests). Extension 0.9.43.
 
 ## Deliberately not doing (don't rebuild these)
 
