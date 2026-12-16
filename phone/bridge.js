@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.18";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.19";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1281,7 +1281,7 @@
     // been recently updated"); pulsing while it runs, struck through when it failed (usual condition shares then)
     const fo = fpid && FAST_OK[fpid], fresh = fo ? (fo.ok ? `<i class="ok" title="every condition read from TCGplayer">✓ TCG ${ago(fo.at)}</i>` : '<i class="no" title="TCGplayer read failed: usual condition shares">TCG</i>') : fpid && FAST_AUTO[Object.keys(FAST_AUTO).find((k) => k.startsWith(fpid + "|")) || ""] ? '<i class="wt" title="reading every condition on TCGplayer">TCG…</i>' : "";
     // sales a month of this printing (Derek, 2026-12-11: volume as one number, low volume in red); from the same read
-    const vol = fk && typeof volTag === "function" ? volTag(fk.href) : "";
+    const vol = fk && typeof volTag === "function" ? volTag(fk.href, lotCond() || "NM") : "";   // that condition's (the lot's, else NM): Derek, 2026-12-15 "volume by condition"
     const lotC = lotCond();
     // The printing the bids are for, on the picture, both parts at once (Derek, 2026-12-01: "non-holo vs holo and unlimited vs
     // 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card selected"): the edition line when
