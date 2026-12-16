@@ -350,7 +350,10 @@ async function englishCards(){
         enr++;
       } else {                                  // ---- UNJOINED: emit straight from TCGCSV ----
         standalones.push({
-          id: `tc:${p.productId}`, n: (p.cleanName || name), s: g.name, c: g.abbreviation || "",
+          // the claimed set's name, like the joined cards beside it (2026-12-15: variant products split off by PR 184 carried the
+          // TCGplayer group name "Base Set" next to the joined cards' "Base", so "charizard base set" filtered to that set and found
+          // only Charizard Black Dot Error); an unclaimed group (promos, Shadowless) keeps its own name
+          id: `tc:${p.productId}`, n: (p.cleanName || name), s: claim[g.groupId] && !variant ? setName : g.name, c: g.abbreviation || "",
           y: gyear, o: g.groupId, num, r: ext.Rarity || "", hp: ext.HP || "", t: [], st: [], atk: "",
           img: p.imageUrl || "", lang: "en", pid: p.productId,
           // a Shadowless variant keeps "Shadowless" in its printing names, so "shadowless" searches and chips still find it
