@@ -992,6 +992,38 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(r.l0 <= 32.24 + 1e-9 && r.l1 > r.l0, "a $31 Fossil holo: phone sale from the list price $" + r.l1 + " (sheet $" + r.sheet + "), desktop $" + r.l0);
   }
 
+  console.log("19. no NM market: NM from the printing's own played sales, low volume bids at 25% (Derek, 2026-12-15, Jirachi HL Reverse Holo)");
+  {
+    const r = await page.evaluate(() => {
+      const c = CARDS.find((x) => x.id === "ex5-8" && x.px && x.px["Reverse Holofoil"]) || CARDS.find((x) => !x.sealed && (x.game || "pkmn") === "pkmn" && x.px && x.px["Reverse Holofoil"] && x.px["Reverse Holofoil"].m > 50);
+      if (!c) return null;
+      const key = "Reverse Holofoil", pid = c.px[key].p || c.pid, base = c.px[key].m, now = Date.now(), d = 864e5, out = { id: c.id, base };
+      const nmK = liveKey(pid, key, "NM"), lpK = liveKey(pid, key, "LP"), keep = { nm: LIVE[nmK], lp: LIVE[lpK] };
+      const nm = (ask) => { LIVE[nmK] = { r: ask / base, m: ask, nm: base, src: "low", at: now, lc: 4, lo: ask, sv: 100 }; return condPrices(base, key, c.y, pid); };
+      LIVE[lpK] = { r: 118.2 / base, m: 118.2, nm: base, src: "market", at: now, sv: 100, n: 3, ls: { p: 127, at: now - 5 * d }, ss: [[127, now - 5 * d], [110, now - 20 * d], [100, now - 40 * d]] };
+      let cp = nm(450); out.nm = cp[0].atc; out.lp = cp[1].atc; out.det = condDetail(Object.assign({ base, low: 0 }, cp[0]));
+      cp = nm(140); out.capped = cp[0].atc;
+      LIVE[lpK].ss = [[127, now - 5 * d]]; cp = nm(450); out.floorOnly = cp[0].atc;
+      LIVE[lpK].ss = undefined; cp = nm(450); out.noSales = cp[0].atc;
+      const vk = pid + "|" + key, vkeep = VOL[vk];
+      VOL[vk] = { at: now, n: 1, seen: 60, lim: 100, oldest: now - 60 * d }; const lo = speedOf(c, 150, "NM", key);
+      VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }; const hi = speedOf(c, 150, "NM", key);
+      VOL[vk] = undefined; const none = speedOf(c, 150, "NM", key);
+      VOL[vk] = vkeep; LIVE[nmK] = keep.nm; LIVE[lpK] = keep.lp;
+      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin });
+    });
+    if (!r) ok(false, "no Reverse Holo card over $50 in the catalog");
+    else {
+      ok(Math.abs(r.nm - 110 / 0.75) < 0.01 && Math.abs(r.lp - 118.2) < 0.01, `NM from LP sales: median $110 / 0.75 = $${r.nm.toFixed(2)} (catalog $${r.base}), LP keeps its market $${r.lp.toFixed(2)} (${r.id})`);
+      ok(/LP sold \$100\.00-\$127\.00/.test(r.det) && /NM listed from \$450/.test(r.det) && /warn/.test(r.det), "the NM line says how: " + r.det.replace(/<[^>]+>/g, ""));
+      ok(Math.abs(r.capped - 140) < 0.01, `never over the cheapest NM listing: $${r.capped.toFixed(2)}`);
+      ok(Math.abs(r.floorOnly - 169.33) < 0.01, `one LP sale $127: $127 / 0.75 = $${r.floorOnly.toFixed(2)}`);
+      ok(Math.abs(r.noSales - Math.min(r.base, 450)) < 0.01, `no played sales read: unchanged ($${r.noSales.toFixed(2)})`);
+      ok(r.lo[0] === 0.25 && r.lo[1] === "slow" && /low volume/.test(r.lo[2]), "under 2 sales a month: 25% margin, slow (" + r.lo.join(" ") + ")");
+      ok(r.hi[0] < 0.25 && r.none < 0.25, `busy printing ${r.hi[0]}, no read ${r.none}: the price band's margin`);
+    }
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
