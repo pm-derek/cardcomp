@@ -3628,7 +3628,33 @@ function invIndex(rows, cards, grp, sz){
 // (row.nb: you never led, bid, set a max or tapped; fs: the phone first saw it already sold, the $570 livetaxi lot) asks
 // "Did you win this?": Not my win (log me:false + notMine, so stats, the export and the Sales Tracker drop it) or Yes.
 const CQ_READS_KEY="cardcomp_confirm_reads", CQ_LOG_KEY="cardcomp_confirm_wins", CQ_HOLD_MS=4000, CQ_READS_FROM=Date.UTC(2026,9,28,7);   // the phone keeps scans since Oct 28
-let CQ={ on:false, key:"", sel:"", pr:"", cond:"", q:"", res:null, skip:[], pend:null, toast:"", err:"", loading:"", done:0, all:false };
+let CQ={ on:false, key:"", sel:"", pr:"", cond:"", fl:"", q:"", res:null, pend:null, toast:"", err:"", loading:"", done:0, all:false, view:"todo", rev:"", sort:"best" };
+// skipped wins, sort order and every decision made here, kept across visits (Derek, 2026-12-15: "need a way to revisit previous
+// selection or to review skipped"; "sort to confirms by date, by dollar value"). Done: what was chosen per win, with the win as
+// it was in the queue, so it can be opened again and changed; also filled from the log (confirmedFrom queue, noCard,
+// notMine, mineOK), so decisions made on another computer show too.
+const CQ_SKIP_KEY="cardcomp_confirm_skip", CQ_HIST_KEY="cardcomp_confirm_done", CQ_SORT_KEY="cardcomp_confirm_sort", CQ_HIST_MAX=800;
+const CQ_SORTS=[["best","Best first"],["new","Newest"],["old","Oldest"],["hi","$ high"],["lo","$ low"]];
+try{ const v=localStorage.getItem(CQ_SORT_KEY); if(CQ_SORTS.some(x=>x[0]===v)) CQ.sort=v; }catch(_){ }
+let CQ_SKIP=null, CQ_HIST=null;
+function cqSkips(){ if(!CQ_SKIP){ try{ CQ_SKIP=JSON.parse(localStorage.getItem(CQ_SKIP_KEY)||"{}")||{}; }catch(_){ CQ_SKIP={}; } } return CQ_SKIP; }
+function cqSkipSet(k, on){ const m=cqSkips(); if(on) m[k]=Date.now(); else delete m[k]; try{ localStorage.setItem(CQ_SKIP_KEY, JSON.stringify(m)); }catch(_){ } }
+function cqHist(){ if(!CQ_HIST){ try{ CQ_HIST=JSON.parse(localStorage.getItem(CQ_HIST_KEY)||"{}")||{}; }catch(_){ CQ_HIST={}; } } return CQ_HIST; }
+function cqHistSave(){
+  const h=cqHist(), ks=Object.keys(h);
+  if(ks.length>CQ_HIST_MAX) ks.sort((a,b)=>(h[b].at||0)-(h[a].at||0)).slice(CQ_HIST_MAX).forEach(k=>delete h[k]);
+  try{ localStorage.setItem(CQ_HIST_KEY, JSON.stringify(h)); }catch(_){ }
+}
+// a log row's queue decision, if any: {kind, at, card}
+function cqHistOf(rec){
+  const c=rec.card;
+  if(rec.notMine) return { kind:"not", at:+rec.notMine||0, card:null };
+  if(c && !c.multi && c.confirmedFrom==="queue") return { kind:"card", at:c.fixedAt||0, card:{ id:c.id||"", n:c.n||"", c:c.cond||"", pr:c.printing||"", fl:c.fl||"" } };
+  if(rec.noCard && !c) return { kind:"none", at:+rec.noCard||0, card:null };
+  if(rec.mineOK && !(c && c.label==="tap")) return { kind:"mine", at:+rec.mineOK||0, card:null };
+  return null;
+}
+const CQ_KIND={ card:"", none:"none of these", not:"not my win", mine:"yes, mine", unnot:"mine after all" };
 let CQ_READS=null, CQ_ACKS={}, CQ_SEQ=0, CQ_RD={}, CQ_LOADING=false, CQ_LOG=null, CQ_LOG_RUN=false, CQ_CANDN=new Map();
 // scan pictures (Derek, 2026-12-15: "i want to see the image of what was scanned, the text doesnt help because im not sure
 // the text is correct"): this computer's frames (30 days) and the picture saved with each win (phone and desktop, from
@@ -3664,17 +3690,33 @@ function cqGroup(r){
   if(!CQ_CANDN.has(ck)) CQ_CANDN.set(ck, cqCands(r).length);
   return cqAsk(r) ? 1 : CQ_CANDN.get(ck) ? 0 : 2;
 }
-function cqList(all){
-  const pend=CQ.pend && CQ.pend.r.k, si=r=>CQ.skip.indexOf(r.k);
-  const rows=cqRows().filter(r=>r.k!==pend && cqWhy(r)).map(r=>({r, g:cqGroup(r)}));
-  return rows.filter(x=>all || CQ.all || x.g<2 || x.r.k===CQ.key).sort((a,b)=>si(a.r)-si(b.r) || a.g-b.g || cqHasScan(b.r)-cqHasScan(a.r) || (+b.r.f||0)-(+a.r.f||0) || b.r.at-a.r.at).map(x=>x.r);
+function cqSortFn(sort){
+  return { new:(a,b)=>b.at-a.at, old:(a,b)=>a.at-b.at, hi:(a,b)=>(+b.f||0)-(+a.f||0) || b.at-a.at, lo:(a,b)=>(+a.f||0)-(+b.f||0) || b.at-a.at }[sort] || null;
 }
-function cqCounts(){ const n=[0,0,0], d=[0,0,0]; for(const r of cqList(true)){ const g=cqGroup(r); n[g]++; d[g]+=+r.f||0; } return {n, d}; }
+function cqList(all){
+  const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips();
+  const rows=cqRows().filter(r=>r.k!==pend && !sk[r.k] && cqWhy(r)).map(r=>({r, g:cqGroup(r)})), fn=cqSortFn(CQ.sort);
+  return rows.filter(x=>all || CQ.all || x.g<2 || x.r.k===CQ.key).sort((a,b)=>fn ? fn(a.r, b.r) : a.g-b.g || cqHasScan(b.r)-cqHasScan(a.r) || (+b.r.f||0)-(+a.r.f||0) || b.r.at-a.r.at).map(x=>x.r);
+}
+function cqSkipped(){ const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips(), fn=cqSortFn(CQ.sort); return cqRows().filter(r=>sk[r.k] && r.k!==pend && cqWhy(r)).sort(fn || ((a,b)=>sk[b.k]-sk[a.k])); }
+function cqDone(){
+  const h=cqHist(), fn=cqSortFn(CQ.sort), pend=CQ.pend && CQ.pend.r.k;
+  return Object.keys(h).filter(k=>k!==pend && h[k].row).map(k=>Object.assign({}, h[k].row, {k, _h:h[k]})).sort(fn || ((a,b)=>(b._h.at||0)-(a._h.at||0)));
+}
+// the win on screen: one opened again from Skipped / Done, else the queue's next
+function cqRevRow(k){
+  if(CQ.view==="done"){ const h=cqHist()[k]; return h && h.row ? Object.assign({}, h.row, {k, _h:h}) : null; }
+  const r=cqRows().find(x=>x.k===k); return r && cqWhy(r) ? r : null;
+}
+function cqNow(){ if(CQ.rev){ const r=cqRevRow(CQ.rev); if(r) return r; CQ.rev=""; } return cqCur(cqList()); }
+const cqRevDone=()=>!!CQ.rev && CQ.view==="done";
+const cqAskNow=r=>cqAsk(r) && !cqRevDone();   // a decision being changed: pick a card straight away
+function cqCounts(){ const n=[0,0,0], d=[0,0,0]; for(const r of cqList(true)){ const g=cqGroup(r); n[g]++; d[g]+=+r.f||0; } return {n, d, sk:cqSkipped().length, dn:cqDone().length}; }
 // the whole log, for wins older than this browser's lots: 14-day windows (the log is over Chrome's message limit in one)
 async function cqLoadLog(force){
   if(CQ_LOG_RUN || !WN_EXT) return;
   const L=cqLog(); if(!force && Date.now()-L.at<30*60000) return;
-  CQ_LOG_RUN=true; const WIN=14*86400000, rows=[]; let until=Date.now()+86400000, first=null, n=0, stop="";
+  CQ_LOG_RUN=true; const WIN=14*86400000, rows=[]; let until=Date.now()+86400000, first=null, n=0, stop="", hist=0;
   try{
     for(;;){
       const since=until-WIN;
@@ -3682,10 +3724,16 @@ async function cqLoadLog(force){
       const d=await exportRead(since, until);
       if(!d || !d.ok || !Array.isArray(d.rows) || (d.failed||[]).length){ stop=`could not read your whole log (${(d&&d.why)||((d&&d.failed||[]).length?"day files "+d.failed.join(", ")+" did not load":"no reply")}): older wins may be missing`; break; }
       if(d.first) first=d.first;
-      for(const rec of d.rows) if(rec && rec.me && rec.at && !rec.empty){ const r=lotRow(rec); if(cqWhy(r)) rows.push(r); }
+      for(const rec of d.rows) if(rec && rec.at && !rec.empty){
+        if(rec.me){ const r=lotRow(rec); if(cqWhy(r)) rows.push(r); }
+        const hd=(rec.me || rec.notMine) && cqHistOf(rec);   // a decision made in the queue (any computer): listed under Done
+        if(hd){ const row=lotRow(Object.assign({}, rec, { card:null, me:true, notMine:0, noCard:0, mineOK:0 })), H=cqHist(), was=H[row.k];
+          if(!was || (was.at||0)<hd.at){ H[row.k]=Object.assign(hd, { row: was && was.row && was.row.rc && !row.rc ? was.row : row }); hist++; } }
+      }
       until=since; n++;
       if(!CQ.on || !first || new Date(until).toISOString().slice(0,10)<first || n>200) break;
     }
+    if(hist) cqHistSave();
     if(!stop && CQ.on){ CQ_LOG={at:Date.now(), rows}; cqLogSave(); CQ_CANDN.clear(); }
   }finally{ CQ_LOG_RUN=false; CQ.loading=stop; if(CQ.on) cqPaint(); if(DASH.on) paintDash(); }
 }
@@ -3786,7 +3834,7 @@ function cqReadsOf(r){
   const out=[], seen=new Set(), push=(rd, src, at)=>{ if(!rd || !rd.n) return; const k=[rd.n,rd.s,rd.u].join("|").toLowerCase(); if(seen.has(k)) return; seen.add(k); out.push({rd, src, at}); };
   cqPhone(r).slice().reverse().forEach(p=>push(p.read, "phone", p.at));
   if(r.rc) push(r.rc.r, r.rc.src, r.rc.a);
-  return out.slice(0,3);
+  return out.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,3);   // newest first: the scan closest to the sale
 }
 function cqMkt(c, cond, k){ k=k && c.px && c.px[k] ? k : topPrint(c); const v=c.px && c.px[k], nm=v?((v.m!=null?v.m:v.l)||0):0; return c.sealed ? nm : nm*condMult(cond||"NM", c.y, nm); }
 function cqPrint(c, r){   // the printing the scan saw, else the one opened, else the top one
@@ -3818,13 +3866,16 @@ function cqOpen(on){
 function cqPaint(){
   const el=$("#cq"); if(!el || !CQ.on) return;
   const D0=v=>"$"+Math.round(v).toLocaleString(), D2=v=>"$"+(+v).toFixed(2);
-  const list=cqList(), r=cqCur(list), cnt=cqCounts();
-  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.pi=0; CQ.big=""; CQ.loc=null; }
+  const cnt=cqCounts(), listView=CQ.view!=="todo" && !CQ.rev, r=listView ? null : CQ.rev ? cqNow() : cqCur(cqList());
+  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; }
   const grp=(i,lab)=>cnt.n[i]?`<span class="cqg${r&&cqGroup(r)===i?" on":""}">${lab} <b>${cnt.n[i]}</b> ${D0(cnt.d[i])}</span>`:"";
-  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}${CQ.done?`<span class="cqg">${CQ.done} done</span>`:""}</span>
-    ${CQ.loading?`<span class="cqld">${escH(CQ.loading)}</span>`:""}<button class="cqclose" title="close (Esc)" aria-label="close">✕</button></header>`;
+  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${CQ.view!=="todo"&&!CQ.rev?"":`${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}`}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}</span>
+    ${CQ.loading?`<span class="cqld">${escH(CQ.loading)}</span>`:""}<button class="cqclose" title="close (Esc)" aria-label="close">✕</button></header>
+    <nav class="cqnav" aria-label="views"><span class="cqtabs" role="tablist">${[["todo","To confirm",cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)],["skip","Skipped",cnt.sk],["done","Done",cnt.dn]].map(([v,lab,n])=>`<button role="tab" data-v="${v}" aria-selected="${CQ.view===v}" class="${CQ.view===v?"on":""}">${lab} <b>${n}</b></button>`).join("")}</span>
+    <span class="cqsort" role="group" aria-label="sort"><span class="lb">Sort</span>${CQ_SORTS.map(([k,lab])=>`<button data-so="${k}" aria-pressed="${CQ.sort===k}" class="${CQ.sort===k?"on":""}">${k==="best"&&CQ.view!=="todo"?"Latest":lab}</button>`).join("")}</span></nav>`;
   const toast=CQ.pend?`<div class="cqtoast" role="status">${CQ.toast} <button class="cqundo">Undo <kbd>Z</kbd></button></div>`:"";
   const err=CQ.err?`<div class="cqerr" role="alert">${escH(CQ.err)} <button class="cqerrx" aria-label="dismiss">✕</button></div>`:"";
+  if(listView){ el.innerHTML=`<div class="cqw">${head}${err}${cqListHTML()}${toast}</div>`; return; }
   if(!r){ el.innerHTML=`<div class="cqw">${head}${err}<div class="cqempty"><b>${cnt.n[2]?"Every win with a scan is done.":"Every win has a card."}</b><span>${cnt.n[2]?`${cnt.n[2]} more have no scan and no card in the lot title: show them above to search by hand.`:"Wins you tap on stream are confirmed already; new unconfirmed ones show up here."}</span></div>${toast}</div>`; return; }
   const why=cqWhy(r), reads=cqReadsOf(r), when=new Date(r.at).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const tm=t=>t?new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):"";
@@ -3858,26 +3909,31 @@ function cqPaint(){
   const nScan=cands.filter(x=>!x.stack).length, tiles=cands.filter(x=>!x.stack).map((x,i)=>tile(x,i)).join(""), stackTiles=cands.filter(x=>x.stack).map((x,i)=>tile(x,nScan+i)).join("");
   const title=CQ.res ? `${CQ.res.length?"Search results":"Nothing found"} for “${escH(CQ.q)}” <button class="cqback">back to the matches</button>` : nScan ? "Likeliest matches" : cands.length ? "No scan match" : cqAsk(r) ? "First, was this your win?" : "The scan found no card";
   const c=CQ.sel && BY_ID.get(CQ.sel);
-  const ask=cqAsk(r), dis=WN_EXT?"":" disabled";
-  const btns=go=>`<div class="cqbtns">${ask?`<button class="cqnot"${dis}>Not my win<kbd>X</kbd></button><button class="cqmine"${dis}>Yes, I won it<kbd>Y</kbd></button>`:`<button class="cqnone">None of these<kbd>N</kbd></button>`}<button class="cqskip">Skip<kbd>S</kbd></button>${go&&!ask?`<button class="cqgo"${dis}>Confirm<kbd>Enter</kbd></button>`:""}</div>`;
-  let bar=`<div class="cqbar idle"><div class="cqhint">${ask?"Not your win: it comes out of your wins, spent and the Sales Tracker. Yours: it stays, and you confirm its card next.":cands.length?`Pick the card you won${cands.length>1?` (1-${Math.min(9,cands.length)})`:""}, or search for another.`:"Press / to search for the card, or mark it None of these."}</div>${btns(false)}</div>`;
+  const ask=cqAskNow(r), dis=WN_EXT?"":" disabled", rd=cqRevDone(), H=rd && r._h, wasNot=H && (H.kind==="not");
+  const skipB=CQ.rev ? `<button class="cqrevx">Back to ${CQ.view==="done"?"Done":"Skipped"}<kbd>S</kbd></button>` : `<button class="cqskip">Skip<kbd>S</kbd></button>`;
+  const btns=go=>`<div class="cqbtns">${wasNot?`<button class="cqunnot"${dis}>It was my win after all<kbd>Y</kbd></button>`:ask?`<button class="cqnot"${dis}>Not my win<kbd>X</kbd></button><button class="cqmine"${dis}>Yes, I won it<kbd>Y</kbd></button>`:`${rd?`<button class="cqnot"${dis}>Not my win<kbd>X</kbd></button>`:""}<button class="cqnone">None of these<kbd>N</kbd></button>`}${skipB}${go&&!ask&&!wasNot?`<button class="cqgo"${dis}${cqFlWait()?" disabled":""}>${cqFlWait()?"Checking price…":rd?"Save change":"Confirm"}<kbd>Enter</kbd></button>`:""}</div>`;
+  const revB=CQ.rev ? `<div class="cqrevb">${rd?`<span>You chose <b>${escH(cqChoice(H))}</b>${H.at?` on ${escH(new Date(H.at).toLocaleDateString("en-US",{month:"short",day:"numeric"}))}`:""}. ${wasNot?"Was it yours after all?":"Pick again to change it."}</span>`:`<span>A win you skipped${cqSkips()[r.k]?` on ${escH(new Date(cqSkips()[r.k]).toLocaleDateString("en-US",{month:"short",day:"numeric"}))}`:""}.</span>`}</div>` : "";
+  let bar=`<div class="cqbar idle"><div class="cqhint">${wasNot?"Marked not your win: it is out of your wins, spent and the Sales Tracker.":ask?"Not your win: it comes out of your wins, spent and the Sales Tracker. Yours: it stays, and you confirm its card next.":cands.length?`Pick the card you won${cands.length>1?` (1-${Math.min(9,cands.length)})`:""}, or search for another.`:"Press / to search for the card, or mark it None of these."}</div>${btns(false)}</div>`;
   if(c){
-    const ks=Object.keys(c.px||{}), pr=CQ.pr && c.px && c.px[CQ.pr] ? CQ.pr : cqPrint(c, r), m=cqMkt(c, cond, pr), ck=cqCheck(r, m);
+    const ks=Object.keys(c.px||{}), pr=CQ.pr && c.px && c.px[CQ.pr] ? CQ.pr : cqPrint(c, r), fz=CQ.fl ? cqFlPrice(c, CQ.fl, cond) : null, m=fz ? fz.m : cqMkt(c, cond, pr), ck=cqCheck(r, m);
+    const own=(c.lang||"en")==="jp"?"JP":"EN", flChips=c.sealed||(c.game||"pkmn")!=="pkmn" ? "" : `<div class="cqchips" role="group" aria-label="language"><span class="lb">Copy</span>${[["",own+" (this card)"],["zh","中 Chinese"],["ko","한 Korean"]].map(([k,lab])=>`<button data-fl="${k}" class="${k===CQ.fl?"on":""}" aria-pressed="${k===CQ.fl}">${lab}</button>`).join("")}</div>`;
+    const flLine=fz ? (fz.state==="wait" ? `Checking TCGplayer for ${FL[CQ.fl].name} copies of this card…` : fz.state==="err" ? `${FL[CQ.fl].name} price lookup failed (${escH(fz.why||"error")}): it saves unpriced.` : !(fz.m>0) ? `No ${FL[CQ.fl].name} sale or listing found: it saves unpriced, never at the English price.` : "") : "";
     bar=`<div class="cqbar">
       <div class="cqsel"><b>${escH(c.n)}</b><span>${escH(c.s)}${c.num?` #${escH(c.num)}`:""}</span></div>
       ${ks.length>1?`<div class="cqchips" role="group" aria-label="printing"><span class="lb">Printing</span>${ks.map(k=>`<button data-pr="${escH(k)}" class="${k===pr?"on":""}" aria-pressed="${k===pr}">${escH(prettyPrinting(k))}</button>`).join("")}</div>`:""}
       ${c.sealed?"":`<div class="cqchips" role="group" aria-label="condition"><span class="lb">Condition</span>${CONDS.map(k=>`<button data-cd="${k}" class="${k===cond?"on":""}" aria-pressed="${k===cond}">${k}</button>`).join("")}</div>`}
-      <div class="cqchk${ck.warn?" amb":""}">${m>0?`Paid ${D2(r.f)} · market ${D2(m)} · ${cqPct(ck.pct)} of market${ck.txt?" · "+ck.txt:""}`:"No market price for this printing."}</div>
+      ${flChips}
+      <div class="cqchk${ck.warn?" amb":""}">${flLine || (m>0?`Paid ${D2(r.f)} · ${fz?`${FL[CQ.fl].name} copy ${D2(m)} (${fz.use==="sold"?"recent sales":"listings"})`:`market ${D2(m)}`} · ${cqPct(ck.pct)} of ${fz?"it":"market"}${ck.txt?" · "+ck.txt:""}`:"No market price for this printing.")}</div>
       ${WN_EXT?"":`<div class="cqchk amb">Saving needs the extension: open CardComp in its side panel or a tab with it running.</div>`}
       ${btns(true)}
     </div>`;
   }
-  const pick=`<section class="cqpick" aria-label="likeliest matches">
+  const pick=`<section class="cqpick" aria-label="likeliest matches">${revB}
     <div class="cqhd"><div class="cql">${title}</div><input id="cqq" type="search" placeholder="Not here? Search  ( / )" value="${escH(CQ.q)}" autocomplete="off" aria-label="search for the card"></div>
     ${tiles?`<div class="cqgrid">${tiles}</div>`:""}
     ${stackTiles?`<div class="cql cqstk">In your stack, no cost yet <span>uncosted cards the Pull Sheet sent, intaken after this win</span></div><div class="cqgrid">${stackTiles}</div>`:""}
     ${bar}</section>`;
-  const keys=`<div class="cqkeys">${ask?"X not my win · Y yes, I won it · ":""}${cands.length&&!ask?"number keys pick · ":""}${ask?"":"Enter confirm · N none of these · "}S skip · Z undo · / search · Esc close</div>`;
+  const keys=`<div class="cqkeys">${ask?"X not my win · Y yes, I won it · ":""}${cands.length&&!ask?"number keys pick · ":""}${ask?"":"Enter confirm · N none of these · "}S ${CQ.rev?"back":"skip"} · Z undo · / search · Esc close</div>`;
   const qf=document.activeElement && document.activeElement.id==="cqq", qs=qf?document.activeElement.selectionStart:0;
   const big=CQ.big?`<div class="cqbig" role="dialog" aria-label="scan picture"><img src="${escH(CQ.big)}" alt="the scanned card"><span>click or Esc to close</span></div>`:"";
   el.innerHTML=`<div class="cqw">${head}${err}<div class="cqmain">${saw}${pick}</div>${keys}${toast}</div>${big}`;
@@ -3891,7 +3947,7 @@ function cqPicHTML(r, reads){
     return `<div class="cql">What was scanned</div><div class="cqpic">
       <button class="cqpicb" title="click to enlarge"><img src="${escH(p.img)}" alt="the scanned card"></button>
       ${pics.length>1?`<div class="cqthumbs">${pics.map((x,j)=>`<button data-pi="${j}" class="${j===i?"on":""}" aria-pressed="${j===i}" title="scan ${j+1}"><img src="${escH(x.img)}" alt=""></button>`).join("")}</div>`:""}
-      <span class="src">${p.src==="saved"?"saved with the win":"desktop scan"}${p.at?" · "+tm(p.at):""}${pics.length>1?` · ${i+1} of ${pics.length}`:""}</span></div>`;
+      <span class="src">${p.src==="saved"?"saved with the win":"desktop scan"}${p.at?" · "+tm(p.at):""}${p.n?` · read as ${escH(p.n)}`:""}${pics.length>1?` · ${i+1} of ${pics.length}`:""}</span>${cqPicWarn(r, reads, p)}</div>`;
   }
   if(!reads.length) return "";
   let why="";
@@ -3903,10 +3959,26 @@ function cqPicHTML(r, reads){
   else why="No picture of this scan was kept.";
   return why?`<div class="cql">What was scanned</div><div class="cqpic none">${escH(why)}</div>`:"";
 }
+// a picture can be of an earlier card: the window opens 2 min before the lot, and the desktop can read the stream while the
+// phone reads the card that sold (Derek, 2026-12-15: three desktop pictures of a Mega Starmie / Gardevoir, the win was the
+// Mewtwo VSTAR the phone read at 3:17). Say so when a later scan read another card, or the picture is from before the lot.
+function cqPicWarn(r, reads, p){
+  const tm=t=>new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}), base=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const later=reads.filter(x=>x.at && p.at && x.at>p.at+5000 && x.rd && x.rd.n && (!p.n || base(x.rd.n)!==base(p.n))).sort((a,b)=>b.at-a.at)[0];
+  if(later) return `<span class="cqpw">⚠ A later ${later.src==="phone"?"phone":"desktop"} scan (${tm(later.at)}) read ${escH(later.rd.n)}${later.src==="phone"&&r.at<CQ_PIC_FROM?", with no picture kept":""}. This picture may be an earlier card.</span>`;
+  if(p.at && r.st>0 && p.at<r.st-5000) return `<span class="cqpw">⚠ From before this lot started (${tm(p.at)}): may be the card before.</span>`;
+  return "";
+}
 async function cqLoadPics(){
   if(!CQ.on || !WN_EXT) return;
+  if(CQ.rev){ const r=cqNow(); if(r) cqLoadPicsFor([r]); return; }
   const list=cqList(), cur=cqCur(list); if(!cur) return;
-  const i0=Math.max(0, list.indexOf(cur)), want=list.slice(i0, i0+4).filter(r=>!CQ_PICS.has(r.k) && !CQ_PICQ.has(r.k) && r.st>0);
+  const i0=Math.max(0, list.indexOf(cur));
+  return cqLoadPicsFor(list.slice(i0, i0+4));
+}
+async function cqLoadPicsFor(rows){
+  if(!CQ.on || !WN_EXT) return;
+  const want=rows.filter(r=>!CQ_PICS.has(r.k) && !CQ_PICQ.has(r.k) && r.st>0);
   if(!want.length) return;
   want.forEach(r=>CQ_PICQ.add(r.k));
   const req="cqp"+(++CQ_SEQ);
@@ -3915,7 +3987,7 @@ async function cqLoadPics(){
   delete CQ_RD[req];
   want.forEach(r=>CQ_PICQ.delete(r.k));
   if(!res || !res.ok){ CQ_PICOLD=/no reply|port closed|receiving end/i.test((res&&res.why)||"") ? "Scan pictures need extension 0.9.40: reload it on chrome://extensions." : "Pictures: "+((res&&res.why)||"error"); want.forEach(r=>CQ_PICS.set(r.k, [])); }
-  else { CQ_PICOLD=""; want.forEach(r=>CQ_PICS.set(r.k, (res.pics && res.pics[r.k]) || [])); }
+  else { CQ_PICOLD=""; want.forEach(r=>CQ_PICS.set(r.k, ((res.pics && res.pics[r.k]) || []).slice().sort((a,b)=>(b.at||0)-(a.at||0)))); }   // newest first: the scan closest to the sale
   while(CQ_PICS.size>40) CQ_PICS.delete(CQ_PICS.keys().next().value);
   if(CQ.on) cqPaint();
 }
@@ -3931,44 +4003,98 @@ function cqFind(q){
   if(num){ const n=invNum(num), tot=invTot(num); res=(words?res:CARDS).filter(c=>invNum(c.num)===n && (!tot || !(SET_SIZE[c.s]||[]).length || (SET_SIZE[c.s]||[]).includes(tot))); if(!words) res.sort((a,b)=>bestMarket(b)-bestMarket(a)); }
   return res.slice(0,12).map(c=>c.id);
 }
+// Chinese / Korean copies (Derek, 2026-12-15: "this one is a korean variant of the umbreon v, so would need to be able to edit
+// that"): the copy chip saves the card as "한 Umbreon V" with fl, priced at that language's TCGplayer sales / listings like a
+// Chinese bid on stream (zhLookup + zhPick, played conditions by the tier ratio), never at the English market; no sale or
+// listing found = saved unpriced. Starts on the language the scan read.
+const CQ_ZHP=new Map();
+function cqFlPrice(c, fl, cond){
+  const key=zhKey(c.id, fl), hit=ZH_CACHE.get(key);
+  if(hit && Date.now()-hit.at<30*60e3){
+    if(!hit.res || !hit.res.ok) return { state:"err", m:0, why:((hit.res&&hit.res.errs)||[])[0]||"" };
+    const pk=zhPick(hit.res), nm=pk.use ? (pk.use==="sold"?pk.sold.est:pk.list.est) : 0;
+    return { state:"ok", use:pk.use||"none", m:nm>0 && cond && cond!=="NM" && CONDS.includes(cond) ? nm*condMult(cond, c.y, nm) : nm };
+  }
+  if(!CQ_ZHP.has(key) && WN_EXT && typeof zhLookup==="function"){
+    CQ_ZHP.set(key, 1);
+    zhLookup(zhCandsOne(c), fl).catch(e=>({ok:false, errs:[e.message]})).then(res=>{ ZH_CACHE.set(key, {res, at:Date.now()}); CQ_ZHP.delete(key); if(CQ.on) cqPaint(); });
+  }
+  return WN_EXT ? { state:"wait", m:0 } : { state:"err", m:0, why:"needs the extension" };
+}
+function cqFlWait(){ const c=CQ.fl && CQ.sel && BY_ID.get(CQ.sel); return !!(c && cqFlPrice(c, CQ.fl, CQ.cond||"NM").state==="wait"); }
+function cqFlRead(r){ const l=String(((cqReadsOf(r)[0]||{}).rd||{}).l||"").toLowerCase(); return /^(zh|cn|chinese|zh-\w+)$/.test(l) ? "zh" : /^(ko|kr|korean)$/.test(l) ? "ko" : ""; }
+function cqChoice(h){
+  if(!h) return "";
+  if(h.kind!=="card") return CQ_KIND[h.kind]||h.kind;
+  const c=h.card||{}, tag=c.fl && FL[c.fl] ? FL[c.fl].tag+" " : "";
+  return `${/^[中한] /.test(c.n||"")?"":tag}${c.n||"?"}${c.c?" "+c.c:""}${c.pr?" · "+prettyPrinting(c.pr):""}`;
+}
+function cqReopen(k){
+  const h=CQ.view==="done" && cqHist()[k];
+  CQ.rev=k; CQ.key=k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; CQ.pr=""; CQ.cond="";
+  if(h && h.kind==="card" && h.card && BY_ID.get(h.card.id)){ CQ.sel=h.card.id; CQ.pr=h.card.pr||""; CQ.cond=CONDS.includes(h.card.c)?h.card.c:""; CQ.fl=FL[h.card.fl]?h.card.fl:""; }
+  cqPaint();
+  if(!CQ_PICS.has(k)) cqLoadPicsFor([cqNow()].filter(Boolean));
+}
+function cqListHTML(){
+  const D2=v=>"$"+(+v).toFixed(2), done=CQ.view==="done", rows=done ? cqDone() : cqSkipped(), sk=cqSkips();
+  const day=t=>t?new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"", when=t=>new Date(t).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  if(!rows.length) return `<div class="cqempty"><b>${done?"Nothing decided here yet.":"Nothing skipped."}</b><span>${done?"Wins you confirm, mark none of these or not yours show here, so you can open one and change it.":"Wins you skip wait here. Open one to decide it later."}</span></div>`;
+  const total=rows.reduce((a,r)=>a+(+r.f||0),0);
+  return `<div class="cqlist"><div class="cql">${done?"Decided":"Skipped"}: ${rows.length} wins · ${D2(total)} <span>open one to ${done?"change it":"decide it"}</span></div>
+    <table><thead><tr><th>Won</th><th>Seller</th><th class="num">Paid</th><th>${done?"Your choice":"Scan read"}</th><th>${done?"Decided":"Skipped"}</th><th></th></tr></thead><tbody>
+    ${rows.map(r=>{ const rd=(cqReadsOf(r)[0]||{}).rd, h=r._h; return `<tr><td>${escH(when(r.at))}</td><td>${escH(r.s)}</td><td class="num">${D2(r.f)}</td>
+      <td>${done?`<span class="${h.kind==="card"?"":"mut"}">${escH(cqChoice(h))}</span>`:rd?escH(rd.n):`<span class="mut">${escH(cqWhy(r))}</span>`}</td>
+      <td class="mut">${escH(day(done?h.at:sk[r.k]))}</td><td><button class="cqopen" data-k="${escH(r.k)}">Open</button></td></tr>`; }).join("")}
+    </tbody></table></div>`;
+}
 function cqSelect(id){
-  if(cqAsk(cqCur(cqList()))) return;   // first: did you win it?
+  if(cqAskNow(cqNow())) return;   // first: did you win it?
+  if(CQ.rev && cqRevDone() && (cqNow()._h||{}).kind==="not") return;   // first: was it yours after all?
   if(CQ.sel===id){ cqConfirm(); return; }   // a second tap on the chosen card confirms it
-  CQ.sel=id; const c=BY_ID.get(id), r=cqCur(cqList()); CQ.pr=c && r ? cqPrint(c, r) : "";
+  CQ.sel=id; const c=BY_ID.get(id), r=cqNow(); CQ.pr=c && r ? cqPrint(c, r) : ""; CQ.fl=r ? cqFlRead(r) : "";
   const x=r && cqCands(r).find(y=>y.c.id===id && y.loc); CQ.loc=x ? x.loc : null;   // a stack card: its own printing and condition
-  if(x){ if(c.px && c.px[x.loc.pr]) CQ.pr=x.loc.pr; if(x.loc.cs) CQ.cond=x.loc.cs; }
+  if(x){ if(c.px && c.px[x.loc.pr]) CQ.pr=x.loc.pr; if(x.loc.cs) CQ.cond=x.loc.cs; CQ.fl=""; }
   cqPaint();
 }
 function cqConfirm(){
-  const r=cqCur(cqList()), c=CQ.sel && BY_ID.get(CQ.sel); if(!r || !c || !WN_EXT) return;
+  const r=cqNow(), c=CQ.sel && BY_ID.get(CQ.sel); if(!r || !c || !WN_EXT || cqFlWait()) return;
   const k=CQ.pr && c.px && c.px[CQ.pr] ? CQ.pr : cqPrint(c, r), cond=c.sealed?"sealed":(CQ.cond||cqCond(r));
-  const loc=CQ.loc && CQ.loc.id===c.id ? CQ.loc : null;
-  cqHold({ kind:"card", r, card:c, cond, k, loc }, `Saved <b>${escH(c.n)}</b> ${escH(cond)}${k?" · "+escH(prettyPrinting(k)):""} to your $${escH(String(r.f))} win.`);
+  const loc=CQ.loc && CQ.loc.id===c.id ? CQ.loc : null, fl=FL[CQ.fl] && !c.sealed ? CQ.fl : "", fz=fl ? cqFlPrice(c, fl, cond) : null;
+  cqHold({ kind:"card", r, card:c, cond, k, loc, fl, zm:fz&&fz.m>0?fz.m:0, zu:fz?fz.use||"none":"" }, `Saved <b>${fl?FL[fl].tag+" ":""}${escH(c.n)}</b> ${escH(cond)}${k?" · "+escH(prettyPrinting(k)):""}${fl&&!(fz&&fz.m>0)?" (unpriced)":""} to your $${escH(String(r.f))} win.`);
 }
 function cqNotMine(){
-  const r=cqCur(cqList()); if(!r || !WN_EXT || !cqAsk(r)) return;
+  const r=cqNow(); if(!r || !WN_EXT || !(cqAsk(r) || cqRevDone()) || (r._h||{}).kind==="not") return;
   cqHold({ kind:"not", r }, `Took the $${escH(String(r.f))} lot from ${escH(r.s)} out of your wins.`);
 }
 function cqMine(){
-  const r=cqCur(cqList()); if(!r || !WN_EXT || !cqAsk(r)) return;
+  const r=cqNow(); if(!r || !WN_EXT) return;
+  if(cqRevDone() && (r._h||{}).kind==="not"){ cqHold({ kind:"unnot", r }, `Your $${escH(String(r.f))} win from ${escH(r.s)} is back in your wins and the queue.`); return; }
+  if(!cqAskNow(r)) return;
   cqHold({ kind:"mine", r }, `Kept your $${escH(String(r.f))} win from ${escH(r.s)}.`);
 }
 function cqNone(){
-  const r=cqCur(cqList()); if(!r || !WN_EXT || cqAsk(r)) return;
-  cqHold({ kind:"none", r }, `Marked your $${escH(String(r.f))} win from ${escH(r.s)} as none of these.`);
+  const r=cqNow(); if(!r || !WN_EXT || cqAskNow(r) || (r._h||{}).kind==="not") return;
+  cqHold({ kind:"none", r, clear:cqRevDone() && (r._h||{}).kind==="card" }, `Marked your $${escH(String(r.f))} win from ${escH(r.s)} as none of these.`);
 }
-function cqSkip(){ const r=cqCur(cqList()); if(!r) return; CQ.skip=CQ.skip.filter(k=>k!==r.k).concat(r.k); CQ.key=""; cqPaint(); }
+function cqSkip(){
+  if(CQ.rev){ cqBack(); return; }   // opened from Skipped / Done: back to that list
+  const r=cqCur(cqList()); if(!r) return; cqSkipSet(r.k, true); CQ.key=""; cqPaint();
+}
+function cqBack(){ CQ.rev=""; CQ.key=""; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.fl=""; cqPaint(); }
+function cqView(v){ cqFlush(); CQ.view=v; CQ.rev=""; CQ.key=""; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.fl=""; cqPaint(); }
 function cqHold(p, msg){
   cqFlush(); CQ.err="";
-  p.t=setTimeout(cqFlush, CQ_HOLD_MS); CQ.pend=p; CQ.toast=msg;
-  CQ.key=""; CQ.sel=""; CQ.pr=""; CQ.cond=""; CQ.res=null; CQ.q=""; CQ.loc=null;
+  p.t=setTimeout(cqFlush, CQ_HOLD_MS); CQ.pend=p; CQ.toast=msg; p.rev=CQ.rev ? CQ.view : "";
+  CQ.key=""; CQ.sel=""; CQ.pr=""; CQ.cond=""; CQ.res=null; CQ.q=""; CQ.loc=null; CQ.fl=""; CQ.rev="";
   cqPaint();
 }
 function cqUndo(){
   const p=CQ.pend; if(!p) return;
   clearTimeout(p.t); CQ.pend=null; CQ.toast="";
+  if(p.rev){ CQ.view=p.rev; CQ.rev=p.r.k; }
   CQ.key=p.r.k; cqPaint();   // back on that win, nothing chosen
-  if(p.card){ CQ.sel=p.card.id; CQ.pr=p.k||""; CQ.cond=p.cond==="sealed"?"":p.cond; CQ.loc=p.loc||null; cqPaint(); }
+  if(p.card){ CQ.sel=p.card.id; CQ.pr=p.k||""; CQ.cond=p.cond==="sealed"?"":p.cond; CQ.loc=p.loc||null; CQ.fl=p.fl||""; cqPaint(); }
 }
 function cqFlush(){ const p=CQ.pend; if(!p) return; clearTimeout(p.t); CQ.pend=null; CQ.toast=""; cqWrite(p); if(CQ.on) cqPaint(); }
 function cqWrite(p){
@@ -3976,23 +4102,34 @@ function cqWrite(p){
   if(st==="" || st==null) { CQ.err="That win has no lot start in the log, so it cannot be saved from here."; return; }
   const before=cqRowOf(p.r.k), was=before?JSON.parse(JSON.stringify(before)):null, req="cq"+(++CQ_SEQ)+"-"+Date.now();
   const key={seller:p.r.s, startedAt:+st, at:at||p.r.at}, t=Date.now();
+  const H=cqHist(), hWas=H[p.r.k]||null, skWas=cqSkips()[p.r.k]||0, hRow=Object.assign({}, (hWas&&hWas.row)||p.r); delete hRow._h;
   if(p.kind==="card"){ const { snap }=fixLotCard(p.r.k, p.card, p.cond, p.k, { confirmedFrom:"queue" });
+    if(p.fl){ const zm=+(+p.zm||0).toFixed(2); Object.assign(snap, { n:FL[p.fl].tag+" "+p.card.n, market:zm, condMarket:zm, zh:p.zu||"none", fl:p.fl, zhAt:t });   // a Chinese / Korean copy, at that language's price
+      cqSetRow(p.r.k, x=>Object.assign(x, { n:snap.n, m:zm, np:zm>0?+npOf(zm, {zh:true, cond:p.cond}).toFixed(2):null, zh:1 })); }
     const y=cqLog().rows.find(z=>z.k===p.r.k); if(y){ Object.assign(y, { n:snap.n, c:p.cond, lab:"fixed", id:p.card.id, pr:p.k||"" }); cqLogSave(); }
     if(p.loc){ snap.loc={b:p.loc.b, pos:p.loc.pos, sku:p.loc.sku}; try{ const u=cqLocUsed(); u[cqLocId(p.loc)]=t; localStorage.setItem(CQ_LOC_USED_KEY, JSON.stringify(u)); }catch(_){ } }   // that stack card is taken
     extPost({type:"cardcomp-log-edit", req, key, card:snap}); }
   else if(p.kind==="not"){ cqSetRow(p.r.k, x=>{ x.me=false; }); extPost({type:"cardcomp-log-edit", req, key, rowPatch:{me:false, notMine:t}}); }
   else if(p.kind==="mine"){ cqSetRow(p.r.k, x=>{ x.mo=t; }); extPost({type:"cardcomp-log-edit", req, key, rowPatch:{mineOK:t}}); }
-  else { cqSetRow(p.r.k, x=>{ x.nc=t; }); extPost({type:"cardcomp-log-edit", req, key, rowPatch:{noCard:t}}); }
+  else if(p.kind==="unnot"){   // "it was my win after all": back in your wins, and in the queue to confirm its card
+    cqSetRow(p.r.k, x=>{ x.me=true; x.mo=t; delete x.nb; });
+    const L=cqLog(); if(!L.rows.some(z=>z.k===p.r.k) && !loadLots().some(z=>z.k===p.r.k)){ L.rows.push(Object.assign({}, hRow, { me:true, mo:t })); cqLogSave(); }
+    extPost({type:"cardcomp-log-edit", req, key, rowPatch:{notMine:0, me:true, mineOK:t}}); }
+  else { cqSetRow(p.r.k, x=>{ x.nc=t; if(p.clear) Object.assign(x, { n:"", id:"", pr:"", lab:"", c:"", m:0, np:null, zh:0 }); }); extPost(Object.assign({type:"cardcomp-log-edit", req, key, rowPatch:{noCard:t}}, p.clear?{clear:true}:{})); }
+  if(p.kind==="unnot") delete H[p.r.k];
+  else H[p.r.k]={ kind:p.kind, at:t, card:p.card?{ id:p.card.id, n:(p.fl?FL[p.fl].tag+" ":"")+p.card.n, c:p.cond, pr:p.k||"", fl:p.fl||"" }:null, row:hRow };
+  cqHistSave(); if(skWas) cqSkipSet(p.r.k, false);
   if(p.kind!=="mine") CQ.done++; BUYERS=null; CQ_CANDN.clear();
-  CQ_ACKS[req]={ p, was, t:setTimeout(()=>{ if(!CQ_ACKS[req]) return; delete CQ_ACKS[req]; CQ.err=`No reply from the extension about ${p.card?p.card.n:"your $"+p.r.f+" win"} yet. It may still save; reload the dashboard later to check.`; if(CQ.on) cqPaint(); }, 60000) };
+  CQ_ACKS[req]={ p, was, hWas, skWas, t:setTimeout(()=>{ if(!CQ_ACKS[req]) return; delete CQ_ACKS[req]; CQ.err=`No reply from the extension about ${p.card?p.card.n:"your $"+p.r.f+" win"} yet. It may still save; reload the dashboard later to check.`; if(CQ.on) cqPaint(); }, 60000) };
 }
 function cqAck(d){
   const w=CQ_ACKS[d.req]; if(!w) return; delete CQ_ACKS[d.req]; clearTimeout(w.t);
   if(d.ok) return;
   if(w.was){ try{ const rows=loadLots(), i=rows.findIndex(x=>x.k===w.was.k); if(i>=0){ rows[i]=w.was; localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }   // unconfirmed again
     const L=cqLog(), j=L.rows.findIndex(x=>x.k===w.was.k); if(j>=0){ L.rows[j]=JSON.parse(JSON.stringify(w.was)); cqLogSave(); } }
+  { const H=cqHist(); if(w.hWas) H[w.p.r.k]=w.hWas; else delete H[w.p.r.k]; cqHistSave(); if(w.skWas) cqSkipSet(w.p.r.k, true); }   // the decision did not save: as before
   if(w.p.kind!=="mine") CQ.done=Math.max(0, CQ.done-1); BUYERS=null; CQ_CANDN.clear();
-  const what=w.p.card?w.p.card.n:{not:"not my win", mine:"yes, I won it"}[w.p.kind]||"none of these";
+  const what=w.p.card?w.p.card.n:{not:"not my win", mine:"yes, I won it", unnot:"it was my win"}[w.p.kind]||"none of these";
   CQ.err=`Not saved: ${what} on your $${w.p.r.f} win (${d.why==="bad request"?"reload the extension":d.why||"error"}). It is back in the queue.`;
   if(CQ.on) cqPaint(); if(DASH.on) paintDash();
 }
@@ -4027,6 +4164,12 @@ function cqWire(el){
     if(CQ.big && e.target.closest(".cqbig")){ CQ.big=""; cqPaint(); return; }
     const t=e.target.closest("button"); if(!t) return;
     if(t.classList.contains("cqt")) cqSelect(t.dataset.id);
+    else if(t.dataset.v){ cqView(t.dataset.v); }
+    else if(t.dataset.so){ CQ.sort=t.dataset.so; try{ localStorage.setItem(CQ_SORT_KEY, CQ.sort); }catch(_){ } if(!CQ.rev) CQ.key=""; cqPaint(); }
+    else if(t.dataset.fl!=null){ CQ.fl=t.dataset.fl; cqPaint(); }
+    else if(t.classList.contains("cqopen")) cqReopen(t.dataset.k);
+    else if(t.classList.contains("cqrevx")) cqBack();
+    else if(t.classList.contains("cqunnot")) cqMine();
     else if(t.dataset.pr!=null){ CQ.pr=t.dataset.pr; cqPaint(); }
     else if(t.dataset.cd){ CQ.cond=t.dataset.cd; cqPaint(); }
     else if(t.classList.contains("cqgo")) cqConfirm();
@@ -4057,7 +4200,8 @@ document.addEventListener("keydown", e=>{
     return;
   }
   if(e.ctrlKey && k.toLowerCase()!=="z") return;
-  if(k==="Escape"){ take(); if(CQ.big){ CQ.big=""; cqPaint(); } else if(CQ.sel){ CQ.sel=""; cqPaint(); } else cqOpen(false); }
+  if(k==="Escape"){ take(); if(CQ.big){ CQ.big=""; cqPaint(); } else if(CQ.sel){ CQ.sel=""; cqPaint(); } else if(CQ.rev) cqBack(); else cqOpen(false); }
+  else if(CQ.view!=="todo" && !CQ.rev){ if((k==="z" || k==="Z") && CQ.pend){ take(); cqUndo(); } else if(k==="`") e.stopImmediatePropagation(); }   // a list: nothing to pick
   else if(/^[1-9]$/.test(k)){ const b=document.querySelectorAll("#cq .cqt")[+k-1]; if(b){ take(); cqSelect(b.dataset.id); } }
   else if(k==="Enter"){ if(CQ.sel){ take(); cqConfirm(); } }
   else if(k==="n" || k==="N"){ take(); cqNone(); }
@@ -4071,7 +4215,23 @@ document.addEventListener("keydown", e=>{
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") cqFlush(); });
 window.addEventListener("pagehide", cqFlush);
 (function(){ const st=document.createElement("style"); st.textContent=`
-  #cq .cqstk{margin-top:12px} #cq .cqstk span{font-weight:400;text-transform:none;letter-spacing:0;opacity:.75;margin-left:6px} #cq .cqtags .b{color:#9cc4ff;border-color:#3d5f8f} #cq .cqt .cqtags span{border-radius:8px}
+  #cq .cqnav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:-6px 0 14px}
+  #cq .cqtabs,#cq .cqsort{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  #cq .cqtabs button{background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);padding:6px 12px}
+  #cq .cqtabs button b{color:var(--ink);font-weight:600;margin-left:4px} #cq .cqtabs button.on{border-color:var(--gold);color:var(--ink);background:rgba(240,180,76,.08)}
+  #cq .cqsort .lb{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);margin-right:2px}
+  #cq .cqsort button{background:none;border:1px solid transparent;border-radius:999px;color:var(--faint);padding:3px 9px;font-size:12px}
+  #cq .cqsort button.on{border-color:var(--line);color:var(--ink)}
+  #cq .cqrevb{border:1px solid rgba(240,180,76,.45);background:rgba(240,180,76,.07);border-radius:10px;padding:9px 12px;margin-bottom:12px;color:var(--dim)} #cq .cqrevb b{color:var(--ink)}
+  #cq .cqlist .cql span{font-weight:400;text-transform:none;letter-spacing:0;opacity:.75;margin-left:6px}
+  #cq .cqlist table{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
+  #cq .cqlist th{text-align:left;font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);padding:6px 8px;border-bottom:1px solid var(--line)}
+  #cq .cqlist td{padding:8px;border-bottom:1px solid var(--line);color:var(--ink)} #cq .cqlist .num{text-align:right} #cq .cqlist .mut{color:var(--faint)}
+  #cq .cqlist tr:hover td{background:rgba(255,255,255,.03)}
+  #cq .cqopen{background:none;border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:4px 11px}
+  #cq .cqbtns .cqunnot{background:none;border:1px solid var(--gold);border-radius:9px;color:var(--ink);padding:10px 13px;font-weight:600}
+  #cq .cqbtns .cqrevx{background:none;border:1px solid var(--line);border-radius:9px;color:var(--dim);padding:10px 13px}
+  #cq .cqpw{display:block;margin-top:4px;color:#f0b44c;font-size:12px;line-height:1.35} #cq .cqstk{margin-top:12px} #cq .cqstk span{font-weight:400;text-transform:none;letter-spacing:0;opacity:.75;margin-left:6px} #cq .cqtags .b{color:#9cc4ff;border-color:#3d5f8f} #cq .cqt .cqtags span{border-radius:8px}
   #cq{position:fixed;inset:0;z-index:61;background:var(--bg);overflow:auto;display:none;color:var(--dim);font-size:13px}
   #cq .cqw{max-width:1120px;margin:0 auto;padding:0 18px 96px}
   #cq button{font:inherit;cursor:pointer}

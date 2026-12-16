@@ -137,9 +137,12 @@ async function appChecks(browser, base) {
   // the picture of what was scanned (Derek, 2026-12-15: "i want to see the image of what was scanned")
   await page.waitForFunction(() => !!document.querySelector("#cq .cqpicb img"), null, { timeout: 10000 });
   const pic = await page.evaluate(() => ({ th: document.querySelectorAll("#cq .cqthumbs button").length, cap: document.querySelector("#cq .cqpic .src").textContent, asks: window.__picAsks.length }));
-  ok(pic.th === 2 && /desktop scan/.test(pic.cap) && /1 of 2/.test(pic.cap) && pic.asks >= 1 && pic.asks <= 4, `the scan's picture shows above what it read, a thumbnail per scan (${JSON.stringify(pic)})`);
+  ok(pic.th === 2 && /saved with the win/.test(pic.cap) && /1 of 2/.test(pic.cap) && pic.asks >= 1 && pic.asks <= 4, `the scan's picture shows above what it read, newest first, a thumbnail per scan (${JSON.stringify(pic)})`);
   await page.click("#cq .cqthumbs button:nth-child(2)");
-  ok(await page.evaluate(() => /saved with the win/.test(document.querySelector("#cq .cqpic .src").textContent)), "a thumbnail switches the picture");
+  ok(await page.evaluate(() => /desktop scan/.test(document.querySelector("#cq .cqpic .src").textContent)), "a thumbnail switches the picture");
+  // a picture of an earlier card (Derek, 2026-12-15: desktop pictures of a Mega Starmie, the phone read the Mewtwo VSTAR he won at 3:17)
+  const warn = await page.evaluate((k) => { const r = cqList(true).find((x) => x.k === k); return cqPicWarn(r, [{ at: 2000e9, src: "phone", rd: { n: "Mewtwo VSTAR" } }], { at: 1000e9, n: "Mega Starmie ex" }) + "|" + cqPicWarn(r, [{ at: 2000e9, src: "phone", rd: { n: "Mewtwo VSTAR" } }], { at: 2001e9, n: "Mewtwo VSTAR" }); }, rows[0].k);
+  ok(/later phone scan .* read Mewtwo VSTAR/.test(warn) && /earlier card/.test(warn) && /\|$/.test(warn), "a picture older than a scan that read another card says so; the newest one does not: " + warn.replace(/<[^>]+>/g, ""));
   await page.click("#cq .cqpicb");
   ok(await page.evaluate(() => !!document.querySelector("#cq .cqbig img")), "a click enlarges it");
   await page.keyboard.press("Escape");
@@ -213,9 +216,18 @@ async function appChecks(browser, base) {
   ok(await page.evaluate(() => !cqList().some((r) => r.f === 50)), "and the win stops coming back");
 
   // skip
-  const n0 = await page.evaluate(() => cqList().length);
+  const n0 = await page.evaluate(() => cqList().length), sk0 = await page.evaluate(() => cqCur(cqList()).k), e0 = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").length);
   await page.keyboard.press("s");
-  ok(await page.evaluate((n0) => cqList().length === n0, n0), "Skip saves nothing");
+  ok(await page.evaluate(([n0, e0]) => cqList().length === n0 - 1 && window.__posts.filter((m) => m.type === "cardcomp-log-edit").length === e0, [n0, e0]), "Skip saves nothing and moves the win to Skipped");
+  ok(await page.evaluate((k) => cqSkipped().some((r) => r.k === k) && !!JSON.parse(localStorage.getItem("cardcomp_confirm_skip"))[k], sk0), "a skipped win is kept across visits");
+  // Skipped tab: open it again, then back
+  await page.click('#cq .cqtabs [data-v="skip"]');
+  ok(await page.evaluate(() => document.querySelectorAll("#cq .cqlist tbody tr").length === 1), "the Skipped tab lists it");
+  await page.click("#cq .cqopen");
+  ok(await page.evaluate((k) => CQ.rev === k && /you skipped/.test(document.querySelector("#cq .cqrevb").textContent) && !!document.querySelector("#cq .cqrevx"), sk0), "Open shows that win, with Back to Skipped");
+  await page.keyboard.press("s");
+  ok(await page.evaluate(() => !CQ.rev && CQ.view === "skip" && !!document.querySelector("#cq .cqlist")), "S goes back to the list");
+  await page.click('#cq .cqtabs [data-v="todo"]');
 
   // phone scans: asked for each queued win with its window; the phone's tap comes first
   const ask = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-reads-get"));
@@ -248,6 +260,56 @@ async function appChecks(browser, base) {
   ok(nb.ph.nb === 1 && nb.ph.fs === 1, "lotRow: no lead, bid or max seen = no bid trace; already sold when first seen");
   ok(!nb.led.nb && !nb.max.nb && nb.long.nb === 1 && !nb.long.fs, "a lead or a max is a bid; a long lot is not first-seen-sold");
   ok(nb.not.me === false, "a log row marked notMine is not your win");
+
+  // sort (Derek, 2026-12-15: "sort to confirms by date, by dollar value"), kept across visits
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.click('#cq .cqsort [data-so="lo"]');
+  const lo = await page.evaluate(() => ({ f: cqList().map((r) => r.f), saved: localStorage.getItem("cardcomp_confirm_sort") }));
+  ok(lo.f.length > 1 && lo.f.every((v, i) => !i || v >= lo.f[i - 1]) && lo.saved === "lo", `$ low sorts by price paid, saved (${JSON.stringify(lo)})`);
+  await page.click('#cq .cqsort [data-so="new"]');
+  ok(await page.evaluate(() => { const a = cqList().map((r) => r.at); return a.every((v, i) => !i || v <= a[i - 1]); }), "Newest sorts by the win's date");
+  await page.click('#cq .cqsort [data-so="best"]');
+
+  // Done: every decision, open one and change it
+  await page.click('#cq .cqtabs [data-v="done"]');
+  const dn = await page.evaluate(() => [...document.querySelectorAll("#cq .cqlist tbody tr")].map((t) => t.textContent.replace(/\s+/g, " ")));
+  ok(dn.length >= 4 && dn.some((x) => /\$12\.00/.test(x)) && dn.some((x) => /not my win/.test(x)) && dn.some((x) => /none of these/.test(x)) && dn.some((x) => /yes, mine/.test(x)), `the Done tab lists each decision (${dn.length})`);
+  if (process.env.SHOTDIR) await page.screenshot({ path: process.env.SHOTDIR + "/done-list.png" });
+  const k12 = rows[0].k;
+  await page.evaluate((k) => cqReopen(k), k12);
+  ok(await page.evaluate((id) => CQ.sel === id && /You chose/.test(document.querySelector("#cq .cqrevb").textContent) && /Save change/.test(document.querySelector("#cq .cqgo").textContent), a.id), "Open on a confirmed win: your card chosen, Save change");
+  // a Korean copy (Derek: "this one is a korean variant of the umbreon v"): priced at Korean sales, never the English market
+  await page.evaluate(() => { window.__zhAsk = 0; zhLookup = async (c, fl) => { window.__zhAsk++; window.__zhFl = fl; await new Promise((r) => setTimeout(r, 150)); return { ok: true, fl, hits: [], sold: [] }; }; zhPick = () => ({ use: "sold", sold: { est: 41.5 }, list: null }); });
+  await page.click('#cq [data-fl="ko"]');
+  ok(await page.evaluate(() => /Checking/.test(document.querySelector("#cq .cqgo").textContent) && document.querySelector("#cq .cqgo").disabled), "while the Korean price is looked up, Confirm waits");
+  await page.waitForFunction(() => !document.querySelector("#cq .cqgo").disabled, null, { timeout: 5000 });
+  if (process.env.SHOTDIR) await page.screenshot({ path: process.env.SHOTDIR + "/review-korean.png" });
+  ok(await page.evaluate(() => window.__zhFl === "ko" && /Korean copy \$41\.50/.test(document.querySelector("#cq .cqchk").textContent)), "shows the Korean copy's price against what you paid");
+  await page.keyboard.press("Enter"); await page.evaluate(() => cqFlush());
+  const ko = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
+  ok(ko && ko.card && ko.card.n === "한 " + ko.card.n.slice(2) && ko.card.fl === "ko" && ko.card.condMarket === 41.5 && ko.card.zh === "sold" && ko.card.id === a.id, "saves 한 <card> with fl ko at the Korean price");
+  ok(await page.evaluate((k) => { const r = loadLots().find((x) => x.k === k); return r.zh === 1 && r.m === 41.5 && /^한 /.test(r.n) && /한/.test(cqChoice(cqHist()[k])); }, k12), "your stats and the Done list show the Korean copy");
+  ok(await page.evaluate(() => CQ.view === "done" && !CQ.rev), "after a change: back on the Done list");
+  // changed to none of these: the card comes off the log row
+  await page.evaluate((k) => cqReopen(k), k12);
+  await page.keyboard.press("n"); await page.evaluate(() => cqFlush());
+  const nn = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
+  ok(nn && nn.clear === true && nn.rowPatch && nn.rowPatch.noCard > 0, "card -> none of these clears the card and sets noCard in one edit");
+  // not my win -> it was mine after all: back in your wins and the queue
+  const k570 = rows[8].k;
+  await page.evaluate((k) => cqReopen(k), k570);
+  ok(await page.evaluate(() => !!document.querySelector("#cq .cqunnot") && !document.querySelector("#cq .cqgo")), "a win marked not yours offers \"It was my win after all\"");
+  await page.keyboard.press("y"); await page.evaluate(() => cqFlush());
+  const un = await page.evaluate(() => window.__posts.filter((m) => m.type === "cardcomp-log-edit").pop());
+  ok(un && un.rowPatch && un.rowPatch.notMine === 0 && un.rowPatch.me === true && un.rowPatch.mineOK > 0, "saves notMine 0, me true");
+  ok(await page.evaluate((k) => { const r = loadLots().find((x) => x.k === k); return r.me && cqList(true).some((x) => x.k === k) && !cqHist()[k]; }, k570), "the win is yours again and back in the queue");
+  // decisions made elsewhere come from the log
+  const lh = await page.evaluate(() => { const H = {}; const was = CQ_HIST; CQ_HIST = H;
+    const rec = { seller: "z", startedAt: 1, at: 2, final: 9, me: true, card: { id: "x", n: "Pikachu", cond: "LP", label: "fixed", confirmedFrom: "queue", fixedAt: 5 } };
+    const out = [cqHistOf(rec), cqHistOf({ notMine: 7 }), cqHistOf({ me: true, card: { label: "tap" } })]; CQ_HIST = was; return out; });
+  ok(lh[0] && lh[0].kind === "card" && lh[0].card.c === "LP" && lh[1].kind === "not" && lh[2] === null, "log rows decided in the queue read as Done entries; a tapped card does not");
+  await page.click('#cq .cqtabs [data-v="todo"]');
+  await page.focus("#cqq");
 
   await page.keyboard.press("Escape");   // out of the search box
   await page.keyboard.press("Escape");
