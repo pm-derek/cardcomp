@@ -105,6 +105,7 @@ async function appChecks(browser, base) {
         window.__picAsks = (window.__picAsks || []).concat(m.wins.map((w) => w.k));
         setTimeout(() => pm({ type: "cardcomp-scan-pics-ack", req: m.req, ok: true, failed: [], pics: Object.fromEntries(m.wins.map((w) => [w.k, (window.__pics || {})[w.k] || []])) }, location.origin), 20);
       }
+      if (m && m.type === "cardcomp-purchases-save") { window.__purch = (window.__purch || []).concat([m]); setTimeout(() => pm({ type: "cardcomp-purchases-save-ack", req: m.req, ok: true, rows: m.rows }, location.origin), 10); }
       if (m && /^cardcomp-(log-edit|reads-get)$/.test(m.type || "")) {
         window.__posts.push(m);
         if (m.type === "cardcomp-reads-get") setTimeout(() => pm({ type: "cardcomp-reads-get-ack", req: m.req, ok: true, failed: [], reads: Object.fromEntries(m.wins.map((w) => [w.k, window.__reads[w.k] || []])) }, location.origin), 20);
@@ -350,6 +351,15 @@ async function appChecks(browser, base) {
   const pf = await page.evaluate(() => { CQ.sort = "best"; const L0 = cqList(); const last = L0[L0.length - 1]; CQ_HAS.set(last.k, 2); const L1 = cqList(), i = L1.findIndex((r) => r.k === last.k), ok = L1.every((r, j) => j <= i || cqPicN(r) === 0) && L1.slice(0, i).every((r) => cqPicN(r) > 0); CQ_HAS.delete(last.k); return { first: i >= 0 && ok, n: cqCounts().pic }; });
   ok(pf.first, "Best first puts a win with a scan picture at the top (Derek: \"only really able to confirm wins easily if there is a picture\")");
 
+  // the Pull Sheet's copy (purchases.csv): the same CSV as "export purchases", "Not my win" left out
+  const pu = await page.evaluate(async () => { skuFetch = async () => ({}); localStorage.removeItem("cardcomp_purch_sync");
+    const pre = { ext: !!WN_EXT, run: !!PURCH_RUN }; for (let i = 0; i < 900 && PURCH_RUN; i++) await new Promise((r) => setTimeout(r, 100));
+    const st = await purchasesSync("test"); const m = (window.__purch || []).pop(); const lines = m ? m.csv.split("\n") : [];
+    const again = await purchasesSync("test", 3600e3);
+    return { pre, st, head: lines[0], prices: lines.slice(1).map((l) => l.split(",")[11]), again, saved: JSON.parse(localStorage.getItem("cardcomp_purch_sync") || "{}") }; });
+  ok(pu.st && pu.st.ok && /^Key,Won,Won At,Seller,Card,/.test(pu.head || "") && pu.saved.ok && pu.saved.wins > 0, `sends the purchases CSV to the extension (${JSON.stringify({ pre: pu.pre, st: pu.st, n: pu.prices.length })})`);
+  ok(pu.prices.includes("570.00") && !pu.prices.includes("8.00"), `others' wins are not in it; the $570 win set back to yours above is (${pu.prices.join(" ")})`);
+  ok(pu.again === null, "not again within the hour");
   await page.keyboard.press("Escape");   // out of the search box
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => !CQ.on && DASH.on), "Esc closes it, back on the dashboard");

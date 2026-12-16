@@ -795,6 +795,15 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   scan-pics message with `count:true` -> `scanHas`, counts only, local frames 35 days + saved pictures, 150 wins a call;
   header "with a picture N"). "Can't select option 8": on "Did you win this?" picking a card is allowed and its Confirm
   also saves mineOK. Extension 0.9.44.
+- Purchases to the Pull Sheet by itself (Derek, 2026-12-16: "instead of manually loading purchases into pull sheets ... we
+  can automatically push it in now"). `purchasesBuild` is the "export purchases" CSV (same columns, `me` wins only, so "Not
+  my win" is out and confirmed picks are in); `purchasesSync` sends it to the extension (`cardcomp-purchases-save`, relays
+  echo `-ack` with `req`), `extension/purchases.js` `purchasesSave` writes `purchases.csv` to the PRIVATE repo cardcomp-data
+  (main; ghToken; refuses anything not starting with the export's header, empty or over 8 MB; skips an unchanged file under
+  a day old; sha conflict re-read once). Runs 90 s after the extension says hello (6 h since the last good one), on opening
+  the dashboard (1 h), 3 min after a confirm, and with every "export purchases" click; state in localStorage
+  `cardcomp_purch_sync` (the export button's hover). The Pull Sheet pulls it at the start of Match / Fill everything / intake
+  (cardcomp-data pull-sheet/README.md). Extension 0.9.45; purchases-check, confirm-check.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
   `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.
