@@ -936,10 +936,11 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.tap('#phonealert [data-t="alt"]'); await page.waitForTimeout(500);
     const s3 = await shown(), a3 = await alt();
     ok(/charizard/i.test(s3) && !a3, `"use it" switches to the scan's card (${s3})`);
-    // the same card chosen and scanned: says it agrees
+    // the scan's own answer on screen and Derek touched it (a bid, the name): nothing was chosen over the scan, so the
+    // next scan replaces it, no "your card stays" (2026-12-15: 6 of 44 scans left the previous card up this way)
     await page.tap("#phonebar .pn"); await page.waitForTimeout(100);
     await scan();
-    ok(/agrees/.test(await alt()) && /charizard/i.test(await shown()), "scanning the card already chosen: scan agrees");
+    ok(!(await alt()) && /charizard/i.test(await shown()), "touching the scan's answer does not keep it through the next scan: " + (await shown()) + " / " + (await alt()));
     // Derek chose a card in a lot, the lot sold, the seller shows the next card: the scan replaces it (the next lot's
     // card never keeps the last one), both between lots and once the next lot is live
     await feed(live(160, 2, "00:09", "onestop_collectables", 3)); await page.waitForTimeout(300);

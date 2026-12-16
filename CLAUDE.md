@@ -440,7 +440,11 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   ended (the next card shown before its timer; up to 90 s), or within 20 s with no lot. A lot that ended since, or a new
   lot, never keeps it. While the scan's answers land (`keepAgain` from the results observer) the kept card is put back in
   front and its bids are not dimmed; the line under it says "scan: <card> · use it" (gold edge when the scan is sure) or
-  "scan agrees ✓"; "use it" shows the scan's card. Bridge 0.16.12; phone-check section 16.
+  "scan agrees ✓"; "use it" shows the scan's card. Bridge 0.16.12; phone-check section 16. Only a card chosen over the scan
+  keeps (2026-12-15, Derek: "everything feels less good at detecting than before today"; 6 of 44 scans that day, 14%, left
+  the previous card up, 4 with a sure picture of the new one, from 0% before Dec 11): a tap on the scan's own answer (a bid,
+  the name, scrolling it) made it "chosen", so the next card's scan in the same lot kept it. `ANS` = the card the last scan
+  put first (its answer, or the one "use it" took); the card on screen equal to `ANS` is never kept. Bridge 0.16.18.
 - Why the scan felt worse on 2026-12-11 (journal, 48 scans, mostly appalachian_tcg): picture match median 0.34 vs ~0.50 on
   other days (sure 16 of 39), a stream that is hard to match; first answer right 82% vs 82-89% by week. Dragonite Fossil
   (read set Fossil, no number): the text put Fossil #4 first, the picture (0.338 vs 0.332, unsure) sorted a Cosmos promo

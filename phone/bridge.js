@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.17";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.18";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -58,7 +58,7 @@
   // scan's answer, one tap away on the "scan says" line. Kept only when he acted on it after the last scan's answer and in
   // the same live lot (or between lots, after the last one ended), or within 20 s with no lot: the next lot's card must
   // never keep the last one.
-  let OWN = { at: 0, lot: null }, FILL_AT = 0, LOT_END_AT = 0, KEEP = null, ALT = null;
+  let OWN = { at: 0, lot: null }, FILL_AT = 0, LOT_END_AT = 0, KEEP = null, ALT = null, ANS = null;
   const keepOn = () => !!(KEEP && KEEP.gen === GEN);
   const readBusy = () => !!READING && Date.now() - READING.at < 25000;
   function readState(on, phase, what) {
@@ -1191,6 +1191,10 @@
     KEEP = ALT = null;
     const fc = focusCard(); if (!fc || MODE !== "card" || FIND || window.ZH_LAST) return;
     if (!(OWN.at > FILL_AT)) return;   // the last scan's answer, untouched since: the new scan replaces it
+    // the card on screen is the last scan's own answer (Derek bid on it, scrolled it, opened the pictures): nothing was
+    // chosen over the scan, so the new scan replaces it. Only a card he searched for or picked instead is kept (2026-12-15:
+    // 6 of 44 scans left the previous card up, 4 of them with a sure picture of the new one)
+    if (ANS && ANS === fc.dataset.id) return;
     const lk = lot && !lot.ended ? lot.startedAt : null, now = Date.now();
     const ok = lk != null ? (OWN.lot === lk || (OWN.lot == null && OWN.at > LOT_END_AT && now - OWN.at < 90e3)) : (OWN.at > LOT_END_AT && now - OWN.at < 20e3);
     if (ok && zhById(fc.dataset.id)) { KEEP = { id: fc.dataset.id, gen: GEN }; PICKED = true; FORCE_ID = KEEP.id; }
@@ -1561,8 +1565,9 @@
       if (OWN_RENDER) OWN_RENDER = false;
       else if (fromRead()) {
         FILL_AT = Date.now();
-        if (keepOn()) keepAgain(); else { PICKED = false; FORCE_ID = null; }
-      } else { PICKED = false; FORCE_ID = null; KEEP = ALT = null; }
+        if (keepOn()) { keepAgain(); ANS = ALT ? ALT.id : null; }
+        else { PICKED = false; FORCE_ID = null; const a = $("#results .card.autosug") || cands()[0]; ANS = a ? a.dataset.id : null; }
+      } else { PICKED = false; FORCE_ID = null; KEEP = ALT = null; ANS = null; }
     }
     clearTimeout(barTimer); barTimer = setTimeout(paintBar, 120);
   });
