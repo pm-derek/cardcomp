@@ -1150,6 +1150,15 @@ The price-band months model below (2026-10 to 2026-12-15) put most $50+ English 
 (`bandMonths`, fast traits, JP x1.8). Its notes are kept for the history. Pill: "fast" at 6+, "slow" under 2. Hover of "NM 11%"
 says why (`speedExplain`). phone-check 19.
 
+By condition (Derek, 2026-12-15: "show 'volume' by condition if possible, this will help influence bids"): the fast read
+already counts each condition's sales of the printing (tcgfast.js `salesN` per condition, over the same window as the
+printing count); the app keeps them as `VOL[...].cn` and `volRate(v, cond)` / `volFor(card, key, cond)` use them, so
+`speedOf` puts each condition in its own band (NM 30/mo bids at 10% while LP 3/mo bids at 15% and MP with no sale at 25%). A
+read stored before has no `cn`: the printing's count stands in. Shown: the open card's chip "33 sold/mo" then "NM 30 LP 3"
+(conditions with sales, NM always; `volHTML`), each condition row's detail line "3 sold/mo" (`condDetail` `vi`, red under
+2), the phone small card's state line "LP 3/mo" for the lot's condition, else NM (`volTag(url, cond)`; no added height),
+and the hover sentence "... of this printing in LP". Bridge 0.16.19; phone-check 19.
+
 Old model (removed 2026-12-16):
 - fast = vintage (pre-2014), played (LP or worse), promos. normal = everything else. Price band uses the condition row's own price (spec §12). Rare/Holo Rare was dropped as a fast trait: split by era, modern NM rares sell only x0.85 vs their price band (the fast reading was vintage holos); modern NM promos hold up at x0.58.
 - Snapshot caveat: the inventory export has no listing dates, so months-to-sell (stock / sales rate) can only be biased toward slow. "Fast" readings are trustworthy; "slow" ones may be recent buy-ins. That is why SIR/SWSH/XY-SM/ME (1.1-1.3x) are treated as normal and JP is damped from 2.7x to 1.8x. Re-run quarterly with fresh exports before trusting the $50+ steps.
