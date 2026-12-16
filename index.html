@@ -2785,11 +2785,16 @@ function storeLotRows(add){   // merge rows into this browser's stats by lot key
   const rows=mergeLotRows(loadLots(), add, Date.now()-120*86400000);
   localStorage.setItem(LOTS_KEY, JSON.stringify(rows.slice(-4000)));   // this browser keeps the newest 4,000 lots (localStorage holds ~5 MB); the export reads the whole log
 }
+// the same lot logged by the phone and this browser (own timestamps each): same seller, title, final, winner within 2 min.
+// Titles compare with spacing and case folded (Derek, 2026-12-15: a confirmed pkmonthunder win stayed in the queue because
+// the phone read "pokemon singles  #8" with two spaces and the desktop "pokemon singles #8").
+const lotTitle=t=>String(t||"").replace(/\s+/g," ").trim().toLowerCase();
+function lotTwin(a, b){ return !!a && !!b && !!a.t && lotTitle(a.t)===lotTitle(b.t) && (a.src||"")!==(b.src||"") && a.s===b.s && a.f===b.f && (a.w||"")===(b.w||"") && Math.abs(a.at-b.at)<120000; }
 function mergeLotRows(base, add, cut){
   let rows=base.filter(r=>r.at>=cut);
   const at=new Map(rows.map((r,i)=>[r.k,i]));
   // the same lot logged by the phone and this browser (own timestamps each): same seller, title, final, winner within 2 min
-  const across=(a,b)=>a.t && a.t===b.t && (a.src||"")!==(b.src||"") && a.s===b.s && a.f===b.f && (a.w||"")===(b.w||"") && Math.abs(a.at-b.at)<120000;
+  const across=lotTwin;
   for(const row of add){
     if(row.at<cut) continue;
     let i=row.k!=null ? at.get(row.k) : undefined;
@@ -3647,7 +3652,7 @@ let CQ_READS=null, CQ_ACKS={}, CQ_SEQ=0, CQ_RD={}, CQ_LOADING=false, CQ_LOG=null
 // the text is correct"): this computer's frames (30 days) and the picture saved with each win (phone and desktop, from
 // CQ_PIC_FROM), through the extension (scanpics.js). Kept in memory only: a few pictures of ~25 KB each.
 const CQ_PIC_FROM=new Date(2026,11,16).getTime(), CQ_PIC_KEEP=30*864e5;
-let CQ_PICS=new Map(), CQ_PICQ=new Set(), CQ_PICOLD="";
+let CQ_PICS=new Map(), CQ_PICQ=new Set(), CQ_PICOLD="", CQ_HAS=new Map(), CQ_HASAT=0;
 function cqIsOn(){ return CQ.on; }
 // why a win is in the queue ("" = it is not): your single-card wins without a card you tapped or set by hand
 function cqWhy(r){
@@ -3672,6 +3677,7 @@ function cqRows(){
 }
 // 0 = has something to compare against (a scan, or a card named in the lot title), 1 = did you win this?, 2 = nothing to go on
 function cqGroup(r){
+  if(cqPicN(r)>0) return cqAsk(r) ? 1 : 0;   // a picture is something to compare against
   if(cqHasScan(r)) return cqAsk(r) ? 1 : 0;
   const ck=r.k+"|"+(r.lab==="view"?r.id:"");
   if(!CQ_CANDN.has(ck)) CQ_CANDN.set(ck, cqCands(r).length);
@@ -3680,12 +3686,25 @@ function cqGroup(r){
 function cqSortFn(sort){
   return { new:(a,b)=>b.at-a.at, old:(a,b)=>a.at-b.at, hi:(a,b)=>(+b.f||0)-(+a.f||0) || b.at-a.at, lo:(a,b)=>(+a.f||0)-(+b.f||0) || b.at-a.at }[sort] || null;
 }
+// a phone and a desktop row of one lot that were stored before they could fold: one decision covers both
+function cqDecided(){
+  const gone=k=>k==="card" || k==="none" || k==="not";   // "yes, I won it" keeps the win in the queue
+  const h=cqHist(), out=Object.keys(h).filter(k=>h[k].row && gone(h[k].kind)).map(k=>h[k].row);
+  if(CQ.pend && CQ.pend.r && gone(CQ.pend.kind)) out.push(CQ.pend.r);
+  return out;
+}
+function cqUntwin(rows){
+  const dec=cqDecided(), seen=[];
+  return rows.filter(r=>{ if(dec.some(d=>d.k!==r.k && lotTwin(d, r))) return false; if(seen.some(o=>lotTwin(o, r))) return false; seen.push(r); return true; });
+}
+// wins with a scan picture come first (Derek, 2026-12-15: "i also am only really able to confirm wins easily if there is a picture")
+const cqPicN=r=>{ const p=CQ_PICS.get(r.k); return (p && p.length) || CQ_HAS.get(r.k) || 0; };
 function cqList(all){
   const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips();
-  const rows=cqRows().filter(r=>r.k!==pend && !sk[r.k] && cqWhy(r)).map(r=>({r, g:cqGroup(r)})), fn=cqSortFn(CQ.sort);
-  return rows.filter(x=>all || CQ.all || x.g<2 || x.r.k===CQ.key).sort((a,b)=>fn ? fn(a.r, b.r) : a.g-b.g || cqHasScan(b.r)-cqHasScan(a.r) || (+b.r.f||0)-(+a.r.f||0) || b.r.at-a.r.at).map(x=>x.r);
+  const rows=cqUntwin(cqRows().filter(r=>r.k!==pend && !sk[r.k] && cqWhy(r))).map(r=>({r, g:cqGroup(r), p:cqPicN(r)>0?1:0})), fn=cqSortFn(CQ.sort);
+  return rows.filter(x=>all || CQ.all || x.g<2 || x.p || x.r.k===CQ.key).sort((a,b)=>fn ? fn(a.r, b.r) : b.p-a.p || a.g-b.g || cqHasScan(b.r)-cqHasScan(a.r) || (+b.r.f||0)-(+a.r.f||0) || b.r.at-a.r.at).map(x=>x.r);
 }
-function cqSkipped(){ const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips(), fn=cqSortFn(CQ.sort); return cqRows().filter(r=>sk[r.k] && r.k!==pend && cqWhy(r)).sort(fn || ((a,b)=>sk[b.k]-sk[a.k])); }
+function cqSkipped(){ const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips(), fn=cqSortFn(CQ.sort); return cqUntwin(cqRows().filter(r=>sk[r.k] && r.k!==pend && cqWhy(r))).sort(fn || ((a,b)=>sk[b.k]-sk[a.k])); }
 function cqDone(){
   const h=cqHist(), fn=cqSortFn(CQ.sort), pend=CQ.pend && CQ.pend.r.k;
   return Object.keys(h).filter(k=>k!==pend && h[k].row).map(k=>Object.assign({}, h[k].row, {k, _h:h[k]})).sort(fn || ((a,b)=>(b._h.at||0)-(a._h.at||0)));
@@ -3698,7 +3717,7 @@ function cqRevRow(k){
 function cqNow(){ if(CQ.rev){ const r=cqRevRow(CQ.rev); if(r) return r; CQ.rev=""; } return cqCur(cqList()); }
 const cqRevDone=()=>!!CQ.rev && CQ.view==="done";
 const cqAskNow=r=>cqAsk(r) && !cqRevDone();   // a decision being changed: pick a card straight away
-function cqCounts(){ const n=[0,0,0], d=[0,0,0]; for(const r of cqList(true)){ const g=cqGroup(r); n[g]++; d[g]+=+r.f||0; } return {n, d, sk:cqSkipped().length, dn:cqDone().length}; }
+function cqCounts(){ const n=[0,0,0], d=[0,0,0]; let pic=0; for(const r of cqList(true)){ const g=cqGroup(r); n[g]++; d[g]+=+r.f||0; if(cqPicN(r)>0) pic++; } return {n, d, pic, sk:cqSkipped().length, dn:cqDone().length}; }
 // the whole log, for wins older than this browser's lots: 14-day windows (the log is over Chrome's message limit in one)
 async function cqLoadLog(force){
   if(CQ_LOG_RUN || !WN_EXT) return;
@@ -3847,16 +3866,16 @@ function cqOpen(on){
   let el=$("#cq"); if(!el){ el=document.createElement("div"); el.id="cq"; el.setAttribute("role","dialog"); el.setAttribute("aria-label","Confirm wins"); document.body.appendChild(el); cqWire(el); }
   el.style.display=on?"block":"none";
   document.body.style.overflow=on||DASH.on?"hidden":"";
-  if(on){ if(location.hash!=="#confirm") history.replaceState(null, "", "#confirm"); CQ.err=""; cqPaint(); cqLoadLocs(); cqLoadLog().then(cqLoadReads); }
+  if(on){ if(location.hash!=="#confirm") history.replaceState(null, "", "#confirm"); CQ.err=""; cqPaint(); cqLoadLocs(); cqLoadLog().then(cqLoadReads).then(()=>cqLoadHas()); }
   else { cqFlush(); if(location.hash==="#confirm") history.replaceState(null, "", DASH.on?"#dash":location.pathname+location.search); if(DASH.on) paintDash(); }
 }
 function cqPaint(){
   const el=$("#cq"); if(!el || !CQ.on) return;
   const D0=v=>"$"+Math.round(v).toLocaleString(), D2=v=>"$"+(+v).toFixed(2);
   const cnt=cqCounts(), listView=CQ.view!=="todo" && !CQ.rev, r=listView ? null : CQ.rev ? cqNow() : cqCur(cqList());
-  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; }
+  if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.qv=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; }
   const grp=(i,lab)=>cnt.n[i]?`<span class="cqg${r&&cqGroup(r)===i?" on":""}">${lab} <b>${cnt.n[i]}</b> ${D0(cnt.d[i])}</span>`:"";
-  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${CQ.view!=="todo"&&!CQ.rev?"":`${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}`}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}</span>
+  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${CQ.view!=="todo"&&!CQ.rev?"":`${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}${cnt.pic?`<span class="cqg" title="wins with a picture of the scan come first">with a picture <b>${cnt.pic}</b></span>`:""}`}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}</span>
     ${CQ.loading?`<span class="cqld">${escH(CQ.loading)}</span>`:""}<button class="cqclose" title="close (Esc)" aria-label="close">✕</button></header>
     <nav class="cqnav" aria-label="views"><span class="cqtabs" role="tablist">${[["todo","To confirm",cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)],["skip","Skipped",cnt.sk],["done","Done",cnt.dn]].map(([v,lab,n])=>`<button role="tab" data-v="${v}" aria-selected="${CQ.view===v}" class="${CQ.view===v?"on":""}">${lab} <b>${n}</b></button>`).join("")}</span>
     <span class="cqsort" role="group" aria-label="sort"><span class="lb">Sort</span>${CQ_SORTS.map(([k,lab])=>`<button data-so="${k}" aria-pressed="${CQ.sort===k}" class="${CQ.sort===k?"on":""}">${k==="best"&&CQ.view!=="todo"?"Latest":lab}</button>`).join("")}</span></nav>`;
@@ -3896,11 +3915,11 @@ function cqPaint(){
   const nScan=cands.filter(x=>!x.stack).length, tiles=cands.filter(x=>!x.stack).map((x,i)=>tile(x,i)).join(""), stackTiles=cands.filter(x=>x.stack).map((x,i)=>tile(x,nScan+i)).join("");
   const title=CQ.res ? `${CQ.res.length?"Search results":"Nothing found"} for “${escH(CQ.q)}” <button class="cqback">back to the matches</button>` : nScan ? "Likeliest matches" : cands.length ? "No scan match" : cqAsk(r) ? "First, was this your win?" : "The scan found no card";
   const c=CQ.sel && BY_ID.get(CQ.sel);
-  const ask=cqAskNow(r), dis=WN_EXT?"":" disabled", rd=cqRevDone(), H=rd && r._h, wasNot=H && (H.kind==="not");
+  const ask=cqAskNow(r) && !CQ.sel, dis=WN_EXT?"":" disabled", rd=cqRevDone(), H=rd && r._h, wasNot=H && (H.kind==="not");
   const skipB=CQ.rev ? `<button class="cqrevx">Back to ${CQ.view==="done"?"Done":"Skipped"}<kbd>S</kbd></button>` : `<button class="cqskip">Skip<kbd>S</kbd></button>`;
   const btns=go=>`<div class="cqbtns">${wasNot?`<button class="cqunnot"${dis}>It was my win after all<kbd>Y</kbd></button>`:ask?`<button class="cqnot"${dis}>Not my win<kbd>X</kbd></button><button class="cqmine"${dis}>Yes, I won it<kbd>Y</kbd></button>`:`${rd?`<button class="cqnot"${dis}>Not my win<kbd>X</kbd></button>`:""}<button class="cqnone">None of these<kbd>N</kbd></button>`}${skipB}${go&&!ask&&!wasNot?`<button class="cqgo"${dis}${cqFlWait()?" disabled":""}>${cqFlWait()?"Checking price…":rd?"Save change":"Confirm"}<kbd>Enter</kbd></button>`:""}</div>`;
   const revB=CQ.rev ? `<div class="cqrevb">${rd?`<span>You chose <b>${escH(cqChoice(H))}</b>${H.at?` on ${escH(new Date(H.at).toLocaleDateString("en-US",{month:"short",day:"numeric"}))}`:""}. ${wasNot?"Was it yours after all?":"Pick again to change it."}</span>`:`<span>A win you skipped${cqSkips()[r.k]?` on ${escH(new Date(cqSkips()[r.k]).toLocaleDateString("en-US",{month:"short",day:"numeric"}))}`:""}.</span>`}</div>` : "";
-  let bar=`<div class="cqbar idle"><div class="cqhint">${wasNot?"Marked not your win: it is out of your wins, spent and the Sales Tracker.":ask?"Not your win: it comes out of your wins, spent and the Sales Tracker. Yours: it stays, and you confirm its card next.":cands.length?`Pick the card you won${cands.length>1?` (1-${Math.min(9,cands.length)})`:""}, or search for another.`:"Press / to search for the card, or mark it None of these."}</div>${btns(false)}</div>`;
+  let bar=`<div class="cqbar idle"><div class="cqhint">${wasNot?"Marked not your win: it is out of your wins, spent and the Sales Tracker.":ask?"Not your win: it comes out of your wins, spent and the Sales Tracker. Yours: press Yes, or just pick the card you won.":cands.length?`Pick the card you won${cands.length>1?` (1-${Math.min(9,cands.length)})`:""}, or search for another.`:"Press / to search for the card, or mark it None of these."}</div>${btns(false)}</div>`;
   if(c){
     const ks=Object.keys(c.px||{}), pr=CQ.pr && c.px && c.px[CQ.pr] ? CQ.pr : cqPrint(c, r), fz=CQ.fl ? cqFlPrice(c, CQ.fl, cond) : null, m=fz ? fz.m : cqMkt(c, cond, pr), ck=cqCheck(r, m);
     const own=(c.lang||"en")==="jp"?"JP":"EN", flChips=c.sealed||(c.game||"pkmn")!=="pkmn" ? "" : `<div class="cqchips" role="group" aria-label="language"><span class="lb">Copy</span>${[["",own+" (this card)"],["zh","中 Chinese"],["ko","한 Korean"]].map(([k,lab])=>`<button data-fl="${k}" class="${k===CQ.fl?"on":""}" aria-pressed="${k===CQ.fl}">${lab}</button>`).join("")}</div>`;
@@ -3916,16 +3935,17 @@ function cqPaint(){
     </div>`;
   }
   const pick=`<section class="cqpick" aria-label="likeliest matches">${revB}
-    <div class="cqhd"><div class="cql">${title}</div><input id="cqq" type="search" placeholder="Not here? Search  ( / )" value="${escH(CQ.q)}" autocomplete="off" aria-label="search for the card"></div>
+    <div class="cqhd"><div class="cql">${title}</div><input id="cqq" type="search" placeholder="Not here? Search  ( / )" value="${escH(CQ.qv!=null?CQ.qv:CQ.q)}" autocomplete="off" aria-label="search for the card"></div>
     ${tiles?`<div class="cqgrid">${tiles}</div>`:""}
     ${stackTiles?`<div class="cql cqstk">In your stack, no cost yet <span>uncosted cards the Pull Sheet sent, intaken after this win</span></div><div class="cqgrid">${stackTiles}</div>`:""}
     ${bar}</section>`;
   const keys=`<div class="cqkeys">${ask?"X not my win · Y yes, I won it · ":""}${cands.length&&!ask?"number keys pick · ":""}${ask?"":"Enter confirm · N none of these · "}S ${CQ.rev?"back":"skip"} · Z undo · / search · Esc close</div>`;
-  const qf=document.activeElement && document.activeElement.id==="cqq", qs=qf?document.activeElement.selectionStart:0;
+  const qe=document.activeElement && document.activeElement.id==="cqq" ? document.activeElement : null, qf=!!qe, qs=qe?qe.selectionStart:0, qn=qe?qe.selectionEnd:0;
+  if(qe) CQ.qv=qe.value;   // what is in the box right now wins over the last search (a repaint never eats a keystroke or a trailing space)
   const big=CQ.big?`<div class="cqbig" role="dialog" aria-label="scan picture"><img src="${escH(CQ.big)}" alt="the scanned card"><span>click or Esc to close</span></div>`:"";
   el.innerHTML=`<div class="cqw">${head}${err}<div class="cqmain">${saw}${pick}</div>${keys}${toast}</div>${big}`;
   if(!CQ_PICS.has(r.k)) setTimeout(cqLoadPics, 0);
-  if(qf){ const q=$("#cqq"); if(q){ q.focus(); try{ q.setSelectionRange(qs, qs); }catch(_){ } } }
+  if(qf){ const q=$("#cqq"); if(q){ if(q.value!==CQ.qv) q.value=CQ.qv; q.focus(); try{ q.setSelectionRange(qs, qn); }catch(_){ } } }
 }
 function cqPicHTML(r, reads){
   const pics=CQ_PICS.get(r.k), tm=t=>t?new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):"";
@@ -3963,6 +3983,23 @@ async function cqLoadPics(){
   const i0=Math.max(0, list.indexOf(cur));
   return cqLoadPicsFor(list.slice(i0, i0+4));
 }
+// which wins have a scan picture at all (counts only, no pictures sent), so they can lead the queue; every 10 min at most
+async function cqLoadHas(force){
+  if(!CQ.on || !WN_EXT || CQ_HASAT<0 || (!force && Date.now()-CQ_HASAT<10*60000)) return;
+  CQ_HASAT=-1; let got=false;
+  try{
+    const sk=cqSkips(), rows=cqRows().filter(r=>cqWhy(r) && r.st>0 && Date.now()-r.at<35*86400000);   // local frames keep 30 days; saved pictures start 2026-12-15
+    for(let i=0;i<rows.length && CQ.on;i+=150){
+      const part=rows.slice(i, i+150), req="cqh"+(++CQ_SEQ);
+      const res=await new Promise(ok=>{ CQ_RD[req]=ok; setTimeout(()=>ok({ok:false, why:"no reply"}), 60000);
+        extPost({type:"cardcomp-scan-pics", req, count:true, wins:part.map(r=>({k:r.k, seller:r.s, from:r.st-120000, to:r.at+5000}))}); });
+      delete CQ_RD[req];
+      if(!res || !res.ok || !res.has) break;   // an extension before 0.9.44 sends pictures, not counts: leave the order as it was
+      got=true; part.forEach(r=>CQ_HAS.set(r.k, +res.has[r.k]||0));
+    }
+  } finally { CQ_HASAT=Date.now(); }
+  if(got && CQ.on && !CQ.pend) cqPaint();
+}
 async function cqLoadPicsFor(rows){
   if(!CQ.on || !WN_EXT) return;
   const want=rows.filter(r=>!CQ_PICS.has(r.k) && !CQ_PICQ.has(r.k) && r.st>0);
@@ -3983,11 +4020,12 @@ function cqSearch(q){
   CQ.res=q ? cqFind(q) : null;
 }
 function cqFind(q){
-  const toks=q.split(/\s+/), isNum=t=>/\d/.test(t) && /^[a-z]{0,5}\d+[a-z]?(\/[a-z]{0,5}\d+)?$/i.test(t);
-  const num=toks.find(isNum), words=toks.filter(t=>t!==num).join(" ");
-  let res=words ? msq(words, {combineWith:"AND", prefix:true}) : [];
-  if(words && !res.length) res=msq(words, {prefix:true, fuzzy:0.2});
-  if(num){ const n=invNum(num), tot=invTot(num); res=(words?res:CARDS).filter(c=>invNum(c.num)===n && (!tot || !(SET_SIZE[c.s]||[]).length || (SET_SIZE[c.s]||[]).includes(tot))); if(!words) res.sort((a,b)=>bestMarket(b)-bestMarket(a)); }
+  let P; try{ P=parse(q); }catch(_){ return []; }
+  const lang=P.f.jp ? "jp" : LANG, one=l=>{ const S=searchCards(P, {all:true, lang:l});
+    return S.res.slice().sort(S.newestFirst ? (a,b)=>((b.y||0)-(a.y||0)) || ((b.o||0)-(a.o||0)) || ((b.score||0)-(a.score||0))
+      : (a,b)=>((b.score||0)-(a.score||0)) || ((b.y||0)-(a.y||0)) || ((b.o||0)-(a.o||0))); };   // the order the main results use
+  let res=one(lang);
+  if(!res.length && !P.f.jp) res=one(lang==="jp"?"en":"jp");   // nothing in this language: the other one (a Japanese win while the app is on English)
   return res.slice(0,12).map(c=>c.id);
 }
 // Chinese / Korean copies (Derek, 2026-12-15: "this one is a korean variant of the umbreon v, so would need to be able to edit
@@ -4018,7 +4056,7 @@ function cqChoice(h){
 }
 function cqReopen(k){
   const h=CQ.view==="done" && cqHist()[k];
-  CQ.rev=k; CQ.key=k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; CQ.pr=""; CQ.cond="";
+  CQ.rev=k; CQ.key=k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.qv=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; CQ.pr=""; CQ.cond="";
   if(h && h.kind==="card" && h.card && BY_ID.get(h.card.id)){ CQ.sel=h.card.id; CQ.pr=h.card.pr||""; CQ.cond=CONDS.includes(h.card.c)?h.card.c:""; CQ.fl=FL[h.card.fl]?h.card.fl:""; }
   cqPaint();
   if(!CQ_PICS.has(k)) cqLoadPicsFor([cqNow()].filter(Boolean));
@@ -4036,7 +4074,7 @@ function cqListHTML(){
     </tbody></table></div>`;
 }
 function cqSelect(id){
-  if(cqAskNow(cqNow())) return;   // first: did you win it?
+  // on a "Did you win this?" lot, picking the card answers yes (Derek, 2026-12-15: "i cant select option 8 here")
   if(CQ.rev && cqRevDone() && (cqNow()._h||{}).kind==="not") return;   // first: was it yours after all?
   if(CQ.sel===id){ cqConfirm(); return; }   // a second tap on the chosen card confirms it
   CQ.sel=id; const c=BY_ID.get(id), r=cqNow(); CQ.pr=c && r ? cqPrint(c, r) : ""; CQ.fl=r ? cqFlRead(r) : "";
@@ -4068,12 +4106,12 @@ function cqSkip(){
   if(CQ.rev){ cqBack(); return; }   // opened from Skipped / Done: back to that list
   const r=cqCur(cqList()); if(!r) return; cqSkipSet(r.k, true); CQ.key=""; cqPaint();
 }
-function cqBack(){ CQ.rev=""; CQ.key=""; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.fl=""; cqPaint(); }
-function cqView(v){ cqFlush(); CQ.view=v; CQ.rev=""; CQ.key=""; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.fl=""; cqPaint(); }
+function cqBack(){ CQ.rev=""; CQ.key=""; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.qv=""; CQ.fl=""; cqPaint(); }
+function cqView(v){ cqFlush(); CQ.view=v; CQ.rev=""; CQ.key=""; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.qv=""; CQ.fl=""; cqPaint(); }
 function cqHold(p, msg){
   cqFlush(); CQ.err="";
   p.t=setTimeout(cqFlush, CQ_HOLD_MS); CQ.pend=p; CQ.toast=msg; p.rev=CQ.rev ? CQ.view : "";
-  CQ.key=""; CQ.sel=""; CQ.pr=""; CQ.cond=""; CQ.res=null; CQ.q=""; CQ.loc=null; CQ.fl=""; CQ.rev="";
+  CQ.key=""; CQ.sel=""; CQ.pr=""; CQ.cond=""; CQ.res=null; CQ.q=""; CQ.qv=""; CQ.loc=null; CQ.fl=""; CQ.rev="";
   cqPaint();
 }
 function cqUndo(){
@@ -4090,6 +4128,7 @@ function cqWrite(p){
   const before=cqRowOf(p.r.k), was=before?JSON.parse(JSON.stringify(before)):null, req="cq"+(++CQ_SEQ)+"-"+Date.now();
   const key={seller:p.r.s, startedAt:+st, at:at||p.r.at}, t=Date.now();
   const H=cqHist(), hWas=H[p.r.k]||null, skWas=cqSkips()[p.r.k]||0, hRow=Object.assign({}, (hWas&&hWas.row)||p.r); delete hRow._h;
+  if(p.kind==="card" && cqAsk(p.r)){ cqSetRow(p.r.k, x=>{ x.mo=t; }); extPost({type:"cardcomp-log-edit", req:req+"m", key, rowPatch:{mineOK:t}}); }   // a card picked on "Did you win this?" means yes
   if(p.kind==="card"){ const { snap }=fixLotCard(p.r.k, p.card, p.cond, p.k, { confirmedFrom:"queue" });
     if(p.fl){ const zm=+(+p.zm||0).toFixed(2); Object.assign(snap, { n:FL[p.fl].tag+" "+p.card.n, market:zm, condMarket:zm, zh:p.zu||"none", fl:p.fl, zhAt:t });   // a Chinese / Korean copy, at that language's price
       cqSetRow(p.r.k, x=>Object.assign(x, { n:snap.n, m:zm, np:zm>0?+npOf(zm, {zh:true, cond:p.cond}).toFixed(2):null, zh:1 })); }
@@ -4166,14 +4205,14 @@ function cqWire(el){
     else if(t.classList.contains("cqall")){ CQ.all=!CQ.all; CQ.key=""; cqPaint(); }
     else if(t.classList.contains("cqskip")) cqSkip();
     else if(t.classList.contains("cqundo")) cqUndo();
-    else if(t.classList.contains("cqback")){ CQ.res=null; CQ.q=""; CQ.sel=""; cqPaint(); }
+    else if(t.classList.contains("cqback")){ CQ.res=null; CQ.q=""; CQ.qv=""; CQ.sel=""; cqPaint(); }
     else if(t.classList.contains("cqerrx")){ CQ.err=""; cqPaint(); }
     else if(t.classList.contains("cqpicb")){ const im=t.querySelector("img"); CQ.big=im?im.getAttribute("src"):""; cqPaint(); }
     else if(t.dataset.pi!=null){ CQ.pi=+t.dataset.pi; cqPaint(); }
     else if(t.classList.contains("cqclose")) cqOpen(false);
   });
   let st=0;
-  el.addEventListener("input", e=>{ if(e.target.id!=="cqq") return; clearTimeout(st); const v=e.target.value; st=setTimeout(()=>{ cqSearch(v); cqPaint(); }, 180); });
+  el.addEventListener("input", e=>{ if(e.target.id!=="cqq") return; clearTimeout(st); CQ.qv=e.target.value; st=setTimeout(()=>{ const v=CQ.qv; if(String(v||"").trim()===CQ.q) return; cqSearch(v); cqPaint(); }, 220); });   // a space or a pause with the same words does not search again
   el.addEventListener("contextmenu", e=>e.stopPropagation(), true);
 }
 document.addEventListener("keydown", e=>{
@@ -4182,7 +4221,7 @@ document.addEventListener("keydown", e=>{
   const take=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
   if(inQ){
     if(k==="Enter"){ take(); cqSearch(e.target.value); cqPaint(); const q=$("#cqq"); if(q && CQ.res && CQ.res.length) q.blur(); }
-    else if(k==="Escape"){ take(); if(e.target.value){ CQ.res=null; CQ.q=""; cqPaint(); } else e.target.blur(); }
+    else if(k==="Escape"){ take(); if(e.target.value){ CQ.res=null; CQ.q=""; CQ.qv=""; cqPaint(); } else e.target.blur(); }
     else if(k==="`") e.stopImmediatePropagation();   // a backtick typed here is text, not "read now"
     return;
   }
@@ -5700,42 +5739,23 @@ function imgOf(r){
 function msq(q, opts){ const out=[]; for(const h of ms.search(q, opts)){ const c=BY_ID.get(h.id); if(c) out.push(Object.assign({}, c, {score:h.score})); } return out; }
 
 /* ---------- search ---------- */
-function run(raw){
-  if(typeof fitQ==="function") try{ fitQ(); }catch(_){ }   // query box: smaller type when the text is long (also after chip / auto fills)
-  const {q,qFull,f} = parse(raw);
-  if(f.jp){ setLang("jp", true); }
-  // read-as line
-  const bits = [];
-  if(f.exp.length) bits.push("→ "+f.exp.join(", "));
-  if(f.setCode) bits.push(SET_CODES[f.setCode]);
-  if(f.setName) bits.push(f.setName);
-  if(f.setIn) bits.push(f.setInLabel||"e-Reader");
-  if(f.jpCodes) bits.push("JP "+f.jpCodes.join("/").toUpperCase());
-  if(f.type) bits.push(f.type);
-  if(f.hp!=null) bits.push(f.hp+" HP (±20)");
-  if(f.stage) bits.push(f.stage);
-  if(f.subtype) bits.push(f.subtype);
-  if(f.mech) bits.push(f.mech==="v"?"V":"ex");
-  if(f.delta) bits.push("δ Delta Species");
-  if(f.rarity) bits.push(f.rarity.label);
-  if(f.jp) bits.push(f.jp.label+" ("+f.jp.code+")");
-  if(f.printing) bits.push(f.printingLabel||f.printing);
-  if(f.number) bits.push("#"+f.number+(f.setSize?"/"+f.setSize:""));
-  if(f.eraMax) bits.push("≤"+f.eraMax);
-  if(f.eraMin) bits.push("≥"+f.eraMin);
-  const noteStr = f.note.length ? ("  <span style='color:var(--faint)'>· "+f.note.join(" · ")+"</span>") : "";
-  $("#read").innerHTML = (q||bits.length||f.note.length) ? ("read as: " + (q?('"'+q+'"'):"(no name)") + (bits.length?("  <span class='f'>· "+bits.join(" · ")+"</span>"):"") + noteStr) : "";
-
+// The main search box's engine, without painting anything: parsed query -> {res, literal, newestFirst}. The confirm-wins
+// search uses it too (Derek, 2026-12-15: "it should use the same search logic as cardcomp"), with every mode and era
+// (o.all) so an old purchase is never hidden by a filter set for live bidding.
+function searchCards(P, o){
+  o=o||{}; const {q,qFull,f}=P;
+  const GAME_=o.game||GAME, LANG_=o.lang||LANG, MODE_=o.all?"all":MODE, inEra_=o.all?(()=>true):inEra;
   const tlc = f.type && f.type.toLowerCase();
   const slc = f.stage && f.stage.toLowerCase();
   const passMode = r => {
-    if(MODE==="sealed") return !!r.sealed;
+    if(MODE_==="all") return true;   // the confirm search: singles and sealed alike
+    if(MODE_==="sealed") return !!r.sealed;
     if(r.sealed) return false;                 // non-sealed modes never show sealed
-    if(MODE==="fa")    return isChase(r);
-    if(MODE==="bulk")  return !isBulk(r);
-    if(MODE==="val25") return bestPx(r) >= 25;
-    if(MODE==="val50") return bestPx(r) >= 50;
-    if(MODE==="promo") return isPromo(r);
+    if(MODE_==="fa")    return isChase(r);
+    if(MODE_==="bulk")  return !isBulk(r);
+    if(MODE_==="val25") return bestPx(r) >= 25;
+    if(MODE_==="val50") return bestPx(r) >= 50;
+    if(MODE_==="promo") return isPromo(r);
     return true;
   };
   // relax level: 0 = strict; >=1 drops loose descriptors (rarity, type, hp, delta) that most often over-narrow
@@ -5743,9 +5763,9 @@ function run(raw){
   // (set, number, printing, era) are always kept, so a relaxed retry can never cross a set boundary.
   const passFilters = (r, hard) => {
     const lv = hard||0;
-    if((r.game||"pkmn")!==GAME) return false;
-    if(GAME==="pkmn" && (r.lang||"en")!==LANG) return false;
-    if(!inEra(r)) return false;
+    if((r.game||"pkmn")!==GAME_) return false;
+    if(GAME_==="pkmn" && (r.lang||"en")!==LANG_) return false;
+    if(!inEra_(r)) return false;
     if(!passMode(r)) return false;
     if(lv<1 && tlc && !(r.t||[]).map(x=>x.toLowerCase()).includes(tlc)) return false;
     if(lv<1 && f.hp!=null){ const h=parseInt(r.hp)||0; if(!h || Math.abs(h-f.hp)>20) return false; }
@@ -5770,7 +5790,7 @@ function run(raw){
     return true;
   };
   // set/number/printing identity, kept even in the loosest name-collision net so a fallback can't cross a set boundary
-  const passId = r => (r.game||"pkmn")===GAME && (GAME!=="pkmn"||(r.lang||"en")===LANG) && inEra(r) && passMode(r)
+  const passId = r => (r.game||"pkmn")===GAME_ && (GAME_!=="pkmn"||(r.lang||"en")===LANG_) && inEra_(r) && passMode(r)
     && (!f.setCode || (r.c||"").toLowerCase()===f.setCode) && (!f.setName || (r.s||"")===f.setName) && (!f.setIn || f.setIn.has(r.s||"")) && (!f.mech || stampOK(f.mech, r))
     && (!f.printing || Object.keys(r.px||{}).some(k=>k.toLowerCase().includes(f.printing)))
     && (!f.number || numMatch(r.num, f.number, !!f.setSize));
@@ -5799,8 +5819,37 @@ function run(raw){
   // relevance so a precise multi-token match wins, not by year — otherwise the OR/phonetic fallback
   // padding buries a vintage exact hit (Gym Heroes owner cards) under newer loose matches.
   const multiWord = q.split(/\s+/).filter(Boolean).length >= 2;
+  return {res, literal, newestFirst:!hasFilter && !multiWord};
+}
+function run(raw){
+  if(typeof fitQ==="function") try{ fitQ(); }catch(_){ }   // query box: smaller type when the text is long (also after chip / auto fills)
+  const {q,qFull,f} = parse(raw);
+  if(f.jp){ setLang("jp", true); }
+  // read-as line
+  const bits = [];
+  if(f.exp.length) bits.push("→ "+f.exp.join(", "));
+  if(f.setCode) bits.push(SET_CODES[f.setCode]);
+  if(f.setName) bits.push(f.setName);
+  if(f.setIn) bits.push(f.setInLabel||"e-Reader");
+  if(f.jpCodes) bits.push("JP "+f.jpCodes.join("/").toUpperCase());
+  if(f.type) bits.push(f.type);
+  if(f.hp!=null) bits.push(f.hp+" HP (±20)");
+  if(f.stage) bits.push(f.stage);
+  if(f.subtype) bits.push(f.subtype);
+  if(f.mech) bits.push(f.mech==="v"?"V":"ex");
+  if(f.delta) bits.push("δ Delta Species");
+  if(f.rarity) bits.push(f.rarity.label);
+  if(f.jp) bits.push(f.jp.label+" ("+f.jp.code+")");
+  if(f.printing) bits.push(f.printingLabel||f.printing);
+  if(f.number) bits.push("#"+f.number+(f.setSize?"/"+f.setSize:""));
+  if(f.eraMax) bits.push("≤"+f.eraMax);
+  if(f.eraMin) bits.push("≥"+f.eraMin);
+  const noteStr = f.note.length ? ("  <span style='color:var(--faint)'>· "+f.note.join(" · ")+"</span>") : "";
+  $("#read").innerHTML = (q||bits.length||f.note.length) ? ("read as: " + (q?('"'+q+'"'):"(no name)") + (bits.length?("  <span class='f'>· "+bits.join(" · ")+"</span>"):"") + noteStr) : "";
+
+  const S=searchCards({q,qFull,f});
   PRINT_HINT = f.printing || "";
-  render(res, literal, !hasFilter && !multiWord);
+  render(S.res, S.literal, S.newestFirst);
 }
 
 function render(res, literal, newestFirst){

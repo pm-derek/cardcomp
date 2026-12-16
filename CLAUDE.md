@@ -784,6 +784,17 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
 - Pictures newest first, each with what it was read as (scanpics.js `n`); `cqPicWarn` when a later scan read another card
   (Derek, 2026-12-15: three desktop pictures of a Mega Starmie, the win was the Mewtwo VSTAR the phone read at 3:17, no
   picture kept) or the picture is from before the lot started. Extension 0.9.42.
+- First pass fixes (Derek, 2026-12-15). "Didn't advance me onto the next": the phone and desktop logged one lot with titles
+  differing in spacing ("pokemon singles  #8"), so the copies never folded; titles now compare with spacing and case folded
+  (`lotTwin` / `lotTitle` in index.html, `lotTitleKey` in store.js `sameLotAcross`, so the log edit reaches both rows), and
+  `cqUntwin` drops a copy of a decided win and one of each pair still in the queue. "Typing into the search is jittery":
+  every repaint rebuilt the box from the last search (trimmed, so a space vanished); the live text and selection now win
+  (`CQ.qv`). "Same search logic as cardcomp": `searchCards(parsed, o)` is the main box's engine split out of `run()`
+  (`cqFind` calls it with every mode / era, `o.all`, same order as `render`; the other language when nothing is found).
+  "Only able to confirm easily with a picture": Best first puts wins with a scan picture on top (`cqLoadHas`: the
+  scan-pics message with `count:true` -> `scanHas`, counts only, local frames 35 days + saved pictures, 150 wins a call;
+  header "with a picture N"). "Can't select option 8": on "Did you win this?" picking a card is allowed and its Confirm
+  also saves mineOK. Extension 0.9.44.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
   `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.

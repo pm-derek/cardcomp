@@ -115,7 +115,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "cardcomp-log-prune") { pruneLog(msg.since, msg.before).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // stats panel "clear logged data"
   if (msg.type === "cardcomp-log-edit") { editLog(msg.key, msg.card, !!msg.clear, msg.patch, msg.rowPatch).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // card added to a past lot
-  if (msg.type === "cardcomp-scan-pics") { scanPics(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: the picture of each scan
+  if (msg.type === "cardcomp-scan-pics") { (msg.count ? scanHas : scanPics)(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: the picture of each scan
   if (msg.type === "cardcomp-locs-get") { locOpen({ force: !!msg.force }).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: uncosted stack cards
   if (msg.type === "cardcomp-reads-get") { phoneReads(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: phone scans taken while those lots were up
   if (msg.type === "cardcomp-log-read") { readLog(msg.since).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }

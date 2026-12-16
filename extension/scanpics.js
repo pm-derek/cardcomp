@@ -54,7 +54,7 @@ function spLocal(from, to, seller) {
             if (!zoom && frames.some((g) => g && g.img && g.trigger === "zoom" && g.n === fr.n)) continue;   // its zoom is the better picture
             const rd = reads.find((x) => x && x.n === fr.n && x.src !== "cardsight" && !!x.zoom === zoom && x.read);
             if (rd && rd.read && rd.read.card_visible === false) continue;
-            out.push({ at: +fr.at || +rec.at || +cur.key || 0, img: fr.img, box: zoom ? null : rd && rd.read ? rd.read.box : null, n: rd && rd.read ? String(rd.read.name || "").slice(0, 60) : "" });   // n: what this frame was read as, so the queue can say which picture shows which card
+            out.push({ at: +fr.at || +rec.at || +cur.key || 0, seller: rec.seller || "", img: fr.img, box: zoom ? null : rd && rd.read ? rd.read.box : null, n: rd && rd.read ? String(rd.read.name || "").slice(0, 60) : "" });   // n: what this frame was read as, so the queue can say which picture shows which card
           }
         }
         cur.continue();
@@ -102,6 +102,37 @@ async function scanPics(wins, deps) {
   }
   return { ok: true, pics, failed, token: !!tok };
 }
+// Which wins have a picture, counts only (no picture is cut or sent), so the queue can put them first (Derek, 2026-12-15:
+// "i also am only really able to confirm wins easily if there is a picture"). One pass over this computer's frames for the
+// whole span, one listing per day of saved pictures from 2026-12-15 on. -> {ok, has: {k: n}}
+const SP_FROM = Date.UTC(2026, 11, 15);
+async function scanHas(wins, deps) {
+  deps = deps || {};
+  const get = deps.fetch || fetch, tok = deps.token != null ? deps.token : await token();
+  wins = (wins || []).filter((w) => w && w.k && +w.from > 0 && +w.to >= +w.from).slice(0, 400);
+  const has = {}; for (const w of wins) has[w.k] = 0;
+  if (!wins.length) return { ok: true, has };
+  const lo = Math.min(...wins.map((w) => +w.from)), hi = Math.max(...wins.map((w) => +w.to));
+  const fits = (w, at, who) => at >= +w.from && at <= +w.to && (!w.seller || !who || who === spSlug(w.seller));
+  for (const x of await spLocal(lo, hi, "")) for (const w of wins) if (fits(w, x.at, x.seller ? spSlug(x.seller) : "")) has[w.k]++;
+  if (tok && hi >= SP_FROM) {
+    const hdr = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
+    const base = `https://api.github.com/repos/${LOG.owner}/${LOG.repo}/contents/${SP_DIR}/`, days = new Set();
+    for (let t = Math.max(lo, SP_FROM) - 86400000; t <= hi + 86400000; t += 86400000) days.add(spDay(t));
+    for (const day of days) {
+      try {
+        const r = await get(`${base}${day}?ref=${LOG.branch}`, { headers: hdr, cache: "no-store" });
+        if (!r.ok) continue;
+        for (const f of await r.json()) {
+          if (!f || f.type !== "file" || !/^\d{13}-[\w-]*\.jpg$/.test(f.name)) continue;
+          const ms = +f.name.slice(0, 13), who = f.name.slice(14, -4);
+          for (const w of wins) if (fits(w, ms, who)) has[w.k]++;
+        }
+      } catch (_) {}
+    }
+  }
+  return { ok: true, has };
+}
 // A desktop win: keep the newest picture read during its lot (a phone win is saved by the phone app). Once per lot:
 // the side panel and a CardComp tab both log it.
 const SP_SAVED = new Set();
@@ -120,4 +151,4 @@ async function scanPicSave(rec, deps) {
   });
   return r.ok || r.status === 422 ? path : null;   // 422: already saved
 }
-if (typeof module !== "undefined") module.exports = { scanPics, scanPicSave, spCut, spSlug, spDay };
+if (typeof module !== "undefined") module.exports = { scanPics, scanHas, scanPicSave, spCut, spSlug, spDay };

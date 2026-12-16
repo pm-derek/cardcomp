@@ -280,8 +280,11 @@ const richness = (r) => (editAt(r) ? 20 : 0) + (r.card ? 10 : 0) + (r.card && r.
 // startedAt / at, so the key above never matches: same seller, title, final and winner within 2 minutes, from two
 // different sources, is one lot. The kept row is the richer one, filled in from the other (card, bids, history).
 const devOf = (r) => (r && r.src === "phone" ? "phone" : "desktop");
+// Titles compare with spacing and case folded: the phone read "pokemon singles  #8" (two spaces) where the desktop read
+// "pokemon singles #8", so a confirmed win's other copy stayed unconfirmed (2026-12-15).
+const lotTitleKey = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
 function sameLotAcross(a, b) {
-  return !!a && !!b && devOf(a) !== devOf(b) && !!a.seller && a.seller === b.seller && (a.title || "") === (b.title || "") &&
+  return !!a && !!b && devOf(a) !== devOf(b) && !!a.seller && a.seller === b.seller && lotTitleKey(a.title) === lotTitleKey(b.title) &&
     a.final === b.final && (a.winner || "") === (b.winner || "") && Math.abs((a.at || 0) - (b.at || 0)) < 120000;
 }
 function mergeAcross(a, b) {
