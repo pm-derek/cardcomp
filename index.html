@@ -2149,7 +2149,6 @@ window.addEventListener("message", e=>{   // extension handshake: relabel the bi
   if(!WN_STAT_TIMER){ askStatus(); WN_STAT_TIMER=setInterval(askStatus, 4000); }
   setTimeout(syncLots, 1500);
   setTimeout(invAsk, 2500);   // listed copies (invLine)
-  setTimeout(()=>purchasesSync("load", 6*3600e3), 90000);   // the Pull Sheet's purchases.csv
   setTimeout(()=>{ paintLiveBtn(); liveAsk(); }, 3000);   // SCOUT live shows from the open Whatnot tabs
 });
 // With the extension: TCGplayer links (LP ↗, market price, "view on TCGplayer") open in a background tab so
@@ -3343,7 +3342,7 @@ function dashOpen(on){
   DASH.on=!!on;
   let el=$("#dash"); if(!el){ el=document.createElement("div"); el.id="dash"; document.body.appendChild(el); }
   el.style.display=on?"block":"none"; document.body.style.overflow=on?"hidden":"";
-  if(on){ if(location.hash!=="#dash") history.replaceState(null, "", "#dash"); paintDash(); setTimeout(()=>purchasesSync("dashboard", 3600e3), 5000); }
+  if(on){ if(location.hash!=="#dash") history.replaceState(null, "", "#dash"); paintDash(); }
   else if(location.hash==="#dash") history.replaceState(null, "", location.pathname+location.search);
 }
 function dashNow(r){   // today's price for a won card at its printing and condition, or null
@@ -4557,7 +4556,10 @@ async function purchasesSync(why, maxAge){
   catch(e){ return {ok:false, why:e.message}; }
   finally{ PURCH_RUN=false; }
 }
-function purchasesSoon(){ clearTimeout(PURCH_SOON); PURCH_SOON=setTimeout(()=>purchasesSync("confirm"), 180000); }
+// Automatic runs are off (Derek, 2026-12-15: "cardcomp browser is not responding, it's freezing up around the time of first
+// scan"): each one read the whole log (100+ MB in 14-day windows) through the extension 90 s after load, which held up the
+// page and the extension's scans. Only the "export purchases" click sends purchases.csv until a light way is built.
+function purchasesSoon(){ }
 window.addEventListener("message", e=>{ const d=e.data; if(!d || d.type!=="cardcomp-purchases-save-ack") return; const f=SKU_WAIT.get(d.req); if(f){ SKU_WAIT.delete(d.req); f(d); } });
 window.purchasesSync=purchasesSync;
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && DASH.on && !cqIsOn()){ e.stopPropagation(); dashOpen(false); } }, true);

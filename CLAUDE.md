@@ -800,8 +800,10 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   my win" is out and confirmed picks are in); `purchasesSync` sends it to the extension (`cardcomp-purchases-save`, relays
   echo `-ack` with `req`), `extension/purchases.js` `purchasesSave` writes `purchases.csv` to the PRIVATE repo cardcomp-data
   (main; ghToken; refuses anything not starting with the export's header, empty or over 8 MB; skips an unchanged file under
-  a day old; sha conflict re-read once). Runs 90 s after the extension says hello (6 h since the last good one), on opening
-  the dashboard (1 h), 3 min after a confirm, and with every "export purchases" click; state in localStorage
+  a day old; sha conflict re-read once). Runs only with an "export purchases" click: the automatic runs (90 s after load, on
+  opening the dashboard, 3 min after a confirm) each read the whole log (100+ MB in 14-day windows) and froze the page and the
+  extension's scans live (Derek, 2026-12-15, hours after: "freezing up around the time of first scan"), so they are off
+  until a light way exists (e.g. only new days read, older wins cached); state in localStorage
   `cardcomp_purch_sync` (the export button's hover). The Pull Sheet pulls it at the start of Match / Fill everything / intake
   (cardcomp-data pull-sheet/README.md). Extension 0.9.45; purchases-check, confirm-check.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
