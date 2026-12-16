@@ -1343,6 +1343,8 @@ async function appPage(browser, base, blockRecog) {
     ok(m.length === 1 && m[0].card.n === "Kirlia", "a hand-picked card beats an older tapped card from the other device (" + (m[0].card && m[0].card.n) + ")");
     m = S.mergeRows([lotA({ src: "phone", startedAt: T0 + 21000, at: T0 + 41000 }), lotA({ me: false, notMine: 7 })]);
     ok(m.length === 1 && m[0].me === false && m[0].notMine === 7, "\"Not my win\" on one device's copy keeps the lot out of your wins when the copies fold");
+    m = S.mergeRows([lotA({ src: "phone", startedAt: T0 + 21000, at: T0 + 41000, title: " #7 ", card: { id: "x1", n: "Ralts", label: "tap" } }), both()[0]]);
+    ok(m.length === 1, "the phone's copy folds even when its title differs in spacing (\"pokemon singles  #8\" vs \"pokemon singles #8\")");
     m = S.mergeRows([lotA({ me: false, notMine: 7 }), lotA({ hist: [] })]);
     ok(m.length === 1 && m[0].me === false && m[0].notMine === 7, "and when a copy with the same key comes back with me:true");
     put(F30, [lotA(), phone]);   // desktop row with no card, phone row with the card: a condition change still works
