@@ -793,7 +793,7 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   (`cqFind` calls it with every mode / era, `o.all`, same order as `render`; the other language when nothing is found).
   "Only able to confirm easily with a picture": Best first puts wins with a scan picture on top (`cqLoadHas`: the
   scan-pics message with `count:true` -> `scanHas`, counts only, local frames 35 days + saved pictures, 150 wins a call;
-  header "with a picture N"). "Can't select option 8": on "Did you win this?" picking a card is allowed and its Confirm
+  header "with a picture N"). The header's count pills (to confirm / did you win? / with a picture) are filters (Derek, 2026-12-15: "some of these tabs are not tappable"): a tap shows only those wins (`CQ.only`), a second tap shows all; counts stay whole. "Can't select option 8": on "Did you win this?" picking a card is allowed and its Confirm
   also saves mineOK. Extension 0.9.44.
 - Purchases to the Pull Sheet by itself (Derek, 2026-12-16: "instead of manually loading purchases into pull sheets ... we
   can automatically push it in now"). `purchasesBuild` is the "export purchases" CSV (same columns, `me` wins only, so "Not

@@ -3610,7 +3610,7 @@ function invIndex(rows, cards, grp, sz){
 // (row.nb: you never led, bid, set a max or tapped; fs: the phone first saw it already sold, the $570 livetaxi lot) asks
 // "Did you win this?": Not my win (log me:false + notMine, so stats, the export and the Sales Tracker drop it) or Yes.
 const CQ_READS_KEY="cardcomp_confirm_reads", CQ_LOG_KEY="cardcomp_confirm_wins", CQ_HOLD_MS=4000, CQ_READS_FROM=Date.UTC(2026,9,28,7);   // the phone keeps scans since Oct 28
-let CQ={ on:false, key:"", sel:"", pr:"", cond:"", fl:"", q:"", res:null, pend:null, toast:"", err:"", loading:"", done:0, all:false, view:"todo", rev:"", sort:"best" };
+let CQ={ on:false, key:"", sel:"", pr:"", cond:"", fl:"", q:"", res:null, pend:null, toast:"", err:"", loading:"", done:0, all:false, view:"todo", rev:"", sort:"best", only:"" };
 // skipped wins, sort order and every decision made here, kept across visits (Derek, 2026-12-15: "need a way to revisit previous
 // selection or to review skipped"; "sort to confirms by date, by dollar value"). Done: what was chosen per win, with the win as
 // it was in the queue, so it can be opened again and changed; also filled from the log (confirmedFrom queue, noCard,
@@ -3692,7 +3692,8 @@ const cqPicN=r=>{ const p=CQ_PICS.get(r.k); return (p && p.length) || CQ_HAS.get
 function cqList(all){
   const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips();
   const rows=cqUntwin(cqRows().filter(r=>r.k!==pend && !sk[r.k] && cqWhy(r))).map(r=>({r, g:cqGroup(r), p:cqPicN(r)>0?1:0})), fn=cqSortFn(CQ.sort);
-  return rows.filter(x=>all || CQ.all || x.g<2 || x.p || x.r.k===CQ.key).sort((a,b)=>fn ? fn(a.r, b.r) : b.p-a.p || a.g-b.g || cqHasScan(b.r)-cqHasScan(a.r) || (+b.r.f||0)-(+a.r.f||0) || b.r.at-a.r.at).map(x=>x.r);
+  const only=all ? "" : CQ.only||"", keep=x=>!only || (only==="pic" ? x.p : x.g===+only);
+  return rows.filter(x=>(all || CQ.all || x.g<2 || x.p || x.r.k===CQ.key) && keep(x)).sort((a,b)=>fn ? fn(a.r, b.r) : b.p-a.p || a.g-b.g || cqHasScan(b.r)-cqHasScan(a.r) || (+b.r.f||0)-(+a.r.f||0) || b.r.at-a.r.at).map(x=>x.r);
 }
 function cqSkipped(){ const pend=CQ.pend && CQ.pend.r.k, sk=cqSkips(), fn=cqSortFn(CQ.sort); return cqUntwin(cqRows().filter(r=>sk[r.k] && r.k!==pend && cqWhy(r))).sort(fn || ((a,b)=>sk[b.k]-sk[a.k])); }
 function cqDone(){
@@ -3864,14 +3865,16 @@ function cqPaint(){
   const D0=v=>"$"+Math.round(v).toLocaleString(), D2=v=>"$"+(+v).toFixed(2);
   const cnt=cqCounts(), listView=CQ.view!=="todo" && !CQ.rev, r=listView ? null : CQ.rev ? cqNow() : cqCur(cqList());
   if(r && CQ.key!==r.k){ CQ.key=r.k; CQ.sel=""; CQ.res=null; CQ.q=""; CQ.qv=""; CQ.pi=0; CQ.big=""; CQ.loc=null; CQ.fl=""; }
-  const grp=(i,lab)=>cnt.n[i]?`<span class="cqg${r&&cqGroup(r)===i?" on":""}">${lab} <b>${cnt.n[i]}</b> ${D0(cnt.d[i])}</span>`:"";
-  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${CQ.view!=="todo"&&!CQ.rev?"":`${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}${cnt.pic?`<span class="cqg" title="wins with a picture of the scan come first">with a picture <b>${cnt.pic}</b></span>`:""}`}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}</span>
+  const flt=(v,lab,tip)=>`<button class="cqg${CQ.only===v?" on":""}" data-only="${v}" aria-pressed="${CQ.only===v}" title="${CQ.only===v?"showing only these: tap again to show every win":tip}">${lab}</button>`;
+  const grp=(i,lab)=>cnt.n[i]?flt(String(i), `${lab} <b>${cnt.n[i]}</b> ${D0(cnt.d[i])}`, `show only "${lab}"`):"";
+  const head=`<header class="cqh"><b class="t">Confirm wins</b><span class="cqn">${CQ.view!=="todo"&&!CQ.rev?"":`${cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)?"":"all done"}${grp(0,"to confirm")}${grp(1,"did you win?")}${cnt.pic?flt("pic", `with a picture <b>${cnt.pic}</b>`, "show only wins with a picture of the scan"):""}`}${cnt.n[2]?`<button class="cqall" aria-pressed="${CQ.all}" title="wins with no scan and no card in the lot title: nothing to compare, search by hand">${CQ.all?"hide":"show"} ${cnt.n[2]} with no scan <span>${D0(cnt.d[2])}</span></button>`:""}</span>
     ${CQ.loading?`<span class="cqld">${escH(CQ.loading)}</span>`:""}<button class="cqclose" title="close (Esc)" aria-label="close">✕</button></header>
     <nav class="cqnav" aria-label="views"><span class="cqtabs" role="tablist">${[["todo","To confirm",cnt.n[0]+cnt.n[1]+(CQ.all?cnt.n[2]:0)],["skip","Skipped",cnt.sk],["done","Done",cnt.dn]].map(([v,lab,n])=>`<button role="tab" data-v="${v}" aria-selected="${CQ.view===v}" class="${CQ.view===v?"on":""}">${lab} <b>${n}</b></button>`).join("")}</span>
     <span class="cqsort" role="group" aria-label="sort"><span class="lb">Sort</span>${CQ_SORTS.map(([k,lab])=>`<button data-so="${k}" aria-pressed="${CQ.sort===k}" class="${CQ.sort===k?"on":""}">${k==="best"&&CQ.view!=="todo"?"Latest":lab}</button>`).join("")}</span></nav>`;
   const toast=CQ.pend?`<div class="cqtoast" role="status">${CQ.toast} <button class="cqundo">Undo <kbd>Z</kbd></button></div>`:"";
   const err=CQ.err?`<div class="cqerr" role="alert">${escH(CQ.err)} <button class="cqerrx" aria-label="dismiss">✕</button></div>`:"";
   if(listView){ el.innerHTML=`<div class="cqw">${head}${err}${cqListHTML()}${toast}</div>`; return; }
+  if(!r && CQ.only){ el.innerHTML=`<div class="cqw">${head}${err}<div class="cqempty"><b>None left under this filter.</b><span><button class="cqg" data-only="${CQ.only}">show every win</button></span></div>${toast}</div>`; return; }
   if(!r){ el.innerHTML=`<div class="cqw">${head}${err}<div class="cqempty"><b>${cnt.n[2]?"Every win with a scan is done.":"Every win has a card."}</b><span>${cnt.n[2]?`${cnt.n[2]} more have no scan and no card in the lot title: show them above to search by hand.`:"Wins you tap on stream are confirmed already; new unconfirmed ones show up here."}</span></div>${toast}</div>`; return; }
   const why=cqWhy(r), reads=cqReadsOf(r), when=new Date(r.at).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const tm=t=>t?new Date(t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):"";
@@ -4193,6 +4196,7 @@ function cqWire(el){
     else if(t.classList.contains("cqnot")) cqNotMine();
     else if(t.classList.contains("cqmine")) cqMine();
     else if(t.classList.contains("cqall")){ CQ.all=!CQ.all; CQ.key=""; cqPaint(); }
+    else if(t.dataset.only!=null){ cqFlush(); CQ.only=CQ.only===t.dataset.only?"":t.dataset.only; CQ.key=""; cqPaint(); }
     else if(t.classList.contains("cqskip")) cqSkip();
     else if(t.classList.contains("cqundo")) cqUndo();
     else if(t.classList.contains("cqback")){ CQ.res=null; CQ.q=""; CQ.qv=""; CQ.sel=""; cqPaint(); }
@@ -4257,8 +4261,9 @@ window.addEventListener("pagehide", cqFlush);
   #cq .cqn{font-variant-numeric:tabular-nums}
   #cq .cqld{font-size:12px;color:var(--faint)}
   #cq .cqn{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-  #cq .cqg{font-size:12px;color:var(--faint);padding:3px 9px;border:1px solid var(--line);border-radius:999px}
-  #cq .cqg b{color:var(--ink);font-weight:600} #cq .cqg.on{border-color:var(--gold);color:var(--dim)}
+  #cq .cqg{font:inherit;font-size:12px;color:var(--faint);padding:3px 9px;border:1px solid var(--line);border-radius:999px;background:none;cursor:pointer}
+  #cq .cqg:hover{color:var(--dim);border-color:var(--dim)}
+  #cq .cqg b{color:var(--ink);font-weight:600} #cq .cqg.on{border-color:var(--gold);color:var(--ink);background:rgba(240,180,76,.08)}
   #cq .cqall{background:none;border:1px dashed var(--line);border-radius:999px;color:var(--dim);font-size:12px;padding:3px 10px}
   #cq .cqall span{color:var(--faint)} #cq .cqall[aria-pressed="true"]{border-style:solid;color:var(--ink)}
   #cq .cqask{margin-top:6px;display:flex;flex-direction:column;gap:4px;border:1px solid rgba(255,107,107,.5);background:rgba(255,107,107,.08);border-radius:10px;padding:10px 12px}

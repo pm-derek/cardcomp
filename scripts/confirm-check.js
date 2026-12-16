@@ -138,6 +138,19 @@ async function appChecks(browser, base) {
   ok(lg.n >= 5 && lg.q.includes(77) && !lg.q.includes(66) && JSON.stringify(lg.rows) === "[77]", `reads the whole log in windows and queues its older unconfirmed wins (${JSON.stringify(lg)})`);
   ok(await page.evaluate(() => /show 1 with no scan/.test(document.querySelector("#cq .cqall").textContent)), "the header offers the folded wins with no scan");
 
+  // the count pills in the header filter the queue (Derek: "with a picture and some of these tabs are not tappable")
+  const pills = await page.evaluate(() => [...document.querySelectorAll("#cq .cqh .cqg")].map((b) => [b.tagName, b.dataset.only]));
+  ok(pills.length >= 2 && pills.every((p) => p[0] === "BUTTON" && p[1] != null), `header pills are buttons (${JSON.stringify(pills)})`);
+  await page.click('#cq .cqh .cqg[data-only="1"]');
+  const only1 = await page.evaluate(() => ({ f: cqList().map((r) => r.f), want: (CQ.only = "", cqList().filter((r) => cqGroup(r) === 1).map((r) => r.f)), _: (CQ.only = "1"), on: document.querySelector('#cq .cqh .cqg[data-only="1"]').classList.contains("on"), cur: cqCur(cqList()).f }));
+  ok(only1.f.length > 0 && JSON.stringify(only1.f) === JSON.stringify(only1.want) && only1.f.includes(570) && only1.on && only1.cur === only1.f[0], `"did you win?" shows only those (${JSON.stringify(only1)})`);
+  await page.click('#cq .cqh .cqg[data-only="1"]');
+  ok(await page.evaluate(() => CQ.only === "" && cqList().length === cqCounts().n[0] + cqCounts().n[1]), "a second tap shows every win again");
+  await page.evaluate(() => { CQ.only = "pic"; CQ.key = ""; cqPaint(); });
+  ok(await page.evaluate(() => cqList().every((r) => cqPicN(r) > 0) && cqList().length < cqCounts().n[0] + cqCounts().n[1]), "with a picture filters the queue, counts stay whole");
+  await page.evaluate(() => { CQ.only = ""; CQ.key = ""; cqPaint(); });
+
+
   // the picture of what was scanned (Derek, 2026-12-15: "i want to see the image of what was scanned")
   await page.waitForFunction(() => !!document.querySelector("#cq .cqpicb img"), null, { timeout: 10000 });
   const pic = await page.evaluate(() => ({ th: document.querySelectorAll("#cq .cqthumbs button").length, cap: document.querySelector("#cq .cqpic .src").textContent, asks: window.__picAsks.length }));
