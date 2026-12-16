@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.15";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.17";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -167,6 +167,42 @@
   }
   P.journalNow = journalFlush;   // tests
 
+  // ---------------------------------------------------------------- scan pictures on wins (Derek, 2026-12-15: "i want to
+  // see the image of what was scanned, the text doesnt help"). The journal keeps text only (images eat space), so a small
+  // picture of the card (the model's box plus a margin, 420 px tall, ~25 KB) is cut from each read and kept in memory for
+  // 20 min; when a lot ends as Derek's win the newest one taken during it is saved to the private repo,
+  // scan-pics/YYYY-MM-DD/<lot start ms>-<seller>.jpg, where the desktop's Confirm wins screen shows it (extension/scanpics.js).
+  const CROPS = [];   // {at, b64}
+  async function cropKeep(img, box, at) {
+    try {
+      const bmp = await createImageBitmap(await (await fetch(img)).blob());
+      let l = 0, t = 0, r = 1000, b = 1000;
+      if (Array.isArray(box) && box.length === 4) {
+        const v = box.map((x) => Math.max(0, Math.min(1000, +x || 0)));
+        if (v[2] - v[0] >= 30 && v[3] - v[1] >= 30) { const mx = (v[2] - v[0]) * 0.06, my = (v[3] - v[1]) * 0.06; l = Math.max(0, v[0] - mx); t = Math.max(0, v[1] - my); r = Math.min(1000, v[2] + mx); b = Math.min(1000, v[3] + my); }
+      }
+      const sx = l / 1000 * bmp.width, sy = t / 1000 * bmp.height, sw = (r - l) / 1000 * bmp.width, sh = (b - t) / 1000 * bmp.height;
+      const z = Math.min(1, 420 / sh), cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(sw * z)); cv.height = Math.max(1, Math.round(sh * z));
+      cv.getContext("2d").drawImage(bmp, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      CROPS.push({ at, b64: cv.toDataURL("image/jpeg", 0.78).replace(/^data:image\/\w+;base64,/, "") });
+      while (CROPS.length && (CROPS.length > 8 || Date.now() - CROPS[0].at > 20 * 60e3)) CROPS.shift();
+    } catch (e) { log("scan picture: " + e.message); }
+  }
+  function cropSave(rec) {
+    if (!rec || !rec.me || !rec.sold || !(rec.startedAt > 0)) return null;
+    const c = CROPS.filter((x) => x.at >= rec.startedAt - 120000 && x.at <= (rec.at || Date.now()) + 5000).pop(); if (!c) return null;
+    let tok = ""; try { tok = A.key("github") || ""; } catch (_) {}
+    if (!tok) return null;
+    const d = new Date(rec.startedAt), pad = (n) => String(n).padStart(2, "0");
+    const slug = String(rec.seller || "").toLowerCase().replace(/[^a-z0-9_]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "seller";
+    const path = `scan-pics/${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}/${rec.startedAt}-${slug}.jpg`;
+    fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/" + path, { method: "PUT", headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "Content-Type": "application/json" }, body: JSON.stringify({ message: "scan picture " + (rec.seller || ""), content: c.b64 }) })
+      .then((r) => { if (!r.ok && r.status !== 422) log("scan picture: " + r.status); }, (er) => log("scan picture: " + er.message));
+    return path;
+  }
+  P.cropSave = cropSave; P.crops = () => CROPS.length;   // tests
+
   async function runRead(img, w, h, p) {
     journalStart(p, img);
     const je = JOURNAL; je.fkey = String(p.src === "auto" && lot ? lot.startedAt : p.at);
@@ -195,6 +231,7 @@
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
     toApp(Object.assign({}, head, { read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short }));
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
+    if (res.read && res.read.name && res.read.card_visible !== false && mine()) cropKeep(img, res.read.box, p.at);   // a picture for the win, if this lot becomes one
     if (je) Object.assign(je, { read: res.read || null, err: res.error || "", model: res.model || modelKey, ms: res.ms || 0, hedged: res.hedged || "", short, tap2reply: Date.now() - p.at });
     const r = res.read, zoomIt = r && r.card_visible !== false && r.name && r.item !== "sealed" && (!r.number || (r.confidence || 0) < 0.7) && Array.isArray(r.box) && r.box.length === 4;
     checkOn("grace", 700);   // the app asks for the picture match and the prices right after the reply
@@ -382,8 +419,10 @@
       sold: !!st.ended, iLed: lot.iLed, placedMax: lot.placedMax != null ? lot.placedMax : null,
       leaders: [...lot.leaders], hist: lot.hist,
       ship: st.ship, seller: st.seller, url: st.url, viewers: st.viewers, viewers0: lot.viewers0, giveaway: st.giveaway,
-      room: roomSnapshot(), startedAt: lot.startedAt, at: endAt(st), hour: new Date(endAt(st)).getHours(), dow: new Date(endAt(st)).getDay()
+      room: roomSnapshot(), startedAt: lot.startedAt, at: endAt(st), hour: new Date(endAt(st)).getHours(), dow: new Date(endAt(st)).getDay(),
+      seenSold: !lot.live || undefined   // first seen on its end screen: the app keeps "me" only with a sign Derek bid
     } });
+    if (lot.live || lot.iLed || lot.placedMax != null) cropSave({ me: !!st.ended && !!(st.me || st.sold === "me"), sold: !!st.ended, startedAt: lot.startedAt, at: endAt(st), seller: st.seller });
   }
   // No "Sold" / "won!" seen (Derek switched streams, left the app, or the title changed first): who won is unknown, so the
   // row says no winner and not his (sold:false), and ends when the lot was last on screen, not when he came back (2026-10-31
@@ -423,6 +462,7 @@
       if (st.placedMax != null) lot.placedMax = st.placedMax;
       if (st.cond && st.cond !== lot.cond && !lot.ended) { lot.cond = st.cond; setTimeout(() => { try { paintBar(); } catch (_) {} }, 0); }   // a renamed lot keeps its object: follow its seller line
       lot.seenAt = Date.now();
+      if (!st.sold) lot.live = true;   // seen running before its end screen (a lot first seen already sold has no proof of a bid)
     }
     // Derek's own leads ("You're winning!", no name) go in the hand history as "me", like the winner field
     const leadU = st.lead || (st.meLead && !st.ended ? "me" : "");
