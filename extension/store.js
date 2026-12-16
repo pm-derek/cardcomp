@@ -198,7 +198,7 @@ async function editLog(key, card, clear, patch, rowPatch) {
   if (patch && !rowPatch && !base) return { ok: false, why: "that lot has no card in the log" };
   const newCard = rowPatch ? null : patch ? Object.assign({}, base, patch) : card;
   const apply = (r) => {
-    if (rowPatch) { Object.assign(r, rowPatch); return; }
+    if (rowPatch) { Object.assign(r, rowPatch); if (!clear) return; r.card = null; r.cardCleared = Date.now(); return; }   // clear + rowPatch: "none of these" in place of a card confirmed before
     r.card = newCard ? JSON.parse(JSON.stringify(newCard)) : null;
     if (clear) r.cardCleared = Date.now(); else delete r.cardCleared;
   };
@@ -227,7 +227,8 @@ function readSlim(r) {
   if (!r || typeof r !== "object") return r;
   const o = Object.assign({}, r); delete o.room;
   const g = r.recog; if (g) o.recog = { manual: g.manual, at: g.at, printing: g.printing, sug: g.sug ? { id: g.sug.id, n: g.sug.n } : undefined };
-  if (g && o.recog && r.me && !(r.card && r.card.multi) && !(r.card && (!r.card.label || r.card.label === "tap" || r.card.label === "fixed"))) { const d = g.read || {}, p = g.pic && !g.pic.err ? g.pic : null; Object.assign(o.recog, { read: g.read ? { name: d.name, set: d.set, number: d.number, total: d.total, rarity: d.rarity, finish: d.finish, lang: d.lang } : undefined, ids: (g.ids || []).slice(0, 8), pic: p ? { top: p.top, s: p.s, sure: p.sure, group: (p.group || []).slice(0, 4) } : undefined }); }   // RECOG confirm-wins queue: an unconfirmed win keeps what its scan read (a few hundred rows, small)
+  const qd = r.notMine || r.noCard || r.mineOK || (r.card && r.card.confirmedFrom === "queue");   // decided in the confirm queue: its Done list can reopen it with the scan
+  if (g && o.recog && (r.me || r.notMine) && !(r.card && r.card.multi) && (qd || !(r.card && (!r.card.label || r.card.label === "tap" || r.card.label === "fixed")))) { const d = g.read || {}, p = g.pic && !g.pic.err ? g.pic : null; Object.assign(o.recog, { read: g.read ? { name: d.name, set: d.set, number: d.number, total: d.total, rarity: d.rarity, finish: d.finish, lang: d.lang } : undefined, ids: (g.ids || []).slice(0, 8), pic: p ? { top: p.top, s: p.s, sure: p.sure, group: (p.group || []).slice(0, 4) } : undefined }); }   // RECOG confirm-wins queue: an unconfirmed win keeps what its scan read (a few hundred rows, small)
   return o;
 }
 // until: rows with at < until only (the purchases export reads the log in windows). req is echoed so the export can tell

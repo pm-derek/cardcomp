@@ -770,6 +770,20 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
   the scan suggests (then the scan tile gets "in your stack: batch 41 #7"). Others show as "In your stack, no cost yet";
   picking one takes the row's printing and condition, the log edit carries `card.loc {b, pos, sku}`, and the row is not
   offered again on this computer (localStorage `cardcomp_confirm_locused`, 21 days). Extension 0.9.41; confirm-check 4.
+- Skipped / Done / sort / copies (Derek, 2026-12-15: "need a way to revisit previous selection or to review skipped"; "sort
+  'to confirms' by date, by dollar value"; a Korean Umbreon V: "need to be able to edit that"). Tabs To confirm / Skipped /
+  Done. Skip is kept (localStorage `cardcomp_confirm_skip`) and the win leaves To confirm. Done (`cardcomp_confirm_done`,
+  `cqHist`, 800 newest) keeps each decision with the win as it was queued; `cqLoadLog` adds decisions read from the log
+  (`cqHistOf`: card `confirmedFrom:"queue"`, `noCard`, `notMine`, `mineOK`; store.js `readSlim` keeps their scan). Open
+  (`cqReopen`, `CQ.rev`) shows the win with the old choice selected: Save change, card -> None of these (`clear` + rowPatch
+  in one `editLog`), Not my win -> "It was my win after all" (rowPatch `{notMine:0, me:true, mineOK}`, back in the queue).
+  Sort chips Best first / Newest / Oldest / $ high / $ low (`cardcomp_confirm_sort`; lists: Latest decided). Copy chips EN
+  or JP (this card) / 中 / 한, starting on the language the scan read: a copy saves "한 <card>" with `fl`, priced like a
+  Chinese bid (`zhLookup` + `zhPick`, played by the tier ratio, `zh` sold / listed / none), unpriced when nothing is found,
+  never at the English market; Confirm waits for the lookup.
+- Pictures newest first, each with what it was read as (scanpics.js `n`); `cqPicWarn` when a later scan read another card
+  (Derek, 2026-12-15: three desktop pictures of a Mega Starmie, the win was the Mewtwo VSTAR the phone read at 3:17, no
+  picture kept) or the picture is from before the lot started. Extension 0.9.42.
 - Entry: dashboard header "confirm wins N" (hidden at 0), or cardcomp/#confirm. Extension 0.9.39 (phone scans, `req` echo,
   `noCard` / `notMine` / `mineOK` kept when log rows merge). `node scripts/confirm-check.js` (36 checks). Next (spec PR 2): save a small crop of
   the card on each win so the queue shows the actual scan.
