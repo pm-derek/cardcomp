@@ -283,9 +283,11 @@ const devOf = (r) => (r && r.src === "phone" ? "phone" : "desktop");
 // Titles compare with spacing and case folded: the phone read "pokemon singles  #8" (two spaces) where the desktop read
 // "pokemon singles #8", so a confirmed win's other copy stayed unconfirmed (2026-12-15).
 const lotTitleKey = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+// Titles can differ between devices (the phone read "ALL SALES FINAL.", the desktop "Bid #22"): then within 20 s.
 function sameLotAcross(a, b) {
-  return !!a && !!b && devOf(a) !== devOf(b) && !!a.seller && a.seller === b.seller && lotTitleKey(a.title) === lotTitleKey(b.title) &&
-    a.final === b.final && (a.winner || "") === (b.winner || "") && Math.abs((a.at || 0) - (b.at || 0)) < 120000;
+  if (!a || !b || devOf(a) === devOf(b) || !a.seller || a.seller !== b.seller || a.final !== b.final || (a.winner || "") !== (b.winner || "")) return false;
+  const dt = Math.abs((a.at || 0) - (b.at || 0));
+  return lotTitleKey(a.title) === lotTitleKey(b.title) ? dt < 120000 : dt < 20000;
 }
 function mergeAcross(a, b) {
   const keep = richness(b) > richness(a) ? b : a, other = keep === a ? b : a, out = Object.assign({}, keep);
