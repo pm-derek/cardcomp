@@ -1119,23 +1119,24 @@ Open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Wha
 
 ## Velocity-tiered margin (speedOf in index.html)
 
-Goal is cash flow: fast cards keep a thin margin (competitive bid), slow cards get a fat one (low bid, so Derek mostly passes). Derived 2026-10 from 12 months of TCGplayer sales (pull sheets + order list) and one inventory snapshot.
-
-Margin = clamp(0.50 x monthsToSell / 12, floor, 0.25). 50%/yr target on capital. The settings margin is the floor (the grid assumes 10%). Toggle: settings "speed-based margin". Pokemon singles only; Lorcana, One Piece and sealed stay flat at the floor.
+Margin by sales volume (Derek, 2026-12-16, after "the target % on mobile seems to be +20% plus, we should target 10%+ for most
+cards, but for very large cards that move fast we can target 8%.. but varies based on volume"; picked "Volume bands"). Volume =
+this printing's TCGplayer sales a month from the fast read (`volFor` / `VOL`, read this session). Pokemon singles only; Lorcana,
+One Piece and sealed stay flat at the settings margin (`tgtmargin`, 10%). Settings toggle "margin by sales volume" (`cfg-speed`).
 
 ```
-                 $2-5  $5-10  $10-25  $25-50  $50-100  $100+
-fast              10%   10%    10%     10%     10%     15%
-normal            10%   10%    11%     13%     20%     25%
-JP                10%   16%    20%     24%     25%     25%
+                    under $100      $100+
+6+ sales / month    10% (setting)   8% (BIG_FAST; never above the setting)
+2-5                 15%             15%
+under 2             25%             25%  (SPEED_CAP, "slow")
+no read yet         10% (setting)   15%
 ```
 
-- JP counts with the fast traits (Derek, 2026-11-25, Sawsbuck 074/071 JP: "why is the target profit between NM and LP so
-  different"): "played" / "vintage" / "promo" used to cancel "JP" outright, so a JP LP card was a 10% fast seller next to a
-  20-25% JP NM. The speedup was measured on mostly English cards, so now months = band x 0.5 (any fast trait) x 1.8 (JP):
-  JP LP $30 10% -> 12%, $70 10% -> 18%, $150 10% -> 25%; JP vintage NM $70 10% -> 18%; under $25 JP played stays 10%
-  (Sawsbuck LP $11.03: ~2.4 mo, the floor). English cards unchanged. `speedExplain` names both ("Played cards sell about 2x
-  faster, JP ~1.8x slower"), and a margin that rounds to the floor reads "stays at your 10%" (was "10% instead of your 10%").
+The price-band months model below (2026-10 to 2026-12-15) put most $50+ English cards at 20-25% and JP at 25%; it is gone
+(`bandMonths`, fast traits, JP x1.8). Its notes are kept for the history. Pill: "fast" at 6+, "slow" under 2. Hover of "NM 11%"
+says why (`speedExplain`). phone-check 19.
+
+Old model (removed 2026-12-16):
 - fast = vintage (pre-2014), played (LP or worse), promos. normal = everything else. Price band uses the condition row's own price (spec §12). Rare/Holo Rare was dropped as a fast trait: split by era, modern NM rares sell only x0.85 vs their price band (the fast reading was vintage holos); modern NM promos hold up at x0.58.
 - Snapshot caveat: the inventory export has no listing dates, so months-to-sell (stock / sales rate) can only be biased toward slow. "Fast" readings are trustworthy; "slow" ones may be recent buy-ins. That is why SIR/SWSH/XY-SM/ME (1.1-1.3x) are treated as normal and JP is damped from 2.7x to 1.8x. Re-run quarterly with fresh exports before trusting the $50+ steps.
 - UI: a one-word pill next to the bid, only for fast or slow cards (normal shows nothing). Green "fast", amber "slow". The pill is a passive label, not tappable (Derek found tap-to-explain annoying in the list); tapping it opens the card like the rest of the row. The open card explains it in one sentence under the bid table (`speedExplain`), shown whenever the card is fast/slow or its margin differs from the floor: what made it fast/slow (vintage / played / promo / JP / price band), months to sell vs typical, and the resulting margin. Opening the card is the mobile "hover": no long-press or tap-to-reveal (both fought live use). Never swap text into the pill or bid column: any width change there squeezes the card name to nothing (shipped once, broke live). No icons or ratings. Keep it lean.

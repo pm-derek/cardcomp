@@ -1008,9 +1008,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       const vk = pid + "|" + key, vkeep = VOL[vk];
       VOL[vk] = { at: now, n: 1, seen: 60, lim: 100, oldest: now - 60 * d }; const lo = speedOf(c, 150, "NM", key);
       VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }; const hi = speedOf(c, 150, "NM", key);
-      VOL[vk] = undefined; const none = speedOf(c, 150, "NM", key);
+      VOL[vk] = undefined; const none = speedOf(c, 150, "NM", key), noneS = speedOf(c, 40, "NM", key);
+      VOL[vk] = { at: now, n: 4, seen: 25, lim: 25, oldest: now - 30 * d }; const mid = speedOf(c, 150, "NM", key), midS = speedOf(c, 40, "LP", key);
+      const hiS = (VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }, speedOf(c, 40, "NM", key)), jp = speedOf(Object.assign({}, c, { lang: "jp" }), 150, "NM", key);
+      const ex = speedExplain(hi, 150);
       VOL[vk] = vkeep; LIVE[nmK] = keep.nm; LIVE[lpK] = keep.lp;
-      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin });
+      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin, noneS: noneS.margin, mid: mid.margin, midS: midS.margin, hiS: hiS.margin, jp: jp.margin, ex });
     });
     if (!r) ok(false, "no Reverse Holo card over $50 in the catalog");
     else {
@@ -1020,7 +1023,10 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(Math.abs(r.floorOnly - 169.33) < 0.01, `one LP sale $127: $127 / 0.75 = $${r.floorOnly.toFixed(2)}`);
       ok(Math.abs(r.noSales - Math.min(r.base, 450)) < 0.01, `no played sales read: unchanged ($${r.noSales.toFixed(2)})`);
       ok(r.lo[0] === 0.25 && r.lo[1] === "slow" && /low volume/.test(r.lo[2]), "under 2 sales a month: 25% margin, slow (" + r.lo.join(" ") + ")");
-      ok(r.hi[0] < 0.25 && r.none < 0.25, `busy printing ${r.hi[0]}, no read ${r.none}: the price band's margin`);
+      ok(r.hi[0] === 0.08 && r.hi[1] === "fast" && r.hiS === 0.1 && r.jp === 0.08, `6+ a month: $150 ${r.hi[0]} (JP too ${r.jp}), $40 ${r.hiS} (Derek, 2026-12-16, volume bands)`);
+      ok(r.mid === 0.15 && r.midS === 0.15, `2-5 a month: 15% ($150 ${r.mid}, $40 LP ${r.midS})`);
+      ok(r.none === 0.15 && r.noneS === 0.1, `no volume read: $150 ${r.none}, $40 ${r.noneS}`);
+      ok(/40 sales a month/.test(r.ex) && /8% margin/.test(r.ex), "the hover says why: " + r.ex.replace(/<[^>]+>/g, ""));
     }
   }
 
