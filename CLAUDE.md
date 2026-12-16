@@ -1159,6 +1159,13 @@ read stored before has no `cn`: the printing's count stands in. Shown: the open 
 2), the phone small card's state line "LP 3/mo" for the lot's condition, else NM (`volTag(url, cond)`; no added height),
 and the hover sentence "... of this printing in LP". Bridge 0.16.19; phone-check 19.
 
+Signed-out reads (Derek, 2026-12-16: "target % is still 20%+ on mobile, I thought it would be closer to 10"): TCGplayer gives a
+reader that is not signed in (the phone app) only the 5 newest sales; 823 of 1,652 reads in live.json saw exactly 5. Short of
+the 25 asked, `volRate` took that as every sale the card ever had over 90+ days, so 5 NM sales this week read 1.7 a month and
+every phone-read card bid at the 25% slow margin (188 of 188 such NM reads). A reply of exactly `VOL_CAP` (5) is now a sample:
+rate over its own span, and a condition with none of the 5 is unknown (no read: 10%, 15% at $100+), not unsold. Those 188:
+170 at 10%, 4 at 15%, 14 unknown. phone-check 19.
+
 Old model (removed 2026-12-16):
 - fast = vintage (pre-2014), played (LP or worse), promos. normal = everything else. Price band uses the condition row's own price (spec §12). Rare/Holo Rare was dropped as a fast trait: split by era, modern NM rares sell only x0.85 vs their price band (the fast reading was vintage holos); modern NM promos hold up at x0.58.
 - Snapshot caveat: the inventory export has no listing dates, so months-to-sell (stock / sales rate) can only be biased toward slow. "Fast" readings are trustworthy; "slow" ones may be recent buy-ins. That is why SIR/SWSH/XY-SM/ME (1.1-1.3x) are treated as normal and JP is damped from 2.7x to 1.8x. Re-run quarterly with fresh exports before trusting the $50+ steps.

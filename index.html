@@ -1950,11 +1950,18 @@ function volKey(url){ try{ const u=new URL(url), pid=(u.pathname.match(/\/produc
 // condition's sales of the printing (`cn`, from tcgfast.js salesN), over the same window. A read from before has no `cn`:
 // the printing's count stands in.
 function volN(v, cond){ return cond && v.cn ? (v.cn[cond]||0) : v.n; }
+const VOL_CAP=5;
 function volRate(v, cond){
   if(!v || !(v.seen>=0)) return null;
   const n=volN(v, cond);
-  if(!v.seen || !n) return 0;
-  const span=(v.at-v.oldest)/864e5, days=v.seen>=v.lim ? Math.max(span, 3) : Math.max(span, 90);
+  // TCGplayer gives a reader that is not signed in (the phone app) only the 5 newest sales (2026-12-16: 823 of 1,652 stored
+  // reads saw exactly 5). Short of the 25 asked, that read as "every sale this card ever had" over 90+ days, so 5 sales this
+  // week came out 1.7 a month and bid at the 25% slow margin. A 5-sale reply is a sample: rate over its own span, and a
+  // condition with none of the 5 is unknown, not unsold.
+  const cap=v.seen===VOL_CAP && v.seen<v.lim;
+  if(!v.seen) return 0;
+  if(!n) return cap ? null : 0;
+  const span=(v.at-v.oldest)/864e5, days=(v.seen>=v.lim || cap) ? Math.max(span, 3) : Math.max(span, 90);
   return n*30/days;
 }
 function volInfo(url, cond){
