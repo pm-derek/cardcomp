@@ -238,6 +238,8 @@ async function englishCards(){
   // Then pick by name; joining by number alone poured Palkia's price into Shining Celebi and dropped
   // Palkia / M Gardevoir / Genesect entirely. No name match among several -> standalone, never a guess.
   const nameToks = s => new Set(pname(s).replace(/\blv x\b/g, "lvx").split(" ").filter(Boolean));
+  // words in the product name beyond the card's own name, numbers aside ("Magneton 159" has none, "... Pokemon Center Exclusive" has)
+  const extraWords = (cardName, productName) => { const ct = nameToks(cardName); return [...nameToks(productName)].some(t => !/^\d+$/.test(t) && !ct.has(t)); };
   const joinCard = (setId, num, productName) => {
     const list = setId ? byNum[`${setId}|${num}`] : null;
     if (!list) return null;
@@ -295,8 +297,11 @@ async function englishCards(){
     // collector numbers held by 2+ products in a Shadowless group (Base Set Shadowless #58: "Pikachu" and "Pikachu Red
     // Cheeks"): only the product named like the card folds onto it; the variant becomes its own card. Folding both let
     // the last one overwrite the printings, so Shadowless Pikachu was priced and linked as Red Cheeks (2026-10-29).
-    const dupNum = {};
-    if (isShadowless) for (const p of products){ const d = (p.extendedData||[]).find(x => x.name === "Number"); if (d){ const n = num0(d.value); dupNum[n] = (dupNum[n]||0) + 1; } }
+    // Also any group: a second product under one number with extra words ("Magneton 159 Pokemon Center Exclusive" beside
+    // "Magneton 159", SVP) is another product with its own price. Joined onto the card, its printings collided with the
+    // regular one's ("Holofoil") and it vanished from the catalog (Derek, 2026-12-15: the scan could not find it).
+    const dupNum = {}, byNumP = {};
+    for (const p of products){ const d = (p.extendedData||[]).find(x => x.name === "Number"); if (d){ const n = num0(d.value); dupNum[n] = (dupNum[n]||0) + 1; (byNumP[n] = byNumP[n] || []).push(p.cleanName || p.name || ""); } }
 
     for (const p of products){
       const ext = {}; (p.extendedData||[]).forEach(d => ext[d.name] = d.value);
@@ -324,7 +329,9 @@ async function englishCards(){
       if (/master ?ball/i.test(name)) prefix = "Master Ball ";
       else if (/pok[eé] ?ball/i.test(name)) prefix = "Poké Ball ";
 
-      const card = variant ? null : joinCard(setId, num, p.cleanName || name);
+      let card = variant ? null : joinCard(setId, num, p.cleanName || name);
+      // only when a product named like the card shares the number (else this IS the card, e.g. "Pikachu (Delta Species)")
+      if (card && !prefix && dupNum[num] > 1 && extraWords(card.n, p.cleanName || name) && byNumP[num].some(x => !extraWords(card.n, x))) card = null;
       if (card){                                // ---- JOINED: enrich pokemon-tcg-data card ----
         card.o = g.groupId;
         if (prefix){                            // special holo pattern -> add as its own printing(s)
