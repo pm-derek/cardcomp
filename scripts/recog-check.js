@@ -1333,6 +1333,9 @@ async function appPage(browser, base, blockRecog) {
     ok(ed.ok && both().every((r) => r.card && r.card.n === "Ralts" && r.card.cond === "MP"), "editLog patch: the card shown from the phone copy gets the condition, on both rows");
     ed = await S.editLog(keyD, null, false, null, { coupon: 2 });
     ok(ed.ok && both().every((r) => r.coupon === 2), "editLog coupon: on both rows");
+    ed = await S.editLog(keyD, { id: "x3", n: "Gardevoir", cond: "NM" });
+    ed = await S.editLog(keyD, null, true, null, { noCard: 7 });
+    ok(ed.ok && both().every((r) => r.card === null && r.cardCleared && r.noCard === 7 && r.coupon === 2), "editLog clear + rowPatch: \"none of these\" in place of a confirmed card, on both rows");
     pr = await S.pruneLog(desk.at, desk.at + 1);
     ok(pr.ok && pr.removed === 2 && !gh.files[F30], "pruneLog one lot: the other device's copy goes too (" + pr.removed + " rows, empty file deleted)");
   }

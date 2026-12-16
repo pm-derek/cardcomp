@@ -54,7 +54,7 @@ function spLocal(from, to, seller) {
             if (!zoom && frames.some((g) => g && g.img && g.trigger === "zoom" && g.n === fr.n)) continue;   // its zoom is the better picture
             const rd = reads.find((x) => x && x.n === fr.n && x.src !== "cardsight" && !!x.zoom === zoom && x.read);
             if (rd && rd.read && rd.read.card_visible === false) continue;
-            out.push({ at: +rec.at || +cur.key || 0, img: fr.img, box: zoom ? null : rd && rd.read ? rd.read.box : null });
+            out.push({ at: +fr.at || +rec.at || +cur.key || 0, img: fr.img, box: zoom ? null : rd && rd.read ? rd.read.box : null, n: rd && rd.read ? String(rd.read.name || "").slice(0, 60) : "" });   // n: what this frame was read as, so the queue can say which picture shows which card
           }
         }
         cur.continue();
@@ -72,7 +72,7 @@ async function scanPics(wins, deps) {
   for (const w of wins) {
     pics[w.k] = [];
     for (const x of (await spLocal(+w.from, +w.to, w.seller)).slice(-3)) {
-      try { pics[w.k].push({ at: x.at, src: "desktop", img: "data:image/jpeg;base64," + await spB64(await spCut(x.img, x.box)) }); } catch (_) {}
+      try { pics[w.k].push({ at: x.at, src: "desktop", n: x.n || "", img: "data:image/jpeg;base64," + await spB64(await spCut(x.img, x.box)) }); } catch (_) {}
     }
   }
   if (tok) {
