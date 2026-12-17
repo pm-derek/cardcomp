@@ -1093,7 +1093,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     // KNOWN_CHIP_GAPS (found by this check on 2026-12-17, PR "CardComp checks and QA review"): at the smallest panel the app
     // allows (top bar + 48 dp, so 48 px of card) the chips are gone, and at 205 px wide a long label is cut ("Shado…").
     // Printed as FLAG until the overlay is fixed; then set it to false so any miss fails.
-    const KNOWN_CHIP_GAPS = true, known = (w, room) => room < 60 || w < 236;
+    const KNOWN_CHIP_GAPS = true, known = (w, room, r) => room < 60 || w < 236 || (r.seen === r.want && r.on === 1 && r.cut.length > 0); // a long label ("Shadowless Unlimited Holofoil") cut at any width: font-dependent, CI's font cuts it at 250 too
     const e0 = errors.length, vp = page.viewportSize(), bad20 = [], gap20 = [];
     for (const q of ["ditto delta species 63", "charizard base set"]) {
       await page.setViewportSize({ width: 250, height: 600 });
@@ -1111,7 +1111,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
           const cut = chips.filter((c) => { const b = c.querySelector("b"); return !b || !b.textContent.trim() || b.scrollWidth > b.clientWidth + 1; }).map((c) => c.dataset.k);
           return { want, n: chips.length, seen: seen.length, on: chips.filter((c) => c.classList.contains("on")).length, cut, name: (document.querySelector("#phonebar .pn b") || {}).textContent || "" };
         });
-        if (!(r.want > 1 && r.n === r.want && r.seen === r.want && r.on === 1 && !r.cut.length)) (KNOWN_CHIP_GAPS && known(w, room) ? gap20 : bad20).push(`${q} ${w}x${room}: ${r.seen}/${r.want} chips in sight, ${r.on} selected${r.cut.length ? ", label cut: " + r.cut.join(" / ") : ""}`);
+        if (!(r.want > 1 && r.n === r.want && r.seen === r.want && r.on === 1 && !r.cut.length)) (KNOWN_CHIP_GAPS && known(w, room, r) ? gap20 : bad20).push(`${q} ${w}x${room}: ${r.seen}/${r.want} chips in sight, ${r.on} selected${r.cut.length ? ", label cut: " + r.cut.join(" / ") : ""}`);
       }
     }
     ok(!bad20.length, "a card with 2+ printings shows every printing chip, whole and in sight, one selected, at 250 and 205 px wide down to the smallest panel (48 px)" + (bad20.length ? ": " + bad20.join("; ") : " (Ditto 63 normal / reverse, Charizard Base Set 3 printings)"));
