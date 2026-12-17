@@ -791,7 +791,22 @@
       while (l < top) { setLvl(++l); if (natural() <= ROOM + 2) break; }
     }
     if (LVL !== l0) w.scrollTop = 0;
+    fitBids(w);
     return h0;
+  }
+  // a bid wider than its tile (narrow panel, a big number, a wide font) steps its text down until it fits, never under 9 px
+  // (a <style> of its own, not the tile's style attribute: paintBar compares #phonebar's HTML to skip repaints)
+  let fitCss = null;
+  function fitBids(w) {
+    if (!fitCss) { fitCss = document.createElement("style"); document.head.appendChild(fitCss); }
+    if (fitCss.textContent) fitCss.textContent = "";
+    const out = [];
+    for (const b of w.querySelectorAll("#phonebar .pb b")) {
+      const box = b.parentNode.clientWidth - 2, c = b.parentNode.dataset.c; if (box <= 0 || !c || b.scrollWidth <= box) continue;
+      const f0 = parseFloat(getComputedStyle(b).fontSize) || 16, f = Math.max(9, Math.floor(f0 * box / b.scrollWidth));
+      out.push(`#phonebar .pb[data-c="${c}"] b{font-size:${f}px!important}`);
+    }
+    if (out.length) fitCss.textContent = out.join("");
   }
   P.level = () => LVL;   // tests
   function natural() {

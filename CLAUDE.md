@@ -442,7 +442,7 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   condition bid with its net % (else NM; `.pb.pri`). Kept always: the lot's bid, the name, the printing, the scan state on
   the card's edge. The native panel is always told the full card's height, since a let-go within 28 dp of what the page
   reports means "fit the card": a shrunk height would spring back. Small card only (not the search, pickers lose only s1).
-  Under 236 px wide (`.nw`) the picture and bid text get smaller. Bridge 0.16.20, no APK; phone-check section 20.
+  Under 236 px wide (`.nw`) the picture and bid text get smaller, and a bid still wider than its tile is fitted (`fitBids`, its own style element). Bridge 0.16.20, no APK; phone-check section 20.
 - A scan keeps the card Derek chose (Derek, 2026-12-11: "if I scan when I have a card selected, don't deselect it: I might
   have scanned by accident and already found the right card; sometimes the scan is better"). `keepAtScan` at scan start: the
   card on the small card is kept (`KEEP`) when Derek acted on it after the last scan's answer landed (`OWN`: a real tap on
