@@ -4,7 +4,7 @@ name: Checks
 # live app. Also runs the quick checks after each push to main (the daily price refresh), so a new rarity or a renamed
 # JP set in data.json fails loudly the day it appears. No secrets, no network beyond installing Playwright.
 #   quick:   syntax of the app and ingest.js, scripts/rules-check.js (rules from CLAUDE.md), pricing / payments / price check
-#   browser: phone / recog / scout / feedback / confirm checks in headless Chromium (pull requests only)
+#   browser: phone / recog / scout / feedback / confirm / goals checks in headless Chromium (pull requests only)
 
 on:
   pull_request:
@@ -55,4 +55,6 @@ jobs:
       - run: node scripts/feedback-check.js
         if: success() || failure()
       - run: node scripts/confirm-check.js
+        if: success() || failure()
+      - run: node scripts/goals-check.js
         if: success() || failure()
