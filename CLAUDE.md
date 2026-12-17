@@ -433,6 +433,16 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   stayed up after the pick; now `.pchips .pchip.on` (bridge 0.16.10, reaches the installed APK through the site;
   phone-check section 14).
 
+- Shrink by rank (Derek, 2026-12-16: "as I drag to make it really small, the images and text don't resize with me ... a
+  stacked rank list of what matters most"; picked "Build this order"). A panel dragged shorter than the small card used to
+  cut its bottom and scroll. Now `fitLevel` (bridge.js) drops parts in rank order until it fits the room (`P.room`), classes
+  s1..s6 on `#phonecard`, cumulative: s1 scan status line, printing chips, lot mirror; s2 set / number / state line and the
+  language / ≡ / 🔍 buttons; s3 market and b/e under each bid (tiles 36 px, picture 54 x 75); s4 the picture (four bids in
+  one row, the printing as a word before the name, `printShort`); s5 the red warnings; s6 one line: name + the lot's
+  condition bid with its net % (else NM; `.pb.pri`). Kept always: the lot's bid, the name, the printing, the scan state on
+  the card's edge. The native panel is always told the full card's height, since a let-go within 28 dp of what the page
+  reports means "fit the card": a shrunk height would spring back. Small card only (not the search, pickers lose only s1).
+  Under 236 px wide (`.nw`) the picture and bid text get smaller, and a bid still wider than its tile is fitted (`fitBids`, its own style element). Bridge 0.16.20, no APK; phone-check section 20.
 - A scan keeps the card Derek chose (Derek, 2026-12-11: "if I scan when I have a card selected, don't deselect it: I might
   have scanned by accident and already found the right card; sometimes the scan is better"). `keepAtScan` at scan start: the
   card on the small card is kept (`KEEP`) when Derek acted on it after the last scan's answer landed (`OWN`: a real tap on

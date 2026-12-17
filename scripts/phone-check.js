@@ -1045,6 +1045,44 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     }
   }
 
+  console.log("20. a panel dragged smaller drops the least important parts first (Derek, 2026-12-16: \"a stacked rank list ... so as we shrink the overlay we don't lose things that matter\")");
+  {
+    const e0 = errors.length, vp = page.viewportSize();
+    await page.evaluate(() => { window.__phone.setMode("card"); if (window.__phone.find()) window.__phone.blur(); run("charizard base set"); });
+    await page.waitForTimeout(700);
+    await page.evaluate(() => window.__phone.room(0)); await page.setViewportSize({ width: 250, height: 600 }); await page.waitForTimeout(300);
+    const full = await page.evaluate(() => { window.__phone.sizeNow(); return window.__h; });
+    const at = async (room) => {
+      await page.setViewportSize({ width: 250, height: Math.max(room, 40) });
+      await page.evaluate((r) => window.__phone.room(r), room); await page.waitForTimeout(250);
+      if (process.env.SHOTS) await page.screenshot({ path: "/tmp/shrink-" + room + ".png" });
+      return page.evaluate(() => { const vis = (sel) => { const e = document.querySelector(sel); if (!e) return false; const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom <= innerHeight + 1; };
+        const pri = document.querySelector("#phonebar .pb.pri"), w = document.querySelector(".wrap");
+        return { lvl: window.__phone.level(), h: Math.ceil(w.offsetHeight * (window.__phone.zoom() || 1)), rep: window.__h, name: vis("#phonebar .pn b"), bid: vis("#phonebar .pb.pri b"), bidT: pri ? pri.querySelector("b").textContent : "",
+          img: vis("#phonebar .pimg"), chips: vis("#phonebar .pp"), all4: document.querySelectorAll("#phonebar .pb").length, shown: [...document.querySelectorAll("#phonebar .pb")].filter((x) => x.getBoundingClientRect().width > 0).length,
+          pps: vis("#phonebar .pps") ? document.querySelector("#phonebar .pps").textContent : "" }; });
+    };
+    const R = {};
+    for (const room of [full, full - 20, 170, 130, 95, 60, 40]) R[room] = await at(room);
+    const seq = Object.keys(R).map(Number).sort((a, b) => b - a), log = seq.map((k) => k + ":" + R[k].lvl + "/" + R[k].h).join(" ");
+    ok(R[full].lvl === 0 && R[full].img, "the card's own height: everything shown (level 0, " + full + " px)");
+    ok(seq.every((k) => R[k].h <= k + 2 || R[k].lvl === 6), "each size fits its panel, no scrolling (room:level/height " + log + ")");
+    ok(seq.every((k, i) => !i || R[k].lvl >= R[seq[i - 1]].lvl), "smaller never shows more: " + seq.map((k) => R[k].lvl).join(" "));
+    ok(seq.every((k) => R[k].name && R[k].bid && /\$/.test(R[k].bidT)), "the name and the lot's bid are always in sight (" + R[40].bidT + " at 40 px)");
+    ok(seq.every((k) => R[k].rep === full), "the panel is always told the full card's height (" + full + "), so a let-go near it fits the card again");
+    ok(R[40].lvl === 6 && R[40].shown === 1, "smallest: one line, one bid (" + R[40].shown + " of " + R[40].all4 + " tiles)");
+    const noPic = seq.find((k) => !R[k].img);
+    ok(noPic && R[noPic].pps, "with the picture gone the printing is a word before the name: " + (noPic && R[noPic].pps));
+    ok(seq.filter((k) => R[k].img).every((k) => R[k].shown >= 4) && seq.filter((k) => !R[k].chips && R[k].img).length >= 1, "the printing chips go before the picture, the picture before the other bids");
+    await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate((r) => window.__phone.room(r), full); await page.waitForTimeout(250);
+    ok(await page.evaluate(() => window.__phone.level()) === 0, "dragged back to full size: everything back");
+    await page.setViewportSize({ width: 205, height: 600 }); await page.evaluate(() => window.__phone.room(0)); await page.waitForTimeout(300);
+    const nw = await page.evaluate(() => { const c = document.querySelector("#phonecard"); return { nw: c.classList.contains("nw"), cut: [...document.querySelectorAll("#phonebar .pb b")].filter((b) => b.scrollWidth > b.parentNode.clientWidth + 1).length }; });
+    ok(nw.nw && nw.cut === 0, "narrow (205 px): smaller bid text, no bid cut off (" + nw.cut + " cut)");
+    await page.setViewportSize(vp); await page.waitForTimeout(200);
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
