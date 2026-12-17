@@ -2842,6 +2842,26 @@ function recordLotStat(rec){
   if(DASH.on) paintDash();
   try{ paintSrcTimer(); }catch(_){ }
   try{ GOAL_C=null; paintGoal(); }catch(_){ }
+  try{ if(rec.me) winCheer(rec); }catch(_){ }
+}
+// A win, for the phone's READ bar to celebrate (Derek, 2026-12-16: "each win should have the read button give me feedback on
+// results of my win. Larger celebrations for bigger % wins or number cash wins"). Net = what the win nets if listed at
+// market (winNetOf: fees, coupon, shipping share), pct = what it cost as a share of that market. Tiers: big = $25+ net, or
+// $5+ at half of market or less; good = $8+ net, or 65% of market or less (Derek's ideal buy rate); win = any other profit;
+// loss = nets under $0 at market; plain = no card known (or likely another printing). Display only.
+function winTier(net, pct){
+  if(net==null) return "plain";
+  if(net<0) return "loss";
+  if(net>=25 || (pct<=0.5 && net>=5)) return "big";
+  if(net>=8 || pct<=0.65) return "good";
+  return "win";
+}
+function winCheer(rec){
+  const r=lotRow(rec); if(!r || !r.me) return;
+  let net=null, pct=null;
+  if(r.m>0 && r.np!=null && !likelyOther(r)){ let sh=0; try{ sh=shipOf(r)||0; }catch(_){ } net=r.np-costOf(r)-sh; pct=costOf(r)/r.m; }
+  GOAL_C=null; const G=goalNow();
+  window.dispatchEvent(new CustomEvent("cardcomp-won", {detail:{tier:winTier(net,pct), cost:costOf(r), net, pct, n:(rec.card&&rec.card.n)||"", G}}));
 }
 //SCOUT-BEGIN Live now + weak room (Derek, 2026-12-15: "a quick way to find the best streams for me", "on a single tap,
 // it takes me directly to their stream"; then "it's margin that matters, so does dollar per hour": new rooms to try and

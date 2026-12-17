@@ -1087,6 +1087,32 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("21. a win: READ celebrates it, bigger for bigger wins; the goal line says profit or budget (Derek, 2026-12-16)");
+  {
+    const e0 = errors.length;
+    const tiers = await page.evaluate(() => [winTier(null, null), winTier(-3, 1.1), winTier(2, 0.8), winTier(9, 0.8), winTier(3, 0.6), winTier(6, 0.45), winTier(30, 0.8)]);
+    ok(tiers.join(",") === "plain,loss,win,good,good,big,big", "tiers: no card plain, under $0 loss, small win, $8+ or 65% of market good, $25+ or half of market big: " + tiers.join(","));
+    await page.evaluate(() => { window.__goalNow0 = window.goalNow; window.goalNow = () => ({ mon: "2026-12", n: 5, profit: 3195, goal: 4000, pace: 0.52, spent: 14852, budget: 18000, room: 1160, roomCap: 3000 });
+      window.Android.api = () => 10; window.__wins = []; window.Android.win = (j) => window.__wins.push(JSON.parse(j)); window.__phone.setMode("card"); window.__phone.room(0); });
+    await page.waitForTimeout(200);
+    const gl = await page.evaluate(() => { window.__phone.sizeNow(); const g = document.querySelector("#phonegoal"); return { t: g.textContent, vis: g.getBoundingClientRect().height > 0, w: g.querySelector(".gp i").style.width }; });
+    ok(gl.vis && /Dec profit \$3\.2k of \$4\.0k/.test(gl.t) && /budget room \$1\.2k/.test(gl.t) && gl.w === "80%", "goal line, labeled: " + gl.t + " (profit bar " + gl.w + ")");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "big", cost: 20, net: 31.4, pct: 0.48, n: "Charizard", G: window.goalNow() } })));
+    const w1 = await page.evaluate(() => window.__wins.slice(-1)[0]);
+    ok(w1 && w1.tier === "big" && w1.t1 === "BIG WIN +$31" && w1.s1 === "48% MKT" && /PROFIT \$3\.2k \/ \$4\.0k/.test(w1.t2) && /BUDGET ROOM/.test(w1.s2) && !w1.warn, "a big win goes to READ: " + JSON.stringify(w1));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "plain", cost: 12, net: null, pct: null, G: null } })));
+    const w2 = await page.evaluate(() => window.__wins.slice(-1)[0]);
+    ok(w2 && w2.t1 === "WON $12" && w2.s1 === "NO CARD" && !w2.t2, "a win with no card: what it cost, said plainly: " + JSON.stringify(w2));
+    await page.evaluate(() => { window.Android.api = () => 9; window.__toasts = []; window.__t0 = window.Android.toast; window.Android.toast = (t) => window.__toasts.push(t);
+      window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: null } })); });
+    const t3 = await page.evaluate(() => window.__toasts.slice(-1)[0]);
+    ok(t3 === "WON +$9 · 60% MKT", "an older app: the same words as a toast: " + t3);
+    const s1 = await page.evaluate(() => { const c = document.querySelector("#phonecard"); c.classList.add("s1"); const h = document.querySelector("#phonegoal").getBoundingClientRect().height; c.classList.remove("s1"); return h; });
+    ok(s1 === 0, "a shrunk card drops the goal line first");
+    await page.evaluate(() => { window.goalNow = window.__goalNow0; delete window.Android.win; window.Android.toast = window.__t0; delete window.Android.api; });
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });

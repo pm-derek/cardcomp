@@ -87,7 +87,7 @@ async function appChecks(browser, base) {
   const ph = await page.evaluate(() => getComputedStyle(document.querySelector("#goalchip")).display);
   ok(ph === "none", "hidden on a phone-width page (the phone shows its own lines)");
   const bridge = fs.readFileSync(path.join(ROOT, "phone/bridge.js"), "utf8");
-  ok(/#phonegoal\{position:absolute/.test(bridge) && /pointer-events:none/.test(bridge), "phone lines sit on the card's edge: absolute, no height, not tappable");
+  ok(/#phonegoal\{display:flex/.test(bridge) && /#phonecard\.s1 #phonegoal\{display:none/.test(bridge), "phone goal line: labeled, dropped first when the card is shrunk (phone-check 21 renders it)");
   await page.close();
 }
 
