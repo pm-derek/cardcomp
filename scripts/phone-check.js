@@ -775,9 +775,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const vp12 = page.viewportSize();
   await page.setViewportSize({ width: 380, height: 700 });
   await page.evaluate(() => window.__phone.dock(true)); await page.waitForTimeout(400);
-  const dk = await page.evaluate(() => { const b = [...document.querySelectorAll("#phonebar .prow .pb")].slice(0, 4).map((x) => x.getBoundingClientRect()); const pr = document.querySelector("#phonebar .prow").getBoundingClientRect();
-    return { cls: document.body.classList.contains("ph-dock"), n: b.length, row: b.every((r) => Math.abs(r.top - b[0].top) < 2), inside: b.every((r) => r.right <= pr.right + 1), img: document.querySelector("#phonebar .pimg").offsetWidth }; });
-  ok(dk.cls && dk.n === 4 && dk.row && dk.inside && dk.img === 56, "docked: 4 prices side by side in view, smaller picture: " + JSON.stringify(dk));
+  const dk = await page.evaluate(() => { const b = [...document.querySelectorAll("#phonebar .prow .pb")].slice(0, 4).map((x) => x.getBoundingClientRect()); const pr = document.querySelector("#phonebar .prow").getBoundingClientRect(), im = document.querySelector("#phonebar .pimg");
+    return { cls: document.body.classList.contains("ph-dock"), n: b.length, rows: new Set(b.map((r) => Math.round(r.top))).size, inside: b.every((r) => r.right <= pr.right + 1), img: im.offsetWidth, imgH: im.offsetHeight, tiles: Math.round(pr.height) }; });
+  ok(dk.cls && dk.n === 4 && dk.rows === 2 && dk.inside && dk.img > 82 && Math.abs(dk.tiles - dk.imgH) <= 4, "docked (wide): picture bigger than the usual 82 px, price tiles as tall as it: " + JSON.stringify(dk));
+  await page.setViewportSize({ width: 290, height: 700 }); await page.waitForTimeout(250);
+  const nar = await page.evaluate(() => document.querySelector("#phonebar .pimg").offsetWidth);
+  ok(nar === 82, "a narrower panel: the picture back to 82 px (bigger panel, bigger picture; never smaller): " + nar);
+  await page.setViewportSize({ width: 380, height: 700 }); await page.waitForTimeout(250);
   await feed(live(141, 7, "00:12", "onestop_collectables", 8)); await page.waitForTimeout(200);
   const mr = await page.evaluate(() => { const m = document.querySelector("#phonemir"); return { t: m.textContent, vis: getComputedStyle(m).display !== "none" }; });
   ok(mr.vis && /\$7/.test(mr.t) && /00:12/.test(mr.t) && /onestop_collectables leads/.test(mr.t) && /next \$8/.test(mr.t), "docked: the lot line mirrors Whatnot's: " + mr.t);
