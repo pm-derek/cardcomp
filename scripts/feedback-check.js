@@ -435,7 +435,8 @@ async function pageTests() {
     // a) the subject and messages are the new thread's, the order link still the old one for 1.5 s (the live case)
     await p5.evaluate(() => { __draw("92588719-BBBBB-22222", "Received Wrong Item", "Ernest Esplana"); });
     await p5.evaluate(() => { history.pushState({}, "", "/messages/63756288"); __draw("92588719-BBBBB-22222", "Condition Issue", "John Williams"); setTimeout(() => __draw("92588719-AAAAA-11111"), 1500); });
-    await p5.waitForFunction(() => { const t = document.querySelector("#ccir table"); return t && /Kabutops/.test(t.textContent); }, null, { timeout: 15000 });
+    await p5.waitForFunction(() => { const t = document.querySelector("#ccir table"); return t && /Kabutops/.test(t.textContent); }, null, { timeout: 15000 })
+      .catch(async (e) => { console.log("  debug: panel " + JSON.stringify(await p5.evaluate(() => { const c = document.querySelector("#ccir"); return { path: location.pathname, n: document.querySelectorAll("#ccir").length, txt: c ? c.textContent.slice(0, 400) : null, links: [...document.querySelectorAll('[data-testid="linkMessages_Home_OrderDetailsSellerOrder"]')].map((l) => l.textContent + (l.getClientRects().length ? "" : " (hidden)")) }; })) + " asks " + JSON.stringify(orderAsks())); throw e; });
     assert.ok(!/Pikachu|Machoke/.test(await p5.$eval("#ccir", (e) => e.textContent))); ok("new thread drawn before its order link: the panel shows the new order's card (Kabutops), never the old order's");
     // b) the whole old thread stays up 1 s, then the new one draws while the old order page is still loading
     await p5.evaluate(() => { history.pushState({}, "", "/messages/1"); }); await p5.waitForTimeout(800);
