@@ -1170,6 +1170,14 @@ win green edge; loss amber "WON $12 -$3 AT MKT"; plain "WON $12 NO CARD"), then 
 ROOM $1.2k"), with a buzz (three on big). Older app: the same words as a toast. A READ tap ends it. Display only.
 `NATIVE_API` 10, bridge 0.16.23; phone-check section 21.
 
+Thin cards comped the usual way (Derek, 2026-12-16, Vending Series 3 Cubone: the $71 NM market had not moved in seven weeks,
+the room paid $51; "I need to know lowest listed, last 3 sold, dates ... conventional wisdom in low volume cards in how to
+comp"). `compInfo` / `compLine` (index.html): from the last fast read of that printing and condition, the cheapest listing
+(count) and the 3 newest sales with dates, "NM listed $69.99 (3) · sold $45.00 Dec 3 · $52.50 Nov 20 · $48.00 Nov 2", shown
+only for a thin card (under 6 sales a month in that condition, or none in 30 days). Phone: under the set line for the lot's
+condition (else NM), gold, dropped at s2 (`.pcomp`, bridge 0.16.24). Display only: a stale-market bid rule is proposed, not
+built (waits on Derek). phone-check section 22.
+
 ## Velocity-tiered margin (speedOf in index.html)
 
 Margin by sales volume (Derek, 2026-12-16, after "the target % on mobile seems to be +20% plus, we should target 10%+ for most

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.23";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.24";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -984,6 +984,7 @@
     "#phonegoal .gp b{color:#5fd6a0}#phonegoal .gp i{background:#33a876}#phonegoal .gb b{color:#d4a72c}#phonegoal .gb i{background:#d4a72c}" +
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
+    "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
     "#phonecard.nw #phonebar .pimg{width:64px;height:90px}" +
     "#phonecard.nw #phonebar .pb b{font-size:16px}#phonecard.nw #phonebar .pb b.l{font-size:13px}#phonecard.nw #phonebar .pb b.xl{font-size:11px}#phonecard.nw #phonebar .pb small{font-size:9px}#phonecard.nw #phonebar .pb em{font-size:10px}" +
     // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
@@ -1426,6 +1427,7 @@
     // sales a month of this printing (Derek, 2026-12-11: volume as one number, low volume in red); from the same read
     const vol = fk && typeof volTag === "function" ? volTag(fk.href, lotCond() || "NM") : "";   // that condition's (the lot's, else NM): Derek, 2026-12-15 "volume by condition"
     const lotC = lotCond();
+    let comp = ""; try { comp = fk && typeof compLine === "function" && !r.sealed ? compLine(fk.href, lotC || "NM") : ""; } catch (_) {}   // thin card: cheapest listed + last 3 sold
     // The printing the bids are for, on the picture, both parts at once (Derek, 2026-12-01: "non-holo vs holo and unlimited vs
     // 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card selected"): the edition line when
     // the card has editions (1ST ED orange, SHADOWLESS purple, UNLIMITED grey), then the finish (HOLO gold, REVERSE blue,
@@ -1454,7 +1456,7 @@
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
       `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span></div>` +
+        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp" title="thin card: comp from the cheapest listing and the last sales, not the market">${esc(comp)}</span>` : ""}</div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;

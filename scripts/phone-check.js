@@ -1113,6 +1113,32 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("22. thin cards: cheapest listed and the last 3 sales with dates (Derek, 2026-12-16, Vending Cubone: \"lowest listed, last 3 sold, dates\")");
+  {
+    const e0 = errors.length;
+    const r = await page.evaluate(() => {
+      const c = CARDS.find((x) => !x.sealed && (x.game || "pkmn") === "pkmn" && x.px && x.px.Normal && x.px.Normal.m > 20 && Object.keys(x.px).length === 1);
+      if (!c) return null;
+      const key = "Normal", pid = c.px[key].p || c.pid, now = Date.now(), d = 864e5, url = tcgProductUrl(pid, key);
+      const k = liveKey(pid, key, "NM"), vk = volKey(url), keep = LIVE[k], vkeep = VOL[vk];
+      LIVE[k] = { r: 1, m: 70.94, nm: 70.94, src: "market", at: now, lc: 3, lo: 69.99, sv: 25, ss: [[45, Date.parse("2026-12-03T20:00:00Z")], [52.5, Date.parse("2026-11-20T20:00:00Z")], [48, Date.parse("2026-11-02T20:00:00Z")], [60, Date.parse("2026-10-01T20:00:00Z")]] };
+      VOL[vk] = { at: now, n: 1, seen: 25, lim: 25, oldest: now - 60 * d };
+      const thin = compLine(url, "NM");
+      VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }; LIVE[k].ss = [[70, now - 2 * d], [69, now - 3 * d]];
+      const busy = compLine(url, "NM");
+      LIVE[k] = keep; VOL[vk] = vkeep;
+      return { thin, busy };
+    });
+    ok(r && /^NM listed \$69\.99 \(3\) · sold \$45\.00 Dec 3 · \$52\.50 Nov 20 · \$48\.00 Nov 2$/.test(r.thin), "a thin card: listed, then the 3 newest sales with dates: " + (r && r.thin));
+    ok(r && r.busy === "", "a card that sells often: nothing added");
+    await page.evaluate(() => { window.__cl0 = window.compLine; window.compLine = () => "NM listed $69.99 (3) · sold $45.00 Dec 3"; window.__phone.setMode("card"); run("charizard base set"); });
+    await page.waitForTimeout(800);
+    const shown = await page.evaluate(() => { const e = document.querySelector("#phonebar .pcomp"); return e ? e.textContent : null; });
+    ok(shown === "NM listed $69.99 (3) · sold $45.00 Dec 3", "the small card shows it under the set line: " + shown);
+    await page.evaluate(() => { window.compLine = window.__cl0; });
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
