@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.22";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.24";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -975,8 +975,16 @@
     // reading bar: gold, spinner, timer; the card under it dims and takes no taps until the reply
     // scan state on the card's edge (no bar): read = fast gold pulse, check = slow gold breathing, done = green flash, again = red
     "#phonecard{border-radius:10px;padding:2px 3px;margin:0 -3px}" +
-    "#phonecard{position:relative}#phonegoal{position:absolute;left:8px;right:8px;top:0;height:3px;pointer-events:none;z-index:3}" +
-    "#phonegoal i{position:absolute;left:0;height:1px;display:block;border-radius:1px}#phonegoal .gpf{top:0;background:#33a876}#phonegoal .gbu{top:2px;background:#d4a72c}" +
+    // goals (Derek, 2026-12-16: "green line is too subtle, it should tell me if it's budget based or profit based"): one
+    // labeled line, profit made of the goal and the budget room, each over its own bar; the first thing a shrunk card drops
+    "#phonegoal{display:flex;gap:10px;height:14px;font-size:10px;line-height:11px;color:var(--dim);margin:1px 0 2px;pointer-events:none;font-variant-numeric:tabular-nums}" +
+    "#phonegoal .g{flex:1;min-width:0;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonegoal .g b{font-weight:700}" +
+    "#phonegoal .g:before{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:rgba(255,255,255,.12)}" +
+    "#phonegoal .g i{position:absolute;left:0;bottom:0;height:2px;border-radius:1px;display:block}#phonegoal .g u{position:absolute;bottom:-1px;width:1px;height:4px;background:var(--dim);text-decoration:none}" +
+    "#phonegoal .gp b{color:#5fd6a0}#phonegoal .gp i{background:#33a876}#phonegoal .gb b{color:#d4a72c}#phonegoal .gb i{background:#d4a72c}" +
+    "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
+    "#phonecard.s1 #phonegoal{display:none!important}" +
+    "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
     "#phonecard.nw #phonebar .pimg{width:64px;height:90px}" +
     "#phonecard.nw #phonebar .pb b{font-size:16px}#phonecard.nw #phonebar .pb b.l{font-size:13px}#phonecard.nw #phonebar .pb b.xl{font-size:11px}#phonecard.nw #phonebar .pb small{font-size:9px}#phonecard.nw #phonebar .pb em{font-size:10px}" +
     // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
@@ -1075,7 +1083,7 @@
     if (wrapEl && wrapEl.isConnected) return wrapEl;
     const sr = $(".searchrow"); if (!sr) return null;
     wrapEl = document.createElement("div"); wrapEl.id = "phonecard";
-    wrapEl.innerHTML = '<div id="phonegoal"><i class="gpf"></i><i class="gbu"></i></div><div id="phonemir"></div><div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
+    wrapEl.innerHTML = '<div id="phonegoal"></div><div id="phonemir"></div><div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
     sr.insertBefore(wrapEl, sr.firstChild);
     // a tap on the dimmed card while a read runs is not lost silently (Derek, 2026-10-29: "failed 5x in a row" with no
     // taps logged): the bar shakes and says still reading; the old card's bid is not sent
@@ -1329,16 +1337,40 @@
   function paintGoalLines() {
     const el = $("#phonegoal"); if (!el) return;
     let G = null; try { G = window.goalNow && window.goalNow(); } catch (_) {}
-    const pf = G && G.goal > 0 ? G.profit / G.goal : null, bf = G && G.budget > 0 ? G.spent / G.budget : null;
-    const warn = !!(G && G.room != null && (G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0))));
+    const K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
     const pc = (f) => Math.max(0, Math.min(100, f * 100)).toFixed(0) + "%";
-    const sig = [pf == null ? "" : pc(pf), bf == null ? "" : pc(bf), warn, bf > 1].join("|");
-    if (sig === GOAL_SIG) return; GOAL_SIG = sig;
-    el.style.display = pf == null && bf == null ? "none" : "";
-    const a = el.children[0], b = el.children[1];
-    a.style.width = pf == null ? "0" : pc(pf);
-    b.style.width = bf == null ? "0" : pc(bf); b.style.background = warn || bf > 1 ? "#e66767" : "#d4a72c";
+    let html = "";
+    if (G && (G.n || G.budget != null)) {
+      const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }), tick = `<u style="left:${pc(G.pace)}"></u>`;
+      const pf = G.goal > 0 ? G.profit / G.goal : 0;
+      html = `<span class="g gp">${mn} profit <b>${K(G.profit)}</b> of ${K(G.goal)}<i style="width:${pc(pf)}"></i>${tick}</span>`;
+      if (G.budget != null) {
+        const warn = G.room != null && (G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0))), bf = G.budget > 0 ? G.spent / G.budget : 0;
+        const what = G.room != null ? (G.room < 0 ? `budget <b>over ${K(-G.room)}</b>` : `budget room <b>${K(G.room)}</b>`) : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
+        html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
+      } else html += `<span class="g gb">spent <b>${K(G.spent)}</b></span>`;
+    }
+    if (html === GOAL_SIG) return; GOAL_SIG = html;
+    el.innerHTML = html; el.style.display = html ? "" : "none";
   }
+  // a win: READ celebrates it (app 10+), bigger for bigger wins, then the month's profit and budget room
+  window.addEventListener("cardcomp-won", (e) => {
+    const d = e.detail || {}, G = d.G, K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
+    const m = (v) => "$" + Math.round(Math.abs(v)), pm = d.pct != null ? Math.round(d.pct * 100) + "% MKT" : "";
+    const t1 = d.tier === "big" ? "BIG WIN +" + m(d.net) : d.tier === "plain" || d.tier === "loss" ? "WON " + m(d.cost) : "WON +" + m(d.net);
+    const s1 = d.tier === "plain" ? "NO CARD" : d.tier === "loss" ? "−" + m(d.net) + " AT MKT" : pm;
+    let t2 = "", s2 = "", warn = false;
+    if (G) {
+      t2 = "PROFIT " + K(G.profit) + " / " + K(G.goal);
+      if (G.room != null) { warn = G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0)); s2 = G.room < 0 ? "BUDGET OVER " + K(-G.room) : "BUDGET ROOM " + K(G.room); }
+      else if (G.budget != null) s2 = "SPENT " + K(G.spent) + " / " + K(G.budget);
+    }
+    WON_LAST = { tier: d.tier, t1, s1, t2, s2, warn };
+    GOAL_SIG = null; try { paintGoalLines(); } catch (_) {}
+    const g = $("#phonegoal"); if (g) { g.classList.add("won"); setTimeout(() => g.classList.remove("won"), 4000); }
+    try { if (napi() >= 10) A.win(JSON.stringify(WON_LAST)); else A.toast(t1 + (s1 ? " · " + s1 : "")); } catch (_) {}
+  });
+  let WON_LAST = null; P.wonLast = () => WON_LAST;   // tests
   setInterval(() => { try { paintGoalLines(); } catch (_) {} }, 30e3);
   function paintBar() {
     try { paintGoalLines(); } catch (_) {}
@@ -1395,6 +1427,7 @@
     // sales a month of this printing (Derek, 2026-12-11: volume as one number, low volume in red); from the same read
     const vol = fk && typeof volTag === "function" ? volTag(fk.href, lotCond() || "NM") : "";   // that condition's (the lot's, else NM): Derek, 2026-12-15 "volume by condition"
     const lotC = lotCond();
+    let comp = ""; try { comp = fk && typeof compLine === "function" && !r.sealed ? compLine(fk.href, lotC || "NM") : ""; } catch (_) {}   // thin card: cheapest listed + last 3 sold
     // The printing the bids are for, on the picture, both parts at once (Derek, 2026-12-01: "non-holo vs holo and unlimited vs
     // 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card selected"): the edition line when
     // the card has editions (1ST ED orange, SHADOWLESS purple, UNLIMITED grey), then the finish (HOLO gold, REVERSE blue,
@@ -1423,7 +1456,7 @@
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
       `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span></div>` +
+        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp" title="thin card: comp from the cheapest listing and the last sales, not the market">${esc(comp)}</span>` : ""}</div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;

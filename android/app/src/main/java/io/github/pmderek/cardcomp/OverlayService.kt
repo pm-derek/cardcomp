@@ -81,7 +81,7 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var instance: OverlayService? = null
         /** what this APK's Bridge offers; phone/bridge.js says which it needs (PHONE_API) */
-        const val NATIVE_API = 9   // 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
+        const val NATIVE_API = 10   // 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
         /** After each page load: run the newest bridge that this APK can serve. The live site's copy (main) wins when its
          *  version is higher than the one built into the APK and it needs no newer native API; else the built-in one.
          *  So page-side fixes reach the phone with no new APK once they are merged. Indirect eval keeps the globals global. */
@@ -725,6 +725,15 @@ class OverlayService : Service() {
             eachBtn { it.setMode(m) }
         }
     }
+    private fun cheer(json: String) {
+        try {
+            val j = JSONObject(json); val tier = j.optString("tier", "plain")
+            eachBtn { it.celebrate(tier, j.optString("t1"), j.optString("s1"), j.optString("t2"), j.optString("s2"), j.optBoolean("warn")) }
+            val v = if (!collapsed && !hidden) readBtn else pillRead
+            v?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            if (tier == "big") { main.postDelayed({ v?.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }, 160); main.postDelayed({ v?.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }, 320) }
+        } catch (_: Exception) {}
+    }
     private fun flashBtn(txt: String, ms: Long = 1200) {
         if (readingSince > 0) return   // the reading look stays until the read is done
         eachBtn { it.flash(txt, "copied", ms) }
@@ -979,6 +988,8 @@ class OverlayService : Service() {
         @JavascriptInterface fun cardBox(json: String) { main.post { addCardBox(json) } }
         /** the panel is docked (wide and low): the page shows its compact layout */
         @JavascriptInterface fun docked(): Boolean = dockedNow
+        /** a win, for READ to celebrate (10): {tier, t1, s1, t2, s2, warn} */
+        @JavascriptInterface fun win(json: String) { main.post { cheer(json) } }
         @JavascriptInterface fun toast(t: String) { this@OverlayService.toast(t) }
         @JavascriptInterface fun log(s: String) { Log.d(TAG, "page: $s") }
         @JavascriptInterface fun dump() { main.post { this@OverlayService.dump() } }

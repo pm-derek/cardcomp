@@ -1981,6 +1981,28 @@ function volHTML(url){   // open card: 4 bars + "12 sold/mo"; 1 bar or none is r
   return `<span class="vol v${i.t}" title="${escH(i.tip)}"><span class="vb">${bars}</span>${i.txt}${i.t<=1?" · low volume":""}</span>${by?`<span class="volc">${by}</span>`:""}`;
 }
 function volTag(url, cond){ const i=volInfo(url, cond); return i ? `<i class="vol v${i.t}" title="${escH(i.tip)}">${cond&&VOL[volKey(url)]&&VOL[volKey(url)].cn?cond+" ":""}${i.t ? i.num+"/mo" : "0 sold"}</i>` : ""; }   // phone small card
+// Thin cards, comped the usual way (Derek, 2026-12-16, a Vending Series 3 Cubone whose $71 market had not moved in seven
+// weeks: "I need to know lowest listed, last 3 sold, dates ... conventional wisdom in low volume cards in how to comp"). From the
+// last fast read of that printing and condition: the cheapest listing (and how many), then the 3 newest sales with dates.
+// Only for a thin card: under 6 sales a month in that condition, or no sale of it in the last 30 days. Display only.
+function compInfo(url, cond){
+  const pid=(String(url).match(/\/product\/(\d+)/)||[])[1]; if(!pid) return null;
+  let pr=""; try{ pr=new URL(url).searchParams.get("Printing")||""; }catch(_){ }
+  const all=(typeof pidIndex==="function" && pidIndex()[pid])||[], hit=all.find(x=>tcgPrint(x.key)===pr)||all[0];
+  const lv=liveFor(pid, cond, 1, hit&&hit.key); if(!lv) return null;
+  const ss=(lv.ss||[]).filter(x=>x && x[0]>0), vi=volInfo(url, cond);
+  const stale=!ss.length || Date.now()-ss[0][1]>30*864e5;
+  if(!(stale || (vi && vi.t<=2))) return null;
+  const d=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  return {lo:lv.lo>0?lv.lo:null, lc:lv.lc, sold:ss.slice(0,3).map(([p,at])=>({p, at, d:d(at)})), cond};
+}
+function compLine(url, cond){
+  const c=compInfo(url, cond); if(!c) return "";
+  const m=v=>"$"+(v>=100?Math.round(v):v.toFixed(2));
+  const L=c.lo ? `${c.cond} listed ${m(c.lo)}${c.lc>1?` (${c.lc})`:""}` : `${c.cond} none listed`;
+  const S=c.sold.length ? "sold "+c.sold.map(x=>`${m(x.p)} ${x.d}`).join(" · ") : "no recent sale seen";
+  return `${L} · ${S}`;
+}
 function pctMkt(bid, mkt, sfx){ return mkt>0 ? Math.round(bid/mkt*100)+"%"+(sfx||"") : ""; }   // bid as % of market, for a fast live read
 // Bid read (Derek, 2026-12-15: "I see cards that break even at $2.34 and I'm bidding $2 to make 34 cents; as I make decisions
 // around bid values, always show % of market and expected net %"): pm = the bid as % of this condition's market, nm = net %
@@ -2842,6 +2864,26 @@ function recordLotStat(rec){
   if(DASH.on) paintDash();
   try{ paintSrcTimer(); }catch(_){ }
   try{ GOAL_C=null; paintGoal(); }catch(_){ }
+  try{ if(rec.me) winCheer(rec); }catch(_){ }
+}
+// A win, for the phone's READ bar to celebrate (Derek, 2026-12-16: "each win should have the read button give me feedback on
+// results of my win. Larger celebrations for bigger % wins or number cash wins"). Net = what the win nets if listed at
+// market (winNetOf: fees, coupon, shipping share), pct = what it cost as a share of that market. Tiers: big = $25+ net, or
+// $5+ at half of market or less; good = $8+ net, or 65% of market or less (Derek's ideal buy rate); win = any other profit;
+// loss = nets under $0 at market; plain = no card known (or likely another printing). Display only.
+function winTier(net, pct){
+  if(net==null) return "plain";
+  if(net<0) return "loss";
+  if(net>=25 || (pct<=0.5 && net>=5)) return "big";
+  if(net>=8 || pct<=0.65) return "good";
+  return "win";
+}
+function winCheer(rec){
+  const r=lotRow(rec); if(!r || !r.me) return;
+  let net=null, pct=null;
+  if(r.m>0 && r.np!=null && !likelyOther(r)){ let sh=0; try{ sh=shipOf(r)||0; }catch(_){ } net=r.np-costOf(r)-sh; pct=costOf(r)/r.m; }
+  GOAL_C=null; const G=goalNow();
+  window.dispatchEvent(new CustomEvent("cardcomp-won", {detail:{tier:winTier(net,pct), cost:costOf(r), net, pct, n:(rec.card&&rec.card.n)||"", G}}));
 }
 //SCOUT-BEGIN Live now + weak room (Derek, 2026-12-15: "a quick way to find the best streams for me", "on a single tap,
 // it takes me directly to their stream"; then "it's margin that matters, so does dollar per hour": new rooms to try and

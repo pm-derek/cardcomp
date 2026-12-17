@@ -46,6 +46,11 @@ class ReadButton(ctx: Context) : View(ctx) {
     private var flashAt = 0L
     private var flashUntil = 0L
     private var pingAt = 0L
+    // a win (Derek, 2026-12-16: "each win should have the read button give me feedback; larger celebrations for bigger %
+    // wins or cash wins"): two phases, the win (profit and % of market) then the month (profit vs goal, budget room)
+    private class Cheer(val tier: String, val t1: String, val s1: String, val t2: String, val s2: String, val warn: Boolean,
+                        val at: Long, val p1: Long, val until: Long)
+    private var cheer: Cheer? = null
     private var modeAt = SystemClock.uptimeMillis()
 
     private val d = resources.displayMetrics.density
@@ -95,7 +100,7 @@ class ReadButton(ctx: Context) : View(ctx) {
         if (m == mode) return
         mode = m
         modeAt = SystemClock.uptimeMillis()
-        if (m == Mode.READING) { pingAt = modeAt; flashTxt = null }
+        if (m == Mode.READING) { pingAt = modeAt; flashTxt = null; cheer = null }
         contentDescription = when (m) {
             Mode.IDLE -> "read the card on screen"; Mode.READING -> "reading"; Mode.OFF -> "start screen capture"
             Mode.CHECK -> "checking the answer, tap to scan again"; Mode.DONE -> "done"; Mode.AGAIN -> "nothing found, tap to scan again"
@@ -107,6 +112,15 @@ class ReadButton(ctx: Context) : View(ctx) {
     fun flash(txt: String, sub: String, ms: Long) {
         flashTxt = txt; flashLabel = sub
         flashAt = SystemClock.uptimeMillis(); flashUntil = flashAt + ms
+        kick()
+    }
+
+    /** a win: tier big / good / win / loss / plain sets the look and how long it stays */
+    fun celebrate(tier: String, t1: String, s1: String, t2: String, s2: String, warn: Boolean) {
+        val t = SystemClock.uptimeMillis()
+        val (p1, p2) = when (tier) { "big" -> 3200L to 2200L; "good" -> 2400L to 1800L; "win" -> 1900L to 1600L; else -> 1800L to 1400L }
+        cheer = Cheer(tier, t1, s1, t2, s2, warn, t, p1, t + p1 + (if (t2.isEmpty()) 0L else p2))
+        flashTxt = null
         kick()
     }
 
@@ -122,7 +136,7 @@ class ReadButton(ctx: Context) : View(ctx) {
     private fun now() = SystemClock.uptimeMillis()
     private fun busy(): Boolean {
         val t = now()
-        return mode != Mode.IDLE || t - pingAt < 500 || t < flashUntil || t - modeAt < 300
+        return mode != Mode.IDLE || t - pingAt < 500 || t < flashUntil || t - modeAt < 300 || t < (cheer?.until ?: 0L)
     }
     private fun kick() { invalidate(); if (busy() && !ticker.isStarted && isAttachedToWindow) ticker.start() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); kick() }
@@ -163,6 +177,9 @@ class ReadButton(ctx: Context) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         val rad = dp(9f)
         barR.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f))
+        val cb = cheer
+        if (cb != null && t < cb.until) { drawCheer(c, cb, t, w, h, rad); return }
+        cheer = null
         val ft = flashTxt
         if (ft != null && t < flashUntil) {
             barFill.color = Color.parseColor("#5c4a0e"); c.drawRoundRect(barR, rad, rad, barFill)
@@ -219,6 +236,92 @@ class ReadButton(ctx: Context) : View(ctx) {
             pingP.color = goldHi; pingP.alpha = (220 * (1f - pp)).toInt(); pingP.strokeWidth = dp(3f) * (1f - pp) + dp(0.5f)
             c.drawRoundRect(barR, rad, rad, pingP)
         }
+    }
+
+    private val confetti = intArrayOf(Color.parseColor("#ffd65c"), Color.parseColor("#5fd6a0"), Color.parseColor("#3987e5"),
+        Color.parseColor("#ff8fa3"), Color.WHITE, Color.parseColor("#f5b301"))
+    private val sparkP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun drawCheer(c: Canvas, cb: Cheer, t: Long, w: Float, h: Float, rad: Float) {
+        val e = (t - cb.at).toFloat()
+        if (e < cb.p1) {
+            // pop in: 0.86 -> 1 with a little overshoot over 260 ms
+            val k = (e / 260f).coerceIn(0f, 1f); val o = 1.70158f; val q = k - 1f
+            val sc = 0.86f + 0.14f * (1f + (o + 1f) * q * q * q + o * q * q)
+            c.save(); c.scale(sc, sc, w / 2, h / 2)
+            var ink = Color.WHITE; var subInk = Color.WHITE
+            when (cb.tier) {
+                "big" -> {
+                    val ph = (e % 900f) / 900f; val sw = w * 0.5f; val x = -sw + (w + sw) * ph
+                    barFill.shader = LinearGradient(0f, 0f, w, 0f, intArrayOf(gold, goldHi, gold), null, Shader.TileMode.CLAMP)
+                    c.drawRoundRect(barR, rad, rad, barFill); barFill.shader = null
+                    sweep.shader = LinearGradient(x, 0f, x + sw, 0f, intArrayOf(0x00ffffff, Color.argb(170, 255, 255, 255), 0x00ffffff), null, Shader.TileMode.CLAMP)
+                    c.save(); c.clipRect(barR); c.drawRoundRect(barR, rad, rad, sweep); c.restore()
+                    // confetti falling through the bar
+                    c.save(); c.clipRect(barR)
+                    for (i in 0 until 22) {
+                        val sx = ((i * 97 + 13) % 100) / 100f * w
+                        val sp = h * (0.9f + (i % 5) * 0.25f)
+                        val y = ((e / 1000f) * sp + (i * 37 % 100) / 100f * h) % (h + dp(6f)) - dp(3f)
+                        sparkP.color = confetti[i % confetti.size]
+                        c.save(); c.rotate((e / 4f + i * 40f) % 360f, sx, y)
+                        c.drawRect(sx - dp(2.2f), y - dp(1.1f), sx + dp(2.2f), y + dp(1.1f), sparkP); c.restore()
+                    }
+                    c.restore()
+                    ink = dark; subInk = Color.parseColor("#3d2f05")
+                }
+                "good" -> {
+                    barFill.color = Color.parseColor("#1f7a52"); c.drawRoundRect(barR, rad, rad, barFill)
+                    // sparks out from the middle, twice
+                    val pe = (e % 1200f) / 700f
+                    if (pe <= 1f) for (i in 0 until 10) {
+                        val a = i * (2f * PI.toFloat() / 10f); val d = (w * 0.45f) * pe
+                        sparkP.color = goldHi; sparkP.alpha = (255 * (1f - pe)).toInt()
+                        c.drawCircle(w / 2 + cos(a) * d, h / 2 + sin(a) * d * 0.35f, dp(2f), sparkP)
+                    }
+                    sparkP.alpha = 255
+                    barEdge.color = green; barEdge.strokeWidth = dp(2f); c.drawRoundRect(barR, rad, rad, barEdge)
+                    subInk = Color.parseColor("#c8f5df")
+                }
+                "win" -> {
+                    barFill.color = Color.parseColor("#163a2a"); c.drawRoundRect(barR, rad, rad, barFill)
+                    barEdge.color = green; barEdge.strokeWidth = dp(1.5f); c.drawRoundRect(barR, rad, rad, barEdge)
+                    ink = green; subInk = Color.parseColor("#9fe3c2")
+                }
+                "loss" -> {
+                    barFill.color = Color.parseColor("#1b2026"); c.drawRoundRect(barR, rad, rad, barFill)
+                    barEdge.color = Color.parseColor("#f0a030"); barEdge.strokeWidth = dp(1.5f); c.drawRoundRect(barR, rad, rad, barEdge)
+                    ink = Color.parseColor("#f0a030"); subInk = Color.parseColor("#f0a030")
+                }
+                else -> {
+                    barFill.color = Color.parseColor("#5c4a0e"); c.drawRoundRect(barR, rad, rad, barFill)
+                    ink = goldHi; subInk = gold
+                }
+            }
+            drawPair(c, cb.t1, cb.s1, ink, subInk, w, h, if (cb.tier == "big") 19f else 17f)
+            c.restore()
+        } else {
+            val k = ((e - cb.p1) / 220f).coerceIn(0f, 1f)
+            barFill.color = Color.parseColor("#1b2026"); c.drawRoundRect(barR, rad, rad, barFill)
+            barEdge.color = green; barEdge.alpha = (120 * k).toInt(); barEdge.strokeWidth = dp(1.5f); c.drawRoundRect(barR, rad, rad, barEdge); barEdge.alpha = 255
+            drawPair(c, cb.t2, cb.s2, green, if (cb.warn) red else gold, w, h, 14f, (255 * k).toInt())
+        }
+    }
+    /** big text then a small label, centred as one line, shrunk to fit */
+    private fun drawPair(c: Canvas, a: String, b: String, ink: Int, subInk: Int, w: Float, h: Float, size: Float, alpha: Int = 255) {
+        var sz = dp(size); barTxt.textSize = sz; barTxt.letterSpacing = 0.02f
+        barSub.textSize = dp(10.5f); barSub.letterSpacing = 0.08f
+        val gap = dp(7f)
+        while (barTxt.measureText(a) + gap + barSub.measureText(b) > w - dp(14f) && sz > dp(10f)) {
+            sz -= dp(0.5f); barTxt.textSize = sz; barSub.textSize = min(dp(10.5f), sz * 0.62f)
+        }
+        val tw = barTxt.measureText(a); val sw = if (b.isEmpty()) 0f else barSub.measureText(b) + gap
+        val x0 = w / 2 - (tw + sw) / 2
+        barTxt.textAlign = Paint.Align.LEFT; barSub.textAlign = Paint.Align.LEFT
+        barTxt.color = ink; barTxt.alpha = alpha; barSub.color = subInk; barSub.alpha = alpha
+        c.drawText(a, x0, h / 2 + sz * 0.36f, barTxt)
+        if (b.isNotEmpty()) c.drawText(b, x0 + tw + gap, h / 2 + sz * 0.30f, barSub)
+        barTxt.alpha = 255; barSub.alpha = 255
+        barTxt.textAlign = Paint.Align.CENTER; barSub.textAlign = Paint.Align.CENTER; barTxt.letterSpacing = 0.1f
     }
 
     override fun onDraw(c: Canvas) {
