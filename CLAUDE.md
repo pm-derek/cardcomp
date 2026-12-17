@@ -443,6 +443,7 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   the card's edge. The native panel is always told the full card's height, since a let-go within 28 dp of what the page
   reports means "fit the card": a shrunk height would spring back. Small card only (not the search, pickers lose only s1).
   Under 236 px wide (`.nw`) the picture and bid text get smaller, and a bid still wider than its tile is fitted (`fitBids`, its own style element). Bridge 0.16.20, no APK; phone-check section 20.
+- Bigger panel, bigger picture (Derek, 2026-12-16, docked full width: "bigger overlay has smaller image. That's silly, the image needs to get bigger"): docked no longer puts the four prices in one row with a 56 px picture. `sizeArt` (bridge.js, from `fitLevel` and on resize) sets the picture to 27% of the card's width, 82 to 130 px (100 x 140 at a phone's full width), and the two rows of price tiles grow to its height (`--pw` / `--ph` / `--pr`); narrow (`.nw`) and the shrink levels still win. Docked keeps the lot line. Bridge 0.16.22; phone-check section 12.
 - A scan keeps the card Derek chose (Derek, 2026-12-11: "if I scan when I have a card selected, don't deselect it: I might
   have scanned by accident and already found the right card; sometimes the scan is better"). `keepAtScan` at scan start: the
   card on the small card is kept (`KEEP`) when Derek acted on it after the last scan's answer landed (`OWN`: a real tap on

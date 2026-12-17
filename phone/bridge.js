@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.21";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.22";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -781,6 +781,7 @@
   // height: what the page shows, reported to the native panel (it caps it at 62% of the screen; the list scrolls inside)
   let sizeT = 0, lastH = 0;
   function sizeSoon() { clearTimeout(sizeT); sizeT = setTimeout(sizeNow, 60); }
+  window.addEventListener("resize", () => sizeSoon());   // a wider or narrower panel resizes the picture (sizeArt)
   function sizeNow() {
     const h = fitLevel();
     if (Math.abs(h - lastH) < 2) return sizeMore();
@@ -804,6 +805,7 @@
     const w = wrapEl, l0 = LVL;
     if (!w || !w.isConnected) return natural();
     w.classList.toggle("nw", w.clientWidth > 0 && w.clientWidth < 236);   // narrow: smaller picture and bid text, nothing cut
+    sizeArt(w);
     if (LVL) setLvl(0);
     const h0 = natural(), top = w.querySelector("#phonebar>.pc") ? LVL_MAX : 1;   // the pickers and "no card yet" only lose the extras
     if (MODE === "card" && !FIND && ROOM > 0 && h0 > ROOM + 2) {
@@ -827,6 +829,13 @@
       out.push(`#phonebar .pb[data-c="${c}"] b{font-size:${f}px!important}`);
     }
     if (out.length) fitCss.textContent = out.join("");
+  }
+  // a wider panel gets a bigger picture (27% of the width, 82 to 130 px) and taller price tiles beside it to match
+  function sizeArt(w) {
+    const cw = w.clientWidth, pw = cw > 0 ? Math.max(82, Math.min(130, Math.round(cw * 0.27))) : 82;
+    const ph = Math.round(pw * 115 / 82), pr = Math.max(56, Math.floor((ph - 3) / 2));
+    if (w.style.getPropertyValue("--pw") === pw + "px") return;
+    w.style.setProperty("--pw", pw + "px"); w.style.setProperty("--ph", ph + "px"); w.style.setProperty("--pr", pr + "px");
   }
   P.level = () => LVL;   // tests
   function natural() {
@@ -886,7 +895,7 @@
     // it in two rows (swipe for DMG), name / set / state on one line with the buttons under them, the printing as a badge
     // on the picture
     "#phonebar .pc{display:flex;gap:7px;align-items:flex-start;padding:3px 0 0}" +
-    "#phonebar .pimg{flex:none;width:82px;height:115px;border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
+    "#phonebar .pimg{flex:none;width:var(--pw,82px);height:var(--ph,115px);border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
     "#phonebar .pbadge.sh,#phonebar .pbadge.long{letter-spacing:0}#phonebar .pbadge.long{font-size:9px}" +
@@ -932,13 +941,11 @@
     // condition pills: a sideways scroller, about two at a time; swipe for MP / HP / DMG
     "#phonebar .prow{display:flex;gap:5px;margin-top:6px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:1px}" +
     // the tiles beside the picture: two rows, two columns in sight, DMG in the third column
-    "#phonebar .pc>.prow{flex:1;min-width:0;margin-top:0;display:grid;grid-template-rows:repeat(2,56px);grid-auto-flow:column;grid-auto-columns:calc((100% - 5px) / 2);gap:3px 5px;padding-bottom:0}" +
-    "#phonebar .pc>.prow .pb{height:56px;flex:none}#phonebar .pc>.prow .pb small{line-height:1.1}" +
+    "#phonebar .pc>.prow{flex:1;min-width:0;margin-top:0;display:grid;grid-template-rows:repeat(2,var(--pr,56px));grid-auto-flow:column;grid-auto-columns:calc((100% - 5px) / 2);gap:3px 5px;padding-bottom:0}" +
+    "#phonebar .pc>.prow .pb{height:var(--pr,56px);flex:none}#phonebar .pc>.prow .pb small{line-height:1.1}" +
     "#phonebar .pc>.prow.zp{grid-auto-columns:100%}" +
-    // docked (wide and low): four prices in one row, a smaller picture, the lot mirrored above
-    "body.ph-dock #phonebar .pc>.prow{grid-template-rows:56px;grid-auto-columns:calc((100% - 15px) / 4)}body.ph-dock #phonebar .pc>.prow.zp{grid-auto-columns:calc((100% - 5px) / 2)}" +
-    "body.ph-dock #phonebar .pb b{font-size:18px}body.ph-dock #phonebar .pb small{font-size:9px}body.ph-dock #phonebar .pb small i{font-size:8px;margin-right:1px}body.ph-dock #phonebar .pb{padding:0 1px}" +
-    "body.ph-dock #phonebar .pimg{width:56px;height:78px}body.ph-dock #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}" +
+    // docked (wide and low): the lot mirrored above. The prices stay in two rows and the picture grows with the width
+    // (Derek, 2026-12-16: "bigger overlay has smaller image, the image needs to get bigger"; docked used to shrink it to 56 px)
     "#phonemir{display:none}body.ph-dock.ph-card #phonemir:not(:empty){display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 0 1px}" +
     "#phonemir b{color:var(--gold);font-size:14px}#phonemir .me{color:var(--green);font-style:normal;font-weight:700}#phonemir i{font-style:normal}" +
     "#phonebar .prow::-webkit-scrollbar{display:none}" +
