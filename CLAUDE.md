@@ -1158,6 +1158,18 @@ the share of the month gone, hover says what each is); hidden on phones. Phone: 
 card's top edge (green profit, gold budget, red when the room is low or over), absolute, no height, not tappable. Display
 only, bids unchanged. `node scripts/goals-check.js`. Extension 0.9.47, bridge 0.16.21.
 
+Wins and a labeled line (Derek, 2026-12-16, after the first look: "each win should have the read button give me feedback on
+results of my win. Larger celebrations for bigger % wins or number cash wins. Green line is too subtle, it should tell me
+more about if it's budget based or profit based"). The two hairlines are one 14 px line, "Dec profit $3.2k of $4.0k" and
+"budget room $1.2k" (red when low or over), each over its own 2 px bar with a tick at the share of the month gone; it is
+the first thing a shrunk card drops (s1). A win (`recordLotStat` -> `winCheer`, index.html) fires `cardcomp-won` with net
+(`winNetOf` parts) and cost as a share of market; `winTier`: plain (no card or likely another printing), loss (nets under
+$0), big ($25+ net, or $5+ at half of market or less), good ($8+ or 65% of market or less), else win. bridge.js sends it
+to READ (`Android.win`, app 10): the win first ("BIG WIN +$31 48% MKT" gold with confetti 3.2 s; good green with sparks;
+win green edge; loss amber "WON $12 -$3 AT MKT"; plain "WON $12 NO CARD"), then the month ("PROFIT $3.2k / $4.0k BUDGET
+ROOM $1.2k"), with a buzz (three on big). Older app: the same words as a toast. A READ tap ends it. Display only.
+`NATIVE_API` 10, bridge 0.16.23; phone-check section 21.
+
 ## Velocity-tiered margin (speedOf in index.html)
 
 Margin by sales volume (Derek, 2026-12-16, after "the target % on mobile seems to be +20% plus, we should target 10%+ for most
