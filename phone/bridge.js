@@ -814,6 +814,7 @@
     }
     if (LVL !== l0) w.scrollTop = 0;
     fitBids(w);
+    try { goalFit(); } catch (_) {}
     return h0;
   }
   // a bid wider than its tile (narrow panel, a big number, a wide font) steps its text down until it fits, never under 9 px
@@ -982,7 +983,7 @@
     "#phonegoal .g:before{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:rgba(255,255,255,.12)}" +
     "#phonegoal .g i{position:absolute;left:0;bottom:0;height:2px;border-radius:1px;display:block}#phonegoal .g u{position:absolute;bottom:-1px;width:1px;height:4px;background:var(--dim);text-decoration:none}" +
     "#phonegoal .gp b{color:#5fd6a0}#phonegoal .gp i{background:#33a876}#phonegoal .gb b{color:#d4a72c}#phonegoal .gb i{background:#d4a72c}" +
-    "#phonegoal .gd{font-size:inherit}#phonegoal em.gw{font-style:normal}.nw #phonegoal .gd,.nw #phonegoal .gw{display:none}#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
+    "#phonegoal .gd{font-size:inherit}#phonegoal em.gw{font-style:normal}.nw #phonegoal .gd,.nw #phonegoal .gw,#phonegoal.tight .gd,#phonegoal.tight .gw{display:none}#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
     "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
@@ -1364,6 +1365,13 @@
     if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">buy <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}<em class="gw"> won</em></span>`;
     if (html === GOAL_SIG) return; GOAL_SIG = html;
     el.innerHTML = html; el.style.display = html ? "" : "none";
+    goalFit();
+  }
+  // fonts differ by phone: when a part is still cut, drop the label words and keep the numbers ("$3.2k  $1.2k  buy 66% · 9")
+  function goalFit() {
+    const el = $("#phonegoal"); if (!el || !el.firstChild) return;
+    el.classList.remove("tight");
+    if ([...el.querySelectorAll(".g")].some((g) => g.scrollWidth > g.clientWidth + 1)) el.classList.add("tight");
   }
   // a win: READ celebrates it (app 10+), bigger for bigger wins, then the month's profit and budget room
   window.addEventListener("cardcomp-won", (e) => {
