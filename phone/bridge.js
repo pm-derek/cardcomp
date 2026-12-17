@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.19";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.20";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -762,13 +762,38 @@
   let sizeT = 0, lastH = 0;
   function sizeSoon() { clearTimeout(sizeT); sizeT = setTimeout(sizeNow, 60); }
   function sizeNow() {
-    const h = natural();
+    const h = fitLevel();
     if (Math.abs(h - lastH) < 2) return sizeMore();
     lastH = h; try { A.size(h); } catch (_) {}
     sizeMore();
   }
   // CSS zoom on <html>: offsetHeight is in unzoomed CSS px, the window needs zoomed ones. The match list under the card
   // (#phonemore) is left out: it only fills the room Derek gave the panel, it never asks for more.
+  // Shrink by rank (Derek, 2026-12-16: "as I drag to make it really small, the images and text don't resize with me ... a
+  // stacked rank list of what matters most, so as we shrink the overlay we don't lose things that matter"). A panel dragged
+  // shorter than the card drops the least important parts first, one step at a time (#phonecard.s1 .. s6, cumulative):
+  // s1 scan status line, printing chips, lot mirror; s2 set / number / state line and the buttons (name stays, one line);
+  // s3 market and b/e under each bid (tiles 36 px, picture 54 x 75); s4 the picture (four bids in one row, printing as
+  // text before the name); s5 the red warnings; s6 the other conditions: one line, name + the lot's bid (else NM).
+  // The native panel is told the FULL card's height, never the shrunk one: it compares a let-go with what the page shows
+  // (within 28 dp = back to fitting the card), so a shrunk height would read as "fits" and spring back. Small card only.
+  let LVL = 0;
+  const LVL_MAX = 6;
+  function setLvl(l) { const w = wrapEl; if (!w) return; for (let k = 1; k <= LVL_MAX; k++) w.classList.toggle("s" + k, k <= l); LVL = l; }
+  function fitLevel() {
+    const w = wrapEl, l0 = LVL;
+    if (!w || !w.isConnected) return natural();
+    w.classList.toggle("nw", w.clientWidth > 0 && w.clientWidth < 236);   // narrow: smaller picture and bid text, nothing cut
+    if (LVL) setLvl(0);
+    const h0 = natural(), top = w.querySelector("#phonebar>.pc") ? LVL_MAX : 1;   // the pickers and "no card yet" only lose the extras
+    if (MODE === "card" && !FIND && ROOM > 0 && h0 > ROOM + 2) {
+      let l = 0;
+      while (l < top) { setLvl(++l); if (natural() <= ROOM + 2) break; }
+    }
+    if (LVL !== l0) w.scrollTop = 0;
+    return h0;
+  }
+  P.level = () => LVL;   // tests
   function natural() {
     const w = $(".wrap"), el = w || document.body, z = ZOOM || 1, m = $("#phonemore");
     return Math.ceil((el.offsetHeight - (m && m.offsetParent ? m.offsetHeight : 0)) * z);
@@ -776,10 +801,10 @@
   // the panel's room (Android, CSS px under the grip): taller than the card when Derek dragged ⤢ up (split screen, half the
   // screen): the other matches fill it, scrolling
   let ROOM = 0;
-  P.room = (px) => { const r = +px || 0; if (r === ROOM) return sizeMore(); ROOM = r; paintBar(); };
+  P.room = (px) => { const r = +px || 0; if (r === ROOM) return sizeMore(); ROOM = r; paintBar(); sizeNow(); };
   function sizeMore() {
     const m = $("#phonemore"); if (!m) return;
-    const z = ZOOM || 1, extra = MODE === "card" && ROOM ? ROOM - natural() - 6 : 0, hc = Math.floor(extra / z);
+    const z = ZOOM || 1, extra = MODE === "card" && ROOM && !LVL ? ROOM - natural() - 6 : 0, hc = Math.floor(extra / z);
     const show = hc >= 48 && !!m.firstChild;
     m.style.display = show ? "" : "none";
     if (show && m.style.height !== hc + "px") m.style.height = hc + "px";
@@ -908,6 +933,24 @@
     // reading bar: gold, spinner, timer; the card under it dims and takes no taps until the reply
     // scan state on the card's edge (no bar): read = fast gold pulse, check = slow gold breathing, done = green flash, again = red
     "#phonecard{border-radius:10px;padding:2px 3px;margin:0 -3px}" +
+    "#phonecard.nw #phonebar .pimg{width:64px;height:90px}" +
+    "#phonecard.nw #phonebar .pb b{font-size:16px}#phonecard.nw #phonebar .pb b.l{font-size:13px}#phonecard.nw #phonebar .pb b.xl{font-size:11px}#phonecard.nw #phonebar .pb small{font-size:9px}#phonecard.nw #phonebar .pb em{font-size:10px}" +
+    // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
+    "#phonebar .pps{display:none;font-style:normal;font-size:9.5px;font-weight:800;color:#000;background:var(--dim);border-radius:4px;padding:1px 4px;margin-right:5px;vertical-align:2px;letter-spacing:.2px}" +
+    "#phonebar .pt i.pps{color:#000;flex:none}#phonebar .pps.holo{background:var(--gold)}#phonebar .pps.rev{background:var(--blue)}#phonebar .pps.non{background:#c9d1da}#phonebar .pps.ball{background:var(--green)}" +
+    "#phonecard.s1 #phonestat,#phonecard.s1 #phonemir,#phonecard.s1 #phonebar .pp,#phonecard.s1 #phonemore{display:none!important}" +
+    "#phonecard.s2 #phonebar .pi .lg,#phonecard.s2 #phonebar .pi .st,#phonecard.s2 #phonebar .pt span{display:none}#phonecard.s2 #phonebar .pi{margin-top:3px}" +
+    "#phonecard.s3 #phonebar .pb small{display:none}#phonecard.s3 #phonebar .pc>.prow{grid-template-rows:repeat(2,36px)}#phonecard.s3 #phonebar .pc>.prow .pb{height:36px}" +
+    "#phonecard.s3 #phonebar .pimg{width:54px;height:75px}#phonecard.s3 #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}#phonecard.s3 #phonebar .pb b{font-size:17px}" +
+    "#phonecard.s4 #phonebar .pimg{display:none}#phonecard.s4 #phonebar .pps{display:inline-block}#phonecard.s4 #phonebar .pt{display:flex;align-items:center;flex-wrap:wrap}#phonecard.s4 #phonebar .pt b{flex:1;min-width:0}#phonecard.s4 #phonebar .pt span{flex:1 1 100%}#phonecard.s4 #phonebar .pmiss{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "#phonecard.s4 #phonebar .pc>.prow{grid-template-rows:36px;grid-auto-columns:calc((100% - 15px) / 4)}#phonecard.s4 #phonebar .pc>.prow.zp{grid-auto-columns:calc((100% - 5px) / 2)}" +
+    "#phonecard.s4 #phonebar .pb em{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}#phonecard.s4 #phonebar .pb b{font-size:15px}#phonecard.s4 #phonebar .pb b.l{font-size:13px}#phonecard.s4 #phonebar .pb b.xl{font-size:11px}" +
+    "#phonecard.s5 #phonealert,#phonecard.s5 #phonebar .pmiss{display:none!important}" +
+    "#phonecard.s6 #phonebar{display:flex;align-items:center;gap:6px}#phonecard.s6 #phonebar>*{display:none}#phonecard.s6 #phonebar>.pi{display:flex;order:1;flex:1;min-width:0;margin-top:0}#phonecard.s6 #phonebar>.pc{display:block;order:2;flex:none;padding:0}" +
+    "#phonecard.s6 #phonebar .pc>.prow{display:flex;margin:0}#phonecard.s6 #phonebar .pb:not(.pri){display:none}" +
+    "#phonecard.s6 #phonebar .pb.pri{flex-direction:row;gap:5px;height:34px;padding:0 8px;width:auto}#phonecard.s6 #phonebar .pb.pri b{font-size:18px}#phonecard.s6 #phonebar .pb.pri em{font-size:11px}" +
+    "#phonecard.s6 #phonebar .pt{min-width:72px}#phonecard.s6 #phonebar .pt b{font-size:13px}#phonecard.s6 #phonebar .pb.pri em sup{display:none}#phonecard.s6 #phonebar .pb.pri{height:30px;padding:0 6px}#phonecard.s6 #phonebar .pb.pri b{font-size:17px}#phonecard.s6 #phonebar .pb.pri b.xl,#phonecard.s6 #phonebar .pb.pri b.l{font-size:14px}" +
+    "#phonecard.s6 #phonebar .prow{padding-bottom:0}#phonecard.s5{padding:0 3px}.searchrow:has(#phonecard.s5){padding:0!important}.wrap:has(#phonecard.s5){padding-top:0!important;padding-bottom:0!important}" +
     "#phonecard.sc-read{animation:scRead .6s ease-in-out infinite}@keyframes scRead{0%,100%{box-shadow:inset 0 0 0 2px #f5b301,inset 0 0 12px rgba(245,179,1,.45)}50%{box-shadow:inset 0 0 0 2px rgba(245,179,1,.2)}}" +
     "#phonecard.sc-check{animation:scCheck 1.6s ease-in-out infinite}@keyframes scCheck{0%,100%{box-shadow:inset 0 0 0 2px #f5b301}50%{box-shadow:inset 0 0 0 2px rgba(245,179,1,.15)}}" +
     "#phonecard.sc-done{animation:scDone 1.3s ease-out 1}@keyframes scDone{0%,40%{box-shadow:inset 0 0 0 3px #5fd6a0,inset 0 0 14px rgba(95,214,160,.5)}100%{box-shadow:inset 0 0 0 2px rgba(95,214,160,0)}}" +
@@ -1106,6 +1149,13 @@
     return { ed, edC, fi, fiC };
   }
   P.printParts = printParts;   // tests
+  // the printing in a word or two, for the shrunk card (no picture, no badge): "1st Holo", "Rev", "Shdl Non"
+  function printShort(pp) {
+    const ed = [].concat(pp.ed || []).map((t) => { const M = { "1ST ED": "1st", "SHADOWLESS": "Shdl", "UNLIMITED": "" }; return t in M ? M[t] : t; }).filter(Boolean);
+    const fi = ({ "HOLO": "Holo", "REVERSE HOLO": "Rev", "NON-HOLO": "Non", "FOIL": "Foil", "POKÉ BALL": "Poké Ball", "MASTER BALL": "Master Ball" })[pp.fi] || pp.fi.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    return ed.concat(fi).join(" ");
+  }
+  P.printShort = printShort;
   const shortPrint = (k) => { const s = typeof prettyPrinting === "function" ? prettyPrinting(k) : k;
     return s.replace(/^Reverse Holo$/i, "Reverse").replace(/^Normal$/i, "Non-holo").replace(/Unlimited/g, "Unl").replace(/Shadowless/g, "Shdl").replace(/\s*Pattern$/i, "").replace(/Pok[eé] Ball/i, "Poké Ball").replace(/(Ball) Holo$/, "$1"); };
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
@@ -1296,19 +1346,22 @@
     // copies Derek already has listed on TCGplayer (index.html invListed, from the price check): "📦 2", the full line in the full view
     let invQ = 0; try { invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0; } catch (_) {}
     const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh, vol].filter(Boolean).join(" · ");
+    // shrunk (s4+, no picture): the printing as a word before the name; s6: the one tile left is the lot's condition, else the first
+    const pps = pp0 ? `<i class="pps ${pp0.fiC}">${esc(printShort(pp0))}</i>` : "";
+    const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
         `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
-          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
+          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
             `<b class="${sz.trim()}">${esc(bt)}</b>` +
             mktLine(rd, x.mkt, money) + `<small><i>b/e</i>${esc(beOf(x.mkt, cx))}</small></span>`; }).join("") +
         `</div>` +
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
       `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span></div>` +
+        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span></div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;
