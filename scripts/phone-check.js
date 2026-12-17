@@ -1143,6 +1143,25 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(t3 === "WON +$9 · 60% MKT", "an older app: the same words as a toast: " + t3);
     const s1 = await page.evaluate(() => { const c = document.querySelector("#phonecard"); c.classList.add("s1"); const h = document.querySelector("#phonegoal").getBoundingClientRect().height; c.classList.remove("s1"); return h; });
     ok(s1 === 0, "a shrunk card drops the goal line first");
+    // stream buy % (Derek, 2026-12-17: "each time I buy a card, show my new blended buy percentage for the stream")
+    const sb = await page.evaluate(() => { const keep = window.lotStats;
+      window.lotStats = () => ({ priced: [{ me: true, f: 50, m: 80 }, { me: true, f: 2, m: 2 }, { me: true, f: 6, m: 10, cp: 1 }], winMargin: 0.18 });
+      const r = streamBuy("seller1"); window.lotStats = keep; return r; });
+    ok(sb && Math.abs(sb.pct - 57 / 92) < 1e-9 && sb.n === 3, "stream buy % is blended: paid / market summed, coupons off ($57 of $92 = " + (sb ? Math.round(sb.pct * 100) : "?") + "%)");
+    await page.evaluate(() => { window.Android.api = () => 10; window.Android.win = (j) => window.__wins.push(JSON.parse(j));
+      window.__sbn = window.streamBuyNow; window.streamBuyNow = () => ({ pct: 0.66, n: 9, net: 0.18 }); window.__phone.goalPaint(); });
+    await page.waitForTimeout(100);
+    const sl = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), s = g.querySelector(".gs"); return { t: g.textContent, cls: s ? s.className : "", h: g.getBoundingClientRect().height, sw: s ? s.scrollWidth <= s.clientWidth + 1 : false }; });
+    if (process.env.SHOTS) { await page.setViewportSize({ width: 250, height: 600 }); await page.waitForTimeout(250); await page.screenshot({ path: "/tmp/stream-goal.png", clip: { x: 0, y: 0, width: 250, height: 260 } }); }
+    const cut = await page.evaluate(() => [...document.querySelectorAll("#phonegoal .g")].filter((g) => g.scrollWidth > g.clientWidth + 1).map((g) => g.textContent));
+    ok(!cut.length, "with the stream part, profit and budget still fit at 250 px: " + (cut.join(" | ") || "nothing cut"));
+    ok(/stream 66% · 9/.test(sl.t) && /mid/.test(sl.cls) && sl.h <= 12 && sl.sw, "the goal line carries the stream's buy %, gold between 65% and 75%, no added height: " + sl.t + " (" + sl.h + " px)");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: window.goalNow(), SB: { pct: 0.66, n: 9, net: 0.18 } } })));
+    const w4 = await page.evaluate(() => window.__wins.slice(-1)[0]);
+    ok(w4 && w4.s1 === "60% MKT" && w4.t2 === "STREAM 66% MKT" && w4.s2 === "9 WINS · +18% NET", "a win says that card's % and the stream's new blended %: " + JSON.stringify(w4));
+    await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });
+    ok(!(await page.evaluate(() => document.querySelector("#phonegoal .gs"))), "no stream or no priced win there: no stream part");
+    await page.evaluate(() => { window.streamBuyNow = window.__sbn; });
     await page.evaluate(() => { window.goalNow = window.__goalNow0; delete window.Android.win; window.Android.toast = window.__t0; delete window.Android.api; });
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }

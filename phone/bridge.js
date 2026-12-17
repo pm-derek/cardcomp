@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.25";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.26";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -977,11 +977,12 @@
     "#phonecard{border-radius:10px;padding:2px 3px;margin:0 -3px}" +
     // goals (Derek, 2026-12-16: "green line is too subtle, it should tell me if it's budget based or profit based"): one
     // labeled line, profit made of the goal and the budget room, each over its own bar; the first thing a shrunk card drops
-    "#phonegoal{display:flex;gap:10px;height:11px;font-size:9px;line-height:8px;color:var(--dim);margin:1px 0 2px;pointer-events:none;font-variant-numeric:tabular-nums}" +
+    "#phonegoal{display:flex;gap:8px;height:11px;font-size:9px;line-height:10px;color:var(--dim);margin:1px 0 2px;pointer-events:none;font-variant-numeric:tabular-nums}" +
     "#phonegoal .g{flex:1;min-width:0;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonegoal .g b{font-weight:700}" +
     "#phonegoal .g:before{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:rgba(255,255,255,.12)}" +
     "#phonegoal .g i{position:absolute;left:0;bottom:0;height:2px;border-radius:1px;display:block}#phonegoal .g u{position:absolute;bottom:-1px;width:1px;height:4px;background:var(--dim);text-decoration:none}" +
     "#phonegoal .gp b{color:#5fd6a0}#phonegoal .gp i{background:#33a876}#phonegoal .gb b{color:#d4a72c}#phonegoal .gb i{background:#d4a72c}" +
+    "#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
     "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
@@ -1345,16 +1346,22 @@
     const K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
     const pc = (f) => Math.max(0, Math.min(100, f * 100)).toFixed(0) + "%";
     let html = "";
+    // this stream's blended buy % (paid / market over your priced wins here): green at 65% or under (ideal), gold to 75%
+    // (walk-away), red over; "· 9" = wins it counts. Only while a seller is on screen and you have a priced win there.
+    let SB = null; try { SB = window.streamBuyNow && window.streamBuyNow(); } catch (_) {}
     if (G && (G.n || G.budget != null)) {
       const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }), tick = `<u style="left:${pc(G.pace)}"></u>`;
       const pf = G.goal > 0 ? G.profit / G.goal : 0;
-      html = `<span class="g gp">${mn} profit <b>${K(G.profit)}</b> of ${K(G.goal)}<i style="width:${pc(pf)}"></i>${tick}</span>`;
+      // with the stream part beside them the labels go short, so the numbers are never cut ("profit $3.2k/4.0k", "room $1.2k")
+      html = SB ? `<span class="g gp">profit <b>${K(G.profit)}</b>/${K(G.goal).replace("$", "")}<i style="width:${pc(pf)}"></i>${tick}</span>`
+        : `<span class="g gp">${mn} profit <b>${K(G.profit)}</b> of ${K(G.goal)}<i style="width:${pc(pf)}"></i>${tick}</span>`;
       if (G.budget != null) {
         const warn = G.room != null && (G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0))), bf = G.budget > 0 ? G.spent / G.budget : 0;
-        const what = G.room != null ? (G.room < 0 ? `budget <b>over ${K(-G.room)}</b>` : `budget room <b>${K(G.room)}</b>`) : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
+        const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? "room" : "budget room"} <b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
         html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
       } else html += `<span class="g gb">spent <b>${K(G.spent)}</b></span>`;
     }
+    if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">stream <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}</span>`;
     if (html === GOAL_SIG) return; GOAL_SIG = html;
     el.innerHTML = html; el.style.display = html ? "" : "none";
   }
@@ -1370,12 +1377,16 @@
       if (G.room != null) { warn = G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0)); s2 = G.room < 0 ? "BUDGET OVER " + K(-G.room) : "BUDGET ROOM " + K(G.room); }
       else if (G.budget != null) s2 = "SPENT " + K(G.spent) + " / " + K(G.budget);
     }
+    // the stream's new blended buy % takes the second phase (the month stays on the goal line); a budget warning keeps its place
+    const SB = d.SB;
+    if (SB && !warn) { t2 = "STREAM " + Math.round(SB.pct * 100) + "% MKT"; s2 = SB.n + (SB.n === 1 ? " WIN" : " WINS") + (SB.net != null ? " · " + (SB.net >= 0 ? "+" : "−") + Math.round(Math.abs(SB.net) * 100) + "% NET" : ""); }
     WON_LAST = { tier: d.tier, t1, s1, t2, s2, warn };
     GOAL_SIG = null; try { paintGoalLines(); } catch (_) {}
     const g = $("#phonegoal"); if (g) { g.classList.add("won"); setTimeout(() => g.classList.remove("won"), 4000); }
     try { if (napi() >= 10) A.win(JSON.stringify(WON_LAST)); else A.toast(t1 + (s1 ? " · " + s1 : "")); } catch (_) {}
   });
   let WON_LAST = null; P.wonLast = () => WON_LAST;   // tests
+  P.goalPaint = () => { GOAL_SIG = null; paintGoalLines(); };   // tests
   setInterval(() => { try { paintGoalLines(); } catch (_) {} }, 30e3);
   function paintBar() {
     try { paintGoalLines(); } catch (_) {}

@@ -2878,12 +2878,26 @@ function winTier(net, pct){
   if(net>=8 || pct<=0.65) return "good";
   return "win";
 }
+// Stream buy % (Derek, 2026-12-17: "even on mobile ... each time I buy a card, show my new blended buy percentage for the
+// stream. It's a way for me to know how hot a stream is"). This sitting with the seller (lotStats "stream": gaps under 45 min),
+// your priced wins only (a card, not likely another printing: same set as "your margin"): paid / market summed, so a $60 card
+// weighs more than a $2 one; net = winMargin (after coupons and shipping). Display only.
+function streamBuy(seller){
+  if(!seller) return null;
+  const S=lotStats(seller,"stream"), P=S.priced||[];
+  const cost=P.reduce((s,r)=>s+costOf(r),0), mkt=P.reduce((s,r)=>s+r.m,0);
+  if(!(mkt>0) || !P.length) return null;
+  return { pct:cost/mkt, n:P.length, net:S.winMargin, seller };
+}
+window.streamBuy=streamBuy;
+window.streamBuyNow=()=>{ try{ return streamBuy((LOT&&LOT.seller)||""); }catch(_){ return null; } };
 function winCheer(rec){
   const r=lotRow(rec); if(!r || !r.me) return;
   let net=null, pct=null;
   if(r.m>0 && r.np!=null && !likelyOther(r)){ let sh=0; try{ sh=shipOf(r)||0; }catch(_){ } net=r.np-costOf(r)-sh; pct=costOf(r)/r.m; }
   GOAL_C=null; const G=goalNow();
-  window.dispatchEvent(new CustomEvent("cardcomp-won", {detail:{tier:winTier(net,pct), cost:costOf(r), net, pct, n:(rec.card&&rec.card.n)||"", G}}));
+  let SB=null; try{ SB=streamBuy(r.s); }catch(_){ }
+  window.dispatchEvent(new CustomEvent("cardcomp-won", {detail:{tier:winTier(net,pct), cost:costOf(r), net, pct, n:(rec.card&&rec.card.n)||"", G, SB}}));
 }
 //SCOUT-BEGIN Live now + weak room (Derek, 2026-12-15: "a quick way to find the best streams for me", "on a single tap,
 // it takes me directly to their stream"; then "it's margin that matters, so does dollar per hour": new rooms to try and
