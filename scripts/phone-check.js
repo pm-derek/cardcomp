@@ -1077,7 +1077,8 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(R[40].lvl === 6 && R[40].shown === 1, "smallest: one line, one bid (" + R[40].shown + " of " + R[40].all4 + " tiles)");
     const noPic = seq.find((k) => !R[k].img);
     ok(noPic && R[noPic].pps, "with the picture gone the printing is a word before the name: " + (noPic && R[noPic].pps));
-    ok(seq.filter((k) => R[k].img).every((k) => R[k].shown >= 4) && seq.filter((k) => !R[k].chips && R[k].img).length >= 1, "the printing chips go before the picture, the picture before the other bids");
+    ok(seq.filter((k) => R[k].img).every((k) => R[k].shown >= 4), "the picture goes before the other bids");
+    const minH = R[40].h; ok(minH <= 60 && seq.every((k) => R[k].chips || k < minH), "the printing chips show at every size the card fits (smallest card " + minH + " px), also the one-line card (Derek, 2026-12-17, Ditto 63: normal vs reverse holo hidden, nearly bid the wrong price): " + seq.map((k) => k + ":" + (R[k].chips ? "yes" : "NO")).join(" "));
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate((r) => window.__phone.room(r), full); await page.waitForTimeout(250);
     ok(await page.evaluate(() => window.__phone.level()) === 0, "dragged back to full size: everything back");
     await page.setViewportSize({ width: 205, height: 600 }); await page.evaluate(() => window.__phone.room(0)); await page.waitForTimeout(300);
