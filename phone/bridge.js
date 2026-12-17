@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.24";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.25";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -793,9 +793,9 @@
   // Shrink by rank (Derek, 2026-12-16: "as I drag to make it really small, the images and text don't resize with me ... a
   // stacked rank list of what matters most, so as we shrink the overlay we don't lose things that matter"). A panel dragged
   // shorter than the card drops the least important parts first, one step at a time (#phonecard.s1 .. s6, cumulative):
-  // s1 scan status line, printing chips, lot mirror; s2 set / number / state line and the buttons (name stays, one line);
+  // s1 scan status line, goal line, lot mirror (printing chips flatten, never go); s2 set / number / state line and the buttons (name stays, one line);
   // s3 market and b/e under each bid (tiles 36 px, picture 54 x 75); s4 the picture (four bids in one row, printing as
-  // text before the name); s5 the red warnings; s6 the other conditions: one line, name + the lot's bid (else NM).
+  // text before the name); s5 the red warnings; s6 the other conditions: one line, name + the lot's bid (else NM), the printing chips under it.
   // The native panel is told the FULL card's height, never the shrunk one: it compares a let-go with what the page shows
   // (within 28 dp = back to fitting the card), so a shrunk height would read as "fits" and spring back. Small card only.
   let LVL = 0;
@@ -977,7 +977,7 @@
     "#phonecard{border-radius:10px;padding:2px 3px;margin:0 -3px}" +
     // goals (Derek, 2026-12-16: "green line is too subtle, it should tell me if it's budget based or profit based"): one
     // labeled line, profit made of the goal and the budget room, each over its own bar; the first thing a shrunk card drops
-    "#phonegoal{display:flex;gap:10px;height:14px;font-size:10px;line-height:11px;color:var(--dim);margin:1px 0 2px;pointer-events:none;font-variant-numeric:tabular-nums}" +
+    "#phonegoal{display:flex;gap:10px;height:11px;font-size:9px;line-height:8px;color:var(--dim);margin:1px 0 2px;pointer-events:none;font-variant-numeric:tabular-nums}" +
     "#phonegoal .g{flex:1;min-width:0;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonegoal .g b{font-weight:700}" +
     "#phonegoal .g:before{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:rgba(255,255,255,.12)}" +
     "#phonegoal .g i{position:absolute;left:0;bottom:0;height:2px;border-radius:1px;display:block}#phonegoal .g u{position:absolute;bottom:-1px;width:1px;height:4px;background:var(--dim);text-decoration:none}" +
@@ -990,7 +990,12 @@
     // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
     "#phonebar .pps{display:none;font-style:normal;font-size:9.5px;font-weight:800;color:#000;background:var(--dim);border-radius:4px;padding:1px 4px;margin-right:5px;vertical-align:2px;letter-spacing:.2px}" +
     "#phonebar .pt i.pps{color:#000;flex:none}#phonebar .pps.holo{background:var(--gold)}#phonebar .pps.rev{background:var(--blue)}#phonebar .pps.non{background:#c9d1da}#phonebar .pps.ball{background:var(--green)}" +
-    "#phonecard.s1 #phonestat,#phonecard.s1 #phonemir,#phonecard.s1 #phonebar .pp,#phonecard.s1 #phonemore{display:none!important}" +
+    "#phonecard.s1 #phonestat,#phonecard.s1 #phonemir,#phonecard.s1 #phonemore{display:none!important}" +
+    // the printing chips never drop (Derek, 2026-12-17, Ditto 63: shrunk, he could not see normal vs reverse holo and nearly bid the wrong price);
+    // they only get flatter: one line from s1, 20 px from s3, and their own row under the one-line card at s6
+    "#phonecard.s1 #phonebar .pq{height:22px;flex-direction:row;gap:4px}#phonecard.s1 #phonebar .pq b{flex:none;max-width:72%}#phonecard.s1 #phonebar .pq i{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip}#phonecard.s1 #phonebar .pp:has(.pq:nth-child(3)) .pq i{display:none}#phonecard.s1 #phonebar .pp:has(.pq:nth-child(3)) .pq b{max-width:100%}#phonecard.s1 #phonebar .pp{margin:1px 0 0;gap:3px}" +
+    "#phonecard.s3 #phonebar .pq{height:20px;border-width:1px;border-radius:6px}#phonecard.s3 #phonebar .pq b{font-size:10.5px}#phonecard.s3 #phonebar .pq i{font-size:9.5px}" +
+    "#phonecard.s6 #phonebar{flex-wrap:wrap;row-gap:2px}#phonecard.s6 #phonebar>.pp{display:grid;order:3;flex:1 1 100%;margin:0}#phonecard.s6 #phonebar .pq{height:18px}" +
     "#phonecard.s2 #phonebar .pi .lg,#phonecard.s2 #phonebar .pi .st,#phonecard.s2 #phonebar .pt span{display:none}#phonecard.s2 #phonebar .pi{margin-top:3px}" +
     "#phonecard.s3 #phonebar .pb small{display:none}#phonecard.s3 #phonebar .pc>.prow{grid-template-rows:repeat(2,36px)}#phonecard.s3 #phonebar .pc>.prow .pb{height:36px}" +
     "#phonecard.s3 #phonebar .pimg{width:54px;height:75px}#phonecard.s3 #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}#phonecard.s3 #phonebar .pb b{font-size:17px}" +
