@@ -1,0 +1,68 @@
+# CardComp feature map
+
+One page, in Derek's words: each feature, how he gets to it, and what it must show. The QA review
+(docs/qa-review.md) screenshots a change against this list, and a thread that adds, renames or moves a feature
+updates its row in the same pull request. IDs (P3, D4...) are how pull requests and screenshots refer to a row.
+Status of this page: draft for Derek's OK (2026-12-17).
+
+## Phone overlay (Android app over Whatnot)
+
+Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, parts drop in this order
+(first to go at the top). Never dropped: the lot's bid, the card name, the printing, the scan state on the card's edge.
+
+| Drops at | Parts |
+|---|---|
+| s1 | scan status line, goal line, lot mirror (printing chips flatten to one line, never dropped) |
+| s2 | set / number / TCG line, the EN / ≡ / 🔍 buttons |
+| s3 | market and b/e under each bid |
+| s4 | the card picture (printing becomes a word before the name) |
+| s5 | red warnings |
+| s6 | one line: name + the lot's condition bid (printing chips on their own row under it) |
+
+| ID | Feature | How Derek gets there | Must show |
+|---|---|---|---|
+| P1 | READ button | Top bar of the panel, or the READ pill when minimized | READ, READING (gold sweep), CHECK, DONE ✓ (green), AGAIN (red), "$24 COPIED" after a bid tap |
+| P2 | Bid tiles | Small card, right of the picture | NM / LP / MP / HP (DMG by swiping): whole-dollar bid, % of market, b/e. The lot's condition is solid and marked "lot" |
+| P3 | Printing chips | Row under the name | Every printing of the card (Normal / Reverse, 1st Ed / Unlimited / Shadowless, Poké Ball / Master Ball), one selected, labels readable. At every panel size Derek can drag to |
+| P4 | Printing on the picture | Badges on the card picture | Edition (1ST ED, SHADOWLESS, UNLIMITED) and finish (HOLO, REVERSE HOLO, COSMOS HOLO...). Red "scan saw reverse" when the scan disagrees |
+| P5 | Language button | EN / JP / 中 / 한 button left of the name | Cycles the stops this card has; dots show which |
+| P6 | Name line | Under the bids | Name, set · # · 1/N · TCG read age, volume ("LP 3/mo"), 📦 listed copies |
+| P7 | Likely cards | ≡ | Pictures of the other likely cards; a tap prices that one |
+| P8 | Search in the card | 🔍 | Search box in place, top match as you type, keyboard never covers Submit |
+| P9 | Goal line | Top edge of the small card | "Dec profit $3.2k of $4.0k" and "budget room $1.2k" (red when low) |
+| P10 | Shrink | Drag ⤢ down | Parts drop in the order above, the panel never scrolls or jumps |
+| P11 | Docked | Panel at full width, low on screen | Bigger picture, two rows of tiles, the lot mirror (bid, timer, leader, your max) |
+| P12 | Minimize / hide | – on the top bar; ✕ on the pill | READ pill; Show / Read / Stop in the notification |
+| P13 | Full view | Tap the card name or "full" | One line per condition (price, ✓ age, max bid, net), details ▾ for the rest |
+| P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD"), then the month |
+| P15 | Custom fill | A bid tap during a live lot | Bid typed into Whatnot's Custom box, never Place bid. Red line when the screen reader is off |
+
+## Desktop (CardComp in Chrome + the extension)
+
+| ID | Feature | How Derek gets there | Must show |
+|---|---|---|---|
+| D1 | Search | Box at the top (side panel or tab) | Results as you type, set chips, EN / JP button. Nothing above the results moves while they are up |
+| D2 | Result tiles / list | Under the search | Margin bid (gold chip), b/e, fast / slow tag, 30d move at 15%+. A tap on the bid sends it |
+| D3 | Read now | Read button, right-click, mouse back button, ` key | The card read, best guess marked; CardSight first, "⚠ Claude reads X" when they disagree |
+| D4 | Open card: bid table | Tap a result | Margin / round down / round up / b/e with % of market and net % |
+| D5 | Printing chips | Open card, above the bid table | Every printing with its price; the selected one drives every bid |
+| D6 | Condition grid | Open card | NM to DMG: est. price, max bid button, % mkt, net, + add. Detail line (TCG market, cheapest listed, last sale) |
+| D7 | Your bid / profit buttons | Open card, under the bid table | −/+ steps, send, "+$N → $bid" buttons |
+| D8 | EN / JP / 中 / 한 | Open card, language row | The twin card, or the Chinese / Korean copy price with its sales and listings |
+| D9 | Bid into Whatnot | Any bid tap with the extension | Chip says "Whatnot $X"; "under next $N" in red when priced out; never presses Place bid |
+| D10 | Lot strip | Sticky row above the results during a stream | Live lot, your max, leader, "logging: <card>", haul for this stream |
+| D11 | Header chips | Top right | Goal chip, sourcing timer (today / week, $/hr), stats, dashboard, ◉ live N |
+| D12 | Stats sheet | "stats" | Verdict (soft / even / hot), tiles, dot strip, lot table, leaderboard |
+| D13 | Dashboard | "dashboard" or cardcomp/#dash | Spent, net, charts, best / worst buys, streamers, export purchases, confirm wins N |
+| D14 | Confirm wins | Dashboard "confirm wins N" or cardcomp/#confirm | The scan pictures from that lot, likely cards, pick then confirm, Undo, Skipped / Done tabs |
+| D15 | Live now | ◉ live N | Revisit and Try groups, fit badge, viewers, margin, $/hr, $25+ share, watch ↗ |
+| D16 | Feedback thank-yous | TCGplayer Seller Portal Feedback page | Pending feedback with a draft each, Send with a 3 s countdown, day cap |
+| D17 | Buyer issue replies | A TCGplayer message thread | Order cards, issue type, refund math, draft; amber check line |
+| D18 | Price check | Extension page pricing/drift.html | Moves and Direct undercuts from the last export read. Read only: never changes a price |
+
+## What a QA screenshot set covers
+
+Phone: P1-P9 at the small card's own height, P10 at 70%, 95, 60 and the smallest panel (48 px), narrow (205 px),
+P11 docked, P13 full view, and P3 on a two-printing card (Ditto 63 Delta Species). Desktop: D1-D2 and D4-D8 at 1280
+(wide) and 660 (side panel). `node scripts/qa-shots.js` makes all of these. Features it cannot render yet (a live
+Whatnot lot, the extension's own pages, TCGplayer pages) are checked by their own scripts/*-check.js mocks.

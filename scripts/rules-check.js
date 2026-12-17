@@ -100,5 +100,120 @@ for (const f of tracked) {
       "keep log rows in pm-derek/cardcomp-data (private); for test fixtures, use made-up rows without usernames.");
 }
 
-if (fails.length) { console.log(fails.join("\n\n")); console.log(`\n${fails.length} rule check(s) failed`); process.exit(1); }
-console.log("rules-check: 5 rules ok");
+// 7. Nothing private reaches this PUBLIC repo (project rule: no costs, profit, payouts, balances, orders, buyer names, auction
+//    logs, tokens or Pull Sheet scripts here). Every tracked file is scanned on every pull request, new ones included:
+//    a. secrets: full-length tokens and keys, and files that hold them
+//    b. business files by name (the private cardcomp-data repo's files, Pull Sheet / Apps Script code)
+//    c. business exports by their header (purchases export, TCGplayer order list, payouts, pricing export, budget)
+//    d. personal email addresses (test data uses example.com)
+const SECRET_RX = [
+  [/\bgh[pousr]_[A-Za-z0-9]{36}\b/, "a GitHub token"], [/\bgithub_pat_[A-Za-z0-9_]{60,}/, "a GitHub fine-grained token"],
+  [/\bsk-ant-[A-Za-z0-9_-]{40,}/, "an Anthropic API key"], [/\bAKIA[0-9A-Z]{16}\b/, "an AWS key"], [/\bxox[abpr]-[0-9A-Za-z-]{20,}/, "a Slack token"],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "a private key"], [/\bAIza[0-9A-Za-z_-]{35}\b/, "a Google API key"],
+];
+const PRIVATE_NAME_RX = /(^|\/)(\.clasprc\.json|\.clasp\.json|\.env(\..*)?|credentials\.json|.*\.(jks|keystore|p12|pem|gs)|log-\d{4}-\d{2}-\d{2}\.json|(purchases|budget|locations-open)\.(json|csv)|phone-reads\/.*|phone-dumps\/.*|scan-pics\/.*)$/i;
+const EXPORT_HEADERS = [
+  [/^Key,Won,Won At,Seller/m, "a CardComp purchases export (costs per win)"],
+  [/Order #.*Buyer Name|Buyer Name.*Order #/, "a TCGplayer order list export (buyer names, order totals)"],
+  [/Payment Initiated On|Estimated Transfer Arrival/, "TCGplayer payouts"],
+  [/^TCGplayer Id,Product Line,Set Name/m, "a TCGplayer pricing export (your listings and prices)"],
+  [/"planToClose"|"safe"\s*:\s*\d/, "the Sales Tracker's budget numbers"],
+];
+const EMAIL_RX = /[A-Za-z0-9._%+-]+@(gmail|googlemail|yahoo|hotmail|outlook|icloud|me|aol|proton|protonmail)\.(com|me)\b/i;
+for (const f of tracked) {
+  if (PRIVATE_NAME_RX.test(f)) { fail(`private file ${f} is committed`, f, "this kind of file holds business data or secrets: it belongs in pm-derek/cardcomp-data (private) or nowhere. Remove it."); continue; }
+  if (/\.(png|jpe?g|gif|webp|ico|apk|jar|zip|woff2?)$/i.test(f)) continue;
+  let text; try { text = read(f); } catch (_) { continue; }
+  for (const [rx, what] of SECRET_RX) if (rx.test(text)) fail(`${f} contains ${what}`, f, "remove it, revoke it (it is public now), and keep keys in the extension's Options page / chrome.storage.local only.");
+  if (f !== "data.json" && /\.(csv|tsv|json|jsonl|txt)$/i.test(f))
+    for (const [rx, what] of EXPORT_HEADERS) if (rx.test(text)) fail(`${f} looks like ${what}`, f, "keep business exports in pm-derek/cardcomp-data or the project files; tests use small made-up rows written inside the check script.");
+  const em = EMAIL_RX.exec(text);
+  if (em) fail(`${f} contains a personal email address`, f, "use name@example.com in tests and docs; real addresses stay out of this public repo.");
+}
+
+// 6. The auction log is read in small pieces, never all at once (2026-12-15: the log reached 108 MB and one-shot reads failed
+//    silently over Chrome's 64 MB message limit; 2026-12-16, PR 180: an automatic purchases send read the whole log in 14-day
+//    windows 90 s after every load and froze CardComp and the scans live). Two parts:
+//    a. Functions that walk the whole log run only from Derek's click (export purchases) or opening Confirm wins. Any other
+//       caller, or one on a timer, fails.
+//    b. A ~100 MB synthetic log (made-up rows) behind a fake GitHub API and a relay that refuses any message over 64 MB, like
+//       Chrome: the load-time read (syncLots) and one export window both fit, and the load-time read stays short.
+const WHOLE_LOG_CALLERS = {      // function -> the only functions allowed to call it
+  exportRead: ["cqLoadLog", "purchasesBuild"],
+  cqLoadLog: ["cqOpen"],         // opening Confirm wins
+  purchasesBuild: ["exportPurchases", "purchasesSync"],
+  purchasesSync: [],             // automatic sends are off until a light way exists (PR 181)
+  exportPurchases: ["dashWire"],    // the dashboard's "export purchases" button
+};
+{
+  const lines = APP.split("\n");
+  const enclosing = (i) => { for (let j = i; j >= 0; j--) { const m = /^\s*(?:async\s+)?function\s+(\w+)\s*\(/.exec(lines[j]); if (m) return m[1]; } return "(top level)"; };
+  for (const [fn, allowed] of Object.entries(WHOLE_LOG_CALLERS)) {
+    lines.forEach((l, i) => {
+      const c = codeOf(l); if (!c || !new RegExp(`\\b${fn}\\s*\\(`).test(c) || new RegExp(`function\\s+${fn}\\s*\\(`).test(c)) return;
+      const by = enclosing(i);
+      if (!allowed.includes(by))
+        fail(`${fn}() is called from ${by}()`, `index.html:${i + 1}`,
+          `${fn} reads the whole auction log (100+ MB in 14-day windows). Run it only from a click or opening Confirm wins. If this caller is really needed, load-test it with section 6b on the 100 MB log and add it to WHOLE_LOG_CALLERS in scripts/rules-check.js.`);
+      else if (/\b(setTimeout|setInterval|requestIdleCallback)\s*\(/.test(c))
+        fail(`${fn}() is called on a timer`, `index.html:${i + 1}`, "whole-log reads run on Derek's action only (PR 180 froze the page reading the log 90 s after load).");
+    });
+  }
+  lines.forEach((l, i) => { const c = codeOf(l);
+    if (/type\s*:\s*"cardcomp-log-read"/.test(c) && enclosing(i) !== "syncLots")
+      fail("cardcomp-log-read is sent outside syncLots", `index.html:${i + 1}`, "send the log read through syncLots(since), which keeps the load-time read to a few days.");
+  });
+}
+async function logSizeCheck() {
+  const LIMIT = 64 * 1024 * 1024, DAY = 86400000, NOW = Date.now();
+  // ~100 MB: 120 day files of ~0.88 MB. Each row carries a made-up room list (the part that made the real log big).
+  const users = {}; for (let i = 0; i < 300; i++) users["viewer" + i] = { leads: i % 3, joins: 1, min: 12 };
+  const files = {};
+  for (let d = 0; d < 120; d++) {
+    const t0 = NOW - d * DAY, rows = [];
+    for (let k = 0; k < 75; k++) rows.push({ v: 2, title: "Singles #" + k, final: 5, bids: 3, winner: "buyer" + (k % 9), me: k % 5 === 0, seller: "seller" + (d % 4),
+      startedAt: t0 - k * 60000 - 30000, at: t0 - k * 60000, hist: [{ t: 3, u: "buyer1", a: 2 }], room: users,
+      card: k % 5 === 0 ? { id: "sv1-1", n: "Made-up Card", cond: "NM", market: 4, condMarket: 4, label: "tap" } : undefined });
+    files["log-" + new Date(t0).toISOString().slice(0, 10) + ".json"] = JSON.stringify(rows);
+  }
+  const total = Object.values(files).reduce((s, t) => s + t.length, 0);
+  const resp = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body, text: async () => JSON.stringify(body) });
+  const fakeFetch = async (url) => {
+    const name = decodeURIComponent(/\/contents\/([^?]*)/.exec(String(url))[1]);
+    if (name === "") return resp(200, Object.keys(files).map((n) => ({ name: n })));
+    const f = files[name]; return f ? resp(200, { sha: "s", size: f.length, content: Buffer.from(f).toString("base64") }) : resp(404, {});
+  };
+  const ctx = vm.createContext({ console: { warn() {}, log() {} }, fetch: fakeFetch, setTimeout: () => 0, clearTimeout() {}, btoa, atob, unescape, escape, encodeURIComponent, decodeURIComponent, Date, JSON, Math, Promise, Object, Array, Set, Map, Error,
+    chrome: { runtime: { lastError: null }, storage: { local: { get: (k, cb) => Promise.resolve().then(() => cb([].concat(k).includes("ghToken") ? { ghToken: "t" } : {})), set: (o, cb) => cb && Promise.resolve().then(cb) } } } });
+  vm.runInContext(read("extension/store.js") + "\n;this.S = { readLog };", ctx);
+  const relay = (reply) => { const n = Buffer.byteLength(JSON.stringify(reply)); if (n > LIMIT) throw new Error(`message of ${(n / 1048576).toFixed(0)} MB is over Chrome's 64 MB limit`); return n; };
+  // the mock has teeth: the raw log does not fit through the relay in one message
+  let refused = false; try { relay(Object.values(files)); } catch (_) { refused = true; }
+  if (!(total > 95 * 1048576 && refused)) fail("log size test is not testing anything", "scripts/rules-check.js section 6b", `the synthetic log is ${(total / 1048576).toFixed(0)} MB and the relay ${refused ? "refused" : "passed"} it whole; it must be ~100 MB and refused.`);
+  // the app's load-time read, as syncLots picks it: a browser with no lots, and one whose newest lot is an hour old
+  const src = /function syncLots\(since\)\{[\s\S]*?\n\}/.exec(APP);
+  if (!src) { fail("syncLots not found", "index.html", "section 6b runs the app's load-time read; update the check if syncLots moved."); return; }
+  for (const newest of [0, NOW - 3600000]) {
+    const sent = [], app = vm.createContext({ Date, Math, String, localStorage: { getItem: () => null, setItem() {} }, loadLots: () => (newest ? [{ at: newest }] : []), extPost: (m) => sent.push(m) });
+    vm.runInContext("let LOTS_SYNCED=false, LOTS_SINCE=0, LOTS_FIRST=false; const LOTS_SYNC_AT=\"k\";\n" + src[0] + "\nsyncLots();", app);
+    const since = sent[0] && sent[0].since, days = since ? (NOW - since) / DAY : Infinity;
+    if (!(days <= 21.01)) { fail(`the load-time log read goes back ${days.toFixed(0)} days`, "index.html syncLots", "keep the load-time read to 21 days at most (3 days past this browser's newest lot); older lots come from Confirm wins and the export, on Derek's click."); continue; }
+    try { const r = await ctx.S.readLog(since); const n = relay(r);
+      if (!r.ok || !r.rows.length) fail("the load-time log read returned nothing on the synthetic log", "extension/store.js readLog", "readLog(since) must return the rows from since on.");
+      else if (n > 8 * 1048576) fail(`the load-time log read sends ${(n / 1048576).toFixed(1)} MB`, "extension/store.js readSlim", "keep rows slim (no room list): the load-time read should be a few MB at most.");
+    } catch (e) { fail("the load-time log read does not fit through Chrome", "extension/store.js readLog / index.html syncLots", e.message); }
+  }
+  // one export window as cqLoadLog / purchasesBuild ask for it
+  for (const fn of ["cqLoadLog", "purchasesBuild"]) {
+    const m = new RegExp(`function ${fn}\\([\\s\\S]*?WIN=(\\d+)\\*86400000`).exec(APP);
+    if (!m || +m[1] > 14) { fail(`${fn} reads the log in windows over 14 days (or the window was not found)`, `index.html ${fn}`, "read the log in 14-day windows (exportRead(since, until)), each tested here under 64 MB."); continue; }
+    try { relay(await ctx.S.readLog(NOW - +m[1] * DAY, NOW + DAY)); }
+    catch (e) { fail(`one ${fn} window does not fit through Chrome`, "extension/store.js readSlim", e.message); }
+  }
+  return total;
+}
+
+logSizeCheck().then((total) => {
+  if (fails.length) { console.log(fails.join("\n\n")); console.log(`\n${fails.length} rule check(s) failed`); process.exit(1); }
+  console.log(`rules-check: 7 rules ok (log reads tested on a ${(total / 1048576).toFixed(0)} MB made-up log)`);
+}, (e) => { console.log("rules-check crashed: " + e.stack); process.exit(1); });

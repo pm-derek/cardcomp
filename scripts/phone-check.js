@@ -1088,6 +1088,39 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("20b. every printing chip stays readable at the smallest overlay sizes (Derek, 2026-12-17, Ditto 63 Delta Species: normal vs reverse holo hidden when shrunk, nearly bid the wrong printing)");
+  {
+    // KNOWN_CHIP_GAPS (found by this check on 2026-12-17, PR "CardComp checks and QA review"): at the smallest panel the app
+    // allows (top bar + 48 dp, so 48 px of card) the chips are gone, and at 205 px wide a long label is cut ("Shado…").
+    // Printed as FLAG until the overlay is fixed; then set it to false so any miss fails.
+    const KNOWN_CHIP_GAPS = true, known = (w, room) => room < 60 || w < 236;
+    const e0 = errors.length, vp = page.viewportSize(), bad20 = [], gap20 = [];
+    for (const q of ["ditto delta species 63", "charizard base set"]) {
+      await page.setViewportSize({ width: 250, height: 600 });
+      await page.evaluate((qq) => { window.__phone.setMode("card"); if (window.__phone.find()) window.__phone.blur(); window.__phone.room(0); document.querySelector("#q").value = qq; run(qq); }, q);
+      await page.waitForTimeout(700);
+      const full = await page.evaluate(() => { window.__phone.sizeNow(); return window.__h; });
+      for (const w of [250, 205]) for (const room of [full, 95, 60, 48]) {
+        await page.setViewportSize({ width: w, height: Math.max(room, 40) });
+        await page.evaluate((r) => window.__phone.room(r), room); await page.waitForTimeout(250);
+        if (process.env.SHOTS) await page.screenshot({ path: `/tmp/chips-${q.split(" ")[0]}-${w}-${room}.png` });
+        const r = await page.evaluate(() => {
+          const want = document.querySelectorAll("#results .card.open .pchips .pchip, #results .card.open .pchip").length;
+          const chips = [...document.querySelectorAll("#phonebar .pq")];
+          const seen = chips.filter((c) => { const b = c.getBoundingClientRect(); return b.width >= 14 && b.height >= 14 && b.left >= -1 && b.right <= innerWidth + 1 && b.top >= -1 && b.bottom <= innerHeight + 1; });
+          const cut = chips.filter((c) => { const b = c.querySelector("b"); return !b || !b.textContent.trim() || b.scrollWidth > b.clientWidth + 1; }).map((c) => c.dataset.k);
+          return { want, n: chips.length, seen: seen.length, on: chips.filter((c) => c.classList.contains("on")).length, cut, name: (document.querySelector("#phonebar .pn b") || {}).textContent || "" };
+        });
+        if (!(r.want > 1 && r.n === r.want && r.seen === r.want && r.on === 1 && !r.cut.length)) (KNOWN_CHIP_GAPS && known(w, room) ? gap20 : bad20).push(`${q} ${w}x${room}: ${r.seen}/${r.want} chips in sight, ${r.on} selected${r.cut.length ? ", label cut: " + r.cut.join(" / ") : ""}`);
+      }
+    }
+    ok(!bad20.length, "a card with 2+ printings shows every printing chip, whole and in sight, one selected, at 250 and 205 px wide down to the smallest panel (48 px)" + (bad20.length ? ": " + bad20.join("; ") : " (Ditto 63 normal / reverse, Charizard Base Set 3 printings)"));
+    if (KNOWN_CHIP_GAPS) { if (gap20.length) console.log("  FLAG printing chips, known gaps (fix in the overlay, then set KNOWN_CHIP_GAPS = false): " + gap20.join("; "));
+      else ok(false, "the known printing chip gaps are fixed: set KNOWN_CHIP_GAPS = false in scripts/phone-check.js section 20b"); }
+    await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.room(0)); await page.setViewportSize(vp); await page.waitForTimeout(200);
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
   console.log("21. a win: READ celebrates it, bigger for bigger wins; the goal line says profit or budget (Derek, 2026-12-16)");
   {
     const e0 = errors.length;

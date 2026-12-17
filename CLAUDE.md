@@ -75,6 +75,19 @@ node -e 'const fs=require("fs");const h=fs.readFileSync("index.html","utf8");con
 node --check ingest.js
 ```
 
+QA review (Derek, 2026-12-17: "agents responsible for queuing the experience so surprises are prevented"): every pull request
+that changes what Derek sees gets a separate reviewer agent first, following `docs/qa-review.md`: `node scripts/qa-shots.js`
+on main and on the branch (phone 250 / 205 / 48 px / docked, desktop 1280 / 660), compared against `docs/feature-map.md`
+(each feature in Derek's words, how he reaches it, what it must show). Findings are fixed before Derek is asked; he gets a
+phone-size screenshot, not a diff. A feature added or moved updates its feature-map row in the same pull request.
+Checks added 2026-12-17: rules-check 6 (whole-log reads only on a click; the load-time read and an export window tested on a
+112 MB made-up log through a relay that refuses 64 MB+, like Chrome), rules-check 7 (no tokens, keys, Pull Sheet `.gs`,
+cardcomp-data files, business exports or personal emails in this public repo), pricing-check 8 (following another seller's
+Direct Low lists exactly 1 cent under it; engine.js still snaps, so `KNOWN_DL_SNAP` prints a FLAG until Derek merges the fix),
+phone-check 20b (every printing chip whole and in sight at 250 / 205 px down to the 48 px panel; `KNOWN_CHIP_GAPS` flags the
+two gaps it found). A `KNOWN_...` switch turns a found gap into a FLAG line; once fixed, the check fails until the switch is
+set to false, so the gap cannot quietly come back.
+
 For logic changes (classifiers, bid math, phonetic keys), write a tiny standalone Node harness and check real cases before shipping. The app itself can't run headless (needs the DOM + data.json).
 
 ## Bid math

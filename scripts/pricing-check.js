@@ -78,4 +78,24 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
   ok(Math.abs(p1[0].atc - 27.3) < 0.01 && p1[1].atc === 24 && p1[1].cap && Math.abs(p2[1].atc - 17) < 0.01 && Math.abs(p3[1].atc - 19) < 0.01 && !p3[1].cap,
     `played market over the condition above is not used: Gholdengo LP $${p1[1].atc.toFixed(2)} (last sale, NM $${p1[0].atc.toFixed(2)}); old sale -> NM x 85% $${p2[1].atc.toFixed(2)}; an LP read under NM kept ($${p3[1].atc.toFixed(2)})`); }
 
+// 8. Following another seller's Direct Low lists exactly 1 cent under it, never snapped further down (Pikachu, 2026-12:
+//    Direct Low $7.05 -> 1 cent under $7.04 -> the 1% ".99 charm" snapped it to $6.99; the other seller then went under
+//    that, the next round followed them down and snapped again: a ratchet). engine.js mirrors the Pull Sheet, which still
+//    snaps. Fixing it changes prices, so it waits on Derek's Merge (Pull Sheet first, then this copy). Until then
+//    KNOWN_DL_SNAP keeps the gap printed as a FLAG on every run without failing the checks; once engine.js lists 1 cent
+//    under, the check fails until KNOWN_DL_SNAP is set to false, and from then on any snap is a failure.
+const KNOWN_DL_SNAP = true;
+{ const S2 = JSON.parse(JSON.stringify(SNAP)), follow = [];
+  // market, Direct Low held by another seller (above our own price, under the cap = market x1.5 + $2)
+  for (const [m, dl] of [[4, 7.05], [4, 5.10], [40, 51.50], [8, 12.37], [20, 25.02]]) {
+    const r = eng.listPrice({ market: m, cond: "Near Mint Holofoil", lang: "EN", era: "SV", copies: 1, directLow: dl, mine: false }, S2);
+    const want = Math.round((dl - 0.01) * 100) / 100;
+    follow.push({ m, dl, want, got: r.price, right: Math.abs(r.price - want) < 0.001 });
+  }
+  const wrong = follow.filter((f) => !f.right), say = (f) => `Direct Low $${f.dl.toFixed(2)} (mkt $${f.m}) lists $${f.got.toFixed(2)}, want $${f.want.toFixed(2)}`;
+  if (!KNOWN_DL_SNAP) ok(!wrong.length, "following a Direct Low lists exactly 1 cent under it, no .99 snap" + (wrong.length ? ": " + wrong.map(say).join("; ") : ` (${follow.length} cases)`));
+  else if (wrong.length) console.log("  FLAG following a Direct Low still snaps (known, waits on Derek's Merge): " + wrong.map(say).join("; "));
+  else ok(false, "engine.js now lists 1 cent under every Direct Low: set KNOWN_DL_SNAP = false in scripts/pricing-check.js so a snap fails from now on");
+}
+
 console.log(bad ? bad + " FAILED" : "all ok");
