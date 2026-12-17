@@ -1155,7 +1155,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     if (process.env.SHOTS) { await page.setViewportSize({ width: 250, height: 600 }); await page.waitForTimeout(250); await page.screenshot({ path: "/tmp/stream-goal.png", clip: { x: 0, y: 0, width: 250, height: 260 } }); }
     const cut = await page.evaluate(() => [...document.querySelectorAll("#phonegoal .g")].filter((g) => g.scrollWidth > g.clientWidth + 1).map((g) => g.textContent));
     ok(!cut.length, "with the stream part, profit and budget still fit at 250 px: " + (cut.join(" | ") || "nothing cut"));
-    ok(/stream 66% · 9/.test(sl.t) && /mid/.test(sl.cls) && sl.h <= 12 && sl.sw, "the goal line carries the stream's buy %, gold between 65% and 75%, no added height: " + sl.t + " (" + sl.h + " px)");
+    await page.setViewportSize({ width: 205, height: 600 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(250);
+    const cut2 = await page.evaluate(() => [...document.querySelectorAll("#phonegoal .g")].filter((g) => g.scrollWidth > g.clientWidth + 1).map((g) => g.textContent));
+    if (process.env.SHOTS) await page.screenshot({ path: "/tmp/stream-goal-205.png", clip: { x: 0, y: 0, width: 205, height: 60 } });
+    ok(!cut2.length, "narrow (205 px): the goal drops its \"/4.0k\", nothing cut: " + (cut2.join(" | ") || "nothing cut"));
+    await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
+    ok(/buy 66% · 9 won/.test(sl.t) && /mid/.test(sl.cls) && sl.h <= 12 && sl.sw, "the goal line carries the stream's buy %, gold between 65% and 75%, no added height: " + sl.t + " (" + sl.h + " px)");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: window.goalNow(), SB: { pct: 0.66, n: 9, net: 0.18 } } })));
     const w4 = await page.evaluate(() => window.__wins.slice(-1)[0]);
     ok(w4 && w4.s1 === "60% MKT" && w4.t2 === "STREAM 66% MKT" && w4.s2 === "9 WINS · +18% NET", "a win says that card's % and the stream's new blended %: " + JSON.stringify(w4));

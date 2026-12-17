@@ -982,7 +982,7 @@
     "#phonegoal .g:before{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:rgba(255,255,255,.12)}" +
     "#phonegoal .g i{position:absolute;left:0;bottom:0;height:2px;border-radius:1px;display:block}#phonegoal .g u{position:absolute;bottom:-1px;width:1px;height:4px;background:var(--dim);text-decoration:none}" +
     "#phonegoal .gp b{color:#5fd6a0}#phonegoal .gp i{background:#33a876}#phonegoal .gb b{color:#d4a72c}#phonegoal .gb i{background:#d4a72c}" +
-    "#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
+    "#phonegoal .gd{font-size:inherit}#phonegoal em.gw{font-style:normal}.nw #phonegoal .gd,.nw #phonegoal .gw{display:none}#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
     "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
@@ -1353,15 +1353,15 @@
       const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }), tick = `<u style="left:${pc(G.pace)}"></u>`;
       const pf = G.goal > 0 ? G.profit / G.goal : 0;
       // with the stream part beside them the labels go short, so the numbers are never cut ("profit $3.2k/4.0k", "room $1.2k")
-      html = SB ? `<span class="g gp">profit <b>${K(G.profit)}</b>/${K(G.goal).replace("$", "")}<i style="width:${pc(pf)}"></i>${tick}</span>`
+      html = SB ? `<span class="g gp"><em class="gw">profit </em><b>${K(G.profit)}</b><small class="gd">/${K(G.goal).replace("$", "")}</small><i style="width:${pc(pf)}"></i>${tick}</span>`
         : `<span class="g gp">${mn} profit <b>${K(G.profit)}</b> of ${K(G.goal)}<i style="width:${pc(pf)}"></i>${tick}</span>`;
       if (G.budget != null) {
         const warn = G.room != null && (G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0))), bf = G.budget > 0 ? G.spent / G.budget : 0;
-        const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? "room" : "budget room"} <b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
+        const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? '<em class="gw">room </em>' : "budget room "}<b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
         html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
       } else html += `<span class="g gb">spent <b>${K(G.spent)}</b></span>`;
     }
-    if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">stream <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}</span>`;
+    if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">buy <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}<em class="gw"> won</em></span>`;
     if (html === GOAL_SIG) return; GOAL_SIG = html;
     el.innerHTML = html; el.style.display = html ? "" : "none";
   }
