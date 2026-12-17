@@ -294,6 +294,7 @@
 <div class="wrap">
   <h1>CardComp<span class="dot">.</span></h1>
   <div id="hdrR">
+  <span id="goalchip" style="display:none"></span>
   <span id="srctimer" title="time sourcing: a lot on screen and a scan, bid tap, card opened, lead or win within 2 min (phone lots count once synced). Green = active now. Week from Monday. Per hour = net if your wins are listed at market (after fees, coupons and shipping) over that time. Tap for the dashboard."></span>
   <button class="gear" id="statsbtn" title="stream stats: how this room sells, your wins, buyers">▥<span class="gl"> stats</span></button>
   <button class="gear" id="livebtn" style="display:none" title="live shows read off your Whatnot tabs">◉<span class="gl"> live</span></button>
@@ -2141,6 +2142,7 @@ window.addEventListener("message", e=>{   // extension handshake: relabel the bi
   if(!WN_STAT_TIMER){ askStatus(); WN_STAT_TIMER=setInterval(askStatus, 4000); }
   setTimeout(syncLots, 1500);
   setTimeout(invAsk, 2500);   // listed copies (invLine)
+  setTimeout(goalAsk, 3500);   // GOALS budget.json
   setTimeout(()=>{ paintLiveBtn(); liveAsk(); }, 3000);   // SCOUT live shows from the open Whatnot tabs
 });
 // With the extension: TCGplayer links (LP ↗, market price, "view on TCGplayer") open in a background tab so
@@ -2839,6 +2841,7 @@ function recordLotStat(rec){
   if(LOTSTATS_OPEN) paintLotStats();
   if(DASH.on) paintDash();
   try{ paintSrcTimer(); }catch(_){ }
+  try{ GOAL_C=null; paintGoal(); }catch(_){ }
 }
 //SCOUT-BEGIN Live now + weak room (Derek, 2026-12-15: "a quick way to find the best streams for me", "on a single tap,
 // it takes me directly to their stream"; then "it's margin that matters, so does dollar per hour": new rooms to try and
@@ -4402,6 +4405,75 @@ window.addEventListener("message", e=>{
   try{ localStorage.setItem(INV_KEY, JSON.stringify(INV_RAW)); }catch(_){ }   // ~400 KB; full storage only skips the cache
 });
 setInterval(()=>{ INV_ASKED=0; invAsk(); }, 30*60e3);
+//GOALS-BEGIN monthly goals (Derek, 2026-12-16: "how much of the budget am I eating up, how much profit am I creating").
+// budget.json comes from the Sales Tracker (its Cash forecast) through the private cardcomp-data repo: the extension (desktop)
+// or the phone app reads it; nothing about money is in this repo. Spent and profit are this device's logged wins (haul: cost,
+// and net if listed at market after fees and shipping). Budget = the month's planned Whatnot buys + the safe extra; the
+// Amex close warns when the room before it runs low (Derek picked "Month, warn on the Amex cycle").
+const GOAL_KEY="cardcomp_budget"; let GOAL_B=null, GOAL_ASKED=0, GOAL_SEQ=0, GOAL_C=null;
+try{ const x=JSON.parse(localStorage.getItem(GOAL_KEY)||"null"); if(x && x.v===1) GOAL_B=x; }catch(_){ }
+function goalAsk(){ if(!WN_EXT || Date.now()-GOAL_ASKED<60e3) return; GOAL_ASKED=Date.now(); extPost({type:"cardcomp-budget-get", req:(++GOAL_SEQ)+"-"+Date.now()}); }
+window.addEventListener("message", e=>{
+  const d=e.data; if(!d || d.type!=="cardcomp-budget-get-ack") return;
+  const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
+  if(!(fromSelf||fromPanel) || !d.ok || !d.b || d.b.v!==1) return;
+  GOAL_B=d.b; GOAL_C=null; try{ localStorage.setItem(GOAL_KEY, JSON.stringify(GOAL_B)); }catch(_){ }
+  paintGoal();
+});
+setInterval(()=>{ GOAL_ASKED=0; goalAsk(); }, 30*60e3);
+const goalYmd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+function goalDay(s){ const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||""); return m?new Date(+m[1], m[2]-1, +m[3]):null; }
+// pure (goals-check): rows = lot rows, B = budget.json, now = Date. null when there is no budget for this month.
+function goalCalc(rows, B, now, goalDflt){
+  const n=now||new Date(), m0=new Date(n.getFullYear(), n.getMonth(), 1).getTime(), mon=goalYmd(new Date(m0)).slice(0,7);
+  const H=haul(rows.filter(r=>r.at>=m0 && r.at<=n.getTime()));
+  const goal=(B && B.goal>0)?B.goal:(goalDflt||4000), out={mon, spent:H.spent, profit:H.net, n:H.n, unl:H.unl, goal, budget:null, room:null, close:null};
+  const dim=new Date(n.getFullYear(), n.getMonth()+1, 0).getDate(); out.pace=n.getDate()/dim;
+  if(!B || B.month!==mon) return out;
+  out.budget=Math.max(0,(+B.planMonth||0)+Math.max(0,+B.safe||0));
+  const as=goalDay(B.asOf), cl=goalDay(B.close);
+  if(as && cl && cl.getTime()+864e5>n.getTime()){
+    const from=as.getTime()+864e5, since=winSplit(rows.filter(r=>r.at>=from && r.at<=n.getTime())).wins.reduce((a,r)=>a+costOf(r),0);
+    const cap=Math.max(0,+B.safe||0)+(+B.planToClose||0);
+    out.room=cap-since; out.roomCap=cap; out.close=cl; out.asOf=as;
+  }
+  return out;
+}
+function goalNow(){ if(GOAL_C && Date.now()-GOAL_C.t<20e3) return GOAL_C.v; let v=null; try{ v=goalCalc(viewLots(), GOAL_B, new Date()); }catch(_){ } GOAL_C={t:Date.now(), v}; return v; }
+window.goalNow=goalNow;
+const goalK=v=>{ const a=Math.abs(v); return (v<0?"−":"")+"$"+(a>=10000?Math.round(a/1000)+"k":a>=1000?(a/1000).toFixed(1)+"k":Math.round(a)); };
+// room low = under a quarter of what the cycle allowed, or under $250
+function goalWarn(G){ return G && G.room!=null && (G.room<0 || G.room<Math.max(250, 0.25*(G.roomCap||0))); }
+function goalTitle(G){
+  if(!G) return "";
+  const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"long"}), L=[`${mn}: profit made ${goalK(G.profit)} of your ${goalK(G.goal)} goal (wins at market after fees and shipping), ${Math.round(G.pace*100)}% of the month gone`];
+  if(G.budget!=null) L.push(`spent ${goalK(G.spent)} of ${goalK(G.budget)} (planned Whatnot buys this month + safe extra, Sales Tracker)`); else L.push(`spent ${goalK(G.spent)} · no budget yet from the Sales Tracker`);
+  if(G.room!=null) L.push(`${G.room<0?"over by "+goalK(-G.room):goalK(G.room)+" left"} before the Amex closes ${G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"})} (cash read ${G.asOf.toLocaleDateString("en-US",{month:"short",day:"numeric"})}, keeps your cushion)`);
+  if(G.unl) L.push(`${G.unl} win${G.unl===1?"":"s"} with no card: in spent, not in profit`);
+  return L.join("\n");
+}
+function paintGoal(){
+  const el=$("#goalchip"); if(!el) return; const G=goalNow();
+  if(!G || (!G.n && G.budget==null)){ el.style.display="none"; return; }
+  el.style.display="";
+  const bar=(f,c)=>`<i class="gb"><i style="width:${Math.max(0,Math.min(100,f*100)).toFixed(0)}%;background:${c}"></i><i class="gp" style="left:${(G.pace*100).toFixed(0)}%"></i></i>`;
+  const pf=G.goal>0?G.profit/G.goal:0, bf=G.budget>0?G.spent/G.budget:null, warn=goalWarn(G);
+  const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"short"});
+  el.innerHTML=`<span>${mn} made</span><b>${goalK(G.profit)}<small>/${goalK(G.goal)}</small></b>${bar(pf,"var(--green)")}`+
+    `<span>${G.room!=null?"room":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`;
+  el.title=goalTitle(G);
+  try{ fitHdr(); }catch(_){ }
+}
+setInterval(()=>{ try{ GOAL_C=null; paintGoal(); }catch(_){ } }, 30e3); setTimeout(()=>{ try{ paintGoal(); }catch(_){ } }, 1500);
+(function(){ const st=document.createElement("style"); st.textContent=`
+  #goalchip{font-size:11.5px;line-height:1.25;color:var(--dim);white-space:nowrap;display:grid;grid-template-columns:auto auto 44px;gap:0 5px;align-items:center;margin-right:6px;cursor:default}
+  #goalchip b{color:var(--ink);font-weight:600;text-align:right} #goalchip b small{color:var(--dim);font-weight:400}
+  #goalchip .gb{position:relative;height:4px;border-radius:2px;background:#2a313a;overflow:visible;display:block}
+  #goalchip .gb>i:first-child{position:absolute;left:0;top:0;bottom:0;border-radius:2px;display:block}
+  #goalchip .gp{position:absolute;top:-2px;width:1px;height:8px;background:var(--dim);display:block}
+  body.phone #goalchip{display:none!important} @media (max-width:600px){ #goalchip{display:none!important} }
+`; document.head.appendChild(st); })();
+//GOALS-END
 let INV_BUILD=0;
 function invMap(){   // the index when built for today's catalog; else builds it when the page is idle (~0.15 s desktop) and says nothing until then
   if(!INV_RAW || !CARDS.length) return null;

@@ -1141,6 +1141,22 @@ Open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Wha
 - Ship several small features per deploy; bugs surface from live-stream use and come back with specifics.
 - When adding a rarity or a game: update the relevant `*_CHASE` set, `passFilters`, and `buildVocab` together. A new card field needs nothing extra for search (results come from CARDS); give it a default if ingest's `slim` may drop it.
 
+## Monthly goals (GOALS in index.html, extension/budget.js, phone/bridge.js)
+
+Derek, 2026-12-16: "progress towards my goals for the month ... how much of the budget am I eating up, how much profit am I
+creating"; picked "Month, warn on the Amex cycle" and a second Sales Tracker token. Mockup: the "Monthly goals: budget and
+profit" canvas. The Sales Tracker (east-bay-scripts `u_budget.gs`) writes `budget.json` to the PRIVATE cardcomp-data repo
+from its Cash forecast, hourly when it changes: {v:1, month, asOf (cash read), close (Amex), safe (safe extra Whatnot
+spend), planToClose / planMonth (weekly Whatnot budget over those days), goal (Settings monthly profit goal), buffer}. No
+balances; nothing about money goes in this repo. Read by `budgetGet` (extension, log token; `cardcomp-budget-get`, relays
+`-ack`) or the bridge (app GitHub key), cached in localStorage `cardcomp_budget`. `goalCalc(rows, B, now)`: spent = cost of
+my wins this calendar month, profit = `haul` net (wins at market after fees, coupons, shipping; no-card and likely-another-
+printing wins in spent only), budget = planMonth + safe, room = safe + planToClose - spent after the cash read day, red under
+$250 or a quarter of that. Desktop: `#goalchip` left of the timer ("Dec made $3.2k/$4.0k", "room $1.2k", bars with a tick at
+the share of the month gone, hover says what each is); hidden on phones. Phone: `#phonegoal`, two 1 px lines on the small
+card's top edge (green profit, gold budget, red when the room is low or over), absolute, no height, not tappable. Display
+only, bids unchanged. `node scripts/goals-check.js`. Extension 0.9.47, bridge 0.16.21.
+
 ## Velocity-tiered margin (speedOf in index.html)
 
 Margin by sales volume (Derek, 2026-12-16, after "the target % on mobile seems to be +20% plus, we should target 10%+ for most

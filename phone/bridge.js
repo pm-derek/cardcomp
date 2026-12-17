@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.20";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.21";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -586,7 +586,7 @@
   const FAST_OK = {};   // product id -> {ok, at}: the last fast read of it
   const HANDLED = new Set(["cardcomp-status", "cardcomp-auto-hello", "cardcomp-auto-config", "cardcomp-auto-read", "cardcomp-bid", "cardcomp-open-bg",
     "cardcomp-auto-img", "cardcomp-auto-match", "cardcomp-auto-outcome", "cardcomp-log-save", "cardcomp-live-save", "cardcomp-log-read", "cardcomp-log-edit",
-    "cardcomp-log-prune", "cardcomp-tcg-fast", "cardcomp-snapshot", "cardcomp-live-test", "cardcomp-tcg-post", "cardcomp-inv-get"]);
+    "cardcomp-log-prune", "cardcomp-tcg-fast", "cardcomp-snapshot", "cardcomp-live-test", "cardcomp-tcg-post", "cardcomp-inv-get", "cardcomp-budget-get"]);
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin) return;
     const d = e.data; if (!d || typeof d.type !== "string" || !HANDLED.has(d.type)) return;
@@ -612,6 +612,25 @@
       INV = { got: Date.now(), r: { ok: true, at: Date.parse(j.checkedAt) || 0, rows } };
       return INV.r;
     } catch (e) { log("listed copies: " + e.message); return { ok: false, why: e.message }; }
+  }
+  // Monthly goals: budget.json, which the Sales Tracker writes to cardcomp-data from its Cash forecast (no balances).
+  let BUDGET = null;
+  async function budgetGet() {
+    if (BUDGET && Date.now() - BUDGET.got < 10 * 60e3) return BUDGET.r;
+    let tok = ""; try { tok = A.key("github") || ""; } catch (_) {}
+    if (!tok) return { ok: false, why: "no GitHub key in the app" };
+    try {
+      const r = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/budget.json?t=" + Date.now(),
+        { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
+      if (r.status === 404) return { ok: false, why: "none" };
+      if (!r.ok) throw new Error("GitHub " + r.status);
+      const j = await r.json();
+      if (!j || j.v !== 1 || !/^\d{4}-\d{2}$/.test(j.month)) throw new Error("unknown budget format");
+      const n = (v) => (Number.isFinite(+v) ? Math.round(+v) : 0), dd = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+      BUDGET = { got: Date.now(), r: { ok: true, b: { v: 1, month: j.month, asOf: dd(j.asOf), close: dd(j.close), safe: n(j.safe),
+        planToClose: n(j.planToClose), planMonth: n(j.planMonth), goal: n(j.goal), buffer: n(j.buffer) } } };
+      return BUDGET.r;
+    } catch (e) { log("budget: " + e.message); return { ok: false, why: e.message }; }
   }
   function handle(d) {
     switch (d.type) {
@@ -642,6 +661,7 @@
           .then((j) => toApp({ type: "cardcomp-tcg-post-ack", req: d.req, ok: true, j }), (e) => toApp({ type: "cardcomp-tcg-post-ack", req: d.req, ok: false, err: e.message }));
         break;
       }
+      case "cardcomp-budget-get": budgetGet().then((r) => toApp(Object.assign({ type: "cardcomp-budget-get-ack", req: d.req }, r))); break;   // GOALS
       case "cardcomp-inv-get": invGet().then((r) => toApp(Object.assign({ type: "cardcomp-inv-get-ack", req: d.req }, r))); break;   // listed copies
       case "cardcomp-tcg-fast":   // every condition from TCGplayer's data services (extension/tcgfast.js through the app)
         fastReady.then(async (f) => {
@@ -948,6 +968,8 @@
     // reading bar: gold, spinner, timer; the card under it dims and takes no taps until the reply
     // scan state on the card's edge (no bar): read = fast gold pulse, check = slow gold breathing, done = green flash, again = red
     "#phonecard{border-radius:10px;padding:2px 3px;margin:0 -3px}" +
+    "#phonecard{position:relative}#phonegoal{position:absolute;left:8px;right:8px;top:0;height:3px;pointer-events:none;z-index:3}" +
+    "#phonegoal i{position:absolute;left:0;height:1px;display:block;border-radius:1px}#phonegoal .gpf{top:0;background:#33a876}#phonegoal .gbu{top:2px;background:#d4a72c}" +
     "#phonecard.nw #phonebar .pimg{width:64px;height:90px}" +
     "#phonecard.nw #phonebar .pb b{font-size:16px}#phonecard.nw #phonebar .pb b.l{font-size:13px}#phonecard.nw #phonebar .pb b.xl{font-size:11px}#phonecard.nw #phonebar .pb small{font-size:9px}#phonecard.nw #phonebar .pb em{font-size:10px}" +
     // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
@@ -1046,7 +1068,7 @@
     if (wrapEl && wrapEl.isConnected) return wrapEl;
     const sr = $(".searchrow"); if (!sr) return null;
     wrapEl = document.createElement("div"); wrapEl.id = "phonecard";
-    wrapEl.innerHTML = '<div id="phonemir"></div><div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
+    wrapEl.innerHTML = '<div id="phonegoal"><i class="gpf"></i><i class="gbu"></i></div><div id="phonemir"></div><div id="phonebar"></div><div id="phonealert"></div><div id="phonestat"></div><div id="phonemore" style="display:none"></div>';
     sr.insertBefore(wrapEl, sr.firstChild);
     // a tap on the dimmed card while a read runs is not lost silently (Derek, 2026-10-29: "failed 5x in a row" with no
     // taps logged): the bar shakes and says still reading; the old card's bid is not sent
@@ -1294,7 +1316,25 @@
     if (fc && fc.dataset.id === c.id) { paintBar(); return; }
     showCard(c);
   }
+  // GOALS: two hairlines on the card's top edge, no height (Derek, 2026-12-16): profit made this month toward the goal (green),
+  // budget spent (gold, red when over or the room before the Amex close is low). The app works them out (goalNow).
+  let GOAL_SIG = "";
+  function paintGoalLines() {
+    const el = $("#phonegoal"); if (!el) return;
+    let G = null; try { G = window.goalNow && window.goalNow(); } catch (_) {}
+    const pf = G && G.goal > 0 ? G.profit / G.goal : null, bf = G && G.budget > 0 ? G.spent / G.budget : null;
+    const warn = !!(G && G.room != null && (G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0))));
+    const pc = (f) => Math.max(0, Math.min(100, f * 100)).toFixed(0) + "%";
+    const sig = [pf == null ? "" : pc(pf), bf == null ? "" : pc(bf), warn, bf > 1].join("|");
+    if (sig === GOAL_SIG) return; GOAL_SIG = sig;
+    el.style.display = pf == null && bf == null ? "none" : "";
+    const a = el.children[0], b = el.children[1];
+    a.style.width = pf == null ? "0" : pc(pf);
+    b.style.width = bf == null ? "0" : pc(bf); b.style.background = warn || bf > 1 ? "#e66767" : "#d4a72c";
+  }
+  setInterval(() => { try { paintGoalLines(); } catch (_) {} }, 30e3);
   function paintBar() {
+    try { paintGoalLines(); } catch (_) {}
     const w = wrap(); if (!w) return;
     const el = w.querySelector("#phonebar");
     const tools = (FIND ? `<span class="st" data-t="full" title="the full view" style="font-size:12px;font-weight:700">full</span>` : `<span class="st" data-t="search" title="search">&#128269;</span>`) + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "");

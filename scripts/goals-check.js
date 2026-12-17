@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// Monthly goals (GOALS in index.html, extension/budget.js, phone/bridge.js). Made-up wins and a made-up budget.json, no network.
+//   node scripts/goals-check.js
+// 1. extension/budget.js: reads budget.json from the log repo, keeps only known fields, 404 = none yet, no token = says so.
+// 2. The app (headless Chromium): spent and profit this month from logged wins (last month and others' wins left out),
+//    budget = planned month buys + safe extra, room before the Amex close = safe + planned to it - spent since the cash read,
+//    the header chip (hidden with no budget and no wins, red when room is low or over), hidden on phones.
+const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm");
+let chromium; try { ({ chromium } = require("playwright")); } catch (_) { ({ chromium } = require("/opt/node22/lib/node_modules/playwright")); }
+const ROOT = path.resolve(__dirname, "..");
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? "  ok   " : "  FAIL ") + msg); if (!cond) fails++; };
+
+async function extChecks() {
+  console.log("1. extension/budget.js");
+  const ctx = { LOG: { owner: "pm-derek", repo: "cardcomp-data", branch: "main" }, module: {}, Date, JSON, Number, String, Math, token: async () => "x" };
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, "extension/budget.js"), "utf8"), ctx);
+  const { budgetGet, budgetClean } = ctx.module.exports;
+  const calls = [];
+  const file = { v: 1, at: "2030-03-08T10:00:00Z", month: "2030-03", asOf: "2030-03-05", close: "2030-03-20", safe: 1234, planToClose: 1050, planMonth: 2200, goal: 3000, buffer: 1000, bank: 99999 };
+  const fetch = async (url) => { calls.push(url); return { ok: true, status: 200, text: async () => JSON.stringify(file) }; };
+  const r = await budgetGet({ fetch, token: "t", force: true });
+  ok(r.ok && r.b.safe === 1234 && r.b.planMonth === 2200 && r.b.close === "2030-03-20", "reads budget.json");
+  ok(!("bank" in r.b), "keeps only the known fields");
+  ok(calls.length === 1 && /\/contents\/budget\.json\?ref=main$/.test(calls[0]), "one read, of budget.json only");
+  const nf = await budgetGet({ fetch: async () => ({ ok: false, status: 404 }), token: "t", force: true });
+  ok(!nf.ok && nf.none, "404: none yet");
+  const nt = await budgetGet({ fetch, token: "", force: true });
+  ok(!nt.ok && /token/.test(nt.why), "no token: says so");
+  ok(budgetClean({ v: 2, month: "2030-03" }) === null && budgetClean({ v: 1, month: "March" }) === null, "unknown format refused");
+}
+
+function serve() {
+  const srv = http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split("?")[0]);
+    const p = path.join(ROOT, u.replace(/^\/+/, "") || "index.html");
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+    const ct = p.endsWith(".json") ? "application/json" : p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8";
+    res.writeHead(200, { "content-type": ct }); fs.createReadStream(p).pipe(res);
+  });
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, base: "http://127.0.0.1:" + srv.address().port })));
+}
+
+async function appChecks(browser, base) {
+  console.log("2. the app");
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), d = now.getDate();
+  const pad = (n) => String(n).padStart(2, "0"), ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+  const m0 = new Date(y, mo, 1).getTime(), month = ymd(new Date(m0)).slice(0, 7);
+  const asOf = new Date(y, mo, 1), close = new Date(y, mo, d + 3);   // cash read on the 1st, statement closes in 3 days
+  const t = (day, h) => new Date(y, mo, day, h || 12).getTime();
+  const win = (at, f, m, np, o) => Object.assign({ s: "sellerA", at, st: at - 60000, f, b: 3, w: "me", me: true, n: "Card", c: "NM", lab: "tap", m, np, id: "x", pr: "", t: "#1", k: "sellerA|" + at }, o || {});
+  const rows = [
+    win(t(1, 9), 20, 30, 26, {}),             // on the cash read day: in the month, not in "since the read"
+    win(Math.min(Date.now() - 60000, t(d, 1)), 50, 70, 61, {}),   // today
+    win(m0 - 86400000, 100, 150, 130, {}),     // last month: left out
+    win(t(1, 10), 40, 60, 52, { me: false, w: "other" }),   // someone else's
+    win(Math.min(Date.now() - 30000, t(d, 1) + 1000), 15, 0, null, { lab: "", n: "", m: 0 }),   // no card: spent only
+  ];
+  const B = { v: 1, month, asOf: ymd(asOf), close: ymd(close), safe: 300, planToClose: 200, planMonth: 1000, goal: 3000, buffer: 1000 };
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  page.on("pageerror", (e) => { console.log("  FAIL page error: " + e.message); fails++; });
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+  await page.addInitScript((rows) => { localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); localStorage.removeItem("cardcomp_budget"); }, rows);
+  await page.goto(base + "/index.html");
+  await page.waitForFunction(() => typeof goalCalc === "function" && typeof CARDS !== "undefined" && CARDS.length > 0, null, { timeout: 30000 });
+  const G0 = await page.evaluate(() => { const G = goalNow(); return { spent: G.spent, profit: G.profit, budget: G.budget, room: G.room, n: G.n }; });
+  ok(Math.abs(G0.spent - 85) < 0.01, `spent this month = my wins only, no card included (${G0.spent})`);
+  ok(Math.abs(G0.profit - (26 - 20 + 61 - 50)) < 0.01, `profit = net of priced wins this month (${G0.profit})`);
+  ok(G0.budget === null && G0.room === null, "no budget yet: no budget, no room");
+  const chip0 = await page.evaluate(() => { paintGoal(); const el = document.querySelector("#goalchip"); return { vis: getComputedStyle(el).display !== "none", txt: el.textContent }; });
+  ok(chip0.vis && /made/.test(chip0.txt) && /spent/.test(chip0.txt), `wins but no budget: chip shows made and spent (${chip0.txt})`);
+  await page.evaluate((B) => window.postMessage({ type: "cardcomp-budget-get-ack", ok: true, b: B }, location.origin), B);
+  await page.waitForFunction(() => { const x = JSON.parse(localStorage.getItem("cardcomp_budget") || "null"); return x && x.v === 1; }, null, { timeout: 5000 });
+  const G1 = await page.evaluate(() => { GOAL_C = null; const G = goalNow(); return { budget: G.budget, room: G.room, cap: G.roomCap }; });
+  ok(G1.budget === 1300, `budget = planned month buys + safe extra (${G1.budget})`);
+  ok(G1.cap === 500 && Math.abs(G1.room - (500 - 65)) < 0.01, `room before the close = safe + planned to it - spent after the cash read day (${G1.room} of ${G1.cap})`);
+  const chip1 = await page.evaluate(() => { paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, title: el.title, red: /color:var\(--red\)/.test(el.innerHTML) }; });
+  ok(/room/.test(chip1.txt) && /\$435/.test(chip1.txt) && !chip1.red, `chip: room left, not red (${chip1.txt})`);
+  ok(/before the Amex closes/.test(chip1.title) && /goal/.test(chip1.title) && /no card/.test(chip1.title), "hover says what each number is");
+  const low = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { safe: 0, planToClose: 50 }); GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, red: /color:var\(--red\)/.test(el.innerHTML) }; }, B);
+  ok(/over \$/.test(low.txt) && low.red, `spent past the room: "over", red (${low.txt})`);
+  const thin = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { safe: 0, planToClose: 300 }); GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, red: /color:var\(--red\)/.test(el.innerHTML) }; }, B);
+  ok(/\$235/.test(thin.txt) && thin.red, `room under $250: red before it runs out (${thin.txt})`);
+  const old = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { month: "1999-01" }); GOAL_C = null; const G = goalNow(); return G.budget; }, B);
+  ok(old === null, "last month's budget file is not used");
+  await page.setViewportSize({ width: 380, height: 800 });
+  const ph = await page.evaluate(() => getComputedStyle(document.querySelector("#goalchip")).display);
+  ok(ph === "none", "hidden on a phone-width page (the phone shows its own lines)");
+  const bridge = fs.readFileSync(path.join(ROOT, "phone/bridge.js"), "utf8");
+  ok(/#phonegoal\{position:absolute/.test(bridge) && /pointer-events:none/.test(bridge), "phone lines sit on the card's edge: absolute, no height, not tappable");
+  await page.close();
+}
+
+(async () => {
+  try { await extChecks(); } catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  const { srv, base } = await serve();
+  const browser = await chromium.launch();
+  try { await appChecks(browser, base); } catch (e) { console.log("  FAIL " + (e && e.stack || e)); fails++; }
+  await browser.close(); srv.close();
+  console.log(fails ? `${fails} failed` : "all passed");
+  process.exit(fails ? 1 : 0);
+})();
