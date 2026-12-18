@@ -43,8 +43,8 @@ ctx.chan = "reg"; ok(so(4, "NM").net === so(4, "NM").reg, "regular-only setting"
       for (let m = 1.5; m <= 400; m = Math.round((m + 0.01) * 100) / 100) { const n = so(m, c, x).net; if (n < prev - 0.005 && !at) at = mode + " " + c + (x.lang ? " jp" : "") + " $" + m + ": " + prev.toFixed(2) + " -> " + n.toFixed(2); prev = n; } } }
   ctx.chan = "low";
   const nm = jn(5.13), lp = jn(4.62, "LP"), hi = jn(52), gn = so(2.45, "NM"), gl = so(2.38, "LP");
-  ok(!at && nm.list === 4.99 && nm.net > lp.net && Math.abs(nm.net - 4.50) < 0.01 && hi.list === 49.98 && gn.list === 2.49 && gn.ch === "regular" && gn.net > gl.net,
-    `net never drops as the market rises (${at || "NM / LP / MP / JP x 3 channel settings, $1.50-400"}): JP NM $5.13 lists $4.99 nets $${nm.net.toFixed(2)} > LP $4.62 $${lp.net.toFixed(2)}; $52 lists $49.98; Grant NM $2.45 lists $2.49 nets $${gn.net.toFixed(2)} > LP $2.38 $${gl.net.toFixed(2)} (was $0.99 Direct)`); }
+  ok(!at && nm.list === 4.99 && nm.net > lp.net && Math.abs(nm.net - 4.50) < 0.01 && hi.list === 49.99 && gn.list === 2.49 && gn.ch === "regular" && gn.net > gl.net,
+    `net never drops as the market rises (${at || "NM / LP / MP / JP x 3 channel settings, $1.50-400"}): JP NM $5.13 lists $4.99 nets $${nm.net.toFixed(2)} > LP $4.62 $${lp.net.toFixed(2)}; $52 lists $49.99; Grant NM $2.45 lists $2.49 nets $${gn.net.toFixed(2)} > LP $2.38 $${gl.net.toFixed(2)} (was $0.99 Direct)`); }
 // 5. era by year + set name at boundary years
 const E = (y, s) => A.eraOf({ y, s, lang: "en", game: "pkmn" });
 ok(E(2003, "Skyridge") === "WOTC" && E(2003, "Ruby & Sapphire") === "EX" && E(2003, "EX Dragon") === "EX" && E(2007, "Power Keepers") === "EX" && E(2007, "Diamond & Pearl") === "DP" &&

@@ -1663,7 +1663,7 @@ function condMult(cond, year, price){
    thresholds. Constants are verified real TCGplayer fees + measured postage; only the
    margin floor is operator-tuned. See CARDCOMP_BID_MATH_SPEC.md. ---- */
 const FEES = { commissionRate:0.1075, commissionCap:75.00, txnRate:0.025, txnFlat:0.30, effTaxRate:0.07 };
-const SHIPPING = { freeThreshold:5.00, buyerShipCharge:1.49, trackingRequired:49.99, signatureRequired:250.00, signatureAdd:4.00, pwe:0.929, tracked:5.697 };
+const SHIPPING = { freeThreshold:5.00, buyerShipCharge:1.49, trackingRequired:50.00, signatureRequired:250.00, signatureAdd:4.00, pwe:0.929, tracked:5.697 };
 const SEALED_POSTAGE = { S:6.10, M:10.25, L:14.50, XL:25.00 };   // ESTIMATES — badge sealed panel
 const A_STD = 1 - FEES.commissionRate - FEES.txnRate*(1+FEES.effTaxRate);   // 0.865750 proportional retention
 const A_CAP = 1                        - FEES.txnRate*(1+FEES.effTaxRate);   // 0.973250 above commission cap
@@ -1701,7 +1701,7 @@ function netProceeds(sale, tiers){ const t=feeTierFor(sale, tiers); return t.A*s
      no cheapest listing, no Direct Low, no markdowns: each of those only raises the sheet's price, so leaving them out
      keeps bids on the safe side.
    - regular order: the Shipped Log's model (10.75% commission to $75, 2.5% processing on price + shipping x 1.07 tax +
-     $0.30, envelope $0.97 / tracked $6.18 from $49.99 / +$4 signature from $250, the buyer's $1.49 shipping under $5).
+     $0.30, envelope $0.97 / tracked $6.18 from $50 (a $49.99 order goes in an envelope) / +$4 signature from $250, the buyer's $1.49 shipping under $5).
    - TCGplayer Direct (NM/LP, English Pokemon singles, list $2.50+): $1.12 + 8.95% commission (to $75) + 2.5%, about
      $0.15 a card of RI shipping and insurance; under $2.50 it pays 50% (those stay regular).
    - which net a bid uses (settings "sale channel"): the lower of the two (default, Derek: "I'd rather something sit too long
@@ -1810,7 +1810,7 @@ function sheetList(m, ctx){   // what the Pull Sheet would list this card at (it
   const price=nmlp ? base*lang*era : m*pUpTo(S.nd_markup, m)*pFrom(S.copies,1)*lang;   // MP and below, sealed: their own table, no era
   return pSnap(price, S);
 }
-const REG={ comm:0.1075, commCap:75, proc:0.025, tax:1.07, perOrder:0.30, buyerShip:1.49, freeFrom:5, env:0.97, trackFrom:49.99, tracked:6.18, sigFrom:250, sig:4 };
+const REG={ comm:0.1075, commCap:75, proc:0.025, tax:1.07, perOrder:0.30, buyerShip:1.49, freeFrom:5, env:0.97, trackFrom:50, tracked:6.18, sigFrom:250, sig:4 };
 function netRegular(s, tiers){   // one card, Derek ships; sealed keeps its weight-tier postage model
   if(tiers) return netProceeds(s, tiers);
   const ship=s<REG.freeFrom?REG.buyerShip:0, comm=Math.min(REG.comm*s, REG.commCap), proc=REG.proc*(s+ship)*REG.tax+REG.perOrder;
@@ -1823,7 +1823,7 @@ function netRegular(s, tiers){   // one card, Derek ships; sealed keeps its weig
 // (taken by the cautious "lower of the two" setting) left a $2.55 sale netting $0.99 where $2.49 nets $2.34. A seller lists
 // just under such a line, so the sale is the best of the assumed price and a price just under each line below it
 // ($2.49 Direct, $4.99 free shipping, $49.98 tracking, $249.99 signature), each priced the usual way for its channel.
-const SALE_CLIFFS=[2.5, 5, 49.99, 250].map(x=>Math.round((x-0.01)*100)/100);
+const SALE_CLIFFS=[2.5, 5, 50, 250].map(x=>Math.round((x-0.01)*100)/100);
 const DIR={ from:2.5, under:0.5, flat:1.12, comm:0.0895, commCap:75, txn:0.025, ri:0.15 };
 function netDirect(s){ return s<DIR.from ? DIR.under*s : s-DIR.flat-Math.min(DIR.comm*s, DIR.commCap)-DIR.txn*s-DIR.ri; }
 function directOK(C, s){ return !C.sealed && !C.zh && (!C.cond || C.cond==="NM" || C.cond==="LP") && C.lang!=="jp" && (C.game||"pkmn")==="pkmn" && s>=DIR.from; }
