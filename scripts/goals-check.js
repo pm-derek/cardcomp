@@ -75,7 +75,7 @@ async function appChecks(browser, base) {
   ok(G1.budget === 1300, `budget = planned month buys + safe extra (${G1.budget})`);
   ok(G1.cap === 500 && Math.abs(G1.room - (500 - 85)) < 0.01, `room before the close = safe + planned to it - spent from the cash read day (${G1.room} of ${G1.cap})`);
   const chip1 = await page.evaluate(() => { paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, title: el.title, red: /color:var\(--red\)/.test(el.innerHTML) }; });
-  ok(/to /.test(chip1.txt) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent since the cash read of the target to the Amex close, not red (${chip1.txt})`);
+  ok(/Dec \$\d+ · to /.test(chip1.txt) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent since the cash read of the target to the Amex close, not red (${chip1.txt})`);
   ok(/target to the Amex close: spent \$85 of \$500/.test(chip1.title), "hover names the target and progress");
   ok(/before the Amex closes/.test(chip1.title) && /goal/.test(chip1.title) && /no card/.test(chip1.title), "hover says what each number is");
   const low = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { safe: 0, planToClose: 50 }); GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, red: /color:var\(--red\)/.test(el.innerHTML) }; }, B);
