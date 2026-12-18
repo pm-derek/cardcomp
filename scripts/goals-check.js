@@ -50,7 +50,7 @@ async function appChecks(browser, base) {
   const t = (day, h) => new Date(y, mo, day, h || 12).getTime();
   const win = (at, f, m, np, o) => Object.assign({ s: "sellerA", at, st: at - 60000, f, b: 3, w: "me", me: true, n: "Card", c: "NM", lab: "tap", m, np, id: "x", pr: "", t: "#1", k: "sellerA|" + at }, o || {});
   const rows = [
-    win(t(1, 9), 20, 30, 26, {}),             // on the cash read day: in the month, not in "since the read"
+    win(t(1, 9), 20, 30, 26, {}),             // on the cash read day: counted since the read too (safe side: the balance may have been typed before it)
     win(Math.min(Date.now() - 60000, t(d, 1)), 50, 70, 61, {}),   // today
     win(m0 - 86400000, 100, 150, 130, {}),     // last month: left out
     win(t(1, 10), 40, 60, 52, { me: false, w: "other" }),   // someone else's
@@ -73,15 +73,15 @@ async function appChecks(browser, base) {
   await page.waitForFunction(() => { const x = JSON.parse(localStorage.getItem("cardcomp_budget") || "null"); return x && x.v === 1; }, null, { timeout: 5000 });
   const G1 = await page.evaluate(() => { GOAL_C = null; const G = goalNow(); return { budget: G.budget, room: G.room, cap: G.roomCap }; });
   ok(G1.budget === 1300, `budget = planned month buys + safe extra (${G1.budget})`);
-  ok(G1.cap === 500 && Math.abs(G1.room - (500 - 65)) < 0.01, `room before the close = safe + planned to it - spent after the cash read day (${G1.room} of ${G1.cap})`);
+  ok(G1.cap === 500 && Math.abs(G1.room - (500 - 85)) < 0.01, `room before the close = safe + planned to it - spent from the cash read day (${G1.room} of ${G1.cap})`);
   const chip1 = await page.evaluate(() => { paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, title: el.title, red: /color:var\(--red\)/.test(el.innerHTML) }; });
-  ok(/to /.test(chip1.txt) && /\$65\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent since the cash read of the target to the Amex close, not red (${chip1.txt})`);
-  ok(/target to the Amex close: spent \$65 of \$500/.test(chip1.title), "hover names the target and progress");
+  ok(/to /.test(chip1.txt) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent since the cash read of the target to the Amex close, not red (${chip1.txt})`);
+  ok(/target to the Amex close: spent \$85 of \$500/.test(chip1.title), "hover names the target and progress");
   ok(/before the Amex closes/.test(chip1.title) && /goal/.test(chip1.title) && /no card/.test(chip1.title), "hover says what each number is");
   const low = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { safe: 0, planToClose: 50 }); GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, red: /color:var\(--red\)/.test(el.innerHTML) }; }, B);
-  ok(/\$65\/\$50/.test(low.txt) && low.red, `spent past the target: red (${low.txt})`);
+  ok(/\$85\/\$50/.test(low.txt) && low.red, `spent past the target: red (${low.txt})`);
   const thin = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { safe: 0, planToClose: 300 }); GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, red: /color:var\(--red\)/.test(el.innerHTML) }; }, B);
-  ok(/\$65\/\$300/.test(thin.txt) && thin.red, `room under $250: red before it runs out (${thin.txt})`);
+  ok(/\$85\/\$300/.test(thin.txt) && thin.red, `room under $250: red before it runs out (${thin.txt})`);
   const old = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { month: "1999-01" }); GOAL_C = null; const G = goalNow(); return G.budget; }, B);
   ok(old === null, "last month's budget file is not used");
   await page.setViewportSize({ width: 380, height: 800 });

@@ -4489,9 +4489,11 @@ function goalCalc(rows, B, now, goalDflt){
   out.budget=Math.max(0,(+B.planMonth||0)+Math.max(0,+B.safe||0));
   const as=goalDay(B.asOf), cl=goalDay(B.close);
   if(as && cl && cl.getTime()+864e5>n.getTime()){
-    const from=as.getTime()+864e5, since=winSplit(rows.filter(r=>r.at>=from && r.at<=n.getTime())).wins.reduce((a,r)=>a+costOf(r),0);
+    const from=as.getTime(), since=winSplit(rows.filter(r=>r.at>=from && r.at<=n.getTime())).wins.reduce((a,r)=>a+costOf(r),0);
     const cap=Math.max(0,+B.safe||0)+(+B.planToClose||0);
     out.room=cap-since; out.roomCap=cap; out.close=cl; out.asOf=as;
+    // counts from the START of the cash read day (Derek, 2026-12-17: "$0/4.8k" all evening, his wins after he typed the
+    // Amex balance were missed): a win that day may already be in the balance typed, so this errs toward less room, never more
     // this statement's target and progress (Derek, 2026-12-18: "the spend line should render target and progress"): what the
     // Sales Tracker allows from the cash read to the Amex close (plan + safe extra) vs wins logged since; pace = share of those days gone
     out.cycSpent=since; out.cycPace=Math.max(0,Math.min(1,(n.getTime()-from)/Math.max(864e5, cl.getTime()+864e5-from)));
