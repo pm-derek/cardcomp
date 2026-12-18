@@ -1387,7 +1387,9 @@
   function goalFit() {
     const el = $("#phonegoal"); if (!el || !el.firstChild) return;
     // the label words go first, then the "/4.7k" targets, so the target stays whenever it fits
-    const cut = () => [...el.querySelectorAll(".g")].some((g) => g.scrollWidth > g.clientWidth + 1);
+    // measured on the text itself: scrollWidth rounds to whole px and missed a part cut by under a pixel (an ellipsis at 205 px)
+    const over = (g) => { const r = document.createRange(); r.selectNodeContents(g); return r.getBoundingClientRect().right > g.getBoundingClientRect().right + 0.25; };
+    const cut = () => [...el.querySelectorAll(".g")].some(over);
     // drop order: small words ("Dec", "won"), then the labels ("profit", "3d", "no target"), last the "/3.0k" targets
     // order: small words, the month's total ("Dec $15k · ", never shown without its "3d" label beside it), labels, "/3.0k"
     el.classList.remove("t1", "t2", "t3", "tight");

@@ -1178,9 +1178,10 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     // QA (PR 198): at 205 px with no stream the targets must stay ("$3.2k/4.0k  $1.8k/3.0k"), only words drop
     for (const w of [250, 205]) {
       await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.goalPaint(); }); await page.waitForTimeout(250);
-      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/spend-goal-${w}.png`, clip: { x: 0, y: 0, width: w, height: 60 } });
       const r = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), vis = (q) => { const e = g.querySelector(q); return !!e && e.getBoundingClientRect().width > 0; };
-        return { t: g.innerText.replace(/\s+/g, " "), gd: vis(".gp .gd") && vis(".gb .gd"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
+        return { t: g.innerText.replace(/\s+/g, " "), cls: g.className, gd: vis(".gp .gd") && vis(".gb .gd"), cut: [...g.querySelectorAll(".g")].filter((x) => { const rg = document.createRange(); rg.selectNodeContents(x); return rg.getBoundingClientRect().right > x.getBoundingClientRect().right + 0.25; }).length, ws: [...g.querySelectorAll(".g")].map((x) => x.scrollWidth + "/" + x.clientWidth).join(" ") }; });
+      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/spend-goal-${w}.png`, clip: { x: 0, y: 0, width: w, height: 60 } });
+      if (process.env.SHOTS) console.log("   (" + w + " px: " + r.cls + " " + r.ws + ")");
       ok(r.gd && !r.cut, `${w} px, no stream: both targets stay, nothing cut: ${r.t}`);
       if (w === 250) ok(/profit/.test(r.t) && /Dec \$15k · (\d+d|today) /.test(r.t), `250 px: labels and the month's total both fit: ${r.t}`);
       if (w === 205) ok(!/Dec \$15k/.test(r.t) || /(\d+d|today) \$1\.8k/.test(r.t), `205 px: the month's total never shows without its "3d" beside it: ${r.t}`);
