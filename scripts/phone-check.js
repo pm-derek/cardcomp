@@ -1126,14 +1126,18 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const e0 = errors.length;
     const tiers = await page.evaluate(() => [winTier(null, null), winTier(-3, 1.1), winTier(2, 0.8), winTier(9, 0.8), winTier(3, 0.6), winTier(6, 0.45), winTier(30, 0.8)]);
     ok(tiers.join(",") === "plain,loss,win,good,good,big,big", "tiers: no card plain, under $0 loss, small win, $8+ or 65% of market good, $25+ or half of market big: " + tiers.join(","));
-    await page.evaluate(() => { window.__goalNow0 = window.goalNow; window.goalNow = () => ({ mon: "2026-12", n: 5, profit: 3195, goal: 4000, pace: 0.52, spent: 14852, budget: 18000, room: 1160, roomCap: 3000 });
+    await page.evaluate(() => { window.__goalNow0 = window.goalNow; window.goalNow = () => ({ mon: "2026-12", n: 5, profit: 3195, goal: 4000, pace: 0.52, spent: 14852, budget: 18000, room: 1160, roomCap: 3000, close: new Date(2026, 11, 20), cycSpent: 1840, cycPace: 0.6 });
       window.Android.api = () => 10; window.__wins = []; window.Android.win = (j) => window.__wins.push(JSON.parse(j)); window.__phone.setMode("card"); window.__phone.room(0); });
     await page.waitForTimeout(200);
-    const gl = await page.evaluate(() => { window.__phone.sizeNow(); const g = document.querySelector("#phonegoal"); return { t: g.textContent, vis: g.getBoundingClientRect().height > 0, w: g.querySelector(".gp i").style.width }; });
-    ok(gl.vis && /Dec profit \$3\.2k of \$4\.0k/.test(gl.t) && /budget room \$1\.2k/.test(gl.t) && gl.w === "80%", "goal line, labeled: " + gl.t + " (profit bar " + gl.w + ")");
+    const gl = await page.evaluate(() => { window.__phone.sizeNow(); const g = document.querySelector("#phonegoal"); return { t: g.textContent, vis: g.getBoundingClientRect().height > 0, w: g.querySelector(".gp i").style.width, bw: g.querySelector(".gb i").style.width, tk: g.querySelector(".gb u").style.left }; });
+    ok(gl.vis && /Dec profit \$3\.2k of \$4\.0k/.test(gl.t) && /to 12\/20 \$1\.8k\/3\.0k/.test(gl.t) && gl.w === "80%" && gl.bw === "61%" && gl.tk === "60%", "goal line, labeled, spend target and progress to the Amex close: " + gl.t + " (profit bar " + gl.w + ", spend bar " + gl.bw + ", days gone " + gl.tk + ")");
+    // no budget file yet: spent with "no target", so the missing link shows (Derek, 2026-12-18)
+    const nt = await page.evaluate(() => { const keep = window.goalNow; window.goalNow = () => ({ mon: "2026-12", n: 5, profit: 3195, goal: 4000, pace: 0.52, spent: 11000, budget: null, room: null });
+      window.__phone.goalPaint(); const t = document.querySelector("#phonegoal").textContent; window.goalNow = keep; window.__phone.goalPaint(); return t; });
+    ok(/spent \$11k · no target/.test(nt), "no budget from the Sales Tracker: the line says no target: " + nt);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "big", cost: 20, net: 31.4, pct: 0.48, n: "Charizard", G: window.goalNow() } })));
     const w1 = await page.evaluate(() => window.__wins.slice(-1)[0]);
-    ok(w1 && w1.tier === "big" && w1.t1 === "BIG WIN +$31" && w1.s1 === "48% MKT" && /PROFIT \$3\.2k \/ \$4\.0k/.test(w1.t2) && /BUDGET ROOM/.test(w1.s2) && !w1.warn, "a big win goes to READ: " + JSON.stringify(w1));
+    ok(w1 && w1.tier === "big" && w1.t1 === "BIG WIN +$31" && w1.s1 === "48% MKT" && /PROFIT \$3\.2k \/ \$4\.0k/.test(w1.t2) && w1.s2 === "SPENT $1.8k / $3.0k TO 12/20" && !w1.warn, "a big win goes to READ: " + JSON.stringify(w1));
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "plain", cost: 12, net: null, pct: null, G: null } })));
     const w2 = await page.evaluate(() => window.__wins.slice(-1)[0]);
     ok(w2 && w2.t1 === "WON $12" && w2.s1 === "NO CARD" && !w2.t2, "a win with no card: what it cost, said plainly: " + JSON.stringify(w2));
@@ -1154,6 +1158,8 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const sl = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), s = g.querySelector(".gs"); return { t: g.textContent, cls: s ? s.className : "", h: g.getBoundingClientRect().height, sw: s ? s.scrollWidth <= s.clientWidth + 1 : false }; });
     if (process.env.SHOTS) { await page.setViewportSize({ width: 250, height: 600 }); await page.waitForTimeout(250); await page.screenshot({ path: "/tmp/stream-goal.png", clip: { x: 0, y: 0, width: 250, height: 260 } }); }
     const cut = await page.evaluate(() => [...document.querySelectorAll("#phonegoal .g")].filter((g) => g.scrollWidth > g.clientWidth + 1).map((g) => g.textContent));
+    const tg = await page.evaluate(() => { const g = document.querySelector("#phonegoal .gb .gd"); return !!g && g.getBoundingClientRect().width > 0; });
+    ok(tg, "with the stream part at 250 px the spend target (\"/3.0k\") stays: label words go first");
     ok(!cut.length, "with the stream part, profit and budget fit at 250 px (label words drop if this font is wider): " + (cut.join(" | ") || "nothing cut"));
     await page.setViewportSize({ width: 205, height: 600 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(250);
     const cut2 = await page.evaluate(() => [...document.querySelectorAll("#phonegoal .g")].filter((g) => g.scrollWidth > g.clientWidth + 1).map((g) => g.textContent));
@@ -1161,7 +1167,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(!cut2.length, "narrow (205 px): the goal drops its \"/4.0k\", nothing cut: " + (cut2.join(" | ") || "nothing cut"));
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     const wide = await page.evaluate(() => { const g = document.querySelector("#phonegoal"); g.style.fontSize = "10.5px"; window.__phone.goalPaint();
-      const r = { tight: g.classList.contains("tight"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; g.style.fontSize = ""; window.__phone.goalPaint(); return r; });
+      const r = { tight: ["t1", "t2", "tight"].some((c) => g.classList.contains(c)), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; g.style.fontSize = ""; window.__phone.goalPaint(); return r; });
     ok(wide.tight && !wide.cut, "a phone with a wider font: label words drop, the numbers stay whole (" + wide.cut + " cut)");
     ok(/buy 66% · 9 won/.test(sl.t) && /mid/.test(sl.cls) && sl.h <= 12 && sl.sw, "the goal line carries the stream's buy %, gold between 65% and 75%, no added height: " + sl.t + " (" + sl.h + " px)");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: window.goalNow(), SB: { pct: 0.66, n: 9, net: 0.18 } } })));
@@ -1169,6 +1175,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(w4 && w4.s1 === "60% MKT" && w4.t2 === "STREAM 66% MKT" && w4.s2 === "9 WINS · +18% NET", "a win says that card's % and the stream's new blended %: " + JSON.stringify(w4));
     await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });
     ok(!(await page.evaluate(() => document.querySelector("#phonegoal .gs"))), "no stream or no priced win there: no stream part");
+    // QA (PR 198): at 205 px with no stream the targets must stay ("$3.2k/4.0k  $1.8k/3.0k"), only words drop
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.goalPaint(); }); await page.waitForTimeout(250);
+      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/spend-goal-${w}.png`, clip: { x: 0, y: 0, width: w, height: 60 } });
+      const r = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), vis = (q) => { const e = g.querySelector(q); return !!e && e.getBoundingClientRect().width > 0; };
+        return { t: g.innerText.replace(/\s+/g, " "), gd: vis(".gp .gd") && vis(".gb .gd"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
+      ok(r.gd && !r.cut, `${w} px, no stream: both targets stay, nothing cut: ${r.t}`);
+    }
+    await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     await page.evaluate(() => { window.streamBuyNow = window.__sbn; });
     await page.evaluate(() => { window.goalNow = window.__goalNow0; delete window.Android.win; window.Android.toast = window.__t0; delete window.Android.api; });
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));

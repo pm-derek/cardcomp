@@ -29,12 +29,12 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | P6 | Name line | Under the bids | Name, set · # · 1/N · TCG read age, volume ("LP 3/mo"), 📦 listed copies |
 | P7 | Likely cards | ≡ | Pictures of the other likely cards; a tap prices that one |
 | P8 | Search in the card | 🔍 | Search box in place, top match as you type, keyboard never covers Submit |
-| P9 | Goal line | Top edge of the small card | "Dec profit $3.2k of $4.0k" and "budget room $1.2k" (red when low); with a priced win in the stream on screen, short labels ("profit $3.2k/4.0k", "room $1.2k") plus "buy 66% · 9 won" (this stream's blended buy %, green to 65%, gold to 75%, red over); narrow (205 px) keeps only the numbers ("$3.2k  $1.2k  buy 66% · 9"); nothing cut at 250 or 205 px |
+| P9 | Goal line | Top edge of the small card | "Dec profit $3.2k of $4.0k" and the spend target to the Amex close, "to 12/20 $640/4.7k" (spent since the Sales Tracker's cash read of what it allows to the statement close, bar = progress, tick = days gone, red when low or over; no budget file: "spent $11k · no target"); when the line is tight the small words drop first ("Dec", "won"), then the labels ("profit", "to 12/20"), last the "/4.0k" targets; with a priced win in the stream on screen, short labels ("profit $3.2k/4.0k") plus "buy 66% · 9 won" (this stream's blended buy %, green to 65%, gold to 75%, red over); narrow (205 px) keeps only the numbers ("$3.2k  $1.2k  buy 66% · 9"); nothing cut at 250 or 205 px |
 | P10 | Shrink | Drag ⤢ down | Parts drop in the order above, the panel never scrolls or jumps |
 | P11 | Docked | Panel at full width, low on screen | Bigger picture, two rows of tiles, the lot mirror (bid, timer, leader, your max) |
 | P12 | Minimize / hide | – on the top bar; ✕ on the pill | READ pill; Show / Read / Stop in the notification |
 | P13 | Full view | Tap the card name or "full" | One line per condition (price, ✓ age, max bid, net), details ▾ for the rest |
-| P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD") with that card's % of market, then the stream's new blended buy % ("STREAM 66% MKT", "9 WINS · +18% NET"), or the month when there is none or the budget is low |
+| P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD") with that card's % of market, then the stream's new blended buy % ("STREAM 66% MKT", "9 WINS · +18% NET"), or the month ("SPENT $640 / $4.7K TO 12/20") when there is none or the budget is low |
 | P15 | Custom fill | A bid tap during a live lot | Bid typed into Whatnot's Custom box, never Place bid. Red line when the screen reader is off |
 
 ## Desktop (CardComp in Chrome + the extension)
