@@ -81,7 +81,7 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var instance: OverlayService? = null
         /** what this APK's Bridge offers; phone/bridge.js says which it needs (PHONE_API) */
-        const val NATIVE_API = 10   // 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
+        const val NATIVE_API = 11   // 11: idle (READ at rest shows stream / month numbers); 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
         /** After each page load: run the newest bridge that this APK can serve. The live site's copy (main) wins when its
          *  version is higher than the one built into the APK and it needs no newer native API; else the built-in one.
          *  So page-side fixes reach the phone with no new APK once they are merged. Indirect eval keeps the globals global. */
@@ -539,12 +539,16 @@ class OverlayService : Service() {
         val rb = ReadButton(uiCtx)
         if (capture?.running != true) rb.setMode(ReadButton.Mode.OFF)
         readBtn = rb
+        // 🔍 opens the search inside the small card (Derek, 2026-12-18: the page's own 🔍 hides once the panel is shrunk)
+        val find = gripText("🔍", 15f, "#c9d1d9")
         val dots = gripText("⠿", 16f, "#5b6573")
         val resize = gripText("⤢", 15f, "#8b97a5")   // the top-right corner: right = wider, up = taller
-        grip.addView(collapse, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
+        // narrower side buttons so READ keeps its width with 🔍 beside it (QA, PR 202): 36 + 36 + 28 + 36 dp (was 44 + 40 + 44)
+        grip.addView(collapse, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
+        grip.addView(find, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
         grip.addView(rb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
-        grip.addView(dots, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
-        grip.addView(resize, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
+        grip.addView(dots, LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT))
+        grip.addView(resize, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, GRIP))
 
         val wv = makeWeb()
@@ -577,6 +581,7 @@ class OverlayService : Service() {
         // READ: a tap that slides a little (20 dp) still reads; a real move drags the panel
         rb.setOnTouchListener(dragListener(lp, root, onTap = { rb.performHapticFeedback(HapticFeedbackConstants.CONFIRM); readNow("bar") }, onLong = null, save = savePos, slopPx = dp(20)))
         collapse.setOnClickListener { if (wide) toCard() else showPanel(false) }
+        find.setOnClickListener { find.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); js("window.__phone && window.__phone.search && window.__phone.search()") }
         resize.setOnTouchListener(sizeListener(lp, root))
         userH = if (prefs.panelH > 0) prefs.panelH.coerceAtMost((screenH * 0.94).toInt()) else 0
         // the keyboard's top, learned from its overlap with the panel while it is up (an overlay is never resized for it)
@@ -990,6 +995,7 @@ class OverlayService : Service() {
         @JavascriptInterface fun docked(): Boolean = dockedNow
         /** a win, for READ to celebrate (10): {tier, t1, s1, t2, s2, warn} */
         @JavascriptInterface fun win(json: String) { main.post { cheer(json) } }
+        @JavascriptInterface fun idle(json: String) { main.post { try { val j = JSONObject(json); eachBtn { it.setIdle(j.optString("t"), j.optString("s")) } } catch (_: Exception) {} } }
         @JavascriptInterface fun toast(t: String) { this@OverlayService.toast(t) }
         @JavascriptInterface fun log(s: String) { Log.d(TAG, "page: $s") }
         @JavascriptInterface fun dump() { main.post { this@OverlayService.dump() } }

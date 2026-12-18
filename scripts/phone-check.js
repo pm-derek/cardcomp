@@ -649,6 +649,40 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(/^Reverse/.test(pc2.on), "a reverse-holo read starts the card on Reverse: " + JSON.stringify(pc2));
   ok(/^Reverse/.test(pc2.rd), "the printing the read saw is marked (dashed): " + pc2.rd);
 
+  // the grid out of step with the chip (Derek, 2026-12-18, Vileplume δ: Holo chip on, Reverse Holo's prices in the tiles): the
+  // small card redraws the grid from the chip and shows no bid until they agree
+  {
+    const g0 = await page.evaluate(() => { const c = document.querySelector("#results .card.open"), on = c.querySelector(".pchips .pchip.on").dataset.k,
+      other = [...c.querySelectorAll(".pchips .pchip")].map((x) => x.dataset.k).find((k) => tcgPrint(k) !== tcgPrint(on) && TCG_PRINTINGS.has(tcgPrint(k)));
+      c.querySelectorAll('.condgrid a.clink[href*="tcgplayer.com/product/"]').forEach((a) => { const u = new URL(a.href); u.searchParams.set("Printing", tcgPrint(other)); a.href = u.href; });
+      const n0 = window.__phone.gridFix || 0; window.__phone.dock(false); return { on, other, n0 }; });
+    await page.waitForTimeout(600);
+    const g1 = await page.evaluate(() => { const c = document.querySelector("#results .card.open"), a = c.querySelector('.condgrid a.clink[href*="tcgplayer.com/product/"]');
+      const on = c.querySelector(".pchips .pchip.on").dataset.k; return { gp: new URL(a.href).searchParams.get("Printing"), on, want: tcgPrint(on), n: window.__phone.gridFix || 0 }; });
+    ok(g1.n > g0.n0 && g1.gp === g1.want, `grid showing ${g0.other} under the ${g0.on} chip is redrawn from the chip (grid now ${g1.gp})`);
+  }
+  // an English card read as Japanese with no number (Derek, 2026-12-18; journal: Magmortar ME full art read "jp"): the card asks "English?"
+  {
+    const has = await page.evaluate(() => !!(CARDS.find((c) => c.id === "jp:709232") && CARDS.find((c) => c.id === "me6-107")));
+    if (has) {
+      await page.evaluate(() => { window.autoMatch({ name: "Magmortar", number: "", total: "", language: "jp", rarity: "full art", finish: "holo", set: "", card_visible: true, confidence: 0.85 }, {});
+        const q = document.querySelector("#q"); q.value = "magmortar 079 076"; setLang("jp", true); run("magmortar 079 076"); window.__phone.setMode("card"); });
+      await page.waitForTimeout(900);
+      const ll = await page.evaluate(() => { const fc = document.querySelector("#results .card"); return { id: fc && fc.dataset.id, line: window.__phone.langLine() }; });
+      ok(ll.id !== "jp:709232" || /JP read, no number\. English\? Delta Reign #107/.test(ll.line), "a Japanese read with no number asks \"English?\" with the twin: " + (ll.line || "(card on screen " + ll.id + ")"));
+      for (const w of [250, 205]) {
+        await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(250);
+        const fit = await page.evaluate(() => { const e = document.querySelector("#phonealert .palt"), b = e && e.querySelector("button"); if (!e) return null; const r = e.getBoundingClientRect(), br = b.getBoundingClientRect(); return { w: Math.round(r.width), inside: br.right <= innerWidth + 0.5 && r.right <= innerWidth + 0.5 }; });
+        if (process.env.SHOTS) await page.screenshot({ path: `/tmp/english-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+        ok(fit && fit.inside, `${w} px: the English? line and its EN button stay inside the card (${fit && fit.w} px wide)`);
+      }
+      await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => window.__phone.sizeNow());
+      await page.evaluate(() => { window.autoMatch({ name: "Magmortar", number: "079", total: "076", language: "jp", rarity: "full art", finish: "holo", set: "", card_visible: true, confidence: 0.9 }, {}); });
+      ok(!(await page.evaluate(() => window.__phone.langLine())), "a Japanese read with its number: no question");
+      await page.evaluate(() => { setLang("en", true); const q = document.querySelector("#q"); q.value = "sylveon 040/131"; run("sylveon 040/131"); window.__phone.setMode("card"); });
+      await page.waitForTimeout(900);
+    } else ok(true, "(Magmortar M6 / ME6 not in this data.json: English? check skipped)");
+  }
   await page.evaluate(() => [...document.querySelectorAll("#phonebar .pq")].find((x) => /^Poké Ball/.test(x.textContent)).click());
   await page.waitForTimeout(400);
   const pc1 = await page.evaluate(() => ({ on: (document.querySelector("#phonebar .pq.on") || {}).textContent || "", open: (document.querySelector("#results .card.open .pchip.on") || {}).textContent || "",
@@ -1173,6 +1207,20 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: window.goalNow(), SB: { pct: 0.66, n: 9, net: 0.18 } } })));
     const w4 = await page.evaluate(() => window.__wins.slice(-1)[0]);
     ok(w4 && w4.s1 === "60% MKT" && w4.t2 === "STREAM 66% MKT" && w4.s2 === "9 WINS · +18% NET", "a win says that card's % and the stream's new blended %: " + JSON.stringify(w4));
+    // cents and shipping (Derek, 2026-12-18: "when I win cents, it shows +$0"; a $4 win under a $5.xx b/e said +$0: the
+    // stream's first-win shipping came off it)
+    const mny = await page.evaluate(() => [0.4, 4, 4.5, 12.6, -0.37].map(window.__phone.winMoney).join(","));
+    ok(mny === "$0.40,$4,$4.50,$13,$0.37", "win money shows cents under $10, a whole dollar stays whole: " + mny);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "win", cost: 4, net: 0.4, pct: 0.7, ship: 0.78, np: 5.18, G: null } })));
+    const w5 = await page.evaluate(() => window.__wins.slice(-1)[0]);
+    ok(w5 && w5.t1 === "WON +$0.40" && w5.s1 === "70% MKT · $0.78 SHIP", "a cents win shows its cents and the shipping that came off it: " + JSON.stringify(w5));
+    // READ at rest shows performance (Derek, 2026-12-18: "by default, it's giving me key information about my performance")
+    const idl = await page.evaluate(() => { window.Android.api = () => 11; window.__idle = []; window.Android.idle = (j) => window.__idle.push(JSON.parse(j));
+      window.streamBuyNow = () => ({ pct: 0.66, n: 9, net: 0.18, netD: 42.3 }); window.__phone.goalPaint(); const a = window.__idle.slice(-1)[0];
+      window.streamBuyNow = () => null; window.__phone.goalPaint(); const b = window.__idle.slice(-1)[0]; return { a, b }; });
+    ok(idl.a && idl.a.t === "+$42" && idl.a.s === "STREAM 66% · 9 WON", "READ at rest, in a stream with wins: the stream's net and buy %: " + JSON.stringify(idl.a));
+    ok(idl.b && idl.b.t === "+$3.2k" && /^DEC OF \$4\.0K$/.test(idl.b.s), "READ at rest, no stream wins: the month's profit vs goal: " + JSON.stringify(idl.b));
+    await page.evaluate(() => { window.Android.api = () => 10; });
     await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });
     ok(!(await page.evaluate(() => document.querySelector("#phonegoal .gs"))), "no stream or no priced win there: no stream part");
     // QA (PR 198): at 205 px with no stream the targets must stay ("$3.2k/4.0k  $1.8k/3.0k"), only words drop
