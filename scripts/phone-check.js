@@ -1130,7 +1130,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       window.Android.api = () => 10; window.__wins = []; window.Android.win = (j) => window.__wins.push(JSON.parse(j)); window.__phone.setMode("card"); window.__phone.room(0); });
     await page.waitForTimeout(200);
     const gl = await page.evaluate(() => { window.__phone.sizeNow(); const g = document.querySelector("#phonegoal"); return { t: g.textContent, vis: g.getBoundingClientRect().height > 0, w: g.querySelector(".gp i").style.width, bw: g.querySelector(".gb i").style.width, tk: g.querySelector(".gb u").style.left }; });
-    ok(gl.vis && /Dec profit \$3\.2k of \$4\.0k/.test(gl.t) && /to 12\/20 \$1\.8k\/3\.0k/.test(gl.t) && gl.w === "80%" && gl.bw === "61%" && gl.tk === "60%", "goal line, labeled, spend target and progress to the Amex close: " + gl.t + " (profit bar " + gl.w + ", spend bar " + gl.bw + ", days gone " + gl.tk + ")");
+    ok(gl.vis && /Dec profit \$3\.2k of \$4\.0k/.test(gl.t) && /Dec \$15k · to 12\/20 \$1\.8k\/3\.0k/.test(gl.t) && gl.w === "80%" && gl.bw === "61%" && gl.tk === "60%", "goal line, labeled, month total, spend target and progress to the Amex close: " + gl.t + " (profit bar " + gl.w + ", spend bar " + gl.bw + ", days gone " + gl.tk + ")");
     // no budget file yet: spent with "no target", so the missing link shows (Derek, 2026-12-18)
     const nt = await page.evaluate(() => { const keep = window.goalNow; window.goalNow = () => ({ mon: "2026-12", n: 5, profit: 3195, goal: 4000, pace: 0.52, spent: 11000, budget: null, room: null });
       window.__phone.goalPaint(); const t = document.querySelector("#phonegoal").textContent; window.goalNow = keep; window.__phone.goalPaint(); return t; });
@@ -1167,7 +1167,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(!cut2.length, "narrow (205 px): the goal drops its \"/4.0k\", nothing cut: " + (cut2.join(" | ") || "nothing cut"));
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     const wide = await page.evaluate(() => { const g = document.querySelector("#phonegoal"); g.style.fontSize = "10.5px"; window.__phone.goalPaint();
-      const r = { tight: ["t1", "t2", "tight"].some((c) => g.classList.contains(c)), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; g.style.fontSize = ""; window.__phone.goalPaint(); return r; });
+      const r = { tight: ["t1", "t2", "t3", "tight"].some((c) => g.classList.contains(c)), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; g.style.fontSize = ""; window.__phone.goalPaint(); return r; });
     ok(wide.tight && !wide.cut, "a phone with a wider font: label words drop, the numbers stay whole (" + wide.cut + " cut)");
     ok(/buy 66% · 9 won/.test(sl.t) && /mid/.test(sl.cls) && sl.h <= 12 && sl.sw, "the goal line carries the stream's buy %, gold between 65% and 75%, no added height: " + sl.t + " (" + sl.h + " px)");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: window.goalNow(), SB: { pct: 0.66, n: 9, net: 0.18 } } })));
@@ -1182,7 +1182,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       const r = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), vis = (q) => { const e = g.querySelector(q); return !!e && e.getBoundingClientRect().width > 0; };
         return { t: g.innerText.replace(/\s+/g, " "), gd: vis(".gp .gd") && vis(".gb .gd"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
       ok(r.gd && !r.cut, `${w} px, no stream: both targets stay, nothing cut: ${r.t}`);
+      if (w === 250) ok(/profit/.test(r.t) && /Dec \$15k · to 12\/20/.test(r.t), `250 px: labels and the month's total both fit: ${r.t}`);
+      if (w === 205) ok(!/Dec \$15k/.test(r.t) || /to 12\/20/.test(r.t), `205 px: the month's total never shows without its "to 12/20" beside it: ${r.t}`);
     }
+    // early in a cycle the month total equals the cycle spend: shown once, not "Dec $640 · $640/4.7k"
+    const same = await page.evaluate(() => { const keep = window.goalNow; window.goalNow = () => Object.assign(keep(), { spent: 1840 }); window.__phone.goalPaint(); const t = document.querySelector("#phonegoal").textContent; window.goalNow = keep; window.__phone.goalPaint(); return t; });
+    ok(!/Dec \$1\.8k ·/.test(same) && /\$1\.8k\/3\.0k/.test(same), "month total equal to the cycle spend: shown once: " + same);
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     await page.evaluate(() => { window.streamBuyNow = window.__sbn; });
     await page.evaluate(() => { window.goalNow = window.__goalNow0; delete window.Android.win; window.Android.toast = window.__t0; delete window.Android.api; });

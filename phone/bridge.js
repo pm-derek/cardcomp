@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.27";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.28";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -979,11 +979,11 @@
     // goals (Derek, 2026-12-16: "green line is too subtle, it should tell me if it's budget based or profit based"): one
     // labeled line, profit made of the goal and the budget room, each over its own bar; the first thing a shrunk card drops
     "#phonegoal{display:flex;gap:8px;height:11px;font-size:9px;line-height:10px;color:var(--dim);margin:1px 0 2px;pointer-events:none;font-variant-numeric:tabular-nums}" +
-    "#phonegoal .g{flex:1;min-width:0;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonegoal .g b{font-weight:700}" +
+    "#phonegoal .g{flex:1 1 auto;min-width:0;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonegoal .g b{font-weight:700}" +
     "#phonegoal .g:before{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:rgba(255,255,255,.12)}" +
     "#phonegoal .g i{position:absolute;left:0;bottom:0;height:2px;border-radius:1px;display:block}#phonegoal .g u{position:absolute;bottom:-1px;width:1px;height:4px;background:var(--dim);text-decoration:none}" +
     "#phonegoal .gp b{color:#5fd6a0}#phonegoal .gp i{background:#33a876}#phonegoal .gb b{color:#d4a72c}#phonegoal .gb i{background:#d4a72c}" +
-    "#phonegoal .gd{font-size:inherit}#phonegoal em.gw{font-style:normal}#phonegoal em{font-style:normal}#phonegoal.t1 .go:before,#phonegoal.t2 .go:before{content:'/'}#phonegoal.t1 .gw,#phonegoal.t2 .gw,#phonegoal.t2 .gl,#phonegoal.tight .gd,#phonegoal.tight .gw,#phonegoal.tight .gl{display:none}#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
+    "#phonegoal .gd{font-size:inherit}#phonegoal em.gw{font-style:normal}#phonegoal em{font-style:normal}#phonegoal em.gm{color:#c9d1d9}#phonegoal.t1 .go:before,#phonegoal.t2 .go:before,#phonegoal.t3 .go:before{content:'/'}#phonegoal.t1 .gw,#phonegoal.t2 .gw,#phonegoal.t2 .gm,#phonegoal.t3 .gw,#phonegoal.t3 .gl,#phonegoal.t3 .gm,#phonegoal.tight .gm,#phonegoal.tight .gd,#phonegoal.tight .gw,#phonegoal.tight .gl{display:none}#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
     "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
@@ -1362,7 +1362,8 @@
         // (Derek, 2026-12-18: "render target and progress"), e.g. "to 12/20 $640/4.7k"
         if (G.room != null && G.roomCap > 0 && G.close && G.cycSpent != null) {
           const cd = (G.close.getMonth() + 1) + "/" + G.close.getDate(), cf = G.cycSpent / G.roomCap;
-          html += `<span class="g gb${warn ? " w" : ""}"><em class="gl">to ${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
+          // the month's live total first (Derek, 2026-12-18: "total spend this month, live, vs goal"), the first thing to drop when tight
+          html += `<span class="g gb${warn ? " w" : ""}">${K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl">to ${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
         } else {
           const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? '<em class="gw">room </em>' : "budget room "}<b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
           html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
@@ -1380,8 +1381,9 @@
     // the label words go first, then the "/4.7k" targets, so the target stays whenever it fits
     const cut = () => [...el.querySelectorAll(".g")].some((g) => g.scrollWidth > g.clientWidth + 1);
     // drop order: small words ("Dec", "won"), then the labels ("profit", "to 12/20", "no target"), last the "/3.0k" targets
-    el.classList.remove("t1", "t2", "tight");
-    for (const c of ["t1", "t2", "tight"]) { if (!cut()) break; el.classList.remove("t1", "t2"); el.classList.add(c); }
+    // order: small words, the month's total ("Dec $15k · ", never shown without its "to 12/20" label beside it), labels, "/3.0k"
+    el.classList.remove("t1", "t2", "t3", "tight");
+    for (const c of ["t1", "t2", "t3", "tight"]) { if (!cut()) break; el.classList.remove("t1", "t2", "t3"); el.classList.add(c); }
   }
   // a win: READ celebrates it (app 10+), bigger for bigger wins, then the month's profit and budget room
   window.addEventListener("cardcomp-won", (e) => {

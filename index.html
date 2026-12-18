@@ -3218,7 +3218,9 @@ function liveSrcRow(){
 function fitHdr(){   // after the timer's text changes: labels off when the right row would touch the title
   const h=$("#hdrR"), t=document.querySelector("h1"); if(!h || !t) return;
   const rg=document.createRange(); rg.selectNodeContents(t); const tr=rg.getBoundingClientRect().right;
-  h.classList.remove("tight"); if(h.getBoundingClientRect().left<tr+10) h.classList.add("tight");
+  h.classList.remove("tight","tight2"); if(h.getBoundingClientRect().left<tr+10) h.classList.add("tight");
+  // still touching with icons only: the goal chip drops the month's total (the hover keeps it)
+  if(h.getBoundingClientRect().left<tr+10) h.classList.add("tight2");
 }
 function paintSrcTimer(){
   const el=$("#srctimer"); if(!el || getComputedStyle(el).display==="none") return;
@@ -4524,7 +4526,7 @@ function paintGoal(){
   const cd=cyc?G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"}):"";
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"short"});
   el.innerHTML=`<span>${mn} made</span><b>${goalK(G.profit)}<small>/${goalK(G.goal)}</small></b>${bar(pf,"var(--green)")}`+
-    (cyc ? `<span>to ${cd}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
+    (cyc ? `<span>${goalK(G.spent)===goalK(G.cycSpent)?"":`<em class="gm">${mn} ${goalK(G.spent)} · </em>`}to ${cd}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
       : `<span>${G.room!=null?"room":G.budget==null?"spent · no target":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`);
   el.title=goalTitle(G);
   try{ fitHdr(); }catch(_){ }
@@ -4532,6 +4534,7 @@ function paintGoal(){
 setInterval(()=>{ try{ GOAL_C=null; paintGoal(); }catch(_){ } }, 30e3); setTimeout(()=>{ try{ paintGoal(); }catch(_){ } }, 1500);
 (function(){ const st=document.createElement("style"); st.textContent=`
   #goalchip{font-size:11.5px;line-height:1.25;color:var(--dim);white-space:nowrap;display:grid;grid-template-columns:auto auto 44px;gap:0 5px;align-items:center;margin-right:6px;cursor:default}
+  #goalchip em{font-style:normal} #hdrR.tight2 #goalchip .gm{display:none}
   #goalchip b{color:var(--ink);font-weight:600;text-align:right} #goalchip b small{color:var(--dim);font-weight:400}
   #goalchip .gb{position:relative;height:4px;border-radius:2px;background:#2a313a;overflow:visible;display:block}
   #goalchip .gb>i:first-child{position:absolute;left:0;top:0;bottom:0;border-radius:2px;display:block}
