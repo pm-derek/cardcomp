@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.29";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.30";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -722,6 +722,9 @@
     paintBar(); lastH = 0; sizeSoon();
   }
   P.find = () => FIND;
+  // the 🔍 on the app's top bar (Derek, 2026-12-18: "I have to get the screen large enough to find the magnifying glass"):
+  // the same search in the small card, at any panel size; a second tap closes it. App API 11.
+  P.search = () => { if (FIND) endFind(); else startFind(); };
   function setMode(m, show) {
     if (P.peekHide) P.peekHide();   // the large picture never outlives the view it was opened from
     if (m !== "card" && m !== "list" && m !== "typing") return;
@@ -1158,6 +1161,11 @@
   }
   const SHOW = ["NM", "LP", "MP", "HP", "DMG"];
   const USER_PRINT = {};   // card id -> printing Derek picked on the small card
+  // Read as Japanese with no number seen (Derek, 2026-12-18: "a few of my recent scans have been incorrectly registering English
+  // cards on screen as Japanese card results"; the journal: Magmortar and Kyogre full arts, ME, read "jp" with no number, the
+  // English twin has the same picture, so the picture could not tell): the small card asks "English?" with a one-tap switch.
+  // A blank number is the tell: an English modern card's number is what a scan reads best. Vintage Japanese prints none.
+  let READ_LANG = null;   // {at, ids}: the last reading was Japanese with no number; ids = the cards it offered
   let READ_PRINT = null;   // {id, k, done}: the printing the last reading named for its suggested card
   // Printing buttons in words Derek uses (2026-10-29: "hard to navigate between first edition, shadow, unlimited and
   // non-holo"): 1st Ed / Shadowless / Unlimited on vintage, Holo / Non-holo on modern, then Reverse and the Ball patterns,
@@ -1220,7 +1228,7 @@
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
   if (typeof window.autoMatch === "function" && !window.autoMatch.__ph) {
     const am = window.autoMatch;
-    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
+    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
     window.autoMatch.__ph = true;
   }
   // break-even: the most you can pay and not lose money (fees, shipping and your list markup, 0% margin): the app's own
@@ -1316,6 +1324,14 @@
     const k = zhById(KEEP.id); if (!k) { KEEP = null; PICKED = false; FORCE_ID = null; return; }
     showCard(k); paintAlerts();
   }
+  function langLine() {
+    const fc = focusCard(), id = fc && fc.dataset.id;
+    if (!READ_LANG || !id || !READ_LANG.ids.has(id) || Date.now() - READ_LANG.at > 15 * 60e3) return "";
+    const r = zhById(id); if (!r || (r.lang || "en") !== "jp") return "";
+    const en = twins(r).en; if (!en) return "";
+    return `<div class="palt"><span>read as Japanese, no number seen. English? ${esc(en.s || "")}${en.num ? " #" + esc(en.num) : ""}</span><button data-t="toen">EN</button></div>`;
+  }
+  P.langLine = langLine;   // tests
   function altLine() {
     if (!keepOn() || !ALT) return keepOn() ? '<div class="palt">scanning: your card stays</div>' : "";
     if (ALT.id === KEEP.id) return '<div class="palt ok">scan agrees ✓</div>';
@@ -1348,6 +1364,8 @@
     return d > 0 ? d + "d" : "today";
   }
   window.__phone_goalDaysLeft = goalDaysLeft;
+  function winMoney(v) { const a = Math.abs(+v || 0); return "$" + (a < 10 && Math.abs(a - Math.round(a)) >= 0.005 ? a.toFixed(2) : Math.round(a)); }
+  P.winMoney = winMoney;   // tests
   function paintGoalLines() {
     const el = $("#phonegoal"); if (!el) return;
     let G = null; try { G = window.goalNow && window.goalNow(); } catch (_) {}
@@ -1357,6 +1375,7 @@
     // this stream's blended buy % (paid / market over your priced wins here): green at 65% or under (ideal), gold to 75%
     // (walk-away), red over; "· 9" = wins it counts. Only while a seller is on screen and you have a priced win there.
     let SB = null; try { SB = window.streamBuyNow && window.streamBuyNow(); } catch (_) {}
+    try { paintIdle(G, SB); } catch (_) {}
     if (G && (G.n || G.budget != null)) {
       const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }), tick = `<u style="left:${pc(G.pace)}"></u>`;
       const pf = G.goal > 0 ? G.profit / G.goal : 0;
@@ -1398,9 +1417,11 @@
   // a win: READ celebrates it (app 10+), bigger for bigger wins, then the month's profit and budget room
   window.addEventListener("cardcomp-won", (e) => {
     const d = e.detail || {}, G = d.G, K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
-    const m = (v) => "$" + Math.round(Math.abs(v)), pm = d.pct != null ? Math.round(d.pct * 100) + "% MKT" : "";
+    // cents under $10 (Derek, 2026-12-18: "when I win cents, it shows +$0"); a whole price stays "$4"
+    const m = winMoney, pm = d.pct != null ? Math.round(d.pct * 100) + "% MKT" : "";
+    const sh = d.ship >= 0.01 && d.tier !== "plain" ? " · " + m(d.ship) + " SHIP" : "";   // the stream's shipping on this win, the usual reason a win nets less than b/e - price
     const t1 = d.tier === "big" ? "BIG WIN +" + m(d.net) : d.tier === "plain" || d.tier === "loss" ? "WON " + m(d.cost) : "WON +" + m(d.net);
-    const s1 = d.tier === "plain" ? "NO CARD" : d.tier === "loss" ? "−" + m(d.net) + " AT MKT" : pm;
+    const s1 = (d.tier === "plain" ? "NO CARD" : d.tier === "loss" ? "−" + m(d.net) + " AT MKT" : pm) + sh;
     let t2 = "", s2 = "", warn = false;
     if (G) {
       t2 = "PROFIT " + K(G.profit) + " / " + K(G.goal);
@@ -1416,6 +1437,25 @@
     try { if (napi() >= 10) A.win(JSON.stringify(WON_LAST)); else A.toast(t1 + (s1 ? " · " + s1 : "")); } catch (_) {}
   });
   let WON_LAST = null; P.wonLast = () => WON_LAST;   // tests
+  // READ at rest shows how you are doing (Derek, 2026-12-18: "it can just be the known place for clicking on for scanning, but
+  // otherwise, by default, it's giving me key information about my performance"): this stream's net and buy % once you have
+  // a priced win here, else the month's profit; nothing to show = "READ". Gold as before, so it still reads as the button.
+  // Needs app API 11 (ReadButton.setIdle); older apps keep "READ".
+  let IDLE_SIG = null, IDLE_LAST = { t: "", s: "" }; P.idleLast = () => IDLE_LAST;   // tests
+  function idleInfo(G, SB) {
+    const K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
+    if (SB && SB.netD != null) return { t: (SB.netD < 0 ? "−" : "+") + winMoney(SB.netD), s: "STREAM " + Math.round(SB.pct * 100) + "% · " + SB.n + " WON" };
+    if (G && G.n && G.profit != null) {
+      const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }).toUpperCase();
+      return { t: (G.profit < 0 ? "−" : "+") + K(Math.abs(G.profit)), s: mn + (G.goal > 0 ? " OF " + K(G.goal).toUpperCase() : " PROFIT") };
+    }
+    return { t: "", s: "" };
+  }
+  function paintIdle(G, SB) {
+    const x = idleInfo(G, SB); IDLE_LAST = x;
+    const sig = x.t + "|" + x.s; if (sig === IDLE_SIG) return; IDLE_SIG = sig;
+    try { if (napi() >= 11) A.idle(JSON.stringify(x)); } catch (_) {}
+  }
   P.goalPaint = () => { GOAL_SIG = null; paintGoalLines(); };   // tests
   setInterval(() => { try { paintGoalLines(); } catch (_) {} }, 30e3);
   function paintBar() {
@@ -1695,6 +1735,7 @@
       out.push(`<div class="pzh"><span>中 ${esc(txt)}</span>${zb ? `<button data-t="zhbid">${esc(zb.textContent.trim())}</button>` : ""}</div>`);
     } else if (am && /chinese/i.test(am.textContent || "") && typeof window.zhLookup === "function" && fromRead()) out.push(`<div class="pzh"><span>中 Chinese card: checking Chinese copy prices on TCGplayer…</span></div>`);
     { const al2 = altLine(); if (al2) out.unshift(al2); }
+    { const ln = langLine(); if (ln) out.unshift(ln); }
     if (WARN && WARN.until > Date.now()) out.unshift(`<div class="pwarn">${esc(WARN.txt)}</div>`);
     // The screen reader (Android Accessibility) is off: bids are only copied, never entered in Custom, and no lot is read
     // (Derek, 2026-11-30: "tapping prices no longer puts the price in Custom", right after an app update: Android had turned
@@ -1705,6 +1746,7 @@
     if (al.innerHTML !== html) {
       al.innerHTML = html;
       const b = al.querySelector('[data-t="nudge"]'); if (b) b.onclick = (e) => { e.preventDefault(); touched(); const n = $("#lotstrip .lotnudge"); if (n) n.click(); };
+      const te = al.querySelector('[data-t="toen"]'); if (te) te.onclick = (e) => { e.preventDefault(); const fc = focusCard(); READ_LANG = null; if (fc) langTo(fc.dataset.id, "en"); paintAlerts(); };
       const ab = al.querySelector('[data-t="alt"]'); if (ab) ab.onclick = (e) => { e.preventDefault(); const c = ALT && zhById(ALT.id); KEEP = ALT = null; if (c) showCard(c); paintAlerts(); };
       const zb = al.querySelector('[data-t="zhbid"]'); if (zb) zb.onclick = (e) => { e.preventDefault(); touched(); const o = $("#automsg .zhauto .zhbid"); if (o) o.click(); };
       sizeSoon();

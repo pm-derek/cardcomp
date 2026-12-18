@@ -115,6 +115,18 @@ class ReadButton(ctx: Context) : View(ctx) {
         kick()
     }
 
+    // at rest the bar shows how you are doing (Derek, 2026-12-18: "it can just be the known place for clicking on for
+    // scanning, but otherwise, by default, it's giving me key information about my performance"): the page sends the
+    // stream's net and buy %, else the month's profit; empty = "READ". Same gold bar, so it still reads as the button.
+    private var idleT = ""
+    private var idleS = ""
+    fun setIdle(t: String, s: String) {
+        if (t == idleT && s == idleS) return
+        idleT = t; idleS = s
+        contentDescription = if (mode == Mode.IDLE && t.isNotEmpty()) "read the card on screen ($t $s)" else contentDescription
+        invalidate()
+    }
+
     /** a win: tier big / good / win / loss / plain sets the look and how long it stays */
     fun celebrate(tier: String, t1: String, s1: String, t2: String, s2: String, warn: Boolean) {
         val t = SystemClock.uptimeMillis()
@@ -200,7 +212,10 @@ class ReadButton(ctx: Context) : View(ctx) {
         var txtColor = dark
         var label = "READ"
         when (mode) {
-            Mode.IDLE -> { barFill.color = gold; c.drawRoundRect(barR, rad, rad, barFill); label = "READ" }
+            Mode.IDLE -> {
+                barFill.color = gold; c.drawRoundRect(barR, rad, rad, barFill); label = "READ"
+                if (idleT.isNotEmpty() && w >= dp(140f)) { drawPair(c, idleT, idleS, dark, Color.parseColor("#3d2f05"), w, h, 16f); return }
+            }
             Mode.READING -> {
                 barFill.color = Color.parseColor("#5c4a0e"); c.drawRoundRect(barR, rad, rad, barFill)
                 // a gold band sweeping left to right across the bar

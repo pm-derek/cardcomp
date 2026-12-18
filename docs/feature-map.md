@@ -21,10 +21,12 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 
 | ID | Feature | How Derek gets there | Must show |
 |---|---|---|---|
-| P1 | READ button | Top bar of the panel, or the READ pill when minimized | READ, READING (gold sweep), CHECK, DONE ✓ (green), AGAIN (red), "$24 COPIED" after a bid tap |
+| P1 | READ button | Top bar of the panel, or the READ pill when minimized | At rest: how you are doing, "+$42  STREAM 66% · 9 WON" (this stream, after a priced win there) else "+$3.2k  DEC OF $4.0K", plain READ when neither (app API 11); READING (gold sweep), CHECK, DONE ✓ (green), AGAIN (red), "$24 COPIED" after a bid tap |
+| P1b | Search on the top bar | 🔍 left of READ (app API 11) | Opens the search box inside the small card at any panel size; a second tap closes it |
 | P2 | Bid tiles | Small card, right of the picture | NM / LP / MP / HP (DMG by swiping): whole-dollar bid, % of market, b/e. The lot's condition is solid and marked "lot" |
 | P3 | Printing chips | Row under the name | Every printing of the card (Normal / Reverse, 1st Ed / Unlimited / Shadowless, Poké Ball / Master Ball), one selected, labels readable. At every panel size Derek can drag to |
 | P4 | Printing on the picture | Badges on the card picture | Edition (1ST ED, SHADOWLESS, UNLIMITED) and finish (HOLO, REVERSE HOLO, COSMOS HOLO...). Red "scan saw reverse" when the scan disagrees |
+| P4b | "English?" after a Japanese read | Small card, above the tiles | A Japanese scan with no number seen: "read as Japanese, no number seen. English? Delta Reign #107 [EN]", one tap shows the English twin |
 | P5 | Language button | EN / JP / 中 / 한 button left of the name | Cycles the stops this card has; dots show which |
 | P6 | Name line | Under the bids | Name, set · # · 1/N · TCG read age, volume ("LP 3/mo"), 📦 listed copies |
 | P7 | Likely cards | ≡ | Pictures of the other likely cards; a tap prices that one |
@@ -34,7 +36,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | P11 | Docked | Panel at full width, low on screen | Bigger picture, two rows of tiles, the lot mirror (bid, timer, leader, your max) |
 | P12 | Minimize / hide | – on the top bar; ✕ on the pill | READ pill; Show / Read / Stop in the notification |
 | P13 | Full view | Tap the card name or "full" | One line per condition (price, ✓ age, max bid, net), details ▾ for the rest |
-| P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD") with that card's % of market, then the stream's new blended buy % ("STREAM 66% MKT", "9 WINS · +18% NET"), or the month ("SPENT $640 / $4.7K, 3D LEFT") when there is none or the budget is low |
+| P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD"), cents under $10 ("WON +$0.40"), with that card's % of market and the stream shipping that came off it ("70% MKT · $0.78 SHIP"), then the stream's new blended buy % ("STREAM 66% MKT", "9 WINS · +18% NET"), or the month ("SPENT $640 / $4.7K, 3D LEFT") when there is none or the budget is low |
 | P15 | Custom fill | A bid tap during a live lot | Bid typed into Whatnot's Custom box, never Place bid. Red line when the screen reader is off |
 
 ## Desktop (CardComp in Chrome + the extension)
