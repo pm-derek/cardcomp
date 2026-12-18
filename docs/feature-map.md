@@ -3,7 +3,7 @@
 One page, in Derek's words: each feature, how he gets to it, and what it must show. The QA review
 (docs/qa-review.md) screenshots a change against this list, and a thread that adds, renames or moves a feature
 updates its row in the same pull request. IDs (P3, D4...) are how pull requests and screenshots refer to a row.
-Status of this page: draft for Derek's OK (2026-12-17).
+Status of this page: OK'd by Derek on 2026-12-17 ("looks close enough"). Keep it current: a feature added or moved updates its row in the same pull request.
 
 ## Phone overlay (Android app over Whatnot)
 

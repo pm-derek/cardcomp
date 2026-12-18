@@ -183,7 +183,7 @@ async function appChecks(browser, base) {
     return { k: k.map((p) => p.n || p.src), left: k.left, none: none.length }; });
   ok(JSON.stringify(pk.k) === '["Starmie V","saved"]' && pk.left === 3, `pictures read as another card, or from before the lot, are left out (${JSON.stringify(pk)})`);
   ok(pk.none === 2, "with no name to go by, every picture from the lot stays");
-  const noPic = await page.evaluate(async (k) => { CQ_PICS.set(k, []); const r = cqRows().find((x) => x.k === k); return cqPicHTML(r, cqReadsOf(r)); }, rows[9].k);
+  const noPic = await page.evaluate(async (k) => { CQ_PICS.set(k, []); const r = cqRows().find((x) => x.k === k); return cqPicHTML(Object.assign({}, r, { at: CQ_PIC_FROM - 864e5 }), cqReadsOf(r)); }, rows[9].k); // a win from before Dec 16 (the fixture rows are 2 days old, so after Dec 18 they no longer are)
   ok(/phone kept only the text of scans before Dec 16/.test(noPic), "an old phone scan says why there is no picture: " + noPic.replace(/<[^>]+>/g, " ").trim());
 
   // the first win: scan read + its candidates, nothing chosen
