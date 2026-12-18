@@ -1182,8 +1182,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       const r = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), vis = (q) => { const e = g.querySelector(q); return !!e && e.getBoundingClientRect().width > 0; };
         return { t: g.innerText.replace(/\s+/g, " "), gd: vis(".gp .gd") && vis(".gb .gd"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
       ok(r.gd && !r.cut, `${w} px, no stream: both targets stay, nothing cut: ${r.t}`);
-      if (w === 250) ok(/Dec \$15k · /.test(r.t), `250 px: the month's total stays (labels drop first): ${r.t}`);
+      if (w === 250) ok(/profit/.test(r.t) && /Dec \$15k · to 12\/20/.test(r.t), `250 px: labels and the month's total both fit: ${r.t}`);
+      if (w === 205) ok(!/Dec \$15k/.test(r.t) || /to 12\/20/.test(r.t), `205 px: the month's total never shows without its "to 12/20" beside it: ${r.t}`);
     }
+    // early in a cycle the month total equals the cycle spend: shown once, not "Dec $640 · $640/4.7k"
+    const same = await page.evaluate(() => { const keep = window.goalNow; window.goalNow = () => Object.assign(keep(), { spent: 1840 }); window.__phone.goalPaint(); const t = document.querySelector("#phonegoal").textContent; window.goalNow = keep; window.__phone.goalPaint(); return t; });
+    ok(!/Dec \$1\.8k ·/.test(same) && /\$1\.8k\/3\.0k/.test(same), "month total equal to the cycle spend: shown once: " + same);
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     await page.evaluate(() => { window.streamBuyNow = window.__sbn; });
     await page.evaluate(() => { window.goalNow = window.__goalNow0; delete window.Android.win; window.Android.toast = window.__t0; delete window.Android.api; });
