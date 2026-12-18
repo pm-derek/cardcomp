@@ -943,6 +943,9 @@ unsend a message", so no batch send and the safeguards below; a wrong send is th
   (Ernest), was read as the thread's order; 0.9.27 saw several order links showing, took it as mid-swap and never
   mounted. `inListRow` now skips a link whose row also holds a `linkMessages_Home_Thread` link. The mock thread page has
   the list in front of the thread; feedback-check 149 checks (fails on both older versions). Extension 0.9.28.
+  Late order link (CI, 2026-12-18): when the order page answered fast, the buyer check's second read settled before the new
+  thread's order link was drawn and the panel stuck on the old order's "is X's" note. It now watches the page up to 5 s for
+  the link to change before showing that note. feedback-check draws the link 2.6 s late (fails on the old code). Extension 0.9.48.
 - Repeat buyers (Derek, 2026-11-09: "keep track of repeat customers, how often they've purchased; just a count, most
   buyers are new"): `fbBuyers` in chrome.storage.local (key = name lowercased, spaces collapsed -> {name, orders:
   {orderId: {at, total}}}), fed by the Options page CSV import (TCGplayer's Order List export: Order #, Buyer Name,

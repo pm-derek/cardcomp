@@ -139,7 +139,9 @@
     S.info = o && o.ok ? o.info : null;
     const stEl = box.querySelector("[data-st]"); stEl.textContent = S.info ? "" : "order page not read (" + (o && o.why || "no reply") + ")";
     if (S.info && !sameBuyer(S.info.buyer, th.msgs)) {
-      const now = await readSettled(mine, 5000);
+      // watch the page up to 5 s: a settled read can still come before the new thread's order link is drawn (it lands ~1.5 s late)
+      const until = Date.now() + 5000; let now;
+      do { now = await readSettled(mine, 5000); if (!now || now === "gone" || now.order !== th.order) break; await sleep(400); } while (Date.now() < until);
       if (now && now !== "gone" && now.order !== th.order && !again) { box.remove(); st.remove(); return run(true); }   // the page had not switched yet: start over on what it shows now
       S.held = S.info; S.info = null;   // still another buyer: show nothing from that order until Derek says so
       stEl.innerHTML = `<span class="bad">This thread is with ${esc(senders(th.msgs).join(", "))}, but order ${esc(th.order)} is ${esc(S.held.buyer)}'s. If you just switched threads, reload this page.</span> <button data-anyway>use this order anyway</button>`;
