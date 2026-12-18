@@ -1167,7 +1167,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(!cut2.length, "narrow (205 px): the goal drops its \"/4.0k\", nothing cut: " + (cut2.join(" | ") || "nothing cut"));
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     const wide = await page.evaluate(() => { const g = document.querySelector("#phonegoal"); g.style.fontSize = "10.5px"; window.__phone.goalPaint();
-      const r = { tight: g.classList.contains("tight") || g.classList.contains("t1"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; g.style.fontSize = ""; window.__phone.goalPaint(); return r; });
+      const r = { tight: ["t1", "t2", "tight"].some((c) => g.classList.contains(c)), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; g.style.fontSize = ""; window.__phone.goalPaint(); return r; });
     ok(wide.tight && !wide.cut, "a phone with a wider font: label words drop, the numbers stay whole (" + wide.cut + " cut)");
     ok(/buy 66% · 9 won/.test(sl.t) && /mid/.test(sl.cls) && sl.h <= 12 && sl.sw, "the goal line carries the stream's buy %, gold between 65% and 75%, no added height: " + sl.t + " (" + sl.h + " px)");
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("cardcomp-won", { detail: { tier: "good", cost: 10, net: 9, pct: 0.6, G: window.goalNow(), SB: { pct: 0.66, n: 9, net: 0.18 } } })));
@@ -1175,6 +1175,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(w4 && w4.s1 === "60% MKT" && w4.t2 === "STREAM 66% MKT" && w4.s2 === "9 WINS · +18% NET", "a win says that card's % and the stream's new blended %: " + JSON.stringify(w4));
     await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });
     ok(!(await page.evaluate(() => document.querySelector("#phonegoal .gs"))), "no stream or no priced win there: no stream part");
+    // QA (PR 198): at 205 px with no stream the targets must stay ("$3.2k/4.0k  $1.8k/3.0k"), only words drop
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.goalPaint(); }); await page.waitForTimeout(250);
+      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/spend-goal-${w}.png`, clip: { x: 0, y: 0, width: w, height: 60 } });
+      const r = await page.evaluate(() => { const g = document.querySelector("#phonegoal"), vis = (q) => { const e = g.querySelector(q); return !!e && e.getBoundingClientRect().width > 0; };
+        return { t: g.innerText.replace(/\s+/g, " "), gd: vis(".gp .gd") && vis(".gb .gd"), cut: [...g.querySelectorAll(".g")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
+      ok(r.gd && !r.cut, `${w} px, no stream: both targets stay, nothing cut: ${r.t}`);
+    }
+    await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     await page.evaluate(() => { window.streamBuyNow = window.__sbn; });
     await page.evaluate(() => { window.goalNow = window.__goalNow0; delete window.Android.win; window.Android.toast = window.__t0; delete window.Android.api; });
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));

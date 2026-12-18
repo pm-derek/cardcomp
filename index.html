@@ -4523,7 +4523,7 @@ function paintGoal(){
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"short"});
   el.innerHTML=`<span>${mn} made</span><b>${goalK(G.profit)}<small>/${goalK(G.goal)}</small></b>${bar(pf,"var(--green)")}`+
     (cyc ? `<span>to ${cd}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
-      : `<span>${G.room!=null?"room":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`);
+      : `<span>${G.room!=null?"room":G.budget==null?"spent · no target":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`);
   el.title=goalTitle(G);
   try{ fitHdr(); }catch(_){ }
 }
