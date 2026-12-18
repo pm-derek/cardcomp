@@ -4492,6 +4492,9 @@ function goalCalc(rows, B, now, goalDflt){
     const from=as.getTime()+864e5, since=winSplit(rows.filter(r=>r.at>=from && r.at<=n.getTime())).wins.reduce((a,r)=>a+costOf(r),0);
     const cap=Math.max(0,+B.safe||0)+(+B.planToClose||0);
     out.room=cap-since; out.roomCap=cap; out.close=cl; out.asOf=as;
+    // this statement's target and progress (Derek, 2026-12-18: "the spend line should render target and progress"): what the
+    // Sales Tracker allows from the cash read to the Amex close (plan + safe extra) vs wins logged since; pace = share of those days gone
+    out.cycSpent=since; out.cycPace=Math.max(0,Math.min(1,(n.getTime()-from)/Math.max(864e5, cl.getTime()+864e5-from)));
   }
   return out;
 }
@@ -4504,6 +4507,7 @@ function goalTitle(G){
   if(!G) return "";
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"long"}), L=[`${mn}: profit made ${goalK(G.profit)} of your ${goalK(G.goal)} goal (wins at market after fees and shipping), ${Math.round(G.pace*100)}% of the month gone`];
   if(G.budget!=null) L.push(`spent ${goalK(G.spent)} of ${goalK(G.budget)} (planned Whatnot buys this month + safe extra, Sales Tracker)`); else L.push(`spent ${goalK(G.spent)} · no budget yet from the Sales Tracker`);
+  if(G.room!=null && G.roomCap>0 && G.cycSpent!=null) L.push(`target to the Amex close: spent ${goalK(G.cycSpent)} of ${goalK(G.roomCap)} since the cash read (planned Whatnot buys + safe extra), ${Math.round(G.cycPace*100)}% of those days gone`);
   if(G.room!=null) L.push(`${G.room<0?"over by "+goalK(-G.room):goalK(G.room)+" left"} before the Amex closes ${G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"})} (cash read ${G.asOf.toLocaleDateString("en-US",{month:"short",day:"numeric"})}, keeps your cushion)`);
   if(G.unl) L.push(`${G.unl} win${G.unl===1?"":"s"} with no card: in spent, not in profit`);
   return L.join("\n");
@@ -4513,10 +4517,13 @@ function paintGoal(){
   if(!G || (!G.n && G.budget==null)){ el.style.display="none"; return; }
   el.style.display="";
   const bar=(f,c)=>`<i class="gb"><i style="width:${Math.max(0,Math.min(100,f*100)).toFixed(0)}%;background:${c}"></i><i class="gp" style="left:${(G.pace*100).toFixed(0)}%"></i></i>`;
-  const pf=G.goal>0?G.profit/G.goal:0, bf=G.budget>0?G.spent/G.budget:null, warn=goalWarn(G);
+  const pf=G.goal>0?G.profit/G.goal:0, bf=G.budget>0?G.spent/G.budget:null, warn=goalWarn(G), cyc=G.room!=null && G.roomCap>0 && G.close && G.cycSpent!=null;
+  const bar2=(f,c,p)=>`<i class="gb"><i style="width:${Math.max(0,Math.min(100,f*100)).toFixed(0)}%;background:${c}"></i><i class="gp" style="left:${(p*100).toFixed(0)}%"></i></i>`;
+  const cd=cyc?G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"}):"";
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"short"});
   el.innerHTML=`<span>${mn} made</span><b>${goalK(G.profit)}<small>/${goalK(G.goal)}</small></b>${bar(pf,"var(--green)")}`+
-    `<span>${G.room!=null?"room":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`;
+    (cyc ? `<span>to ${cd}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
+      : `<span>${G.room!=null?"room":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`);
   el.title=goalTitle(G);
   try{ fitHdr(); }catch(_){ }
 }
