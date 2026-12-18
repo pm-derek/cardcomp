@@ -214,7 +214,7 @@ class ReadButton(ctx: Context) : View(ctx) {
         when (mode) {
             Mode.IDLE -> {
                 barFill.color = gold; c.drawRoundRect(barR, rad, rad, barFill); label = "READ"
-                if (idleT.isNotEmpty() && w >= dp(140f)) { drawPair(c, idleT, idleS, dark, Color.parseColor("#3d2f05"), w, h, 16f); return }
+                if (idleT.isNotEmpty() && w >= dp(72f)) { drawPair(c, idleT, idleS, dark, Color.parseColor("#3d2f05"), w, h, 16f); return }
             }
             Mode.READING -> {
                 barFill.color = Color.parseColor("#5c4a0e"); c.drawRoundRect(barR, rad, rad, barFill)
@@ -328,6 +328,10 @@ class ReadButton(ctx: Context) : View(ctx) {
         val gap = dp(7f)
         while (barTxt.measureText(a) + gap + barSub.measureText(b) > w - dp(14f) && sz > dp(10f)) {
             sz -= dp(0.5f); barTxt.textSize = sz; barSub.textSize = min(dp(10.5f), sz * 0.62f)
+        }
+        // a narrow bar (QA, PR 202: READ is ~110 dp at a 250 dp panel): the small words go, the big number stays whole
+        if (b.isNotEmpty() && barTxt.measureText(a) + gap + barSub.measureText(b) > w - dp(14f)) {
+            drawPair(c, a, "", ink, subInk, w, h, size, alpha); return
         }
         val tw = barTxt.measureText(a); val sw = if (b.isEmpty()) 0f else barSub.measureText(b) + gap
         val x0 = w / 2 - (tw + sw) / 2

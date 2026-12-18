@@ -649,6 +649,18 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(/^Reverse/.test(pc2.on), "a reverse-holo read starts the card on Reverse: " + JSON.stringify(pc2));
   ok(/^Reverse/.test(pc2.rd), "the printing the read saw is marked (dashed): " + pc2.rd);
 
+  // the grid out of step with the chip (Derek, 2026-12-18, Vileplume δ: Holo chip on, Reverse Holo's prices in the tiles): the
+  // small card redraws the grid from the chip and shows no bid until they agree
+  {
+    const g0 = await page.evaluate(() => { const c = document.querySelector("#results .card.open"), on = c.querySelector(".pchips .pchip.on").dataset.k,
+      other = [...c.querySelectorAll(".pchips .pchip")].map((x) => x.dataset.k).find((k) => tcgPrint(k) !== tcgPrint(on) && TCG_PRINTINGS.has(tcgPrint(k)));
+      c.querySelectorAll('.condgrid a.clink[href*="tcgplayer.com/product/"]').forEach((a) => { const u = new URL(a.href); u.searchParams.set("Printing", tcgPrint(other)); a.href = u.href; });
+      const n0 = window.__phone.gridFix || 0; window.__phone.dock(false); return { on, other, n0 }; });
+    await page.waitForTimeout(600);
+    const g1 = await page.evaluate(() => { const c = document.querySelector("#results .card.open"), a = c.querySelector('.condgrid a.clink[href*="tcgplayer.com/product/"]');
+      const on = c.querySelector(".pchips .pchip.on").dataset.k; return { gp: new URL(a.href).searchParams.get("Printing"), on, want: tcgPrint(on), n: window.__phone.gridFix || 0 }; });
+    ok(g1.n > g0.n0 && g1.gp === g1.want, `grid showing ${g0.other} under the ${g0.on} chip is redrawn from the chip (grid now ${g1.gp})`);
+  }
   // an English card read as Japanese with no number (Derek, 2026-12-18; journal: Magmortar ME full art read "jp"): the card asks "English?"
   {
     const has = await page.evaluate(() => !!(CARDS.find((c) => c.id === "jp:709232") && CARDS.find((c) => c.id === "me6-107")));
@@ -657,10 +669,18 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
         const q = document.querySelector("#q"); q.value = "magmortar 079 076"; setLang("jp", true); run("magmortar 079 076"); window.__phone.setMode("card"); });
       await page.waitForTimeout(900);
       const ll = await page.evaluate(() => { const fc = document.querySelector("#results .card"); return { id: fc && fc.dataset.id, line: window.__phone.langLine() }; });
-      ok(ll.id !== "jp:709232" || /read as Japanese, no number seen\. English\? Delta Reign #107/.test(ll.line), "a Japanese read with no number asks \"English?\" with the twin: " + (ll.line || "(card on screen " + ll.id + ")"));
+      ok(ll.id !== "jp:709232" || /JP read, no number\. English\? Delta Reign #107/.test(ll.line), "a Japanese read with no number asks \"English?\" with the twin: " + (ll.line || "(card on screen " + ll.id + ")"));
+      for (const w of [250, 205]) {
+        await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(250);
+        const fit = await page.evaluate(() => { const e = document.querySelector("#phonealert .palt"), b = e && e.querySelector("button"); if (!e) return null; const r = e.getBoundingClientRect(), br = b.getBoundingClientRect(); return { w: Math.round(r.width), inside: br.right <= innerWidth + 0.5 && r.right <= innerWidth + 0.5 }; });
+        if (process.env.SHOTS) await page.screenshot({ path: `/tmp/english-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+        ok(fit && fit.inside, `${w} px: the English? line and its EN button stay inside the card (${fit && fit.w} px wide)`);
+      }
+      await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => window.__phone.sizeNow());
       await page.evaluate(() => { window.autoMatch({ name: "Magmortar", number: "079", total: "076", language: "jp", rarity: "full art", finish: "holo", set: "", card_visible: true, confidence: 0.9 }, {}); });
       ok(!(await page.evaluate(() => window.__phone.langLine())), "a Japanese read with its number: no question");
-      await page.evaluate(() => { setLang("en", true); document.querySelector("#q").value = ""; run(""); });
+      await page.evaluate(() => { setLang("en", true); const q = document.querySelector("#q"); q.value = "sylveon 040/131"; run("sylveon 040/131"); window.__phone.setMode("card"); });
+      await page.waitForTimeout(900);
     } else ok(true, "(Magmortar M6 / ME6 not in this data.json: English? check skipped)");
   }
   await page.evaluate(() => [...document.querySelectorAll("#phonebar .pq")].find((x) => /^Poké Ball/.test(x.textContent)).click());

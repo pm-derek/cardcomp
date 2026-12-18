@@ -543,11 +543,12 @@ class OverlayService : Service() {
         val find = gripText("🔍", 15f, "#c9d1d9")
         val dots = gripText("⠿", 16f, "#5b6573")
         val resize = gripText("⤢", 15f, "#8b97a5")   // the top-right corner: right = wider, up = taller
-        grip.addView(collapse, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
-        grip.addView(find, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
+        // narrower side buttons so READ keeps its width with 🔍 beside it (QA, PR 202): 36 + 36 + 28 + 36 dp (was 44 + 40 + 44)
+        grip.addView(collapse, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
+        grip.addView(find, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
         grip.addView(rb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
-        grip.addView(dots, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
-        grip.addView(resize, LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT))
+        grip.addView(dots, LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT))
+        grip.addView(resize, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, GRIP))
 
         val wv = makeWeb()

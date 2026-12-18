@@ -874,7 +874,7 @@
     "#phonealert .pzh span{flex:1;min-width:0}#phonealert .pzh button{flex:none;font-size:14px;color:#000;background:var(--gold);border-color:var(--gold);padding:6px 10px}" +
     "#phonebar .zl{font-size:11px;line-height:1.3;color:var(--ink);margin-top:3px}#phonebar .zl small{color:var(--dim);font-size:10px}#phonebar .zl.on b{color:var(--gold)}" +
     "#phonebar .zhb{font:inherit;font-size:16px;font-weight:800;color:#000;background:var(--gold);border:0;border-radius:8px;padding:7px 14px}#phonebar .zl .bad{color:var(--red)}" +
-    "#phonealert .palt{flex:1 1 100%;display:flex;align-items:center;gap:6px;color:var(--ink);font-size:11px;border:1px dashed var(--line);border-radius:7px;padding:3px 6px;margin:2px 0}" +
+    "#phonealert .palt{flex:1 1 100%;min-width:0;box-sizing:border-box;display:flex;align-items:center;gap:6px;color:var(--ink);font-size:11px;border:1px dashed var(--line);border-radius:7px;padding:3px 6px;margin:2px 0}" +
     "#phonealert .palt span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#phonealert .palt.ok{color:#33a876;border-color:#33a876}" +
     "#phonealert .palt.sure{border:1px solid var(--gold)}#phonealert .palt button{flex:none;font-size:13px;color:#000;background:var(--gold);border-color:var(--gold);padding:5px 9px}" +
     "#phonealert .pwarn{flex:1 1 100%;background:#c0392b;color:#fff;font-weight:800;font-size:13px;line-height:1.3;border-radius:8px;padding:8px 10px;margin:3px 0;animation:phsh .3s 3}" +
@@ -1160,6 +1160,7 @@
     if (card && !card.classList.contains("open")) { const r = card.querySelector(".row"); if (r) { r.click(); OPENED = card; } }
   }
   const SHOW = ["NM", "LP", "MP", "HP", "DMG"];
+  const GRID_FIX_AT = {};   // card id -> when the grid was last redrawn to match the printing chip
   const USER_PRINT = {};   // card id -> printing Derek picked on the small card
   // Read as Japanese with no number seen (Derek, 2026-12-18: "a few of my recent scans have been incorrectly registering English
   // cards on screen as Japanese card results"; the journal: Magmortar and Kyogre full arts, ME, read "jp" with no number, the
@@ -1329,7 +1330,7 @@
     if (!READ_LANG || !id || !READ_LANG.ids.has(id) || Date.now() - READ_LANG.at > 15 * 60e3) return "";
     const r = zhById(id); if (!r || (r.lang || "en") !== "jp") return "";
     const en = twins(r).en; if (!en) return "";
-    return `<div class="palt"><span>read as Japanese, no number seen. English? ${esc(en.s || "")}${en.num ? " #" + esc(en.num) : ""}</span><button data-t="toen">EN</button></div>`;
+    return `<div class="palt"><span>JP read, no number. English? ${esc(en.s || "")}${en.num ? " #" + esc(en.num) : ""}</span><button data-t="toen">EN</button></div>`;
   }
   P.langLine = langLine;   // tests
   function altLine() {
@@ -1483,6 +1484,17 @@
       const want = pks.find((c) => c.dataset.k === READ_PRINT.k);
       if (want && !want.classList.contains("on") && USER_PRINT[r.id] == null) want.click();
     }
+    // the grid must be the chip's printing (Derek, 2026-12-18, Vileplume δ Holon Phantoms: the Holo chip was on, the tiles
+    // showed Reverse Holo's $87.08 and its "NM listed $698"): when the grid's TCGplayer link names another printing, redraw
+    // it from the chip (once a second at most) and show no bids until it agrees. A blank beats a wrong price.
+    { const on0 = card.querySelector(".pchips .pchip.on"), gl = grid && grid.querySelector('a.clink[href*="tcgplayer.com/product/"]');
+      let gp = null; try { gp = gl ? new URL(gl.href).searchParams.get("Printing") || "" : null; } catch (_) {}
+      const want = on0 && typeof tcgPrint === "function" ? tcgPrint(on0.dataset.k) : null;
+      if (gp && want != null && gp !== want && card.querySelectorAll(".pchips .pchip").length > 1) {
+        P.gridFix = (P.gridFix || 0) + 1;
+        if (Date.now() - (GRID_FIX_AT[r.id] || 0) > 1000) { GRID_FIX_AT[r.id] = Date.now(); try { A.log("grid " + gp + " vs chip " + want + " on " + r.id + ": redrawn"); } catch (_) {} on0.click(); }
+        setTimeout(paintBar, 150); return;
+      } }
     const pk = card.querySelector(".pchips .pchip.on"), printing = pk ? (typeof prettyPrinting === "function" ? prettyPrinting(pk.dataset.k) : pk.dataset.k) : "";
     const readK = READ_PRINT && READ_PRINT.id === r.id ? READ_PRINT.k : "";
     const labs = printLabels(pks.map((c) => c.dataset.k));
