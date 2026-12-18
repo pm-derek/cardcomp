@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.28";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.29";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1341,6 +1341,13 @@
   // GOALS: two hairlines on the card's top edge, no height (Derek, 2026-12-16): profit made this month toward the goal (green),
   // budget spent (gold, red when over or the room before the Amex close is low). The app works them out (goalNow).
   let GOAL_SIG = "";
+  // whole days from today to the close day ("3d"), "today" on the close day itself
+  function goalDaysLeft(close, now) {
+    const n = now || new Date(), t0 = new Date(n.getFullYear(), n.getMonth(), n.getDate()), c0 = new Date(close.getFullYear(), close.getMonth(), close.getDate());
+    const d = Math.round((c0 - t0) / 864e5);
+    return d > 0 ? d + "d" : "today";
+  }
+  window.__phone_goalDaysLeft = goalDaysLeft;
   function paintGoalLines() {
     const el = $("#phonegoal"); if (!el) return;
     let G = null; try { G = window.goalNow && window.goalNow(); } catch (_) {}
@@ -1361,9 +1368,10 @@
         // this Amex statement: spent since the cash read of the target (plan + safe extra) to the close, tick = days gone
         // (Derek, 2026-12-18: "render target and progress"), e.g. "to 12/20 $640/4.7k"
         if (G.room != null && G.roomCap > 0 && G.close && G.cycSpent != null) {
-          const cd = (G.close.getMonth() + 1) + "/" + G.close.getDate(), cf = G.cycSpent / G.roomCap;
+          // days left to the Amex close, not its date (Derek, 2026-12-18: "to 12/20 takes up so much space ... just 7d")
+          const cd = goalDaysLeft(G.close), cf = G.cycSpent / G.roomCap;
           // the month's live total first (Derek, 2026-12-18: "total spend this month, live, vs goal"), the first thing to drop when tight
-          html += `<span class="g gb${warn ? " w" : ""}">${K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl">to ${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
+          html += `<span class="g gb${warn ? " w" : ""}">${K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl">${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
         } else {
           const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? '<em class="gw">room </em>' : "budget room "}<b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
           html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
@@ -1380,8 +1388,8 @@
     const el = $("#phonegoal"); if (!el || !el.firstChild) return;
     // the label words go first, then the "/4.7k" targets, so the target stays whenever it fits
     const cut = () => [...el.querySelectorAll(".g")].some((g) => g.scrollWidth > g.clientWidth + 1);
-    // drop order: small words ("Dec", "won"), then the labels ("profit", "to 12/20", "no target"), last the "/3.0k" targets
-    // order: small words, the month's total ("Dec $15k · ", never shown without its "to 12/20" label beside it), labels, "/3.0k"
+    // drop order: small words ("Dec", "won"), then the labels ("profit", "3d", "no target"), last the "/3.0k" targets
+    // order: small words, the month's total ("Dec $15k · ", never shown without its "3d" label beside it), labels, "/3.0k"
     el.classList.remove("t1", "t2", "t3", "tight");
     for (const c of ["t1", "t2", "t3", "tight"]) { if (!cut()) break; el.classList.remove("t1", "t2", "t3"); el.classList.add(c); }
   }
@@ -1394,7 +1402,7 @@
     let t2 = "", s2 = "", warn = false;
     if (G) {
       t2 = "PROFIT " + K(G.profit) + " / " + K(G.goal);
-      if (G.room != null) { warn = G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0)); s2 = G.roomCap > 0 && G.close && G.cycSpent != null ? "SPENT " + K(G.cycSpent) + " / " + K(G.roomCap) + " TO " + (G.close.getMonth() + 1) + "/" + G.close.getDate() : G.room < 0 ? "BUDGET OVER " + K(-G.room) : "BUDGET ROOM " + K(G.room); }
+      if (G.room != null) { warn = G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0)); s2 = G.roomCap > 0 && G.close && G.cycSpent != null ? "SPENT " + K(G.cycSpent) + " / " + K(G.roomCap) + ", " + goalDaysLeft(G.close).toUpperCase() + " LEFT" : G.room < 0 ? "BUDGET OVER " + K(-G.room) : "BUDGET ROOM " + K(G.room); }
       else if (G.budget != null) s2 = "SPENT " + K(G.spent) + " / " + K(G.budget);
     }
     // the stream's new blended buy % takes the second phase (the month stays on the goal line); a budget warning keeps its place
