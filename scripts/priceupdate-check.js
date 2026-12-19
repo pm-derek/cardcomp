@@ -1,0 +1,209 @@
+// Price update, phase 2 (apply on TCGplayer): the Price update page end to end against a mock Seller Portal in headless
+// Chromium. Run: node scripts/priceupdate-check.js (needs playwright, jquery 1.x and papaparse 4.x installed; checks.yml does it).
+// The mock follows Derek's two captures (2026-12-19: a 2-card and a 10,341-card Import to Staged + Move to Live) and TCGplayer's
+// main-built.31401.js: initializeexportcsv -> uploadexportcsv (750 a batch) -> finalizeexportcsv, rollbackexportcsv,
+// movetolive (scope 3), custom "C-" listings silently not counted, "<id> does not match product details" refused alone.
+// The page runs with a stand-in for the chrome.* calls it uses (storage, tabs, scripting); scripting runs the injected
+// function in the mock Pricing tab, like world MAIN.
+const assert = require("assert"), fs = require("fs"), path = require("path");
+const { chromium } = require("playwright");
+const EXT = path.join(__dirname, "..", "extension", "pricing");
+const PU = require(path.join(EXT, "update-core.js"));
+const need = (m) => { try { return require.resolve(m); } catch (_) { return require.resolve(m, { paths: [process.cwd(), "/tmp/pu/nm"] }); } };
+const JQ = fs.readFileSync(path.join(path.dirname(need("jquery/package.json")), "dist", "jquery.min.js"), "utf8");
+const PAPA = fs.readFileSync(path.join(path.dirname(need("papaparse/package.json")), "papaparse.min.js"), "utf8");
+const ORIGIN = "https://cardcomp.test";
+let n = 0; const ok = (m) => { n++; console.log("  ok " + m); };
+
+// ---- mock Seller Portal ----
+const card = (sku, name, price, qty) => [String(sku), "Pokemon", "Base Set", name, "", "1/102", "Rare", "Near Mint", "10.00", "", "", "9.00", String(qty == null ? 1 : qty), "", price.toFixed(2), ""];
+function freshLive() {
+  return [card(5001, "Alpha", 10), card(5002, "Beta", 4), card(5003, "Gamma", 2), card(5004, "Delta (big move)", 40), card(5005, "Epsilon", 8),
+    card("C-77", "Custom Zeta", 20), card(5007, "Eta (refused)", 3), card(5008, "Theta (unchanged)", 5)];
+}
+// the Pull Sheet's answer: [sku, new, current, route, why]
+const SHEET = [["5001", 11, 10, "priced", "market +3%"], ["5002", 3.5, 4, "priced", "market"], ["5003", 2.2, 2, "priced", "market"],
+  ["5004", 25, 40, "priced", "market"], ["5005", 8.5, 8, "priced", "market"], ["C-77", 22, 20, "priced", "market"],
+  ["5007", 3.3, 3, "priced", "market"], ["5008", 5, 5, "priced", "market"]];
+let M;
+function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], refuse: "", short: false, misread: false, failMove: false, nextId: 900 }, o || {}); }
+const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
+const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
+  const out = d.content.map((r, i) => { const x = Array.isArray(r.data) ? r.data[0] : r.data; let p = x["TCG Marketplace Price"];
+    if (self.MISREAD && i === 0) p = (parseFloat(p) + 1).toFixed(2);
+    return JSON.stringify({ Id: String(i + 1), ProductConditionId: x["TCGplayer Id"], CategoryName: x["Product Line"], SetName: x["Set Name"], ProductName: x["Product Name"],
+      ConditionName: x["Condition"], AddToQuantity: parseInt(x["Add to Quantity"] || "0", 10) || 0, MyPrice: p, isPriceValid: true }); });
+  postMessage({ message: "processdone", content: out }); };`;
+const PAGE = `<!doctype html><html><body>Pricing<script src="/mock/jquery.js"></script><script src="/mock/papa.js"></script><script>
+  window.config = { "pricing-settings": { type: "Pricing", isSecondChannelEnabled: false, maxProductPrice: 100000 } };
+  jQuery.connection = { hub: { id: "conn-1", start() { return jQuery.Deferred().resolve().promise(); }, stop() {} }, pricingHub: { client: {} } };
+</script></body></html>`;
+
+function rowsOf(body) {
+  const q = new URLSearchParams(body), rows = {};
+  for (const [k, v] of q) { const m = /^data\[(\d+)\]\[(\w+)\]$/.exec(k); if (m) (rows[m[1]] = rows[m[1]] || {})[m[2]] = v; }
+  return { q, rows: Object.values(rows) };
+}
+async function portal(route) {
+  const req = route.request(), u = new URL(req.url()), p = u.pathname.toLowerCase();
+  const cors = { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" };
+  const json = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(o) });
+  if (req.method() === "GET") {
+    if (p === "/admin/pricing/downloadmyexportcsv") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: toCSV(M.live) });
+    if (p === "/admin/pricing/downloadstagedinventoryexportcsv") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: toCSV(M.staged) });
+    if (p === "/admin/pricing") return route.fulfill({ status: 200, contentType: "text/html", body: PAGE });
+    if (p === "/mock/jquery.js") return route.fulfill({ status: 200, contentType: "text/javascript", body: JQ });
+    if (p === "/mock/papa.js") return route.fulfill({ status: 200, contentType: "text/javascript", body: PAPA });
+    if (p === "/admin/scripts/pricing/pricing-web-worker.js") return route.fulfill({ status: 200, contentType: "text/javascript", body: (M.misread ? "self.MISREAD = true;\n" : "") + WORKER });
+    return route.fulfill({ status: 404, body: "" });
+  }
+  const { q, rows } = rowsOf(req.postData() || "");
+  M.calls.push(p.split("/").pop());
+  if (p === "/admin/pricing/initializeexportcsv") { M.up = { id: ++M.nextId, rows: [] }; return json({ StagedPricingUploadId: M.up.id }); }
+  if (p === "/admin/pricing/uploadexportcsv") {
+    assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id));
+    let count = 0; const msgs = [];
+    for (const r of rows) {
+      if (/^C-/.test(r.ProductConditionId)) continue;                       // the real import skips custom listings silently
+      if (r.ProductConditionId === M.refuse) { msgs.push(r.ProductConditionId + " does not match product details"); continue; }
+      M.up.rows.push(r); count++;
+    }
+    if (M.short) count--;
+    return json({ Success: true, Messages: msgs, StagedPricingUploadId: M.up.id, SuccessfulProductCount: count, DecommissionedProductErrors: [] });
+  }
+  if (p === "/admin/pricing/finalizeexportcsv") {
+    M.staged = M.up.rows.map((r) => { const l = M.live.find((x) => x[0] === r.ProductConditionId); const c = l.slice(); c[14] = Number(r.MyPrice).toFixed(2); return c; });
+    return json({ success: true });
+  }
+  if (p === "/admin/pricing/rollbackexportcsv") { M.up.rows = []; M.staged = []; return json({}); }
+  if (p === "/admin/pricing/movetolive") {
+    assert.strictEqual(q.get("scope"), "3"); assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id)); assert.strictEqual(q.get("connectionId"), "conn-1");
+    if (M.failMove) return route.fulfill({ status: 500, headers: cors, body: "boom" });
+    const upd = M.staged.map((s) => { const l = M.live.find((x) => x[0] === s[0]); l[14] = s[14]; return { ProductConditionId: Number(s[0]), ProductName: s[3], ChannelName: "Marketplace" }; });
+    M.staged = [];
+    return json({ Success: [], Warning: [], Error: [], Update: upd });
+  }
+  return route.fulfill({ status: 404, body: "" });
+}
+
+// ---- the page, with a stand-in for chrome.* ----
+const CHROME = `(() => {
+  // kept in sessionStorage so it outlives a reload, like chrome.storage
+  const store = new Proxy(JSON.parse(sessionStorage.getItem("__cs") || "{}"), { set(t, k, v) { t[k] = v; sessionStorage.setItem("__cs", JSON.stringify(t)); return true; } });
+  const listeners = [];
+  window.chrome = {
+    runtime: { lastError: undefined },
+    storage: { local: {
+      get(k, cb) { const o = {}; [].concat(k).forEach((x) => { if (x in store) o[x] = JSON.parse(JSON.stringify(store[x])); }); cb(o); },
+      set(o, cb) { const c = JSON.parse(JSON.stringify(o)); Object.keys(c).forEach((k) => { store[k] = c[k]; }); cb && cb(); } } },
+    tabs: {
+      create(opts, cb) { window.__openTab(opts.url).then((id) => { cb({ id }); setTimeout(() => listeners.slice().forEach((f) => f(id, { status: "complete" }, { id, url: opts.url })), 50); }); },
+      remove(id, cb) { window.__closeTab(id).then(() => cb && cb()); },
+      onUpdated: { addListener(f) { listeners.push(f); }, removeListener(f) { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); } } },
+    scripting: { executeScript(o) { if (o.world !== "MAIN") throw new Error("not MAIN"); return window.__exec(o.target.tabId, o.func.toString(), o.args).then((result) => [{ result }]); } }
+  };
+  window.__store = store;
+})();`;
+
+async function main() {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext();
+  const tabs = {}; let tabN = 0;
+  await ctx.route("https://store.tcgplayer.com/**", portal);
+  await ctx.route(ORIGIN + "/**", (route) => {
+    const f = path.join(EXT, path.basename(new URL(route.request().url()).pathname));
+    return fs.existsSync(f) ? route.fulfill({ status: 200, contentType: f.endsWith(".html") ? "text/html" : "text/javascript", body: fs.readFileSync(f) }) : route.fulfill({ status: 404, body: "" });
+  });
+  await ctx.exposeFunction("__openTab", async (url) => { const pg = await ctx.newPage(); await pg.goto(url); const id = ++tabN; tabs[id] = pg; return id; });
+  await ctx.exposeFunction("__closeTab", async (id) => { if (tabs[id]) { await tabs[id].close(); delete tabs[id]; } });
+  await ctx.exposeFunction("__exec", async (id, src, args) => tabs[id].evaluate("(" + src + ").apply(null, " + JSON.stringify(args) + ")"));
+  await ctx.addInitScript(CHROME);
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => { console.error("page error:", e.message); process.exitCode = 1; });
+
+  async function open(o) {
+    resetMock(o);
+    await page.goto(ORIGIN + "/update.html");
+    await page.evaluate(({ text, sheet }) => {
+      window.__store.puUrl = "https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"; window.__store.puKey = "k".repeat(40);
+      localStorage.setItem("puLast", JSON.stringify({ at: new Date().toISOString(), text, resp: { ok: true, sheet: "Pull Sheet", rows: sheet } }));
+    }, { text: toCSV(M.live), sheet: SHEET });
+    await page.reload();
+    await page.waitForSelector("#apply:not([hidden])");
+  }
+  const press = async (sel) => { await page.$eval("#alog", (e) => e.replaceChildren()); await page.click(sel); };
+  const logText = () => page.$eval("#alog", (e) => e.textContent);
+  const waitLog = (rx, ms) => page.waitForFunction((s) => new RegExp(s).test(document.getElementById("alog").textContent), rx.source, { timeout: ms || 40000 });
+  const writes = () => M.calls.filter((c) => c !== "rollbackexportcsv");
+  const price = (sku) => Number(M.live.find((r) => r[0] === sku)[14]);
+
+  console.log("1. what goes: changes only, big moves held until ticked, custom listings left out");
+  await open();
+  const plan = await page.$eval("#aplan", (e) => e.textContent);
+  assert(/^5 price changes: 4 up \(\+\$2\.00\), 1 down \(-\$0\.50\)/.test(plan), plan); assert(/1 big move\(s\) held back/.test(plan)); assert(/1 custom listing\(s\) left out.*Custom Zeta \$22\.00/.test(plan));
+  ok("plan: 5 changes (4 up +$2.00, 1 down), the $15 drop held as a big move, the custom listing named, the unchanged card not sent");
+
+  console.log("2. check only: TCGplayer's converter reads it, nothing is written");
+  await press("#dry"); await waitLog(/Check only: nothing was sent/);
+  assert.deepStrictEqual(writes(), []); assert.strictEqual(price("5001"), 10); assert(/reads all \d+ exactly as reviewed/.test(await logText()));
+  ok("check only: converter read every price, no POST to TCGplayer, Live unchanged");
+
+  console.log("3. stops before any write");
+  await open({ staged: [card(6000, "Someone else's", 1)] });
+  await press("#go"); await waitLog(/Staged already holds 1 card/);
+  assert.deepStrictEqual(writes(), []); ok("Staged not empty: stops, nothing written");
+  await open({ misread: true });
+  await press("#go"); await waitLog(/read the file differently/);
+  assert.deepStrictEqual(writes(), []); ok("TCGplayer's converter reads another price than reviewed: stops, nothing written");
+  await open();
+  await page.click("#go"); await page.waitForTimeout(1200); await press("#go"); await waitLog(/Cancelled/);
+  await page.waitForTimeout(5500); assert.deepStrictEqual(writes(), []); ok("a second tap in the countdown cancels: nothing written");
+
+  console.log("4. apply: stage, check Staged, Move to Live, check Live");
+  await open({ refuse: "5007" });
+  M.live.find((r) => r[0] === "5002")[14] = "4.25";   // Derek changed Beta by hand after the review
+  await press("#go"); await waitLog(/prices took|new prices are Live|Stopped/, 60000);
+  const L4 = await logText();
+  assert(/1 card\(s\) skipped: their Live price changed.*Beta now \$4\.25/.test(L4), L4);
+  assert(/1 card\(s\) TCGplayer refused.*Eta \(refused\)/.test(L4), L4);
+  assert(/Done: all 3 new prices are Live/.test(L4), L4);
+  assert.deepStrictEqual([price("5001"), price("5002"), price("5003"), price("5004"), price("5005"), price("C-77"), price("5007"), price("5008")], [11, 4.25, 2.2, 40, 8.5, 20, 3, 5]);
+  assert.deepStrictEqual(M.calls, ["initializeexportcsv", "uploadexportcsv", "finalizeexportcsv", "movetolive"]);
+  ok("applied 3: skipped the card changed by hand, held the big move, left the custom listing, the refused card stays; one upload, Move to Live once");
+  const undo = await page.evaluate(() => window.__store.puUndo);
+  assert.deepStrictEqual(undo.rows.map((r) => r.slice(0, 3)), [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5], ["5007", 3, 3.3]]);
+  ok("old prices saved before the upload");
+
+  console.log("5. put back the old prices");
+  M.calls = []; M.live.find((r) => r[0] === "5003")[14] = "2.75";   // changed again by hand: not put back
+  await page.waitForSelector("#undo:not([hidden])");
+  await press("#undo"); await waitLog(/new prices are Live|prices took|Stopped/, 60000);
+  assert.deepStrictEqual([price("5001"), price("5003"), price("5005"), price("5007")], [10, 2.75, 8, 3], await logText());
+  assert(/2 card\(s\) skipped/.test(await logText()), await logText());
+  ok("undo: old prices back where Live still showed this run's price (a card changed since is left alone)");
+
+  console.log("6. failures roll back and never move to Live");
+  await open({ short: true });
+  await press("#go"); await waitLog(/Stopped/, 60000);
+  assert(/without saying why.*rolled back/.test(await logText()), await logText());
+  assert(M.calls.includes("rollbackexportcsv") && !M.calls.includes("movetolive") && !M.calls.includes("finalizeexportcsv")); assert.strictEqual(price("5001"), 10);
+  ok("a shortfall TCGplayer doesn't explain: rolled back, nothing moved");
+  await open({ failMove: true });
+  await press("#go"); await waitLog(/Stopped/, 60000);
+  assert(/Move to Live failed.*check the Pricing page/.test(await logText())); assert.strictEqual(price("5001"), 10);
+  ok("Move to Live fails: says so, Live unchanged");
+
+  console.log("7. the page's own rules");
+  const pg = fs.readFileSync(path.join(EXT, "update.js"), "utf8"), tcg = fs.readFileSync(path.join(EXT, "update-tcg.js"), "utf8");
+  assert(!/onMessage|onMessageExternal|addEventListener\("message"/.test(pg)); ok("no message listener: only this page's buttons start a write");
+  assert.deepStrictEqual([...pg.matchAll(/func: (\w+)/g)].map((m) => m[1]).concat([...pg.matchAll(/inPage\(tabId, (\w+)/g)].map((m) => m[1])).filter((x) => x !== "func").sort(),
+    ["puTcgConvert", "puTcgMove", "puTcgUpload"]); assert(/world: "MAIN"/.test(pg)); ok("injects only the three TCGplayer functions");
+  const posts = [...new Set([...tcg.matchAll(/"(\/admin\/pricing\/\w+)"/g)].map((m) => m[1]))].sort();
+  assert.deepStrictEqual(posts, ["/admin/pricing/finalizeexportcsv", "/admin/pricing/initializeexportcsv", "/admin/pricing/movetolive", "/admin/pricing/rollbackexportcsv", "/admin/pricing/uploadexportcsv"]);
+  assert(!/clearstaged|clearlive|updateinventory|bulkpricematch/i.test(tcg + pg)); ok("calls only Import to Staged, its rollback and Move to Live (never Clear Staged / Live)");
+  assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(pg + tcg)); ok("text only");
+
+  await browser.close();
+  console.log(n + " checks passed");
+}
+main().catch((e) => { console.error(e); process.exit(1); });

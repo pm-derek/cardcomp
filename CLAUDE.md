@@ -1161,8 +1161,24 @@ the 400 biggest rows, and "Download upload file" (the export's rows and order, p
 refused when the sheet stopped, a card has no price, or the sheet's current price differs from the export). Web app URL + key
 in chrome.storage.local (`puUrl` / `puKey`, set on the page, `PU_URL_RX` only script.google.com), the last result in the
 page's localStorage `puLast`. Hosts script.google.com / script.googleusercontent.com. pricecheck-check section 6. Extension
-0.9.50. First live run 2026-12-19 matched Build upload (counts and every price checked by hand). Phase 2 (applying on TCGplayer) is not built: it waits for Derek's capture of one manual upload, his go-ahead and a
-security review. Unknowns for the first live run: the extension reaching an "Only myself" web app with his Google login
+0.9.50. First live run 2026-12-19 matched Build upload (counts and every price checked by hand).
+
+Phase 2, apply (Derek, 2026-12-19, decision card: "Do both after my approval": stage AND Move to Live). "Apply to TCGplayer" on the
+same page (extension 0.9.51, new permission `scripting`), only from its buttons (no message listener), after a 5 s countdown (a
+second tap cancels). Order, each step stopping the run: Live re-read (`puRecheck`: a card whose Live price is no longer the reviewed
+one is skipped) -> Staged export must be empty (Move to Live takes all of Staged) -> a background Pricing tab, where
+`update-tcg.js` runs inside the page (world MAIN) with TCGplayer's own Papa Parse and converter (`/admin/scripts/pricing/
+pricing-web-worker.js`) -> `puCheckConverted`: same cards, same cents, valid, no quantity -> ("Check only" ends here) -> old prices
+saved (`puUndo`, "Put back" / "Download undo file") -> initializeexportcsv, uploadexportcsv 750 a batch one at a time,
+finalizeexportcsv; a shortfall is only accepted for cards TCGplayer names ("<id> does not match product details"), any other
+rolls back (rollbackexportcsv) -> Staged must hold exactly the update (`puStagedMatch`) -> movetolive scope 3 (this upload, through
+the page's SignalR hub like its own dialog) -> Live re-read (`puVerifyLive`). What goes (`puPlan`): changed cards only, big moves only
+when ticked, custom listings ("C-" ids) left out and named (Derek's full upload, 2026-12-19: TCGplayer's import counted none of
+its 48), nothing over 2 h old or $0. Calls come from TCGplayer's main-built.31401.js and Derek's two captures (2 cards; 10,341
+rows, 14 batches, 10,292 moved). `node scripts/priceupdate-check.js`: the page against a mock Seller Portal (check only, Staged
+not empty, converter misread, cancel, skip / refuse / hold / custom, undo, unexplained shortfall rolls back, Move to Live fails);
+the rules (no listener, only the three injected functions, only those 5 addresses, never Clear Staged / Live) also in
+pricecheck-check section 6. Unknowns for the first live run: the extension reaching an "Only myself" web app with his Google login
 (several signed-in Google accounts can break it), and a full inventory inside Google's 6-minute limit.
 
 ## Other UI notes

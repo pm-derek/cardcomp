@@ -216,10 +216,33 @@ async function main() {
   assert(PU.PU_URL_RX.test("https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"));
   assert(!PU.PU_URL_RX.test("https://evil.example.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec")); assert(!PU.PU_URL_RX.test("http://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"));
   ok("only a script.google.com web app address is accepted");
-  // the page only reads: its code has no write to TCGplayer (no POST to a TCGplayer address) and never sends the export anywhere but the sheet
+  // the page's own requests are reads (the Live / Staged exports) and the Pull Sheet POST; writes to TCGplayer happen only inside the
+  // Pricing page through update-tcg.js (scripts/priceupdate-check.js), never from here
   const page = fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "update.js"), "utf8");
-  assert.strictEqual((page.match(/fetch\(/g) || []).length, 2); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
-  assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: two reads only (the export GET, the Pull Sheet POST), text only");
+  assert.strictEqual((page.match(/fetch\(/g) || []).length, 3); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
+  assert(/fetch\(url, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert.deepStrictEqual([...page.matchAll(/readText\((\w+),/g)].map((m) => m[1]).filter((x) => x !== "url").sort(), ["EXPORT_URL", "STAGED_URL", "STAGED_URL"]);
+  assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: reads only (Live and Staged exports, GET), the Pull Sheet POST, text only");
+  // apply plan (phase 2)
+  const it = (sku, dir, o) => Object.assign({ sku, dir, cur: 5, nw: dir === "up" ? 6 : 4, name: sku, usd: 1 }, o || {});
+  const pl = PU.puPlan([it("1", "up"), it("2", "down", { big: true }), it("C-9", "up"), it("3", "same"), it("4", "up", { nw: 0 })], { });
+  assert.deepStrictEqual([pl.send, pl.held, pl.custom, pl.blocked].map((a) => a.map((x) => x.sku)), [["1"], ["2"], ["C-9"], ["4"]]);
+  assert.deepStrictEqual(PU.puPlan([it("2", "down", { big: true })], { 2: 1 }).send.map((x) => x.sku), ["2"]);
+  ok("apply plan: big moves only when ticked, custom listings left out, a $0 price blocks");
+  assert.deepStrictEqual(PU.puRecheck([["1", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "5.00"], ["2", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "5.01"]], [it("1", "up"), it("2", "up"), it("3", "up")]).keep.map((x) => x.sku), ["1"]);
+  ok("recheck: only cards whose Live price is still the reviewed one (a cent off or gone = skipped)");
+  const sub = PU.puCSV(PU.puSubsetCSV(ex.rows, { 2003: 2.5 }));
+  assert.strictEqual(sub.length, 2); assert.deepStrictEqual([sub[1][0], sub[1][13], sub[1][14]], ["2003", "0", "2.50"]); ok("subset file: only the cards sent, Add to Quantity 0");
+  assert.deepStrictEqual(PU.puCheckConverted([{ ProductConditionId: 1, MyPrice: "6.00", isPriceValid: true, AddToQuantity: 0 }], { 1: 6 }), []);
+  assert.strictEqual(PU.puCheckConverted([{ ProductConditionId: 1, MyPrice: "6.01", isPriceValid: true, AddToQuantity: 0 }], { 1: 6 }).length, 1);
+  assert.strictEqual(PU.puCheckConverted([{ ProductConditionId: 1, MyPrice: "6.00", isPriceValid: false, AddToQuantity: 0 }], { 1: 6 }).length, 1);
+  assert.strictEqual(PU.puCheckConverted([{ ProductConditionId: 1, MyPrice: "6.00", isPriceValid: true, AddToQuantity: 2 }], { 1: 6 }).length, 1);
+  assert(PU.puCheckConverted([], { 1: 6 }).length >= 1); ok("converter check: a cent off, invalid, quantity added or a card missing stops it");
+  const stg = (rows) => csv(rows);
+  assert.deepStrictEqual(PU.puStagedMatch(stg([row(1, "A", "Near Mint", 1, 1, 6)]), { 1: 6 }), []);
+  assert.strictEqual(PU.puStagedMatch(stg([row(1, "A", "Near Mint", 1, 1, 6), row(9, "Z", "Near Mint", 1, 1, 6)]), { 1: 6 }).length, 1);
+  assert(/signed out/.test(PU.puStagedMatch("<html>login</html>", { 1: 6 })[0])); ok("Staged must hold exactly the update (an extra card or a login page stops it)");
+  const man0 = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "extension", "manifest.json"), "utf8"));
+  assert(man0.permissions.includes("scripting")); ok("manifest: scripting (runs TCGplayer's own import in the Pricing tab)");
   const man = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "extension", "manifest.json"), "utf8"));
   assert(man.host_permissions.includes("https://script.google.com/*") && man.host_permissions.includes("https://script.googleusercontent.com/*")); ok("manifest reaches the Pull Sheet web app");
   console.log(n + " checks passed");

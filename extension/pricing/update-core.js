@@ -115,6 +115,117 @@
     return out.join("\r\n") + "\r\n";
   }
 
-  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV };
+  // ---- Phase 2: apply on TCGplayer (Derek, 2026-12-19: "Do both after my approval": stage, then Move to Live) ----
+  // Every check here fails closed: anything unexpected stops the run before the next write, and says why.
+  const PU_APPLY = { maxRows: 6000, maxPrice: 50000, staleMs: 2 * 3600e3 };
+  const priceKey = (v) => { const x = num(v); return x == null ? null : Math.round(x * 100); };   // cents, so 0.1 + 0.2 never misleads
+
+  /** Which changes go: every up / down, except big moves not ticked (held) and prices that can't be right (blocked). */
+  function puPlan(items, ticked) {
+    const t = ticked || {}, send = [], held = [], blocked = [], custom = [];
+    for (const it of items) {
+      if (it.dir !== "up" && it.dir !== "down") continue;
+      // custom listings ("C-4381748"): TCGplayer's import skips them without a word (Derek's full upload, 2026-12-19:
+      // 48 C- rows, none counted), so they are left out and listed for a hand update
+      if (/^C-/i.test(it.sku)) { custom.push(it); continue; }
+      if (it.missing || it.mismatch || !(it.nw > 0) || it.nw > PU_APPLY.maxPrice || !(it.cur > 0) || !it.sku) { blocked.push(it); continue; }
+      if (it.big && !t[it.sku]) { held.push(it); continue; }
+      send.push(it);
+    }
+    return { send, held, blocked, custom };
+  }
+
+  /** Why the reviewed proposal can't be applied, or "". */
+  function puApplyBlock(L, items, plan, now) {
+    const b = puBlock(L && L.resp, items);
+    if (b) return b;
+    if (!L || now - new Date(L.at).getTime() > PU_APPLY.staleMs) return "this price update is over 2 hours old: run Read Live and price it again";
+    if (plan.blocked.length) return plan.blocked.length + " change(s) have a price that can't be right (none, $0 or over $" + PU_APPLY.maxPrice.toLocaleString("en-US") + ")";
+    if (!plan.send.length) return "nothing to change";
+    if (plan.send.length > PU_APPLY.maxRows) return plan.send.length + " changes is more than one run takes (" + PU_APPLY.maxRows + ")";
+    return "";
+  }
+
+  /** A file of only the rows in prices {sku: price}: export rows and order, Add to Quantity 0, the price replaced. */
+  function puSubsetCSV(rows, prices) {
+    const q = (v) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    const out = [PU_HEAD.map(q).join(",")];
+    for (const r of rows) {
+      const sku = String(r[0]).trim();
+      if (!Object.prototype.hasOwnProperty.call(prices, sku)) continue;
+      const c = r.slice(); c[13] = "0"; c[14] = Number(prices[sku]).toFixed(2);
+      out.push(c.map((v) => q(String(v))).join(","));
+    }
+    return out.join("\r\n") + "\r\n";
+  }
+
+  /** Live right before applying: keep a change only while Live still shows the price it was worked out from. */
+  function puRecheck(liveRows, send, field) {
+    const now = {}; for (const r of liveRows) now[String(r[0]).trim()] = r[14];
+    const keep = [], changed = [];
+    for (const it of send) {
+      const was = field ? it[field] : it.cur, live = now[it.sku];
+      if (live == null) changed.push({ it, live: null });
+      else if (priceKey(live) !== priceKey(was)) changed.push({ it, live: num(live) });
+      else keep.push(it);
+    }
+    return { keep, changed };
+  }
+
+  /** Staged must be empty before a run (Move to Live would take anything else in it live too). */
+  function puStagedRows(text) {
+    const all = puCSV(text);
+    if (!all.length) return { why: "the Staged export was empty (not even a header)" };
+    const head = all[0].map((h) => String(h).trim());
+    if (head[0] !== "TCGplayer Id" || head.indexOf("TCG Marketplace Price") < 0)
+      return { why: /<html|<!doctype/i.test(String(text).slice(0, 500)) ? "signed out of the Seller Portal (got a web page)" : "the Staged export isn't one" };
+    const pi = head.indexOf("TCG Marketplace Price");
+    const rows = all.slice(1).filter((r) => r.some((c) => String(c).trim() !== "")).map((r) => [String(r[0]).trim(), r[pi]]);
+    return { rows };
+  }
+
+  /** What TCGplayer's own converter made of the file must be exactly the prices reviewed: same cards, same prices, valid. */
+  function puCheckConverted(list, expect) {
+    const p = [], seen = {}, want = Object.keys(expect);
+    if (!Array.isArray(list)) return ["TCGplayer's converter gave nothing back"];
+    if (list.length !== want.length) p.push("TCGplayer read " + list.length + " row(s), the file has " + want.length);
+    for (const x of list) {
+      const id = String(x && x.ProductConditionId != null ? x.ProductConditionId : "").trim();
+      if (!Object.prototype.hasOwnProperty.call(expect, id)) { p.push("TCGplayer read a card that isn't in the update (" + id + ")"); continue; }
+      if (seen[id]) p.push("card " + id + " twice"); seen[id] = 1;
+      if (priceKey(x.MyPrice) !== priceKey(expect[id])) p.push("card " + id + ": TCGplayer read $" + x.MyPrice + ", the update says $" + Number(expect[id]).toFixed(2));
+      if (x.isPriceValid !== true && x.isPriceValid !== "true") p.push("card " + id + ": TCGplayer says the price isn't valid");
+      if ((num(x.AddToQuantity) || 0) !== 0) p.push("card " + id + ": would add quantity");
+    }
+    for (const id of want) if (!seen[id]) p.push("card " + id + " missing from what TCGplayer read");
+    return p.slice(0, 12).concat(p.length > 12 ? ["… and " + (p.length - 12) + " more"] : []);
+  }
+
+  /** After staging: Staged must hold exactly the reviewed cards at the reviewed prices, nothing else. */
+  function puStagedMatch(text, expect) {
+    const st = puStagedRows(text);
+    if (st.why) return [st.why];
+    const p = [], seen = {};
+    for (const [id, price] of st.rows) {
+      if (!Object.prototype.hasOwnProperty.call(expect, id)) { p.push("Staged holds a card that isn't in the update (" + id + ")"); continue; }
+      seen[id] = 1;
+      if (priceKey(price) !== priceKey(expect[id])) p.push("card " + id + " is staged at $" + price + ", the update says $" + Number(expect[id]).toFixed(2));
+    }
+    const miss = Object.keys(expect).filter((id) => !seen[id]);
+    if (miss.length) p.push(miss.length + " card(s) of the update are not in Staged");
+    return p.slice(0, 12).concat(p.length > 12 ? ["… and " + (p.length - 12) + " more"] : []);
+  }
+
+  /** After Move to Live: which cards show the new price, which don't. */
+  function puVerifyLive(liveRows, expect) {
+    const now = {}; for (const r of liveRows) now[String(r[0]).trim()] = r[14];
+    const off = [];
+    let ok = 0;
+    for (const id of Object.keys(expect)) { if (priceKey(now[id]) === priceKey(expect[id])) ok++; else off.push({ sku: id, want: expect[id], live: num(now[id]) }); }
+    return { ok, off };
+  }
+
+  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+    puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

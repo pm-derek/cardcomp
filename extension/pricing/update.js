@@ -3,6 +3,7 @@
 //  1. the Live pricing export, with your Seller Portal login (the same download as the 3-hourly price check)
 //  2. your Pull Sheet's web app (deployed "Only myself", plus the key), which prices it and answers per card.
 // Shown with textContent only. The upload file is built here from the export and the sheet's prices.
+// Phase 2 (below, "Apply to TCGplayer") writes: only from its buttons here, after a countdown, through update-tcg.js.
 (() => {
   const EXPORT_URL = "https://store.tcgplayer.com/Admin/Pricing/DownloadMyExportCSV?type=Pricing";
   const STALE_MS = 2 * 3600e3;
@@ -15,7 +16,7 @@
   const sgn = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const usd0 = (v) => (v < 0 ? "-$" : "$") + Math.round(Math.abs(v)).toLocaleString("en-US");
   const when = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  let S = { filter: "changes", last: null };
+  let S = { filter: "changes", last: null, tick: {}, busy: false };
 
   async function sheet(cfg, body) {
     let r;
@@ -69,7 +70,7 @@
       const t0 = Date.now();
       const resp = await sheet(cfg, { op: "propose", csv: text });
       if (!resp.ok) { say("The Pull Sheet didn't price it: " + resp.why); return; }
-      S.last = { at: resp.at || new Date().toISOString(), text, resp };
+      S.last = { at: resp.at || new Date().toISOString(), text, resp }; S.tick = {};
       try { localStorage.setItem("puLast", JSON.stringify(S.last)); } catch (_) { /* too big to keep: shown until the tab closes */ }
       say("Done in " + Math.round((Date.now() - t0) / 1000) + " s.");
       paint();
@@ -127,13 +128,190 @@
       if (it.pct != null && it.dir !== "same") ch.append(el("div", "dim", (it.pct > 0 ? "+" : "") + Math.round(it.pct * 100) + "%"));
       tr.append(ch, el("td", "n", usd(it.market)), el("td", "n", usd(it.dl)));
       const w = el("td", null, it.why || it.route || "");
-      if (it.big) w.append(el("span", "tag warn", "big move"));
+      if (it.big && (it.dir === "up" || it.dir === "down")) {
+        const lab = el("label", "tick"), cb = el("input"); cb.type = "checkbox"; cb.checked = !!S.tick[it.sku];
+        cb.onchange = () => { if (cb.checked) S.tick[it.sku] = 1; else delete S.tick[it.sku]; paintApply(); };
+        lab.append(cb, document.createTextNode(" apply this big move")); w.append(el("span", "tag warn", "big move"), lab);
+      }
       if (it.missing) w.append(el("span", "tag warn", "no price"));
       if (it.mismatch) w.append(el("span", "tag warn", "sheet saw another price"));
       tr.append(w); tb.append(tr);
     });
     if (list.length > ROWS_SHOWN) $("more").textContent = "Showing the " + ROWS_SHOWN + " biggest of " + list.length.toLocaleString("en-US") + ". The upload file has every card.";
+    paintApply();
   }
+
+  // ---------------- Phase 2: apply on TCGplayer (Derek, 2026-12-19: stage AND Move to Live, after his review and a countdown) ----
+  // Only these buttons start it: no message, alarm or other page can. Order, each step stopping the run on any surprise:
+  //  Live re-read (a card whose price changed since the review is skipped) -> Staged must be empty -> TCGplayer's own converter
+  //  reads the file in a background Pricing tab and must read exactly the reviewed prices -> [dry run ends here] -> old prices
+  //  saved for undo -> Import to Staged (rolled back on any failure) -> Staged must hold exactly the update -> Move to Live
+  //  (this upload only) -> Live re-read: which prices took.
+  const STAGED_URL = "https://store.tcgplayer.com/Admin/Pricing/DownloadStagedInventoryExportCSV?type=Pricing";
+  const PRICING_URL = "https://store.tcgplayer.com/admin/pricing";
+  const COUNTDOWN = 5;
+  let CD = null;   // countdown timer; a second tap cancels
+
+  async function readText(url, what) {
+    const r = await fetch(url, { credentials: "include", cache: "no-store" });
+    if (!r.ok) throw new Error("couldn't read " + what + " (HTTP " + r.status + ")");
+    return r.text();
+  }
+  async function readLive() { const ex = puExport(await readText(EXPORT_URL, "the Live export")); if (ex.why) throw new Error("the Live export: " + ex.why); return ex.rows; }
+  async function readStaged() { return puStagedRows(await readText(STAGED_URL, "the Staged export")); }
+
+  function pricingTab() {
+    return new Promise((res, rej) => {
+      chrome.tabs.create({ url: PRICING_URL, active: false }, (tab) => {
+        if (!tab) return rej(new Error("couldn't open the Pricing page"));
+        const stop = setTimeout(() => { chrome.tabs.onUpdated.removeListener(on); rej(new Error("the Pricing page didn't load in 60 s")); }, 60000);
+        function on(id, info, t) {
+          if (id !== tab.id || info.status !== "complete") return;
+          chrome.tabs.onUpdated.removeListener(on); clearTimeout(stop);
+          if (!/^https:\/\/store\.tcgplayer\.com\/admin\/pricing\/?(\?|#|$)/i.test(t.url || "")) { chrome.tabs.remove(tab.id); return rej(new Error("the Pricing page went to " + (t.url || "another page") + " (signed out?)")); }
+          setTimeout(() => res(tab.id), 1500);   // its scripts finish setting up after load
+        }
+        chrome.tabs.onUpdated.addListener(on);
+      });
+    });
+  }
+  async function inPage(tabId, func, arg) {
+    const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] });
+    const r = out && out[0] && out[0].result;
+    if (!r) throw new Error("the Pricing page gave no answer");
+    return r;
+  }
+
+  function job() {
+    const L = S.last; if (!L) return null;
+    const ex = puExport(L.text); if (ex.why) return null;
+    const items = puJoin(ex.rows, L.resp), plan = puPlan(items, S.tick);
+    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) };
+  }
+
+  function paintApply() {
+    const box = $("apply"), J = job();
+    if (!J) { box.hidden = true; return; }
+    box.hidden = false;
+    const up = J.plan.send.filter((i) => i.dir === "up"), dn = J.plan.send.filter((i) => i.dir === "down");
+    const sum = (a) => a.reduce((t, i) => t + i.usd, 0);
+    $("aplan").textContent = J.block ? "Can't apply: " + J.block + "." :
+      J.plan.send.length.toLocaleString("en-US") + " price changes: " + up.length.toLocaleString("en-US") + " up (" + sgn(Math.round(sum(up) * 100) / 100) + "), " +
+      dn.length.toLocaleString("en-US") + " down (" + sgn(Math.round(sum(dn) * 100) / 100) + ") across the copies in stock." +
+      (J.plan.held.length ? " " + J.plan.held.length + " big move(s) held back: tick them under Big moves to include them." : "") +
+      (J.plan.custom.length ? " " + J.plan.custom.length + " custom listing(s) left out: TCGplayer's import skips them, so change those by hand (" +
+        J.plan.custom.slice(0, 3).map((i) => i.name + " " + usd(i.nw)).join(", ") + (J.plan.custom.length > 3 ? ", …" : "") + ")." : "");
+    if (!S.busy) { $("dry").disabled = !!J.block; $("go").disabled = !!J.block; }
+    paintUndo();
+  }
+
+  async function paintUndo() {
+    const u = (await get(["puUndo"])).puUndo;
+    $("undo").hidden = !u || S.busy; $("undocsv").hidden = !u;
+    if (u) $("undo").textContent = "Put back the " + u.rows.length.toLocaleString("en-US") + " old prices from " + when(u.at);
+  }
+
+  function log(t, cls) { const li = el("li", cls || "", t); $("alog").append(li); }
+  function lockUI(on) { S.busy = on; ["run", "dry", "go", "undo", "csv"].forEach((id) => { $(id).disabled = on; }); }
+
+  // countdown on the button that started it; a second tap within it cancels
+  function countdown(btn, label, then) {
+    if (CD) { clearInterval(CD.t); CD.btn.textContent = CD.label; CD = null; log("Cancelled. Nothing was sent."); paintApply(); return; }
+    let n = COUNTDOWN; btn.textContent = "Starting in " + n + " s: tap to cancel"; ["run", "dry", "go", "undo", "csv"].forEach((id) => { if ($(id) !== btn) $(id).disabled = true; });
+    CD = { btn, label, t: setInterval(() => {
+      n--; if (n > 0) { btn.textContent = "Starting in " + n + " s: tap to cancel"; return; }
+      clearInterval(CD.t); btn.textContent = label; CD = null; then();
+    }, 1000) };
+  }
+
+  /**
+   * One run. send: [{ sku, name, cur (price it was worked out from), nw (price to set) }]. dry: stop before any write.
+   * undo: true for putting old prices back (then nothing new is saved for undo).
+   */
+  async function applyRun(send, rows, dry, undo) {
+    lockUI(true); $("alog").replaceChildren();
+    let tabId = null;
+    const fail = (why) => { log("Stopped: " + why, "err"); };
+    try {
+      log("Reading Live again…");
+      const live = await readLive();
+      const rc = puRecheck(live, send);
+      if (rc.changed.length) {
+        log(rc.changed.length + " card(s) skipped: their Live price changed since the review (" + rc.changed.slice(0, 5).map((c) => c.it.name + " now " + usd(c.live)).join(", ") + (rc.changed.length > 5 ? ", …" : "") + ").", "warn");
+      }
+      if (!rc.keep.length) return fail("nothing left to change.");
+      const expect = {}; rc.keep.forEach((i) => { expect[i.sku] = i.nw; });
+      log("Checking Staged is empty…");
+      const st = await readStaged();
+      if (st.why) return fail(st.why + ".");
+      if (st.rows.length) return fail("Staged already holds " + st.rows.length + " card(s). Move to Live would take those live too, so this stops. Move or clear them on the Pricing page, then try again.");
+      log("Opening the Pricing page in a background tab…");
+      tabId = await pricingTab();
+      const csv = puSubsetCSV(rows, expect), d = new Date(), p2 = (x) => ("0" + x).slice(-2);
+      const filename = (undo ? "CardComp undo " : "CardComp price update ") + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + p2(d.getMinutes()) + ".csv";
+      log("TCGplayer reads the " + rc.keep.length.toLocaleString("en-US") + " prices…");
+      const cv = await inPage(tabId, puTcgConvert, { csv });
+      if (!cv.ok) return fail(cv.why + ".");
+      const probs = puCheckConverted(cv.list, expect);
+      if (probs.length) return fail("TCGplayer read the file differently from the review, so nothing was sent: " + probs.join("; ") + ".");
+      log("TCGplayer reads all " + cv.list.length.toLocaleString("en-US") + " exactly as reviewed.", "ok");
+      if (dry) { log("Check only: nothing was sent to TCGplayer.", "ok"); return; }
+      if (!undo) {
+        const keep = rc.keep.map((i) => [i.sku, i.cur, i.nw, i.name]);
+        await set({ puUndo: { at: new Date().toISOString(), rows: keep } });
+        log("Old prices saved (Put back / Download undo file).");
+      }
+      log("Importing to Staged…");
+      const up = await inPage(tabId, puTcgUpload, { list: cv.list, filename });
+      if (!up.ok) return fail(up.why + ".");
+      log("Staged " + up.count.toLocaleString("en-US") + " prices" + (up.messages.length ? " (TCGplayer said: " + up.messages.slice(0, 3).join("; ") + ")" : "") + ".");
+      if (up.refused.length) {
+        const nm = {}; rc.keep.forEach((i) => { nm[i.sku] = i.name; });
+        log(up.refused.length + " card(s) TCGplayer refused (\"does not match product details\"), left at their old price: " + up.refused.slice(0, 5).map((id) => (nm[id] || id)).join(", ") + (up.refused.length > 5 ? ", …" : "") + ".", "warn");
+        up.refused.forEach((id) => { delete expect[id]; });
+      }
+      log("Checking Staged holds exactly this update…");
+      let mm = ["not read"];
+      for (let i = 0; i < 4 && mm.length; i++) { if (i) await new Promise((r) => setTimeout(r, 3000)); mm = puStagedMatch(await readText(STAGED_URL, "the Staged export"), expect); }
+      if (mm.length) return fail("Staged doesn't match the update, so it was NOT moved to Live: " + mm.join("; ") + ". Your update is sitting in Staged: look at it on the Pricing page, then Move to Live or Clear Staged yourself.");
+      log("Moving to Live…");
+      const mv = await inPage(tabId, puTcgMove, { id: up.id });
+      if (!mv.ok) return fail(mv.why + ". It may still be in Staged: check the Pricing page.");
+      log("Moved to Live: " + mv.res.update.toLocaleString("en-US") + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + (mv.res.warning.length ? ", warnings: " + mv.res.warning.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
+      log("Checking Live…");
+      await new Promise((r) => setTimeout(r, 8000));
+      const v = puVerifyLive(await readLive(), expect);
+      if (v.off.length) log(v.ok.toLocaleString("en-US") + " prices took. " + v.off.length + " didn't (yet): " + v.off.slice(0, 8).map((o) => o.sku + " wants " + usd(o.want) + ", Live " + usd(o.live)).join(", ") + (v.off.length > 8 ? ", …" : "") + ". Check again in a few minutes on the Pricing page.", "warn");
+      else log("Done: all " + v.ok.toLocaleString("en-US") + " new prices are Live.", "ok");
+      if (undo) await set({ puUndo: null });
+    } catch (e) { fail(e.message + "."); }
+    finally {
+      if (tabId) chrome.tabs.remove(tabId, () => void chrome.runtime.lastError);
+      lockUI(false); paintApply();
+    }
+  }
+
+  $("dry").onclick = () => { const J = job(); if (!J || J.block || S.busy) return; applyRun(J.plan.send, J.rows, true, false); };
+  $("go").onclick = () => {
+    const J = job(); if (!J || (J.block && !CD) || (S.busy && !CD)) return;
+    countdown($("go"), "Apply to TCGplayer", () => { const K = job(); if (!K || K.block) { log("Stopped: " + (K ? K.block : "no review") + ".", "err"); paintApply(); return; } applyRun(K.plan.send, K.rows, false, false); });
+  };
+  $("undo").onclick = async () => {
+    const u = (await get(["puUndo"])).puUndo; if (!u || (S.busy && !CD)) return;
+    countdown($("undo"), $("undo").textContent, async () => {
+      let rows;
+      try { rows = await readLive(); } catch (e) { log("Stopped: " + e.message + ".", "err"); return; }
+      // put back = set the old price where Live still shows the price this run set
+      applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), rows, false, true);
+    });
+  };
+  $("undocsv").onclick = async () => {
+    const u = (await get(["puUndo"])).puUndo; if (!u) return;
+    let rows; try { rows = await readLive(); } catch (e) { log("Couldn't make the undo file: " + e.message + ".", "err"); return; }
+    const old = {}; u.rows.forEach(([sku, o]) => { old[sku] = o; });
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([puSubsetCSV(rows, old)], { type: "text/csv" }));
+    a.download = "Undo price update " + new Date(u.at).toISOString().slice(0, 16).replace(/[T:]/g, "-") + ".csv"; document.body.append(a); a.click(); a.remove();
+  };
 
   async function load() {
     const c = await get(["puUrl", "puKey"]);
