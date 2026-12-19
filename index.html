@@ -5179,7 +5179,7 @@ function thinWhy(t, short){   // how thinNM reached the NM price
 function condDetail(o){
   const {cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low, thin, vi, over}=o, P=v=>"$"+v.toFixed(2), sh=base>0?Math.round(tierP/base*100)+"%":"";
   if(thin) return `<span class="cdet warn">⚠ no TCG NM market · ${thinWhy(thin, true)}</span>`;
-  if(over) return `<span class="cdet warn">⚠ TCG ${P(over.read)} over sales · sold median ${P(over.med)} (${over.n}) newest ${P(over.last)}${over.lo>0?` · listed ${P(over.lo)}${over.lc>1?` (${over.lc})`:""}`:""}${vi?` · <b class="vd v${vi.t}" title="${escH(vi.tip)}">${vi.t?vi.num+" sold/mo":vi.txt}</b>`:""} · est. = sales median${atc<pre-0.005?`, capped at ${aboveC}`:""}</span>`;
+  if(over) return `<span class="cdet warn">⚠ TCG ${P(over.read)} over sales · sold median ${P(over.med)} (${over.n}) · newest ${P(over.last)}${over.lo>0?` · listed ${P(over.lo)}${over.lc>1?` (${over.lc})`:""}`:""}${vi?` · <b class="vd v${vi.t}" title="${escH(vi.tip)}">${vi.t?vi.num+" sold/mo":vi.txt}</b>`:""} · est. = sales median${atc<pre-0.005?`, capped at ${aboveC}`:""}</span>`;
   const tm=lv&&lv.src!=="low" ? lv.m : (cond==="NM" && !lv ? base : 0);
   const lo=lv ? (lv.src==="low" ? lv.m : lv.lo||0) : 0;
   const parts=[];
