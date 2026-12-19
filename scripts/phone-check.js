@@ -1271,6 +1271,30 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("22b. market over its own sales and listings (Derek, 2026-12-18, Mew ex 205/165 SV2a SAR: market $192.33, sold $120-170, 42 listed from $157.99)");
+  {
+    const e0 = errors.length;
+    await page.setViewportSize({ width: 250, height: 600 });
+    const r = await page.evaluate(() => {
+      const c = BY_ID.get("jp:577147"); if (!c) return null;
+      const now = Date.now(), d = 864e5, k = liveKey(577147, "Holofoil", "NM");
+      window.__mewKeep = LIVE[k];
+      LIVE[k] = { r: 1, m: 192.33, nm: 192.33, src: "market", at: now, n: 17, lc: 42, lo: 157.99, sv: 20, ls: { p: 120, at: now - 4 * d },
+        ss: [[120, now - 4 * d], [158.97, now - 5 * d], [131.3, now - 18 * d], [158.97, now - 20 * d], [170, now - 27 * d]] };
+      return { nm: nmPrice(c, "Holofoil") };
+    });
+    ok(r && Math.abs(r.nm - 157.99) < 0.01, "NM is priced at the cheapest listing, not the $192.33 market: " + (r && r.nm));
+    await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "mew ex 205 165"; setLang("jp", true); run("mew ex 205 165"); window.__phone.setMode("card"); window.__phone.sizeNow(); window.__phone.dock(false); });
+    await page.waitForTimeout(1200);
+    const shown = await page.evaluate(() => { const fc = document.querySelector("#results .card"), e = document.querySelector("#phonebar .pcomp"), b = document.querySelector('.condgrid .bd[data-cond="NM"]');
+      return { id: fc && fc.dataset.id, comp: e ? e.textContent : null, mkt: b ? b.dataset.mkt : null }; });
+    ok(shown.id !== "jp:577147" || /^⚠ TCG \$192 · sold \$159 · listed \$158 \(42\) · sold \$120/.test(shown.comp || ""), "the small card shows market, sales median and cheapest listing first: " + shown.comp);
+    ok(shown.id !== "jp:577147" || shown.mkt === "157.99", "the NM bid is worked out from $157.99: " + shown.mkt);
+    if (process.env.SHOTS) await page.screenshot({ path: "/tmp/mew-over-250.png", clip: { x: 0, y: 0, width: 250, height: 300 } });
+    await page.evaluate(() => { LIVE[liveKey(577147, "Holofoil", "NM")] = window.__mewKeep; setLang("en", true); });
+    ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
+  }
+
   console.log("5. links");
   const b5 = (await calls()).length;
   await page.evaluate(() => { const a = document.createElement("a"); a.href = "https://www.tcgplayer.com/product/42?Printing=Unlimited"; a.textContent = "x"; document.body.appendChild(a); a.click(); });
