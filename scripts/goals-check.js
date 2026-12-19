@@ -94,6 +94,13 @@ async function appChecks(browser, base) {
   ok(/\$85\/\$300/.test(thin.txt) && thin.red, `room under $250: red before it runs out (${thin.txt})`);
   const old = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { month: "1999-01" }); GOAL_C = null; const G = goalNow(); return G.budget; }, B);
   ok(old === null, "last month's budget file is not used");
+  // A stream whose seller name never read is named by its Whatnot address, so its wins still make one stream.
+  const ss = await page.evaluate(() => {
+    const u = "https://www.whatnot.com/live/eda22bc5-f54f-44a1-8f35-d2ff2800cdce";
+    const a = streamSeller("", u), b = streamSeller("zen", u), c = streamSeller("", "https://www.whatnot.com/"), r = lotRow({ seller: "", url: u, final: 5, me: true, at: Date.now(), startedAt: Date.now() - 6e4 });
+    return { a, b, c, s: r && r.s };
+  });
+  ok(ss.a === "stream eda22b" && ss.b === "zen" && ss.c === "" && ss.s === "stream eda22b", "no seller name: the stream is named by its Whatnot address");
   await page.setViewportSize({ width: 380, height: 800 });
   const ph = await page.evaluate(() => getComputedStyle(document.querySelector("#goalchip")).display);
   ok(ph === "none", "hidden on a phone-width page (the phone shows its own lines)");

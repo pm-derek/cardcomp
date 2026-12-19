@@ -2800,11 +2800,19 @@ function cartName(cards){
   const seen=new Map(); for(const x of cards||[]){ const n=String(x.n||"?").trim(); seen.set(n, (seen.get(n)||0)+1); }
   return [...seen].map(([n,k])=>k>1?`${n} x${k}`:n).join(" + ");
 }
+// A stream whose seller name never read (Derek, 2026-12-18: a desktop stream 3:53-4:29 PM logged 40 lots and 8 wins with no
+// seller, so no stream's buy % or win count saw them; "if that improves data and analysis then sure"): named by its Whatnot
+// address, "stream eda22b", so its lots still group as one stream. Old rows get the same name when read.
+function streamSeller(seller, url){
+  if(seller) return seller;
+  const m=/\/live\/([0-9a-f]{6})/i.exec(String(url||""));
+  return m ? "stream "+m[1].toLowerCase() : "";
+}
 function lotRow(rec){
     const c=rec.card||null, multi=c&&c.multi&&c.cards;
     const mkt=multi ? c.cards.reduce((s,x)=>s+(x.condMarket||0),0) : (c ? (c.condMarket||c.market||0) : 0);
     const np=multi ? c.cards.reduce((s,x)=>s+(x.condMarket>0?npOf(x.condMarket, snapCtx(x)):0),0) : (mkt>0 ? npOf(mkt, snapCtx(c)) : null);
-    const row={ s:rec.seller||"?", at:rec.at||Date.now(), f:rec.final, b:rec.bids, w:rec.winner||"", me:!!rec.me && !rec.notMine,   // notMine: "Not my win" in the confirm queue
+    const row={ s:streamSeller(rec.seller, rec.url)||"?", at:rec.at||Date.now(), f:rec.final, b:rec.bids, w:rec.winner||"", me:!!rec.me && !rec.notMine,   // notMine: "Not my win" in the confirm queue
       n:c?(c.n||""):"", c:c?(c.cond||""):"", zh:c&&c.zh?1:0, lab:c?(c.label||"tap"):"", m:+(+mkt).toFixed(2), np:np!=null?+np.toFixed(2):null,
       mx:c&&c.myMax>0?c.myMax:null, pm:rec.placedMax||null, nm:c&&!multi&&c.market>0?+(+c.market).toFixed(2):null,   // nm: the card's NM market when bought (top printing), for "worth today"
       id:c&&!multi?(c.id||""):"", pr:c&&!multi?(c.printing||""):"", sh:rec.ship!=null?rec.ship:null,   // id / printing: dashboard "worth today"; sh: shipping shown on the lot
@@ -2924,7 +2932,7 @@ let SCOUT_AT=0, SCOUT_BASE=null, SCOUT_BASE_MG=null;
 function scoutList(rows){
   rows=rows||viewLots();
   const all=haul(rows), base=Math.max(SCOUT_FLOOR_HR, all.hr!=null?all.hr:0), bm=all.margin!=null?all.margin:0.1, by={};
-  rows.forEach(r=>{ if(r.s) (by[r.s]=by[r.s]||[]).push(r); });
+  rows.forEach(r=>{ if(r.s && !/^stream /.test(r.s)) (by[r.s]=by[r.s]||[]).push(r); });
   const out=[], r2=v=>Math.round(v*1000)/1000;
   for(const s in by){ const rs=by[s]; if(rs.length<5) continue;
     const x=dashSum(rs), ms=x.time.ms, hr=x.priced.length>=SCOUT_MIN_PRICED && ms>=SCOUT_MIN_MS ? perHr(x.net, ms) : null;
@@ -4975,6 +4983,7 @@ function lotQuery(title){   // a card name hiding in a lot title ("Charizard 4/1
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || !lotFromExt(e)) return;
   if(d.type==="cardcomp-lot"){
+    if(!d.seller && d.url) d.seller=streamSeller("", d.url);   // no name read: the stream's address stands in
     LOT=d; LOT_SEEN_AT=Date.now();
     if(d.lead) roomSee(d.seller, [[d.lead, 0]]);
     // new lot: typing replaces the old search. LOT_START is NOT reset here: it moves when the previous lot
@@ -4992,6 +5001,7 @@ window.addEventListener("message", e=>{
     paintLot();
   }
   if(d.type==="cardcomp-lot-end" && d.rec){
+    if(!d.rec.seller && d.rec.url) d.rec.seller=streamSeller("", d.rec.url);   // logged under the stream's address
     LOT_END_SEEN_AT=Date.now(); LOT_END_TITLE=d.rec.title||"";
     if(!d.rec.empty) roomSee(d.rec.seller, Object.entries(d.rec.room||{}).map(([u,x])=>[u, ((x&&x.ago)||0)*60000]).concat((d.rec.leaders||[]).map(u=>[u,0])));
     // Card label: the last bid sent since the previous lot ended (pre-start taps included, at most 3 min
