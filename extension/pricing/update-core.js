@@ -61,7 +61,8 @@
       it.pct = it.diff != null && cur > 0 ? it.diff / cur : null;
       it.usd = it.diff != null ? r2(it.diff * qty) : 0;   // what the change is worth across the copies you have listed
       it.dir = it.diff == null ? "" : it.diff > 0.004 ? "up" : it.diff < -0.004 ? "down" : "same";
-      it.direct = /direct/i.test(it.why);
+      // the sheet's Why never names Direct: a card with a TCG Direct Low is one where your Direct price matters
+      it.direct = it.dl != null && it.dl > 0;
       it.big = it.dir !== "same" && it.diff != null && (Math.abs(it.diff) >= PU_BIG.usdAlone || (Math.abs(it.pct || 0) >= PU_BIG.pct && Math.abs(it.diff) >= PU_BIG.usd));
       return it;
     });
