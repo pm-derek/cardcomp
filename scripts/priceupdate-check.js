@@ -17,16 +17,17 @@ let n = 0; const ok = (m) => { n++; console.log("  ok " + m); };
 
 // ---- mock Seller Portal ----
 const card = (sku, name, price, qty) => [String(sku), "Pokemon", "Base Set", name, "", "1/102", "Rare", "Near Mint", "10.00", "", "", "9.00", String(qty == null ? 1 : qty), "", price.toFixed(2), ""];
+const photo = (r) => { r[15] = "https://static.tcgplayer.com/0000-photo"; return r; };
 function freshLive() {
   return [card(5001, "Alpha", 10), card(5002, "Beta", 4), card(5003, "Gamma", 2), card(5004, "Delta (big move)", 40), card(5005, "Epsilon", 8),
-    card("C-77", "Custom Zeta", 20), card(5007, "Eta (refused)", 3), card(5008, "Theta (unchanged)", 5)];
+    card("C-77", "Custom Zeta", 20), card(5007, "Eta (refused)", 3), card(5008, "Theta (unchanged)", 5), photo(card(5009, "Iota Chinese (photo)", 30))];
 }
 // the Pull Sheet's answer: [sku, new, current, route, why]
 const SHEET = [["5001", 11, 10, "priced", "market +3%"], ["5002", 3.5, 4, "priced", "market"], ["5003", 2.2, 2, "priced", "market"],
   ["5004", 25, 40, "priced", "market"], ["5005", 8.5, 8, "priced", "market"], ["C-77", 22, 20, "priced", "market"],
-  ["5007", 3.3, 3, "priced", "market"], ["5008", 5, 5, "priced", "market"]];
+  ["5007", 3.3, 3, "priced", "market"], ["5008", 5, 5, "priced", "market"], ["5009", 33, 30, "custom", "photo listing: your price kept x1.10"]];
 let M;
-function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
+function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
   const out = d.content.map((r, i) => { const x = Array.isArray(r.data) ? r.data[0] : r.data; let p = x["TCG Marketplace Price"];
@@ -111,6 +112,10 @@ async function main() {
   const ctx = await browser.newContext();
   const tabs = {}; let tabN = 0;
   await ctx.route("https://store.tcgplayer.com/**", portal);
+  await ctx.route("https://script.google.com/**", (route) => {   // the Pull Sheet web app: logs what went live
+    const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
+    return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
+  });
   await ctx.route(ORIGIN + "/**", (route) => {
     const f = path.join(EXT, path.basename(new URL(route.request().url()).pathname));
     return fs.existsSync(f) ? route.fulfill({ status: 200, contentType: f.endsWith(".html") ? "text/html" : "text/javascript", body: fs.readFileSync(f) }) : route.fulfill({ status: 404, body: "" });
@@ -142,8 +147,8 @@ async function main() {
   console.log("1. what goes: changes only, big moves held until ticked, custom listings left out");
   await open();
   const plan = await page.$eval("#aplan", (e) => e.textContent);
-  assert(/^5 price changes: 4 up \(\+\$2\.00\), 1 down \(-\$0\.50\)/.test(plan), plan); assert(/1 big move\(s\) held back/.test(plan)); assert(/1 custom listing\(s\) left out.*Custom Zeta \$22\.00/.test(plan));
-  ok("plan: 5 changes (4 up +$2.00, 1 down), the $15 drop held as a big move, the custom listing named, the unchanged card not sent");
+  assert(/^5 price changes: 4 up \(\+\$2\.00\), 1 down \(-\$0\.50\)/.test(plan), plan); assert(/1 held back/.test(plan), plan); assert(/1 photo listing\(s\) left out/.test(plan), plan); assert(/1 custom listing\(s\) left out.*Custom Zeta \$22\.00/.test(plan));
+  ok("plan: 5 changes (4 up +$2.00, 1 down), the $15 drop held as a big move, the custom listing named, the photo listing left out, the unchanged card not sent");
 
   console.log("2. check only: TCGplayer's converter reads it, nothing is written");
   await press("#dry"); await waitLog(/Check only: nothing was sent/);
@@ -172,7 +177,11 @@ async function main() {
   assert.deepStrictEqual([price("5001"), price("5002"), price("5003"), price("5004"), price("5005"), price("C-77"), price("5007"), price("5008")], [11, 4.25, 2.2, 40, 8.5, 20, 3, 5]);
   assert.deepStrictEqual(M.calls, ["initializeexportcsv", "uploadexportcsv", "finalizeexportcsv", "movetolive"]);
   if (process.env.PU_SHOT) { await page.setViewportSize({ width: 1100, height: 900 }); await page.$eval("#apply", (e) => e.scrollIntoView()); await page.screenshot({ path: process.env.PU_SHOT, fullPage: true }); }
-  ok("applied 3: skipped the card changed by hand, held the big move, left the custom listing, the refused card stays; one upload, Move to Live once");
+  assert.strictEqual(price("5009"), 30);
+  ok("applied 3: skipped the card changed by hand, held the big move, left the custom and photo listings, the refused card stays; one upload, Move to Live once");
+  await waitLog(/Pull Sheet: Logged/, 10000);
+  assert.deepStrictEqual(M.sheetCalls.map((c) => [c.op, c.undo, c.done]), [["applied", false, [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5]]]]);
+  ok("the Pull Sheet is told only the 3 cards that went live, with old and new prices (Price Log / History)");
   const undo = await page.evaluate(() => JSON.parse(localStorage.getItem("puUndo")));
   assert.deepStrictEqual(undo.rows.map((r) => r.slice(0, 3)), [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5], ["5007", 3, 3.3]]);
   ok("old prices kept for Put back once the run reached Live (in the page's own storage)");
@@ -184,6 +193,27 @@ async function main() {
   assert.deepStrictEqual([price("5001"), price("5003"), price("5005"), price("5007")], [10, 2.75, 8, 3], await logText());
   assert(/2 card\(s\) skipped/.test(await logText()), await logText());
   ok("undo: old prices back where Live still showed this run's price (a card changed since is left alone)");
+
+  assert.deepStrictEqual(M.sheetCalls.slice(-1).map((c) => [c.op, c.undo, c.done.length]), [["applied", true, 2]]); ok("put back is logged as an undo");
+
+  console.log("5b. held back: the sheet's check rows, raises off your own listing; the circuit breaker");
+  const own = card(5101, "Own cheapest", 50); own[11] = "50.00";
+  const chk = card(5102, "Check row", 20);
+  await open({ live: [own, chk, card(5103, "Plain", 10)] }, [["5101", 52, 50, "priced", "matches cheapest listing $50.00"], ["5102", 21, 20, "priced", "check: lowest listed 3.0x market · matches cheapest listing $60.00"], ["5103", 10.2, 10, "priced", "market"]]);
+  let p5 = await page.$eval("#aplan", (e) => e.textContent);
+  assert(/^1 price changes/.test(p5) && /2 held back/.test(p5), p5); ok("a raise that only follows your own cheapest listing, and a \"check:\" row, are held");
+  await page.click("#chips button:nth-child(5)");   // Held back
+  await page.$$eval("#rows input[type=checkbox]", (cs) => cs.forEach((c) => c.click()));
+  p5 = await page.$eval("#aplan", (e) => e.textContent); assert(/^3 price changes/.test(p5), p5); ok("ticking apply anyway sends them");
+  const many = [], drop = [];
+  for (let i = 0; i < 300; i++) { const sku = String(80000 + i); many.push(card(sku, "Card " + i, 10)); drop.push([sku, 9, 10, "priced", "market"]); }
+  await open({ live: many }, drop);
+  p5 = await page.$eval("#aplan", (e) => e.textContent);
+  assert(/Can't apply: these changes take \$300 \(10%\) off your listed value/.test(p5), p5); assert(await page.$eval("#go", (e) => e.disabled)); ok("circuit breaker: 10% off listed value in one run is stopped");
+  for (let i = 0; i < 300; i++) { many[i][12] = i < 10 ? "1" : "0"; drop[i][1] = i < 10 ? 9.95 : 9; }
+  await open({ live: many }, drop);
+  p5 = await page.$eval("#aplan", (e) => e.textContent);
+  assert(/Can't apply: 300 of 300 cards go down in one run/.test(p5), p5); ok("circuit breaker: most cards going down in one run is stopped");
 
   console.log("6. failures roll back and never move to Live");
   await open({ short: true });

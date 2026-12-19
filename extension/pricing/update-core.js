@@ -64,6 +64,14 @@
       // the sheet's Why never names Direct: a card with a TCG Direct Low is one where your Direct price matters
       it.direct = it.dl != null && it.dl > 0;
       it.big = it.dir !== "same" && it.diff != null && (Math.abs(it.diff) >= PU_BIG.usdAlone || (Math.abs(it.pct || 0) >= PU_BIG.pct && Math.abs(it.diff) >= PU_BIG.usd));
+      // photo listings (Chinese / Korean copies, special conditions): priced by hand from other photo listings; the sheet
+      // keeps their price, and the extension never sends one (Derek, 2026-12-19: "we should ignore them")
+      it.photo = String(r[15] || "").trim() !== "";
+      // held back unless ticked (apply only): the sheet's own "check:" rows (cheapest listing far over market), a raise
+      // that only follows the cheapest listing while that listing is your own copy (each round would ratchet it up:
+      // Gengar Skyridge LP $663.99 -> $1,065.99 over 6 rounds on a flat $569 market), and big moves
+      const own = it.dir === "up" && /matches cheapest listing/i.test(it.why) && it.low != null && it.cur != null && Math.abs(it.low - it.cur) < 0.011;
+      it.hold = it.dir !== "up" && it.dir !== "down" ? "" : own ? "your own copy is the cheapest listing" : /^check:/i.test(it.why) ? "the sheet says check" : it.big ? "big move" : "";
       return it;
     });
   }
@@ -85,7 +93,7 @@
 
   /** Filter for the review table: changes (default), up, down, big, direct, all. Changes sorted by $ across copies, then %. */
   function puFilter(items, f) {
-    const pick = { all: () => true, up: (i) => i.dir === "up", down: (i) => i.dir === "down", big: (i) => i.big,
+    const pick = { all: () => true, up: (i) => i.dir === "up", down: (i) => i.dir === "down", big: (i) => i.big, held: (i) => !!i.hold && !i.photo && !/^C-/i.test(i.sku),
       direct: (i) => i.direct && i.dir !== "same", changes: (i) => i.dir === "up" || i.dir === "down" || i.missing || i.mismatch }[f] || ((i) => i.dir === "up" || i.dir === "down" || i.missing || i.mismatch);
     return items.filter(pick).sort((a, b) => (Number(b.missing || b.mismatch) - Number(a.missing || a.mismatch)) ||
       (Math.abs(b.usd) - Math.abs(a.usd)) || (Math.abs(b.diff || 0) - Math.abs(a.diff || 0)));
@@ -118,21 +126,23 @@
   // ---- Phase 2: apply on TCGplayer (Derek, 2026-12-19: "Do both after my approval": stage, then Move to Live) ----
   // Every check here fails closed: anything unexpected stops the run before the next write, and says why.
   const PU_APPLY = { maxRows: 6000, maxPrice: 50000, staleMs: 2 * 3600e3 };
+  const PU_BREAK = { value: 0.08, cards: 0.4 };   // first guesses: stop a run that drops 8%+ of listed value or 40%+ of cards
   const priceKey = (v) => { const x = num(v); return x == null ? null : Math.round(x * 100); };   // cents, so 0.1 + 0.2 never misleads
 
   /** Which changes go: every up / down, except big moves not ticked (held) and prices that can't be right (blocked). */
   function puPlan(items, ticked) {
-    const t = ticked || {}, send = [], held = [], blocked = [], custom = [];
+    const t = ticked || {}, send = [], held = [], blocked = [], custom = [], photo = [];
     for (const it of items) {
       if (it.dir !== "up" && it.dir !== "down") continue;
       // custom listings ("C-4381748"): TCGplayer's import skips them without a word (Derek's full upload, 2026-12-19:
       // 48 C- rows, none counted), so they are left out and listed for a hand update
       if (/^C-/i.test(it.sku)) { custom.push(it); continue; }
+      if (it.photo) { photo.push(it); continue; }
       if (it.missing || it.mismatch || !(it.nw > 0) || it.nw > PU_APPLY.maxPrice || !(it.cur > 0) || !it.sku) { blocked.push(it); continue; }
-      if (it.big && !t[it.sku]) { held.push(it); continue; }
+      if (it.hold && !t[it.sku]) { held.push(it); continue; }
       send.push(it);
     }
-    return { send, held, blocked, custom };
+    return { send, held, blocked, custom, photo };
   }
 
   /** Why the reviewed proposal can't be applied, or "". */
@@ -143,6 +153,13 @@
     if (plan.blocked.length) return plan.blocked.length + " change(s) have a price that can't be right (none, $0 or over $" + PU_APPLY.maxPrice.toLocaleString("en-US") + ")";
     if (!plan.send.length) return "nothing to change";
     if (plan.send.length > PU_APPLY.maxRows) return plan.send.length + " changes is more than one run takes (" + PU_APPLY.maxRows + ")";
+    // circuit breaker: a wrong Pricing tab setting (a markup typed 0.5) would move thousands of cards each under the big-move
+    // line. Derek's real round, 2026-12-19: 1,516 of 10,341 cards down (15%).
+    const before = items.reduce((t, i) => t + (i.cur > 0 && i.qty > 0 ? i.cur * i.qty : 0), 0);
+    const downUsd = plan.send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0);
+    const downN = plan.send.filter((i) => i.dir === "down").length;
+    if (before > 0 && downUsd > before * PU_BREAK.value) return "these changes take $" + Math.round(downUsd).toLocaleString("en-US") + " (" + Math.round(downUsd / before * 100) + "%) off your listed value in one run, more than " + Math.round(PU_BREAK.value * 100) + "%: look at the Pricing tab's settings first";
+    if (items.length >= 200 && downN > items.length * PU_BREAK.cards) return downN.toLocaleString("en-US") + " of " + items.length.toLocaleString("en-US") + " cards go down in one run, more than " + Math.round(PU_BREAK.cards * 100) + "%: look at the Pricing tab's settings first";
     return "";
   }
 
@@ -226,7 +243,7 @@
     return { ok, off };
   }
 
-  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

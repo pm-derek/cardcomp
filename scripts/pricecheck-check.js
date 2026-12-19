@@ -224,10 +224,16 @@ async function main() {
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: reads only (Live and Staged exports, GET), the Pull Sheet POST, text only");
   // apply plan (phase 2)
   const it = (sku, dir, o) => Object.assign({ sku, dir, cur: 5, nw: dir === "up" ? 6 : 4, name: sku, usd: 1 }, o || {});
-  const pl = PU.puPlan([it("1", "up"), it("2", "down", { big: true }), it("C-9", "up"), it("3", "same"), it("4", "up", { nw: 0 })], { });
-  assert.deepStrictEqual([pl.send, pl.held, pl.custom, pl.blocked].map((a) => a.map((x) => x.sku)), [["1"], ["2"], ["C-9"], ["4"]]);
-  assert.deepStrictEqual(PU.puPlan([it("2", "down", { big: true })], { 2: 1 }).send.map((x) => x.sku), ["2"]);
-  ok("apply plan: big moves only when ticked, custom listings left out, a $0 price blocks");
+  const pl = PU.puPlan([it("1", "up"), it("2", "down", { hold: "big move" }), it("C-9", "up"), it("3", "same"), it("4", "up", { nw: 0 }), it("5", "up", { photo: true, hold: "big move" })], { 5: 1 });
+  assert.deepStrictEqual([pl.send, pl.held, pl.custom, pl.blocked, pl.photo].map((a) => a.map((x) => x.sku)), [["1"], ["2"], ["C-9"], ["4"], ["5"]]);
+  assert.deepStrictEqual(PU.puPlan([it("2", "down", { hold: "big move" })], { 2: 1 }).send.map((x) => x.sku), ["2"]);
+  ok("apply plan: held rows only when ticked, custom and photo listings left out (even ticked), a $0 price blocks");
+  // puJoin: which rows hold (a 16-column export row: low at 11, qty 12, price 14, photo 15)
+  const xr = (sku, price, low, photo) => [sku, "Pokemon", "S", "N", "", "1", "R", "Near Mint", "10.00", "", "", low, "1", "", price, photo || ""];
+  const jr = PU.puJoin([xr("1", "50.00", "50.00"), xr("2", "20.00", "60.00"), xr("3", "10.00", "9.00"), xr("4", "30.00", "", "https://static.tcgplayer.com/x")],
+    { ok: true, rows: [["1", 52, 50, "priced", "matches cheapest listing $50.00"], ["2", 21, 20, "priced", "check: lowest listed 3.0x market"], ["3", 10.2, 10, "priced", "market"], ["4", 33, 30, "custom", "photo listing: your price kept"]] });
+  assert.deepStrictEqual(jr.map((i) => [i.hold, i.photo]), [["your own copy is the cheapest listing", false], ["the sheet says check", false], ["", false], ["", true]]);
+  ok("held: a raise that only follows your own cheapest listing, the sheet's check rows; photo listings marked");
   assert.deepStrictEqual(PU.puRecheck([["1", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "5.00"], ["2", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "5.01"]], [it("1", "up"), it("2", "up"), it("3", "up")]).keep.map((x) => x.sku), ["1"]);
   ok("recheck: only cards whose Live price is still the reviewed one (a cent off or gone = skipped)");
   const sub = PU.puCSV(PU.puSubsetCSV(ex.rows, { 2003: 2.5 }));

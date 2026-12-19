@@ -117,7 +117,7 @@
     bits.push("Your Pull Sheet now holds this export in Calculate!: Build upload there gives these same prices and writes the Price Log.");
     $("note").textContent = bits.join(" ");
     $("note").className = "note" + (age > STALE_MS ? " warn" : "");
-    const chips = [["changes", "Changes", s.up + s.down + s.missing], ["up", "Up", s.up], ["down", "Down", s.down], ["big", "Big moves", s.big], ["direct", "Has Direct Low", s.direct], ["all", "All cards", s.cards]];
+    const chips = [["changes", "Changes", s.up + s.down + s.missing], ["up", "Up", s.up], ["down", "Down", s.down], ["big", "Big moves", s.big], ["held", "Held back", puFilter(items, "held").length], ["direct", "Has Direct Low", s.direct], ["all", "All cards", s.cards]];
     chips.forEach(([f, label, n]) => { const b = el("button", f === S.filter ? "on" : "", label + " " + n.toLocaleString("en-US")); b.onclick = () => { S.filter = f; paint(); }; $("chips").append(b); });
     const list = puFilter(items, S.filter);
     if (!list.length) { const tr = el("tr"); const td = el("td", "dim", "Nothing here."); td.colSpan = 9; tr.append(td); tb.append(tr); }
@@ -129,10 +129,11 @@
       if (it.pct != null && it.dir !== "same") ch.append(el("div", "dim", (it.pct > 0 ? "+" : "") + Math.round(it.pct * 100) + "%"));
       tr.append(ch, el("td", "n", usd(it.market)), el("td", "n", usd(it.dl)));
       const w = el("td", null, it.why || it.route || "");
-      if (it.big && (it.dir === "up" || it.dir === "down")) {
+      if (it.photo && it.dir !== "same") w.append(el("span", "tag warn", "photo listing: never applied"));
+      else if (it.hold && !/^C-/i.test(it.sku)) {
         const lab = el("label", "tick"), cb = el("input"); cb.type = "checkbox"; cb.checked = !!S.tick[it.sku];
         cb.onchange = () => { if (cb.checked) S.tick[it.sku] = 1; else delete S.tick[it.sku]; paintApply(); };
-        lab.append(cb, document.createTextNode(" apply this big move")); w.append(el("span", "tag warn", "big move"), lab);
+        lab.append(cb, document.createTextNode(" apply anyway")); w.append(el("span", "tag warn", "held: " + it.hold), lab);
       }
       if (it.missing) w.append(el("span", "tag warn", "no price"));
       if (it.mismatch) w.append(el("span", "tag warn", "sheet saw another price"));
@@ -199,7 +200,8 @@
     $("aplan").textContent = J.block ? "Can't apply: " + J.block + "." :
       J.plan.send.length.toLocaleString("en-US") + " price changes: " + up.length.toLocaleString("en-US") + " up (" + sgn(Math.round(sum(up) * 100) / 100) + "), " +
       dn.length.toLocaleString("en-US") + " down (" + sgn(Math.round(sum(dn) * 100) / 100) + ") across the copies in stock." +
-      (J.plan.held.length ? " " + J.plan.held.length + " big move(s) held back: tick them under Big moves to include them." : "") +
+      (J.plan.held.length ? " " + J.plan.held.length + " held back (big moves, the sheet's \"check:\" rows, raises off your own listing): tick \"apply anyway\" on a row to include it." : "") +
+      (J.plan.photo.length ? " " + J.plan.photo.length + " photo listing(s) left out: never applied." : "") +
       (J.plan.custom.length ? " " + J.plan.custom.length + " custom listing(s) left out: TCGplayer's import skips them, so change those by hand (" +
         J.plan.custom.slice(0, 3).map((i) => i.name + " " + usd(i.nw)).join(", ") + (J.plan.custom.length > 3 ? ", …" : "") + ")." : "");
     if (!S.busy) { $("dry").disabled = !!J.block; $("go").disabled = !!J.block; $("run").disabled = false; }
@@ -302,6 +304,15 @@
       if (v.off.length) log(v.ok.toLocaleString("en-US") + " prices took. " + v.off.length + " didn't (yet): " + v.off.slice(0, 8).map((o) => o.sku + " wants " + usd(o.want) + ", Live " + usd(o.live)).join(", ") + (v.off.length > 8 ? ", …" : "") + ". Check again in a few minutes on the Pricing page.", "warn");
       else log("Done: all " + v.ok.toLocaleString("en-US") + " new prices are Live.", "ok");
       if (undo && !v.off.length) undoSet(null);
+      // the Pull Sheet logs what went live (Price Log, Price History, Direct Ceilings), as Build upload does for a hand upload
+      const off = {}; v.off.forEach((o) => { off[o.sku] = 1; });
+      const done = rc.keep.filter((i) => !off[i.sku] && expect[i.sku] != null).map((i) => [i.sku, i.cur, expect[i.sku]]);
+      if (done.length) {
+        try {
+          const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!undo });
+          log(r.ok ? "Pull Sheet: " + r.logged : "The Pull Sheet didn't log this round: " + r.why + " (prices are Live; nothing else is wrong).", r.ok ? "" : "warn");
+        } catch (e) { log("The Pull Sheet didn't log this round: " + e.message + " (prices are Live; nothing else is wrong).", "warn"); }
+      }
     } catch (e) { fail(e.message + "."); }
     finally {
       if (tabId) chrome.tabs.remove(tabId, () => void chrome.runtime.lastError);
