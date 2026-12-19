@@ -78,18 +78,33 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
     "5|NM": { r: 1, m: 192.33, nm: 192.33, src: "market", at: now, n: 17, lc: 42, lo: 185, sv: 20,
       ss: [[120, now - 4 * d], [158.97, now - 5 * d], [131.3, now - 18 * d], [158.97, now - 20 * d], [170, now - 27 * d]] },
     "6|NM": { r: 1, m: 100, nm: 100, src: "market", at: now, n: 3, lc: 10, lo: 80, sv: 20,
-      ss: [[60, now - 4 * d], [70, now - 5 * d], [80, now - 200 * d]] } } };
+      ss: [[60, now - 4 * d], [70, now - 5 * d], [80, now - 200 * d]] },
+    "7|NM": { r: 1, m: 6, nm: 6, src: "market", at: now, n: 12, lc: 30, lo: 3.5, sv: 20,
+      ss: [[3.8, now - 1 * d], [4.2, now - 2 * d], [4.5, now - 3 * d], [4.9, now - 5 * d], [5.1, now - 6 * d]] },
+    "8|NM": { r: 1, m: 40, nm: 40, src: "market", at: now, n: 9, lc: 12, lo: 30, sv: 20,
+      ss: [[38, now - 1 * d], [30, now - 3 * d], [28, now - 6 * d], [30, now - 9 * d], [29, now - 12 * d]] },
+    "10|NM": { r: 1, m: 40, nm: 40, src: "market", at: now, n: 9, lc: 12, lo: 30, sv: 20,
+      ss: [[30, now - 1 * d], [36, now - 3 * d], [28, now - 6 * d], [30, now - 9 * d], [29, now - 12 * d]] },
+    "9|NM": { r: 1, m: 40, nm: 40, src: "market", at: now, n: 5, lc: 12, lo: 30, sv: 20,
+      ss: [[28, now - 3 * d], [30, now - 6 * d], [29, now - 45 * d], [30, now - 60 * d], [31, now - 80 * d]] } } };
   vm.createContext(cx); vm.runInContext(g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices;", cx);
   const p1 = cx.CP(26.38, "Holofoil", 2023, 1), p2 = cx.CP(20, "Holofoil", 2023, 2), p3 = cx.CP(20, "Holofoil", 2023, 3);
   ok(Math.abs(p1[0].atc - 27.3) < 0.01 && p1[1].atc === 24 && p1[1].cap && Math.abs(p2[1].atc - 17) < 0.01 && Math.abs(p3[1].atc - 19) < 0.01 && !p3[1].cap,
     `played market over the condition above is not used: Gholdengo LP $${p1[1].atc.toFixed(2)} (last sale, NM $${p1[0].atc.toFixed(2)}); old sale -> NM x 85% $${p2[1].atc.toFixed(2)}; an LP read under NM kept ($${p3[1].atc.toFixed(2)})`);
-  // 7b. a market over its own sales and listings (Mew ex 205/165 SV2a SAR, 2026-12-18: NM market $192.33, 5 sales $120-170,
-  //     median $158.97, 42 listed from $157.99): priced at the lower of the sales median and the cheapest listing
-  const p4 = cx.CP(192.33, "Holofoil", 2023, 4), p5 = cx.CP(192.33, "Holofoil", 2023, 5), p6 = cx.CP(100, "Holofoil", 2023, 6);
-  ok(Math.abs(p4[0].atc - 157.99) < 0.01 && p4[0].over && p4[0].over.by === "listed" && Math.abs(p4[0].over.med - 158.97) < 0.01 && p4[1].atc <= p4[0].atc,
-    `market over its sales and listings: Mew NM $192.33 -> $${p4[0].atc.toFixed(2)} (sales median $158.97, listed $157.99), LP $${p4[1].atc.toFixed(2)} under it`);
-  ok(Math.abs(p5[0].atc - 192.33) < 0.01 && !p5[0].over, "market over its sales but not over the cheapest listing ($185): kept");
-  ok(Math.abs(p6[0].atc - 100) < 0.01 && !p6[0].over, "only 2 sales in 90 days: market kept");
+  // 7b. a market over its sales (Mew ex 205/165 SV2a SAR, 2026-12-18: NM market $192.33, 5 sales $120-170 in 27 days, 42
+  //     listed from $157.99): priced at the sales median $158.97, never a listing. Tightened the same evening (Derek: cheap
+  //     cards get undercut and still sell at market; "a clear trend that multiple recent sales are lower and that lowest
+  //     listed is also lower"): $10+ only, 3+ sales in 30 days, newest 3 sales and the cheapest listing all 15%+ under market.
+  const P = (m, k) => cx.CP(m, "Holofoil", 2023, k);
+  const p4 = P(192.33, 4), p5 = P(192.33, 5), p6 = P(100, 6), p7 = P(6, 7), p8 = P(40, 8), p9 = P(40, 9), p10 = P(40, 10);
+  ok(Math.abs(p4[0].atc - 158.97) < 0.01 && p4[0].over && p4[0].over.by === "sold" && p4[1].atc <= p4[0].atc,
+    `market over its falling sales: Mew NM $192.33 -> $${p4[0].atc.toFixed(2)} (sales median $158.97), LP $${p4[1].atc.toFixed(2)} under it`);
+  ok(Math.abs(p5[0].atc - 192.33) < 0.01 && !p5[0].over, "sales lower but the cheapest listing ($185) is not: market kept");
+  ok(Math.abs(p6[0].atc - 100) < 0.01 && !p6[0].over, "only 2 sales in 30 days: market kept");
+  ok(Math.abs(p7[0].atc - 6) < 0.01 && !p7[0].over, "a $6 card undercut to $3.50 with falling sales: market kept (under $10)");
+  ok(Math.abs(p8[0].atc - 40) < 0.01 && !p8[0].over, "newest sale $38 near the $40 market: market kept");
+  ok(Math.abs(p10[0].atc - 40) < 0.01 && !p10[0].over, "one of the newest 3 sales ($36) near market: market kept");
+  ok(Math.abs(p9[0].atc - 40) < 0.01 && !p9[0].over, "only 2 of 5 sales in the last 30 days: market kept");
 }
 
 // 8. Following another seller's Direct Low lists exactly 1 cent under it, never snapped further down (Pikachu, 2026-12:

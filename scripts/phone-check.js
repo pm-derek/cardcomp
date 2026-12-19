@@ -1271,7 +1271,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
-  console.log("22b. market over its own sales and listings (Derek, 2026-12-18, Mew ex 205/165 SV2a SAR: market $192.33, sold $120-170, 42 listed from $157.99)");
+  console.log("22b. market over its sales (Derek, 2026-12-18, Mew ex 205/165 SV2a SAR: market $192.33, sold $120-170, 42 listed from $157.99)");
   {
     const e0 = errors.length;
     await page.setViewportSize({ width: 250, height: 600 });
@@ -1283,13 +1283,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
         ss: [[120, now - 4 * d], [158.97, now - 5 * d], [131.3, now - 18 * d], [158.97, now - 20 * d], [170, now - 27 * d]] };
       return { nm: nmPrice(c, "Holofoil") };
     });
-    ok(r && Math.abs(r.nm - 157.99) < 0.01, "NM is priced at the cheapest listing, not the $192.33 market: " + (r && r.nm));
+    ok(r && Math.abs(r.nm - 158.97) < 0.01, "NM is priced at the sales median, not the $192.33 market: " + (r && r.nm));
     await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "mew ex 205 165"; setLang("jp", true); run("mew ex 205 165"); window.__phone.setMode("card"); window.__phone.sizeNow(); window.__phone.dock(false); });
     await page.waitForTimeout(1200);
     const shown = await page.evaluate(() => { const fc = document.querySelector("#results .card"), e = document.querySelector("#phonebar .pcomp"), b = document.querySelector('.condgrid .bd[data-cond="NM"]');
       return { id: fc && fc.dataset.id, comp: e ? e.textContent : null, mkt: b ? b.dataset.mkt : null }; });
-    ok(shown.id !== "jp:577147" || /^⚠ listed \$158 \(42\) · 5 sold ~\$159 · TCG \$192 · sold \$120/.test(shown.comp || ""), "the small card leads with the price bids use, then the sales median and the market: " + shown.comp);
-    ok(shown.id !== "jp:577147" || shown.mkt === "157.99", "the NM bid is worked out from $157.99: " + shown.mkt);
+    ok(shown.id !== "jp:577147" || /^⚠ 5 sold ~\$159 · listed \$158 \(42\) · TCG \$192 · sold \$120/.test(shown.comp || ""), "the small card leads with the price bids use, then the sales median and the market: " + shown.comp);
+    ok(shown.id !== "jp:577147" || shown.mkt === "158.97", "the NM bid is worked out from $158.97: " + shown.mkt);
     for (const w of [250, 205]) {
       await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(300);
       const vis = await page.evaluate(() => { const e = document.querySelector("#phonebar .pcomp.over"); if (!e) return null; const r = document.createRange(); r.selectNodeContents(e);
