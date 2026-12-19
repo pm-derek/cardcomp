@@ -1199,11 +1199,16 @@ built (waits on Derek). phone-check section 22.
 
 Market over its sales (Derek, 2026-12-18, Mew ex 205/165 SV2a SAR: "market price and lowest listed don't agree well, last sold
 don't either"; TCG NM market $192.33, the last 5 NM sales $120-$170, median $158.97, 42 listed from $157.99; picked "Build it,
-flag on screen"). `overSales(lv, read)` (index.html, after `staleMarket`): when a condition's market is 15%+ (`OVER_X`) above
-both the median of its newest 5 sales (3+ within `OVER_DAYS` 90) and its cheapest listing, `condPrices` prices it at the lower
-of the two (anchors the cascade). Bid math: bids, b/e, tiles, phone pills follow. Shown: the grid price "≈$157.99 listed", its
-line amber "⚠ TCG $192.33 over sales · sold median $158.97 (5) · listed $157.99 (42) · est. = cheapest listed"; phone small
-card (compLine, the thin-card line; two lines, `.pcomp.over`, one line at s2, gone at s3) leads with the price bids use: "⚠ listed $158 (42) · 5 sold ~$159 · TCG $192 · sold $120 Dec 15 ...". pricing-check 7b,
+flag on screen"). Tightened the same evening (Derek: "lower-priced cards people undercut and sell low but I'm still able to sell
+at market or beyond"; "it can't just be that the last sale was lower ... multiple recent sales are lower and lowest listed is
+also lower", new sets like the 30th): the first version hit 45 of 683 stored reads, 30 under $10, mostly priced at an undercut
+listing. `overSales(lv, read)` (index.html, after `staleMarket`): only a market of $10+ (`OVER_MIN`) with 3+ sales in the last
+30 days (`OVER_RECENT`) whose newest 3 sales AND cheapest listing are all 15%+ (`OVER_X`) under it; `condPrices` then prices
+it at the median of its newest 5 sales (within `OVER_DAYS` 90), never at a listing (anchors the cascade). Stored reads
+2026-12-18: 3 of 689 (Mew $192.33 -> $158.97, two $11-16 cards). Bid math: bids, b/e, tiles, phone pills follow. Shown: the
+grid price "≈$158.97 sold", its line amber "⚠ TCG $192.33 over sales · sold median $158.97 (5) · newest $120.00 · listed
+$157.99 (42) · est. = sales median"; phone small card (compLine, the thin-card line; two lines, `.pcomp.over`, one line at s2,
+gone at s3) leads with the price bids use: "⚠ 5 sold ~$159 · listed $158 (42) · TCG $192 · sold $120 Dec 15 ...". pricing-check 7b,
 phone-check 22b.
 
 ## Velocity-tiered margin (speedOf in index.html)
