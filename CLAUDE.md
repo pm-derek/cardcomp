@@ -1203,7 +1203,7 @@ flag on screen"). `overSales(lv, read)` (index.html, after `staleMarket`): when 
 both the median of its newest 5 sales (3+ within `OVER_DAYS` 90) and its cheapest listing, `condPrices` prices it at the lower
 of the two (anchors the cascade). Bid math: bids, b/e, tiles, phone pills follow. Shown: the grid price "≈$157.99 listed", its
 line amber "⚠ TCG $192.33 over sales · sold median $158.97 (5) · listed $157.99 (42) · est. = cheapest listed"; phone small
-card (compLine, the thin-card line) "⚠ TCG $192 · sold $159 · listed $158 (42) · sold $120 Dec 15 ...". pricing-check 7b,
+card (compLine, the thin-card line; two lines, `.pcomp.over`, one line at s2, gone at s3) leads with the price bids use: "⚠ listed $158 (42) · 5 sold ~$159 · TCG $192 · sold $120 Dec 15 ...". pricing-check 7b,
 phone-check 22b.
 
 ## Velocity-tiered margin (speedOf in index.html)

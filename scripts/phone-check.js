@@ -1288,9 +1288,16 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.waitForTimeout(1200);
     const shown = await page.evaluate(() => { const fc = document.querySelector("#results .card"), e = document.querySelector("#phonebar .pcomp"), b = document.querySelector('.condgrid .bd[data-cond="NM"]');
       return { id: fc && fc.dataset.id, comp: e ? e.textContent : null, mkt: b ? b.dataset.mkt : null }; });
-    ok(shown.id !== "jp:577147" || /^⚠ TCG \$192 · sold \$159 · listed \$158 \(42\) · sold \$120/.test(shown.comp || ""), "the small card shows market, sales median and cheapest listing first: " + shown.comp);
+    ok(shown.id !== "jp:577147" || /^⚠ listed \$158 \(42\) · 5 sold ~\$159 · TCG \$192 · sold \$120/.test(shown.comp || ""), "the small card leads with the price bids use, then the sales median and the market: " + shown.comp);
     ok(shown.id !== "jp:577147" || shown.mkt === "157.99", "the NM bid is worked out from $157.99: " + shown.mkt);
-    if (process.env.SHOTS) await page.screenshot({ path: "/tmp/mew-over-250.png", clip: { x: 0, y: 0, width: 250, height: 300 } });
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(300);
+      const vis = await page.evaluate(() => { const e = document.querySelector("#phonebar .pcomp.over"); if (!e) return null; const r = document.createRange(); r.selectNodeContents(e);
+        const lines = Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight || 14)); return { h: Math.round(e.getBoundingClientRect().height), lines, right: e.getBoundingClientRect().right <= innerWidth + 0.5 }; });
+      ok(shown.id !== "jp:577147" || (vis && vis.right && vis.h >= 24), `${w} px: the over-sales line takes two lines and stays inside: ` + JSON.stringify(vis));
+      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/mew-over-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+    }
+    await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     await page.evaluate(() => { LIVE[liveKey(577147, "Holofoil", "NM")] = window.__mewKeep; setLang("en", true); });
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }

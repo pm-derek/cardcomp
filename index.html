@@ -2001,7 +2001,8 @@ function compLine(url, cond){
   const m=v=>"$"+(v>=100?Math.round(v):v.toFixed(2));
   const L=c.lo ? `${c.cond} listed ${m(c.lo)}${c.lc>1?` (${c.lc})`:""}` : `${c.cond} none listed`;
   const S=c.sold.length ? "sold "+c.sold.map(x=>`${m(x.p)} ${x.d}`).join(" · ") : "no recent sale seen";
-  if(c.over) return `⚠ TCG ${m(c.over.read)} · sold ${m(c.over.med)} · listed ${m(c.over.lo)}${c.lc>1?` (${c.lc})`:""} · ${S}`;   // the three numbers first: market, sales median, cheapest listing
+  if(c.over){ const o=c.over, by=o.by==="sold" ? `${o.n} sold ~${m(o.med)}` : `listed ${m(o.lo)}${c.lc>1?` (${c.lc})`:""}`, other=o.by==="sold" ? `listed ${m(o.lo)}${c.lc>1?` (${c.lc})`:""}` : `${o.n} sold ~${m(o.med)}`;   // the price bids use first, then the other, then TCG's market
+    return `⚠ ${by} · ${other} · TCG ${m(o.read)} · ${S}`; }
   return `${L} · ${S}`;
 }
 function pctMkt(bid, mkt, sfx){ return mkt>0 ? Math.round(bid/mkt*100)+"%"+(sfx||"") : ""; }   // bid as % of market, for a fast live read
