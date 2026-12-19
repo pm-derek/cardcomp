@@ -208,6 +208,7 @@
     const p = [], seen = {};
     for (const [id, price] of st.rows) {
       if (!Object.prototype.hasOwnProperty.call(expect, id)) { p.push("Staged holds a card that isn't in the update (" + id + ")"); continue; }
+      if (seen[id]) { p.push("card " + id + " is staged twice"); continue; }
       seen[id] = 1;
       if (priceKey(price) !== priceKey(expect[id])) p.push("card " + id + " is staged at $" + price + ", the update says $" + Number(expect[id]).toFixed(2));
     }

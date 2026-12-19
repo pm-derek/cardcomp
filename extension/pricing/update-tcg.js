@@ -94,7 +94,7 @@ function puTcgMove(a) {
         .fail((x) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: false, why: "Move to Live failed (" + (x && x.responseText ? String(x.responseText).slice(0, 120) : x && x.status ? "HTTP " + x.status : "no answer") + ")" }); });
     };
     // the page's own dialog starts the progress connection first and moves even when it fails (it only loses the progress bar)
-    $.connection.hub.start().always(go);
+    try { $.connection.hub.start().always(go); } catch (_) { go(); }
     setTimeout(go, 20000);
   });
 }

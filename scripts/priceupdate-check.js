@@ -26,7 +26,7 @@ const SHEET = [["5001", 11, 10, "priced", "market +3%"], ["5002", 3.5, 4, "price
   ["5004", 25, 40, "priced", "market"], ["5005", 8.5, 8, "priced", "market"], ["C-77", 22, 20, "priced", "market"],
   ["5007", 3.3, 3, "priced", "market"], ["5008", 5, 5, "priced", "market"]];
 let M;
-function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], refuse: "", short: false, misread: false, failMove: false, nextId: 900 }, o || {}); }
+function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
   const out = d.content.map((r, i) => { const x = Array.isArray(r.data) ? r.data[0] : r.data; let p = x["TCG Marketplace Price"];
@@ -62,7 +62,7 @@ async function portal(route) {
   if (p === "/admin/pricing/initializeexportcsv") { M.up = { id: ++M.nextId, rows: [] }; return json({ StagedPricingUploadId: M.up.id }); }
   if (p === "/admin/pricing/uploadexportcsv") {
     assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id));
-    let count = 0; const msgs = [];
+    let count = 0; const msgs = []; M.batches.push(rows.length);
     for (const r of rows) {
       if (/^C-/.test(r.ProductConditionId)) continue;                       // the real import skips custom listings silently
       if (r.ProductConditionId === M.refuse) { msgs.push(r.ProductConditionId + " does not match product details"); continue; }
@@ -73,6 +73,7 @@ async function portal(route) {
   }
   if (p === "/admin/pricing/finalizeexportcsv") {
     M.staged = M.up.rows.map((r) => { const l = M.live.find((x) => x[0] === r.ProductConditionId); const c = l.slice(); c[14] = Number(r.MyPrice).toFixed(2); return c; });
+    if (M.extraStaged) M.staged.push(card(6001, "Not in the update", 1));
     return json({ success: true });
   }
   if (p === "/admin/pricing/rollbackexportcsv") { M.up.rows = []; M.staged = []; return json({}); }
@@ -121,13 +122,14 @@ async function main() {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => { console.error("page error:", e.message); process.exitCode = 1; });
 
-  async function open(o) {
+  async function open(o, sheet, at) {
     resetMock(o);
     await page.goto(ORIGIN + "/update.html");
-    await page.evaluate(({ text, sheet }) => {
+    await page.evaluate(({ text, sheet, at }) => {
       window.__store.puUrl = "https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"; window.__store.puKey = "k".repeat(40);
-      localStorage.setItem("puLast", JSON.stringify({ at: new Date().toISOString(), text, resp: { ok: true, sheet: "Pull Sheet", rows: sheet } }));
-    }, { text: toCSV(M.live), sheet: SHEET });
+      localStorage.removeItem("puUndo");
+      localStorage.setItem("puLast", JSON.stringify({ at: at || new Date().toISOString(), text, resp: { ok: true, sheet: "Pull Sheet", rows: sheet } }));
+    }, { text: toCSV(M.live), sheet: sheet || SHEET, at });
     await page.reload();
     await page.waitForSelector("#apply:not([hidden])");
   }
@@ -169,10 +171,11 @@ async function main() {
   assert(/Done: all 3 new prices are Live/.test(L4), L4);
   assert.deepStrictEqual([price("5001"), price("5002"), price("5003"), price("5004"), price("5005"), price("C-77"), price("5007"), price("5008")], [11, 4.25, 2.2, 40, 8.5, 20, 3, 5]);
   assert.deepStrictEqual(M.calls, ["initializeexportcsv", "uploadexportcsv", "finalizeexportcsv", "movetolive"]);
+  if (process.env.PU_SHOT) { await page.setViewportSize({ width: 1100, height: 900 }); await page.$eval("#apply", (e) => e.scrollIntoView()); await page.screenshot({ path: process.env.PU_SHOT, fullPage: true }); }
   ok("applied 3: skipped the card changed by hand, held the big move, left the custom listing, the refused card stays; one upload, Move to Live once");
-  const undo = await page.evaluate(() => window.__store.puUndo);
+  const undo = await page.evaluate(() => JSON.parse(localStorage.getItem("puUndo")));
   assert.deepStrictEqual(undo.rows.map((r) => r.slice(0, 3)), [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5], ["5007", 3, 3.3]]);
-  ok("old prices saved before the upload");
+  ok("old prices kept for Put back once the run reached Live (in the page's own storage)");
 
   console.log("5. put back the old prices");
   M.calls = []; M.live.find((r) => r[0] === "5003")[14] = "2.75";   // changed again by hand: not put back
@@ -190,8 +193,29 @@ async function main() {
   ok("a shortfall TCGplayer doesn't explain: rolled back, nothing moved");
   await open({ failMove: true });
   await press("#go"); await waitLog(/Stopped/, 60000);
-  assert(/Move to Live failed.*check the Pricing page/.test(await logText())); assert.strictEqual(price("5001"), 10);
+  assert(/Move to Live failed.*Your update is in Staged \(upload \d+\)/.test(await logText()), await logText()); assert.strictEqual(price("5001"), 10);
   ok("Move to Live fails: says so, Live unchanged");
+
+  console.log("6b. one run at a time, stale review, big files, Staged surprises");
+  await open();
+  await page.click("#go"); await page.waitForTimeout(800);
+  await page.click("#chips button:nth-child(4)");                       // a repaint during the countdown (Big moves filter)
+  assert(await page.$eval("#dry", (e) => e.disabled)); assert(await page.$eval("#run", (e) => e.disabled));
+  await page.waitForFunction(() => /Done|Stopped/.test(document.getElementById("alog").textContent), null, { timeout: 60000 });
+  assert.deepStrictEqual(M.calls.filter((c) => c === "initializeexportcsv"), ["initializeexportcsv"]); ok("countdown locks the page: a repaint doesn't re-enable Check only, one upload");
+  await open({}, null, new Date(Date.now() - 3 * 3600e3).toISOString());
+  assert(await page.$eval("#go", (e) => e.disabled)); assert(/over 2 hours old/.test(await page.$eval("#aplan", (e) => e.textContent))); ok("a review over 2 h old can't be applied");
+  const big = []; const bigSheet = [];
+  for (let i = 0; i < 1600; i++) { const sku = String(70000 + i); big.push(card(sku, "Card " + i, 3)); bigSheet.push([sku, 3.1, 3, "priced", "market"]); }
+  await open({ live: big, refuse: "70900" }, bigSheet);
+  await press("#go"); await waitLog(/Done|prices took|Stopped/, 90000);
+  assert.deepStrictEqual(M.batches, [750, 750, 100]); assert(/Done: all 1,599 new prices are Live/.test(await logText()), await logText());
+  ok("1,600 changes: 3 batches one at a time, a refusal in batch 2 leaves only that card");
+  await open({ extraStaged: true });
+  await press("#go"); await waitLog(/Stopped/, 60000);
+  const L6 = await logText();
+  assert(/NOT moved to Live: Staged holds a card that isn't in the update.*in Staged \(upload \d+\)/.test(L6), L6); assert(!M.calls.includes("movetolive"));
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem("puUndo")), null); ok("Staged holds something else after the upload: not moved, says the update is in Staged, no undo saved");
 
   console.log("7. the page's own rules");
   const pg = fs.readFileSync(path.join(EXT, "update.js"), "utf8"), tcg = fs.readFileSync(path.join(EXT, "update-tcg.js"), "utf8");
