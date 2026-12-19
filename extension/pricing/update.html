@@ -38,14 +38,17 @@
   .dim { color: var(--ink2); }
   a { color: var(--acc); }
   .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; margin-left: 4px; white-space: nowrap; }
-  #setup[hidden], #review[hidden] { display: none; }
+  #setup[hidden], #review[hidden], #apply[hidden], button[hidden] { display: none; }
+  .alog { margin: 8px 0 0; padding-left: 18px; font-size: 13px; } .alog li { margin: 2px 0; } .alog .ok { color: var(--up); }
+  label.tick input { width: auto; margin: 0 2px 0 0; vertical-align: -2px; }
+  label.tick { display: inline-block; margin: 4px 0 0 6px; color: var(--ink2); font-size: 12px; white-space: nowrap; }
 </style>
 </head>
 <body>
 <main>
   <h1>Price update</h1>
   <p class="sub">Reads your Live listings, prices them in your Pull Sheet (the same rules and checks as Build upload) and shows what
-    would change. <b>Nothing is sent to TCGplayer from here.</b> To apply it, download the file and upload it the way you do now.</p>
+    would change. Nothing is sent to TCGplayer until you press <b>Apply to TCGplayer</b>, which stages the changes and moves them to Live.</p>
 
   <section id="setup" hidden>
     <h2>Connect your Pull Sheet (once)</h2>
@@ -64,6 +67,21 @@
     <div id="stop" class="box stop" hidden></div>
     <div class="tiles" id="tiles"></div>
     <p class="note" id="note"></p>
+    <div id="apply" class="box" hidden>
+      <b>Apply to TCGplayer</b>
+      <p class="note" id="aplan"></p>
+      <p class="note">Reads Live again and skips any card whose price changed since this review, stops if Staged already holds anything,
+        lets TCGplayer read the file and stops unless it reads exactly these prices, saves your old prices, imports to Staged, checks
+        Staged holds only this update, moves it to Live, then reads Live to confirm. Start with <b>Check only</b> to see it read
+        everything without changing anything.</p>
+      <div class="bar">
+        <button id="dry">Check only (changes nothing)</button>
+        <button id="go" class="main">Apply to TCGplayer</button>
+        <button id="undo" hidden></button>
+        <button id="undocsv" hidden>Download undo file</button>
+      </div>
+      <ul id="alog" class="alog"></ul>
+    </div>
     <div class="bar chips" id="chips"></div>
     <div class="wrap"><table>
       <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New</th><th class="n">Change</th><th class="n">Market</th><th class="n">Direct Low</th><th>Why</th></tr></thead>
@@ -74,6 +92,7 @@
   </section>
 </main>
 <script src="update-core.js"></script>
+<script src="update-tcg.js"></script>
 <script src="update.js"></script>
 </body>
 </html>
