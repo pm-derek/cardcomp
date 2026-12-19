@@ -188,6 +188,40 @@ async function main() {
   assert.strictEqual(ids(ix([R("Gol.D.Roger", "OP09: Emperors", "OP09-118", "Near Mint Foil", 1, 17, "One Piece Card Game")])), "op:1");
   ok("One Piece: the alternate art and the regular under one code stay apart");
   assert.strictEqual(ids(ix([R("Pikachu", "Alpha Set", "001/100", "Near Mint", 1, 1, "YuGiOh")])), ""); ok("other games: none");
+
+  console.log("6. price update page (propose only: nothing is sent to TCGplayer)");
+  const PU = require(path.join(__dirname, "..", "extension", "pricing", "update-core.js"));
+  const ex = PU.puExport(csv([row(2001, "Alpha", "Near Mint", 10, 2, 9.5, "S", 9.4), row(2002, 'Beta, "the" Second', "Lightly Played", 4, 1, 4.4),
+    row(2003, "Gamma", "Near Mint", 2, 1, 3), row(2004, "Delta", "Near Mint", 40, 0, 30)]));
+  assert.strictEqual(ex.rows.length, 4); assert.strictEqual(ex.rows[1][3], 'Beta, "the" Second'); ok("export read: every row, quoted commas");
+  assert(/signed out/.test(PU.puExport("<!doctype html><html>Sign in</html>").why)); ok("login page: signed out, not an export");
+  assert(/staged/.test(PU.puExport(csv([row(1, "A", "Near Mint", 1, 0, 1).replace(/,0,1,$/, ",2,1,")])).why)); ok("staged export refused");
+  const resp = { ok: true, at: "2026-12-19T08:00:00Z", rows: [["2001", 11.0, 9.5, "priced", "market $10.00 +3.0% · Direct: 1¢ under"], ["2002", 4.4, 4.4, "priced", "market"],
+    ["2003", 2.2, 3, "priced", "market $2.00 +10%"], ["2004", 44, 30, "priced", "market $40.00 +10%"]], up: 2, down: 1, same: 1 };
+  let items = PU.puJoin(ex.rows, resp), sm = PU.puSummary(items);
+  assert.deepStrictEqual([sm.up, sm.down, sm.same, sm.direct, sm.big], [2, 1, 1, 1, 1]);
+  assert.strictEqual(sm.upUsd, 3); assert.strictEqual(sm.downUsd, -0.8); assert.strictEqual(sm.listed, 3); assert.strictEqual(sm.before, 26.4); assert.strictEqual(sm.after, 28.6);
+  ok("summary: up 2 (+$3.00 over copies in stock), down 1, same 1, Direct 1, a $14 move is big, listed value $26.40 -> $28.60");
+  assert.deepStrictEqual(PU.puFilter(items, "changes").map((i) => i.sku), ["2001", "2003", "2004"]); ok("changes sorted by $ across copies (out of stock last)");
+  assert.deepStrictEqual(PU.puFilter(items, "big").map((i) => i.sku), ["2004"]); assert.deepStrictEqual(PU.puFilter(items, "direct").map((i) => i.sku), ["2001"]); ok("big move and Direct filters");
+  assert.strictEqual(PU.puBlock(resp, items), "");
+  const up = PU.puUploadCSV(ex.rows, items), upRows = PU.puCSV(up);
+  assert.deepStrictEqual(upRows[0], PU.PU_HEAD); assert.deepStrictEqual(upRows.slice(1, 5).map((r) => [r[0], r[14]]), [["2001", "11.00"], ["2002", "4.40"], ["2003", "2.20"], ["2004", "44.00"]]);
+  assert.strictEqual(upRows[2][3], 'Beta, "the" Second'); assert.deepStrictEqual(upRows[1].slice(0, 14), ex.rows[0].slice(0, 14)); ok("upload file: export rows and order, only the price column changed (like the Upload tab)");
+  assert(/stopped/.test(PU.puBlock(Object.assign({}, resp, { stop: { lines: ["3 price(s) under your $0.30 minimum."] } }), items))); ok("the sheet's stop: no upload file");
+  const r2_ = JSON.parse(JSON.stringify(resp)); r2_.rows[1][1] = null; const i2 = PU.puJoin(ex.rows, r2_);
+  assert(/no price/.test(PU.puBlock(r2_, i2))); assert.strictEqual(PU.puUploadCSV(ex.rows, i2), null); ok("a card with no price: no upload file");
+  const r3 = JSON.parse(JSON.stringify(resp)); r3.rows[0][2] = 8.99; assert(/another current price/.test(PU.puBlock(r3, PU.puJoin(ex.rows, r3)))); ok("the sheet saw another export (current price differs): no upload file");
+  const r4 = JSON.parse(JSON.stringify(resp)); r4.rows.pop(); assert(/no price/.test(PU.puBlock(r4, PU.puJoin(ex.rows, r4)))); ok("a card missing from the sheet's answer: no upload file");
+  assert(PU.PU_URL_RX.test("https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"));
+  assert(!PU.PU_URL_RX.test("https://evil.example.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec")); assert(!PU.PU_URL_RX.test("http://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"));
+  ok("only a script.google.com web app address is accepted");
+  // the page only reads: its code has no write to TCGplayer (no POST to a TCGplayer address) and never sends the export anywhere but the sheet
+  const page = fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "update.js"), "utf8");
+  assert.strictEqual((page.match(/fetch\(/g) || []).length, 2); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
+  assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: two reads only (the export GET, the Pull Sheet POST), text only");
+  const man = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "extension", "manifest.json"), "utf8"));
+  assert(man.host_permissions.includes("https://script.google.com/*") && man.host_permissions.includes("https://script.googleusercontent.com/*")); ok("manifest reaches the Pull Sheet web app");
   console.log(n + " checks passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

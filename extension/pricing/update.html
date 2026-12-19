@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · Price update</title>
+<style>
+  :root { --bg: #ffffff; --panel: #f6f7f9; --line: #e3e5e8; --ink: #1d2125; --ink2: #5c636b; --up: #1a7f37; --down: #b3261e; --warn: #9a6700; --acc: #1f6feb; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14181d; --panel: #1b2027; --line: #2b313a; --ink: #e8eaed; --ink2: #9aa3ad; --up: #3fb950; --down: #ff7b72; --warn: #d29922; --acc: #6cb6ff; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 16px; margin: 24px 0 8px; font-weight: 600; }
+  .sub { color: var(--ink2); margin: 0 0 16px; max-width: 760px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.main { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .chips button { padding: 4px 12px; border-radius: 14px; font-size: 13px; }
+  .chips button.on { border-color: var(--acc); color: var(--acc); font-weight: 600; }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  label { display: block; margin: 8px 0; color: var(--ink2); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .tile .k { font-size: 12px; color: var(--ink2); }
+  .tile .v { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .tile .s { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 16px; background: var(--panel); }
+  .box.stop { border-color: var(--down); }
+  .note { color: var(--ink2); font-size: 13px; margin: 8px 0 16px; }
+  .err { color: var(--down); }
+  .wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink2); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .up { color: var(--up); } .down { color: var(--down); } .warn { color: var(--warn); }
+  .dim { color: var(--ink2); }
+  a { color: var(--acc); }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; margin-left: 4px; white-space: nowrap; }
+  #setup[hidden], #review[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Price update</h1>
+  <p class="sub">Reads your Live listings, prices them in your Pull Sheet (the same rules and checks as Build upload) and shows what
+    would change. <b>Nothing is sent to TCGplayer from here.</b> To apply it, download the file and upload it the way you do now.</p>
+
+  <section id="setup" hidden>
+    <h2>Connect your Pull Sheet (once)</h2>
+    <p class="note">Paste the web app address and the key from your Pull Sheet. The steps are in the Pull Sheet README, "CardComp price update".</p>
+    <label>Web app address<input id="url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off"></label>
+    <label>Price update key<input id="key" type="password" placeholder="from Pull Sheet > Tools & fixes > CardComp: price update key" autocomplete="off"></label>
+    <div class="bar"><button id="save">Save and test</button><span id="setst" class="dim"></span></div>
+  </section>
+
+  <section id="review" hidden>
+    <div class="bar">
+      <button id="run" class="main">Read Live and price it</button>
+      <button id="csv" disabled>Download upload file</button>
+      <span id="status" class="dim"></span>
+    </div>
+    <div id="stop" class="box stop" hidden></div>
+    <div class="tiles" id="tiles"></div>
+    <p class="note" id="note"></p>
+    <div class="bar chips" id="chips"></div>
+    <div class="wrap"><table>
+      <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New</th><th class="n">Change</th><th class="n">Market</th><th class="n">Direct Low</th><th>Why</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p class="note" id="more"></p>
+    <p class="note"><a href="#" id="reconnect">Change the Pull Sheet connection</a></p>
+  </section>
+</main>
+<script src="update-core.js"></script>
+<script src="update.js"></script>
+</body>
+</html>
