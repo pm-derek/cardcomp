@@ -196,14 +196,14 @@ async function main() {
   assert.strictEqual(ex.rows.length, 4); assert.strictEqual(ex.rows[1][3], 'Beta, "the" Second'); ok("export read: every row, quoted commas");
   assert(/signed out/.test(PU.puExport("<!doctype html><html>Sign in</html>").why)); ok("login page: signed out, not an export");
   assert(/staged/.test(PU.puExport(csv([row(1, "A", "Near Mint", 1, 0, 1).replace(/,0,1,$/, ",2,1,")])).why)); ok("staged export refused");
-  const resp = { ok: true, at: "2026-12-19T08:00:00Z", rows: [["2001", 11.0, 9.5, "priced", "market $10.00 +3.0% · Direct: 1¢ under"], ["2002", 4.4, 4.4, "priced", "market"],
+  const resp = { ok: true, at: "2026-12-19T08:00:00Z", rows: [["2001", 11.0, 9.5, "priced", "market $10.00 +3.0%"], ["2002", 4.4, 4.4, "priced", "market"],
     ["2003", 2.2, 3, "priced", "market $2.00 +10%"], ["2004", 44, 30, "priced", "market $40.00 +10%"]], up: 2, down: 1, same: 1 };
   let items = PU.puJoin(ex.rows, resp), sm = PU.puSummary(items);
   assert.deepStrictEqual([sm.up, sm.down, sm.same, sm.direct, sm.big], [2, 1, 1, 1, 1]);
   assert.strictEqual(sm.upUsd, 3); assert.strictEqual(sm.downUsd, -0.8); assert.strictEqual(sm.listed, 3); assert.strictEqual(sm.before, 26.4); assert.strictEqual(sm.after, 28.6);
   ok("summary: up 2 (+$3.00 over copies in stock), down 1, same 1, Direct 1, a $14 move is big, listed value $26.40 -> $28.60");
   assert.deepStrictEqual(PU.puFilter(items, "changes").map((i) => i.sku), ["2001", "2003", "2004"]); ok("changes sorted by $ across copies (out of stock last)");
-  assert.deepStrictEqual(PU.puFilter(items, "big").map((i) => i.sku), ["2004"]); assert.deepStrictEqual(PU.puFilter(items, "direct").map((i) => i.sku), ["2001"]); ok("big move and Direct filters");
+  assert.deepStrictEqual(PU.puFilter(items, "big").map((i) => i.sku), ["2004"]); assert.deepStrictEqual(PU.puFilter(items, "direct").map((i) => i.sku), ["2001"]); ok("big move and Has Direct Low filters (a Direct Low, whatever the Why says)");
   assert.strictEqual(PU.puBlock(resp, items), "");
   const up = PU.puUploadCSV(ex.rows, items), upRows = PU.puCSV(up);
   assert.deepStrictEqual(upRows[0], PU.PU_HEAD); assert.deepStrictEqual(upRows.slice(1, 5).map((r) => [r[0], r[14]]), [["2001", "11.00"], ["2002", "4.40"], ["2003", "2.20"], ["2004", "44.00"]]);

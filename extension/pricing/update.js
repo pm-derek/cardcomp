@@ -99,7 +99,7 @@
     tile("Going down", String(s.down), sgn(s.downUsd) + " across copies", "down");
     tile("Unchanged", String(s.same));
     tile("Listed value", usd0(s.after), "now " + usd0(s.before));
-    tile("Direct changes", String(s.direct));
+    tile("Changes with a Direct Low", String(s.direct));
     tile("Big moves", String(s.big), "25%+ and $1+, or $5+");
     if (L.resp.stop) {
       const b = $("stop"); b.hidden = false; b.replaceChildren(el("b", null, "The Pull Sheet would not build this upload. "), el("span", null, (L.resp.stop.lines || []).join(" ")));
@@ -115,7 +115,7 @@
     bits.push("Your Pull Sheet now holds this export in Calculate!: Build upload there gives these same prices and writes the Price Log.");
     $("note").textContent = bits.join(" ");
     $("note").className = "note" + (age > STALE_MS ? " warn" : "");
-    const chips = [["changes", "Changes", s.up + s.down + s.missing], ["up", "Up", s.up], ["down", "Down", s.down], ["big", "Big moves", s.big], ["direct", "Direct", s.direct], ["all", "All cards", s.cards]];
+    const chips = [["changes", "Changes", s.up + s.down + s.missing], ["up", "Up", s.up], ["down", "Down", s.down], ["big", "Big moves", s.big], ["direct", "Has Direct Low", s.direct], ["all", "All cards", s.cards]];
     chips.forEach(([f, label, n]) => { const b = el("button", f === S.filter ? "on" : "", label + " " + n.toLocaleString("en-US")); b.onclick = () => { S.filter = f; paint(); }; $("chips").append(b); });
     const list = puFilter(items, S.filter);
     if (!list.length) { const tr = el("tr"); const td = el("td", "dim", "Nothing here."); td.colSpan = 9; tr.append(td); tb.append(tr); }

@@ -1156,12 +1156,12 @@ stays the only pricing engine, nothing is written to TCGplayer. `pricing/update.
 pull-sheet, `doPost` / `puPropose_`: deployed Execute as me / Only myself; Calculate! filled as the import does, Listing
 History recorded, Pricing!S read, Build upload's own checks via `planUpload_`; refuses an intake in progress, "Price as of",
 a busy sheet). The page joins the answer (`update-core.js`: `puJoin`, `puSummary`, `puFilter`, `puBlock`, `puUploadCSV`):
-tiles up / down ($ across copies) / unchanged / listed value / Direct changes / big moves (25%+ and $1+, or $5+), filter chips,
+tiles up / down ($ across copies) / unchanged / listed value / changes with a Direct Low (the sheet's Why never names Direct, so it is the export's Direct Low column) / big moves (25%+ and $1+, or $5+), filter chips,
 the 400 biggest rows, and "Download upload file" (the export's rows and order, price column replaced, like the Upload tab;
 refused when the sheet stopped, a card has no price, or the sheet's current price differs from the export). Web app URL + key
 in chrome.storage.local (`puUrl` / `puKey`, set on the page, `PU_URL_RX` only script.google.com), the last result in the
 page's localStorage `puLast`. Hosts script.google.com / script.googleusercontent.com. pricecheck-check section 6. Extension
-0.9.49. Phase 2 (applying on TCGplayer) is not built: it waits for Derek's capture of one manual upload, his go-ahead and a
+0.9.50. First live run 2026-12-19 matched Build upload (counts and every price checked by hand). Phase 2 (applying on TCGplayer) is not built: it waits for Derek's capture of one manual upload, his go-ahead and a
 security review. Unknowns for the first live run: the extension reaching an "Only myself" web app with his Google login
 (several signed-in Google accounts can break it), and a full inventory inside Google's 6-minute limit.
 
