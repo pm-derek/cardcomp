@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.30";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.31";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -989,7 +989,7 @@
     "#phonegoal .gd{font-size:inherit}#phonegoal em.gw{font-style:normal}#phonegoal em{font-style:normal}#phonegoal em.gm{color:#c9d1d9}#phonegoal.t1 .go:before,#phonegoal.t2 .go:before,#phonegoal.t3 .go:before{content:'/'}#phonegoal.t1 .gw,#phonegoal.t2 .gw,#phonegoal.t2 .gm,#phonegoal.t3 .gw,#phonegoal.t3 .gl,#phonegoal.t3 .gm,#phonegoal.tight .gm,#phonegoal.tight .gd,#phonegoal.tight .gw,#phonegoal.tight .gl{display:none}#phonegoal .gs{flex:none}#phonegoal .gs:before{display:none}#phonegoal .gs.lo b{color:#5fd6a0}#phonegoal .gs.mid b{color:#d4a72c}#phonegoal .gs.hi b{color:#ff6b6b}" +
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
-    "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp{display:none}" +
+    "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp:not(.over){display:none}#phonebar .pt .pcomp.over{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}#phonecard.s2 #phonebar .pt .pcomp.over{display:block;white-space:nowrap}#phonecard.s3 #phonebar .pt .pcomp{display:none}" +
     "#phonecard.nw #phonebar .pimg{width:64px;height:90px}" +
     "#phonecard.nw #phonebar .pb b{font-size:16px}#phonecard.nw #phonebar .pb b.l{font-size:13px}#phonecard.nw #phonebar .pb b.xl{font-size:11px}#phonecard.nw #phonebar .pb small{font-size:9px}#phonecard.nw #phonebar .pb em{font-size:10px}" +
     // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
@@ -1554,7 +1554,7 @@
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
       `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp" title="thin card: comp from the cheapest listing and the last sales, not the market">${esc(comp)}</span>` : ""}</div>` +
+        `<div class="pn pt">${pps}<b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${comp.startsWith("⚠") ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;

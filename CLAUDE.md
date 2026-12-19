@@ -1197,6 +1197,15 @@ only for a thin card (under 6 sales a month in that condition, or none in 30 day
 condition (else NM), gold, dropped at s2 (`.pcomp`, bridge 0.16.24). Display only: a stale-market bid rule is proposed, not
 built (waits on Derek). phone-check section 22.
 
+Market over its sales (Derek, 2026-12-18, Mew ex 205/165 SV2a SAR: "market price and lowest listed don't agree well, last sold
+don't either"; TCG NM market $192.33, the last 5 NM sales $120-$170, median $158.97, 42 listed from $157.99; picked "Build it,
+flag on screen"). `overSales(lv, read)` (index.html, after `staleMarket`): when a condition's market is 15%+ (`OVER_X`) above
+both the median of its newest 5 sales (3+ within `OVER_DAYS` 90) and its cheapest listing, `condPrices` prices it at the lower
+of the two (anchors the cascade). Bid math: bids, b/e, tiles, phone pills follow. Shown: the grid price "≈$157.99 listed", its
+line amber "⚠ TCG $192.33 over sales · sold median $158.97 (5) · listed $157.99 (42) · est. = cheapest listed"; phone small
+card (compLine, the thin-card line; two lines, `.pcomp.over`, one line at s2, gone at s3) leads with the price bids use: "⚠ listed $158 (42) · 5 sold ~$159 · TCG $192 · sold $120 Dec 15 ...". pricing-check 7b,
+phone-check 22b.
+
 ## Velocity-tiered margin (speedOf in index.html)
 
 Margin by sales volume (Derek, 2026-12-16, after "the target % on mobile seems to be +20% plus, we should target 10%+ for most
