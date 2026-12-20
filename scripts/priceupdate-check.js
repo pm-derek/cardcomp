@@ -182,6 +182,10 @@ async function main() {
   await waitLog(/Pull Sheet: Logged/, 10000);
   assert.deepStrictEqual(M.sheetCalls.map((c) => [c.op, c.undo, c.done]), [["applied", false, [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5]]]]);
   ok("the Pull Sheet is told only the 3 cards that went live, with old and new prices (Price Log / History)");
+  const sc = M.sheetCalls[0];
+  assert.deepStrictEqual(sc.holds.map((h) => [h[3], h[4]]), [["big move", "held"]], JSON.stringify(sc.holds));
+  assert.deepStrictEqual(sc.run, { skipped: 1, refused: 1, notTaken: 0, held: 1, forced: 0, photo: 1, custom: 1 }, JSON.stringify(sc.run));
+  ok("and each hold with what you did with it, plus what the run left out (Price Holds, Price Log note)");
   const undo = await page.evaluate(() => JSON.parse(localStorage.getItem("puUndo")));
   assert.deepStrictEqual(undo.rows.map((r) => r.slice(0, 3)), [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5], ["5007", 3, 3.3]]);
   ok("old prices kept for Put back once the run reached Live (in the page's own storage)");
@@ -195,6 +199,7 @@ async function main() {
   ok("undo: old prices back where Live still showed this run's price (a card changed since is left alone)");
 
   assert.deepStrictEqual(M.sheetCalls.slice(-1).map((c) => [c.op, c.undo, c.done.length]), [["applied", true, 2]]); ok("put back is logged as an undo");
+  assert.deepStrictEqual(M.sheetCalls.slice(-1)[0].holds, []); ok("a put back logs no holds");
 
   console.log("5b. held back: the sheet's check rows, raises off your own listing; the circuit breaker");
   const own = card(5101, "Own cheapest", 50); own[11] = "50.00";

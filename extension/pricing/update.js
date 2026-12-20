@@ -239,14 +239,14 @@
    * One run. send: [{ sku, name, cur (price it was worked out from), nw (price to set) }]. dry: stop before any write.
    * undo: true for putting old prices back (then nothing new is saved for undo).
    */
-  function applyRun(send, rows, dry, undo) {
+  function applyRun(send, rows, dry, undo, plan) {
     lockUI(true);
     return navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
       if (!lock) { log("Stopped: another Price update tab is applying right now. Nothing was sent.", "err"); lockUI(false); paintApply(); return; }
-      await applyLocked(send, dry, undo);
+      await applyLocked(send, dry, undo, plan);
     });
   }
-  async function applyLocked(send, dry, undo) {
+  async function applyLocked(send, dry, undo, plan) {
     $("alog").replaceChildren();
     let tabId = null, stagedId = 0, moved = false;
     // once an upload is finished in Staged, every stop says so: Move to Live there would still take it live
@@ -307,9 +307,16 @@
       // the Pull Sheet logs what went live (Price Log, Price History, Direct Ceilings), as Build upload does for a hand upload
       const off = {}; v.off.forEach((o) => { off[o.sku] = 1; });
       const done = rc.keep.filter((i) => !off[i.sku] && expect[i.sku] != null).map((i) => [i.sku, i.cur, expect[i.sku]]);
+      // tracking for later rules (2026-12-20): each hold and what you did with it, and what the run left out or lost
+      const went = {}; done.forEach((d) => { went[d[0]] = 1; });
+      const holds = undo || !plan ? [] : plan.held.map((i) => [i.sku, i.cur, i.nw, i.hold, "held"])
+        .concat(rc.keep.filter((i) => i.hold && went[i.sku]).map((i) => [i.sku, i.cur, i.nw, i.hold, "applied anyway"]));
+      const run = { skipped: rc.changed.length, refused: up.refused.length, notTaken: v.off.length,
+        held: plan ? plan.held.length : 0, forced: holds.filter((h) => h[4] === "applied anyway").length,
+        photo: plan ? plan.photo.length : 0, custom: plan ? plan.custom.length : 0 };
       if (done.length) {
         try {
-          const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!undo });
+          const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!undo, holds, run });
           log(r.ok ? "Pull Sheet: " + r.logged : "The Pull Sheet didn't log this round: " + r.why + " (prices are Live; nothing else is wrong).", r.ok ? "" : "warn");
         } catch (e) { log("The Pull Sheet didn't log this round: " + e.message + " (prices are Live; nothing else is wrong).", "warn"); }
       }
@@ -324,7 +331,7 @@
   const UNDO_OK = (r) => Array.isArray(r) && typeof r[0] === "string" && r[1] > 0 && r[1] <= PU_APPLY.maxPrice && r[2] > 0;
   $("go").onclick = () => {
     const J = job(); if (!CD && (!J || J.block || S.busy)) return;
-    countdown($("go"), "Apply to TCGplayer", () => { const K = job(); if (!K || K.block) { lockUI(false); log("Stopped: " + (K ? K.block : "no review") + ".", "err"); paintApply(); return; } applyRun(K.plan.send, K.rows, false, false); });
+    countdown($("go"), "Apply to TCGplayer", () => { const K = job(); if (!K || K.block) { lockUI(false); log("Stopped: " + (K ? K.block : "no review") + ".", "err"); paintApply(); return; } applyRun(K.plan.send, K.rows, false, false, K.plan); });
   };
   $("undo").onclick = async () => {
     const u = undoGet(); if (!u || (S.busy && !CD)) return;
