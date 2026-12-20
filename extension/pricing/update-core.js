@@ -64,6 +64,14 @@
       // the sheet's Why never names Direct: a card with a TCG Direct Low is one where your Direct price matters
       it.direct = it.dl != null && it.dl > 0;
       it.big = it.dir !== "same" && it.diff != null && (Math.abs(it.diff) >= PU_BIG.usdAlone || (Math.abs(it.pct || 0) >= PU_BIG.pct && Math.abs(it.diff) >= PU_BIG.usd));
+      // photo listings (Chinese / Korean copies, special conditions): priced by hand from other photo listings; the sheet
+      // keeps their price, and the extension never sends one (Derek, 2026-12-19: "we should ignore them")
+      it.photo = String(r[15] || "").trim() !== "";
+      // held back unless ticked (apply only): the sheet's own "check:" rows (cheapest listing far over market), a raise
+      // that only follows the cheapest listing while that listing is your own copy (each round would ratchet it up:
+      // Gengar Skyridge LP $663.99 -> $1,065.99 over 6 rounds on a flat $569 market), and big moves
+      const own = it.dir === "up" && /matches cheapest listing/i.test(it.why) && it.low != null && it.cur != null && Math.abs(it.low - it.cur) < 0.011;
+      it.hold = it.dir !== "up" && it.dir !== "down" ? "" : own ? "your own copy is the cheapest listing" : /^check:/i.test(it.why) ? "the sheet says check" : it.big ? "big move" : "";
       return it;
     });
   }
@@ -85,7 +93,7 @@
 
   /** Filter for the review table: changes (default), up, down, big, direct, all. Changes sorted by $ across copies, then %. */
   function puFilter(items, f) {
-    const pick = { all: () => true, up: (i) => i.dir === "up", down: (i) => i.dir === "down", big: (i) => i.big,
+    const pick = { all: () => true, up: (i) => i.dir === "up", down: (i) => i.dir === "down", big: (i) => i.big, held: (i) => !!i.hold && !i.photo && !/^C-/i.test(i.sku),
       direct: (i) => i.direct && i.dir !== "same", changes: (i) => i.dir === "up" || i.dir === "down" || i.missing || i.mismatch }[f] || ((i) => i.dir === "up" || i.dir === "down" || i.missing || i.mismatch);
     return items.filter(pick).sort((a, b) => (Number(b.missing || b.mismatch) - Number(a.missing || a.mismatch)) ||
       (Math.abs(b.usd) - Math.abs(a.usd)) || (Math.abs(b.diff || 0) - Math.abs(a.diff || 0)));
@@ -115,6 +123,127 @@
     return out.join("\r\n") + "\r\n";
   }
 
-  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV };
+  // ---- Phase 2: apply on TCGplayer (Derek, 2026-12-19: "Do both after my approval": stage, then Move to Live) ----
+  // Every check here fails closed: anything unexpected stops the run before the next write, and says why.
+  const PU_APPLY = { maxRows: 6000, maxPrice: 50000, staleMs: 2 * 3600e3 };
+  const PU_BREAK = { value: 0.08, cards: 0.4 };   // first guesses: stop a run that drops 8%+ of listed value or 40%+ of cards
+  const priceKey = (v) => { const x = num(v); return x == null ? null : Math.round(x * 100); };   // cents, so 0.1 + 0.2 never misleads
+
+  /** Which changes go: every up / down, except big moves not ticked (held) and prices that can't be right (blocked). */
+  function puPlan(items, ticked) {
+    const t = ticked || {}, send = [], held = [], blocked = [], custom = [], photo = [];
+    for (const it of items) {
+      if (it.dir !== "up" && it.dir !== "down") continue;
+      // custom listings ("C-4381748"): TCGplayer's import skips them without a word (Derek's full upload, 2026-12-19:
+      // 48 C- rows, none counted), so they are left out and listed for a hand update
+      if (/^C-/i.test(it.sku)) { custom.push(it); continue; }
+      if (it.photo) { photo.push(it); continue; }
+      if (it.missing || it.mismatch || !(it.nw > 0) || it.nw > PU_APPLY.maxPrice || !(it.cur > 0) || !it.sku) { blocked.push(it); continue; }
+      if (it.hold && !t[it.sku]) { held.push(it); continue; }
+      send.push(it);
+    }
+    return { send, held, blocked, custom, photo };
+  }
+
+  /** Why the reviewed proposal can't be applied, or "". */
+  function puApplyBlock(L, items, plan, now) {
+    const b = puBlock(L && L.resp, items);
+    if (b) return b;
+    if (!L || now - new Date(L.at).getTime() > PU_APPLY.staleMs) return "this price update is over 2 hours old: run Read Live and price it again";
+    if (plan.blocked.length) return plan.blocked.length + " change(s) have a price that can't be right (none, $0 or over $" + PU_APPLY.maxPrice.toLocaleString("en-US") + ")";
+    if (!plan.send.length) return "nothing to change";
+    if (plan.send.length > PU_APPLY.maxRows) return plan.send.length + " changes is more than one run takes (" + PU_APPLY.maxRows + ")";
+    // circuit breaker: a wrong Pricing tab setting (a markup typed 0.5) would move thousands of cards each under the big-move
+    // line. Derek's real round, 2026-12-19: 1,516 of 10,341 cards down (15%).
+    const before = items.reduce((t, i) => t + (i.cur > 0 && i.qty > 0 ? i.cur * i.qty : 0), 0);
+    const downUsd = plan.send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0);
+    const downN = plan.send.filter((i) => i.dir === "down").length;
+    if (before > 0 && downUsd > before * PU_BREAK.value) return "these changes take $" + Math.round(downUsd).toLocaleString("en-US") + " (" + Math.round(downUsd / before * 100) + "%) off your listed value in one run, more than " + Math.round(PU_BREAK.value * 100) + "%: look at the Pricing tab's settings first";
+    if (items.length >= 200 && downN > items.length * PU_BREAK.cards) return downN.toLocaleString("en-US") + " of " + items.length.toLocaleString("en-US") + " cards go down in one run, more than " + Math.round(PU_BREAK.cards * 100) + "%: look at the Pricing tab's settings first";
+    return "";
+  }
+
+  /** A file of only the rows in prices {sku: price}: export rows and order, Add to Quantity 0, the price replaced. */
+  function puSubsetCSV(rows, prices) {
+    const q = (v) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    const out = [PU_HEAD.map(q).join(",")];
+    for (const r of rows) {
+      const sku = String(r[0]).trim();
+      if (!Object.prototype.hasOwnProperty.call(prices, sku)) continue;
+      const c = r.slice(); c[13] = "0"; c[14] = Number(prices[sku]).toFixed(2);
+      out.push(c.map((v) => q(String(v))).join(","));
+    }
+    return out.join("\r\n") + "\r\n";
+  }
+
+  /** Live right before applying: keep a change only while Live still shows the price it was worked out from. */
+  function puRecheck(liveRows, send, field) {
+    const now = {}; for (const r of liveRows) now[String(r[0]).trim()] = r[14];
+    const keep = [], changed = [];
+    for (const it of send) {
+      const was = field ? it[field] : it.cur, live = now[it.sku];
+      if (live == null) changed.push({ it, live: null });
+      else if (priceKey(live) !== priceKey(was)) changed.push({ it, live: num(live) });
+      else keep.push(it);
+    }
+    return { keep, changed };
+  }
+
+  /** Staged must be empty before a run (Move to Live would take anything else in it live too). */
+  function puStagedRows(text) {
+    const all = puCSV(text);
+    if (!all.length) return { why: "the Staged export was empty (not even a header)" };
+    const head = all[0].map((h) => String(h).trim());
+    if (head[0] !== "TCGplayer Id" || head.indexOf("TCG Marketplace Price") < 0)
+      return { why: /<html|<!doctype/i.test(String(text).slice(0, 500)) ? "signed out of the Seller Portal (got a web page)" : "the Staged export isn't one" };
+    const pi = head.indexOf("TCG Marketplace Price");
+    const rows = all.slice(1).filter((r) => r.some((c) => String(c).trim() !== "")).map((r) => [String(r[0]).trim(), r[pi]]);
+    return { rows };
+  }
+
+  /** What TCGplayer's own converter made of the file must be exactly the prices reviewed: same cards, same prices, valid. */
+  function puCheckConverted(list, expect) {
+    const p = [], seen = {}, want = Object.keys(expect);
+    if (!Array.isArray(list)) return ["TCGplayer's converter gave nothing back"];
+    if (list.length !== want.length) p.push("TCGplayer read " + list.length + " row(s), the file has " + want.length);
+    for (const x of list) {
+      const id = String(x && x.ProductConditionId != null ? x.ProductConditionId : "").trim();
+      if (!Object.prototype.hasOwnProperty.call(expect, id)) { p.push("TCGplayer read a card that isn't in the update (" + id + ")"); continue; }
+      if (seen[id]) p.push("card " + id + " twice"); seen[id] = 1;
+      if (priceKey(x.MyPrice) !== priceKey(expect[id])) p.push("card " + id + ": TCGplayer read $" + x.MyPrice + ", the update says $" + Number(expect[id]).toFixed(2));
+      if (x.isPriceValid !== true && x.isPriceValid !== "true") p.push("card " + id + ": TCGplayer says the price isn't valid");
+      if ((num(x.AddToQuantity) || 0) !== 0) p.push("card " + id + ": would add quantity");
+    }
+    for (const id of want) if (!seen[id]) p.push("card " + id + " missing from what TCGplayer read");
+    return p.slice(0, 12).concat(p.length > 12 ? ["… and " + (p.length - 12) + " more"] : []);
+  }
+
+  /** After staging: Staged must hold exactly the reviewed cards at the reviewed prices, nothing else. */
+  function puStagedMatch(text, expect) {
+    const st = puStagedRows(text);
+    if (st.why) return [st.why];
+    const p = [], seen = {};
+    for (const [id, price] of st.rows) {
+      if (!Object.prototype.hasOwnProperty.call(expect, id)) { p.push("Staged holds a card that isn't in the update (" + id + ")"); continue; }
+      if (seen[id]) { p.push("card " + id + " is staged twice"); continue; }
+      seen[id] = 1;
+      if (priceKey(price) !== priceKey(expect[id])) p.push("card " + id + " is staged at $" + price + ", the update says $" + Number(expect[id]).toFixed(2));
+    }
+    const miss = Object.keys(expect).filter((id) => !seen[id]);
+    if (miss.length) p.push(miss.length + " card(s) of the update are not in Staged");
+    return p.slice(0, 12).concat(p.length > 12 ? ["… and " + (p.length - 12) + " more"] : []);
+  }
+
+  /** After Move to Live: which cards show the new price, which don't. */
+  function puVerifyLive(liveRows, expect) {
+    const now = {}; for (const r of liveRows) now[String(r[0]).trim()] = r[14];
+    const off = [];
+    let ok = 0;
+    for (const id of Object.keys(expect)) { if (priceKey(now[id]) === priceKey(expect[id])) ok++; else off.push({ sku: id, want: expect[id], live: num(now[id]) }); }
+    return { ok, off };
+  }
+
+  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+    puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
