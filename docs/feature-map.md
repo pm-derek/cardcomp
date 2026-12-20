@@ -21,7 +21,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 
 | ID | Feature | How Derek gets there | Must show |
 |---|---|---|---|
-| P1 | READ button | Top bar of the panel, or the READ pill when minimized | At rest: how you are doing, "+$42  STREAM 66% · 9 WON" (this stream, after a priced win there) else "+$3.2k  DEC OF $4.0K", plain READ when neither (app API 11); READING (gold sweep), CHECK, DONE ✓ (green), AGAIN (red), "$24 COPIED" after a bid tap |
+| P1 | READ button | Top bar of the panel, or the READ pill when minimized | At rest: how you are doing, "+$42  STREAM 66% · 9 WON" (this stream, after a priced win there) else "$1.8k  OF $3.0K · 3D LEFT" (spend vs the Amex-cycle target, not profit), plain READ when neither (app API 11); READING (gold sweep), CHECK, DONE ✓ (green), AGAIN (red), "$24 COPIED" after a bid tap |
 | P1b | Search on the top bar | 🔍 left of READ (app API 11) | Opens the search box inside the small card at any panel size; a second tap closes it |
 | P2 | Bid tiles | Small card, right of the picture | NM / LP / MP / HP (DMG by swiping): whole-dollar bid, % of market, b/e. The lot's condition is solid and marked "lot" |
 | P3 | Printing chips | Row under the name | Every printing of the card (Normal / Reverse, 1st Ed / Unlimited / Shadowless, Poké Ball / Master Ball), one selected, labels readable. At every panel size Derek can drag to |
