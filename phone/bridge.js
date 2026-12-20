@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.31";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.32";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1446,9 +1446,14 @@
   function idleInfo(G, SB) {
     const K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
     if (SB && SB.netD != null) return { t: (SB.netD < 0 ? "−" : "+") + winMoney(SB.netD), s: "STREAM " + Math.round(SB.pct * 100) + "% · " + SB.n + " WON" };
-    if (G && G.n && G.profit != null) {
+    // no stream yet: spend vs the Amex-cycle target (Derek, 2026-12-20: "let's not do profit here, change to actual vs goal spend")
+    if (G && G.roomCap > 0 && G.close && G.cycSpent != null) {
+      const d = goalDaysLeft(G.close).toUpperCase();
+      return { t: K(G.cycSpent), s: "OF " + K(G.roomCap).toUpperCase() + " · " + (d === "TODAY" ? "CLOSES TODAY" : d + " LEFT") };
+    }
+    if (G && G.spent != null && G.spent > 0) {
       const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }).toUpperCase();
-      return { t: (G.profit < 0 ? "−" : "+") + K(Math.abs(G.profit)), s: mn + (G.goal > 0 ? " OF " + K(G.goal).toUpperCase() : " PROFIT") };
+      return { t: K(G.spent), s: mn + " SPENT" };
     }
     return { t: "", s: "" };
   }

@@ -1219,7 +1219,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       window.streamBuyNow = () => ({ pct: 0.66, n: 9, net: 0.18, netD: 42.3 }); window.__phone.goalPaint(); const a = window.__idle.slice(-1)[0];
       window.streamBuyNow = () => null; window.__phone.goalPaint(); const b = window.__idle.slice(-1)[0]; return { a, b }; });
     ok(idl.a && idl.a.t === "+$42" && idl.a.s === "STREAM 66% · 9 WON", "READ at rest, in a stream with wins: the stream's net and buy %: " + JSON.stringify(idl.a));
-    ok(idl.b && idl.b.t === "+$3.2k" && /^DEC OF \$4\.0K$/.test(idl.b.s), "READ at rest, no stream wins: the month's profit vs goal: " + JSON.stringify(idl.b));
+    ok(idl.b && idl.b.t === "$1.8k" && /^OF \$3\.0K · (\d+D LEFT|CLOSES TODAY)$/.test(idl.b.s), "READ at rest, no stream wins: spend vs the Amex-cycle target, no profit: " + JSON.stringify(idl.b));
     await page.evaluate(() => { window.Android.api = () => 10; });
     await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });
     ok(!(await page.evaluate(() => document.querySelector("#phonegoal .gs"))), "no stream or no priced win there: no stream part");
