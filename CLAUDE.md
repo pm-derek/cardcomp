@@ -1225,6 +1225,18 @@ this batch" (`fileRun`, sheet op `intakerun`) runs the Pull Sheet's New batch â‘
 sheet's own list) or `filed` (where to file the cards; the page then reads the upload by itself). Answers are kept only for one
 run (`ANS`); everything rendered with textContent. A script without the op says to paste the newest one. Nothing goes to
 TCGplayer in this step. priceupdate-check section 10. Extension 0.9.57.
+Listed once (Derek, 2026-12-21: "the worst-case scenario is we list cards more than once ... we get kicked out of the [Direct] program";
+states he named: Staged not cleared, another batch picked midway, a price update during an intake and the reverse). The Pull Sheet keeps
+a fingerprint (TCGplayer Ids + copies) of each batch filed and each batch sent in the last 30 days. Send tells the sheet "moving"
+(op `intakesent`) before `puTcgMove` and "live" after; a mark that fails stops before the move. The sheet never hands a marked
+upload to the page again (`intakeupload` answers `sent`), refuses it at Get Staged and files nothing for it, so the same batch pushed
+to Staged a second time cannot be sent twice from the page. Move to Live refused with an HTTP error while Staged still holds the
+whole upload = marked "notlive" (Send again works); no answer = stays "moving", the page says to look at Live and not to push
+again, and only the tick "they did not get their copies" (`#mvw`) lets it be read again. Picking another batch drops steps 4-6
+(`resetLater`), never during a run or countdown; Get Staged sends the batch name, which must be the one saved to Batch Import. The
+saved Staged file (`inStagedBak`) is removed once the batch is Live, and every stop message gives one way back, never two. A page
+talking to a script without the marks will not send. Not covered: an upload or Move to Live done by hand on TCGplayer; a new batch
+with exactly the same cards and copies as one from the last 30 days reads as done. priceupdate-check section 9 (79 checks).
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 

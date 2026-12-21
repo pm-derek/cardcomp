@@ -162,10 +162,19 @@
             cards, same copies), or if TCGplayer reads a price or a copy count differently.</li>
           <li>A price over 2x or under half of market needs your tick first.</li>
           <li>What Staged held is saved before it's cleared (Download what Staged held), so nothing is lost if a step fails.</li>
+          <li>A batch goes to Live once. Your sheet remembers every batch sent (by its cards and copies) and never hands the
+            same one over again, even if it is pushed to Staged a second time.</li>
           <li><b>Check only</b> runs every check and changes nothing.</li>
         </ul>
       </div>
       <div class="bar"><button id="rdup">Read the upload</button><span id="ust" class="dim"></span></div>
+      <div class="callout stop" id="mvw" hidden>
+        <b>A Send of this batch started and never reported back.</b>
+        <div>Before anything else, look at a few of these cards on TCGplayer's Pricing page (Live). If they have their new
+          copies, the batch is Live and you're done. Only if they do NOT:</div>
+        <label><input type="checkbox" id="mvchk"> I checked on TCGplayer: these cards did not get their new copies</label>
+        <div class="bar"><button id="mvgo" disabled>Allow sending again</button></div>
+      </div>
       <div class="tiles" id="uptiles" hidden></div>
       <div id="upflagw" hidden>
         <h3>Prices to look at <span class="dim" id="upfn"></span></h3>

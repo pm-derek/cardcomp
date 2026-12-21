@@ -91,7 +91,7 @@ function puTcgMove(a) {
       $.ajax({ type: "POST", url: "/admin/pricing/movetolive", dataType: "json", timeout: 600000,
         data: { scope: 3, connectionId: $.connection.hub.id, stagedPricingUploadId: a.id, type: "Pricing" } })
         .done((r) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: true, res: { success: (r && r.Success || []).length, warning: (r && r.Warning || []).slice(0, 20).map(String), error: (r && r.Error || []).slice(0, 20).map((x) => (typeof x === "string" ? x : JSON.stringify(x))), update: (r && r.Update || []).length } }); })
-        .fail((x) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: false, why: "Move to Live failed (" + (x && x.responseText ? String(x.responseText).slice(0, 120) : x && x.status ? "HTTP " + x.status : "no answer") + ")" }); });
+        .fail((x) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: false, status: (x && x.status) || 0, why: "Move to Live failed (" + (x && x.responseText ? String(x.responseText).slice(0, 120) : x && x.status ? "HTTP " + x.status : "no answer") + ")" }); });
     };
     // the page's own dialog starts the progress connection first and moves even when it fails (it only loses the progress bar)
     try { $.connection.hub.start().always(go); } catch (_) { go(); }

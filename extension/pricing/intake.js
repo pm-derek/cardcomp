@@ -89,7 +89,9 @@
         tr.append(el("td", "", String(b.name || b.id)), el("td", "", b.createdAt ? when(b.createdAt) : ""),
           el("td", "n", String(b.totalItemCount || 0)), el("td", "n" + (b.unidentifiedItemsCount ? " warn" : ""), String(b.unidentifiedItemsCount || 0)),
           el("td", "n", usd(b.totalPrice)));
-        tr.onclick = () => { [...tb.rows].forEach((x) => x.classList.remove("on")); tr.classList.add("on"); pick({ id: Number(b.id), name: String(b.name || b.id) }); };
+        tr.onclick = () => {
+          if (S.busy || CD) return;   // never switch batches under a running step or a countdown
+          [...tb.rows].forEach((x) => x.classList.remove("on")); tr.classList.add("on"); pick({ id: Number(b.id), name: String(b.name || b.id) }); };
         tb.append(tr);
       }
       $("batches").hidden = !tb.rows.length;
@@ -98,7 +100,15 @@
     $("list").disabled = false;
   };
 
+  // Steps 4-6 belong to one batch: picking another one forgets what they read (the sheet checks the batch again too).
+  function resetLater() {
+    S.staged = null; S.up = null; ANS = { prompts: {}, asks: {} }; KEPT = null; FIXED = false;
+    ["gst", "fst", "ust"].forEach((id) => { $(id).textContent = ""; $(id).className = "dim"; });
+    ["sttiles", "stdiff", "ask", "fixw", "uptiles", "upflagw", "mvw"].forEach((id) => { $(id).hidden = true; });
+    $("flog").replaceChildren(); $("ulog").replaceChildren(); $("looked").checked = false; paintUp();
+  }
   function pick(b) {
+    if (S.batch && S.batch.id !== b.id) resetLater();
     S.batch = b;
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
     $("fix").href = PORTAL + "/batch/" + b.id;
@@ -236,11 +246,11 @@
       $("stdiff").hidden = !chk.diff.length;
       if (chk.block) throw new Error(chk.block);
       $("gst").textContent = "Putting it in Calculate!…";
-      const r = await sheet({ op: "stagedsave", csv: raw });
+      const r = await sheet({ op: "stagedsave", csv: raw, batch: S.batch ? S.batch.name : "" });
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
       S.staged = st;
       $("gst").className = "ok";
-      $("gst").textContent = "✓ Calculate! holds Staged: " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: step 5 will ask you to pair them)" : "") + ". Next: step 5, File this batch.";
+      $("gst").textContent = "✓ Calculate! holds Staged" + (r.batch ? " for batch " + r.batch : "") + ": " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: step 5 will ask you to pair them)" : "") + ". Next: step 5, File this batch." + (r.note ? " Note: " + r.note : "");
     } catch (e) { $("gst").className = "err"; $("gst").textContent = e.message; }
     S.busy = false; $("getst").disabled = false;
   };
@@ -348,13 +358,16 @@
     S.up = null; $("uptiles").hidden = true; $("upflagw").hidden = true; $("looked").checked = false; $("ulog").replaceChildren();
     $("ust").className = "dim"; $("ust").textContent = "Reading the upload and Staged…"; $("rdup").disabled = true;
     try {
+      $("mvw").hidden = true; $("mvchk").checked = false; $("mvgo").disabled = true; S.mvPrint = "";
       const r = await sheet({ op: "intakeupload" });
+      if (!r.ok && r.moving && r.print) { S.mvPrint = String(r.print); $("mvw").hidden = false; }
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
+      if (!r.print) throw new Error("your Pull Sheet's script is older than this page: paste the newest script and deploy a New version.");
       const st = await readStaged();
       if (!st.length) throw new Error("Staged is empty: this batch may already be Live (check the Pricing page), or push it to Staged again.");
       const U = inUploadPlan(r.head, r.rows, st);
       if (U.why) throw new Error("not sent: " + U.why + ". Press Get Staged again if you pushed again.");
-      Object.assign(U, { tab: r.tab, rows: r.rows, staged: st, at: Date.now() });
+      Object.assign(U, { tab: r.tab, rows: r.rows, staged: st, at: Date.now(), print: String(r.print) });
       S.up = U;
       $("uptiles").hidden = false;
       $("uptiles").replaceChildren(tile("Cards", nf(U.items.length)), tile("Copies", nf(U.copies)), tile("Listing value", usd(U.value)), tile("To look at", String(U.flags.length)));
@@ -399,8 +412,8 @@
     $("ulog").replaceChildren();
     const U = S.up;
     let tabId = null, cleared = false, stagedId = 0, moved = false;
-    const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The batch is in Staged (upload " + stagedId + "): Move to Live or Clear Staged yourself on the Pricing page."
-      : " Staged was cleared and the batch is NOT in Staged: on the Pricing page import \"Download what Staged held\" to Staged to put it back, or push the batch again.") : ""), "err");
+    const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. Press Read the upload, then Send again."
+      : " Staged was cleared and the batch is NOT in Staged. Do ONE of these, not both: on the Pricing page import \"Download what Staged held\" to Staged, or push the batch again in Scan & Identify. Then Get Staged.") : ""), "err");
     try {
       if (!U) return fail("read the upload first.");
       if (Date.now() - U.at > 30 * 60e3) return fail("the upload was read more than 30 minutes ago: press Read the upload again.");
@@ -448,10 +461,25 @@
       let mm = ["not read"];
       for (let i = 0; i < 4 && mm.length; i++) { if (i) await new Promise((r) => setTimeout(r, 3000)); mm = inStagedExact(await readStaged(), U.expect); }
       if (mm.length) return fail("Staged doesn't match the upload, so it was NOT moved to Live: " + mm.join("; ") + ".");
+      // The sheet notes "moving" before the move and "live" after: a batch it has noted is never handed over again, so
+      // the same cards can't go to Live twice (a second push, a second click, a page that closed mid-move).
+      const mk = await sheet({ op: "intakesent", print: U.print, state: "moving" });
+      if (!mk.ok) return fail("your Pull Sheet couldn't note this Send (" + mk.why + "), so it was NOT moved to Live.");
       ulog("Moving to Live…");
       const mv = await inPage(tabId, puTcgMove, { id: up.id });
-      if (!mv.ok) return fail(mv.why + ".");
+      if (!mv.ok) {
+        // TCGplayer answered with an error and Staged still holds the whole upload: it did not move. Anything less clear stays "moving".
+        let still = false;
+        try { still = mv.status >= 400 && !inStagedExact(await readStaged(), U.expect).length; } catch (_) { still = false; }
+        if (still && (await sheet({ op: "intakesent", print: U.print, state: "notlive" })).ok) return fail(mv.why + ". TCGplayer refused the move and Staged still holds the whole batch, so nothing went Live.");
+        moved = true;   // unknown: say so, and leave the sheet's mark in place
+        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Look at a few of these cards on the Pricing page before doing anything else. Don't push the batch again. Read the upload will ask you what you saw.", "err");
+        return;
+      }
       moved = true; S.up = null;
+      const lv = await sheet({ op: "intakesent", print: U.print, state: "live" });
+      try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }   // the batch is Live: that file must not be imported again
+      if (!lv.ok) ulog("Your Pull Sheet couldn't note that this batch is Live (" + lv.why + "). It will ask you to confirm before this batch can be sent again.", "warn");
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       ulog("Checking Live… (TCGplayer can take a few minutes)");
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
@@ -485,6 +513,14 @@
       clearInterval(CD.t); CD = null; $("upgo").textContent = "Send to TCGplayer"; $("upgo").disabled = true;
       S.busy = false; sendRun(false);
     }, 1000) };
+  };
+  $("mvchk").onchange = () => { $("mvgo").disabled = !$("mvchk").checked || S.busy; };
+  $("mvgo").onclick = async () => {
+    if (S.busy || !$("mvchk").checked || !S.mvPrint) return;
+    $("mvgo").disabled = true;
+    const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive" });
+    if (!r.ok) { $("ust").className = "err"; $("ust").textContent = "the Pull Sheet: " + r.why; return; }
+    $("mvw").hidden = true; $("ust").className = "dim"; $("ust").textContent = "Noted. Press Read the upload.";
   };
   $("bakdl").onclick = () => {
     const b = bakGet(); if (!b) return;

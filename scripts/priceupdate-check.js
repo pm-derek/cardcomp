@@ -35,7 +35,7 @@ const INTAKE_CSV = "Card Name,Card #,Condition,Printing,Language,Rarity,Listing 
   "Delta,7/102,Damaged,1st Edition Holofoil,English,Holo Rare,11.31,1,4,Bin2,Set B,1004\r\n" +
   "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,5,Bin2,Set B,1003\r\n" +
   "\"Epsilon, the \"\"big\"\" one\",100/108,Damaged,Holofoil,English,Ultra Rare,35.90,1,6,Bin2,Set C,1006\r\n";
-let QL = [], QL_UNID = 1, QL_401 = false;
+let QL = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
 function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
@@ -69,7 +69,7 @@ async function portal(route) {
     return route.fulfill({ status: 404, body: "" });
   }
   const { q, rows } = rowsOf(req.postData() || "");
-  M.calls.push(p.split("/").pop());
+  M.calls.push(p.split("/").pop()); (M.seq = M.seq || []).push(p.split("/").pop());
   if (p === "/admin/pricing/initializeexportcsv") { M.up = { id: ++M.nextId, rows: [] }; return json({ StagedPricingUploadId: M.up.id }); }
   if (p === "/admin/pricing/uploadexportcsv") {
     assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id));
@@ -98,6 +98,7 @@ async function portal(route) {
   if (p === "/admin/pricing/movetolive") {
     assert.strictEqual(q.get("scope"), "3"); assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id)); assert.strictEqual(q.get("connectionId"), "conn-1");
     if (M.failMove) return route.fulfill({ status: 500, headers: cors, body: "boom" });
+    if (M.dropMove) return route.abort();   // no answer at all: nobody knows whether it moved
     const st = M.staged.slice(), go = () => st.forEach((s) => {   // intake adds copies (new cards join Live)
       const l = M.live.find((x) => x[0] === s[0]), add = parseInt(s[13], 10) || 0;
       if (!l) { const c = s.slice(); c[12] = String(add); c[13] = ""; M.live.push(c); return; }
@@ -139,9 +140,21 @@ async function main() {
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
-    if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj({ ok: true, rows: rs.length, copies: 5, idsOff: 0 }); }
+    if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj(M.stWhy ? { ok: false, why: M.stWhy } : { ok: true, rows: rs.length, copies: 5, idsOff: 0, batch: b.batch || "", note: M.stNote || "" }); }
+    // the sheet's send marks, as inSent_ / stUpload_ keep them: moving before the move, live after, never handed over twice
+    if (b.op === "intakesent") {
+      (M.seq = M.seq || []).push("sheet:" + b.state);
+      if (M.failMark || b.print !== "4.40.test") return sj({ ok: false, why: "busy" });
+      if (b.state === "moving") { if (M.sent === "live") return sj({ ok: false, why: "this batch already went to Live" }); M.sent = "moving"; }
+      else if (M.sent !== "moving") return sj({ ok: false, why: "no Send was started for this batch" });
+      else M.sent = b.state;
+      return sj({ ok: true, state: b.state });
+    }
+    if (b.op === "intakeupload" && M.sent === "live") return sj({ ok: false, sent: true, moving: false, print: "4.40.test", why: "not handed over: exactly these cards and copies already went to Live on Dec 21, 3:05 PM (batch 82). Sending them again would list cards you don't have." });
+    if (b.op === "intakeupload" && M.sent === "moving") return sj({ ok: false, sent: true, moving: true, print: "4.40.test", why: "not handed over: a Send of exactly these cards started at Dec 21, 3:05 PM and never reported back, so they may already be Live." });
+    if (b.op === "intakeupload" && M.noPrint) return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
     if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
-    if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
+    if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows, print: "4.40.test", batch: "82" });
     if (b.op === "batchsave") return sj({ ok: true, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
   });
@@ -154,9 +167,9 @@ async function main() {
     QL.push(req.method() + " " + u.pathname);
     if (QL_401) return route.fulfill({ status: 401, headers: cors, body: "" });
     const js = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(o) });
-    if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }] });
-    if (u.pathname === "/batch/81001") return js({ id: 81001, unidentifiedCount: QL_UNID, identifiedCount: 6 });
-    if (u.pathname === "/search/batch/81001/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: INTAKE_CSV });
+    if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }].concat(QL_TWO ? [{ id: 81002, name: "PKM-OTHER", createdAt: "2026-12-21T06:32:34Z", totalItemCount: 6, unidentifiedItemsCount: 0, totalPrice: 61.5 }] : []) });
+    if (u.pathname === "/batch/81001" || u.pathname === "/batch/81002") return js({ id: Number(u.pathname.slice(7)), unidentifiedCount: u.pathname === "/batch/81002" ? 0 : QL_UNID, identifiedCount: 6 });
+    if (u.pathname === "/search/batch/81001/matched-items/export" || u.pathname === "/search/batch/81002/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: INTAKE_CSV });
     return route.fulfill({ status: 404, headers: cors, body: "" });
   });
   await ctx.route(ORIGIN + "/**", (route) => {
@@ -408,7 +421,7 @@ async function main() {
   const priced = (rows, ps) => rows.map((r) => { const c = r.slice(); c[14] = ps[c[0]].toFixed(2); return c; });
   const PRICES = { 1001: 12, 1003: 0.99, 1004: 14, 1006: 15 };
   const stTxt = () => page.$eval("#gst", (e) => e.textContent), upTxt = () => page.$eval("#ust", (e) => e.textContent), logTxt = () => page.$eval("#ulog", (e) => e.textContent);
-  const fresh9 = () => { M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.cat = PUSHED(); M.staged = PUSHED(); M.calls = []; M.sheetCalls = []; M.upRows = priced(PUSHED(), PRICES); M.misread = false; M.refuse = ""; M.extraStaged = false; M.short = false; M.failMove = false; M.failClear = false; };
+  const fresh9 = () => { M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.cat = PUSHED(); M.staged = PUSHED(); M.calls = []; M.sheetCalls = []; M.upRows = priced(PUSHED(), PRICES); M.misread = false; M.refuse = ""; M.extraStaged = false; M.short = false; M.failMove = false; M.failClear = false; M.dropMove = false; M.sent = ""; M.failMark = false; M.noPrint = false; M.seq = []; M.stWhy = ""; M.stNote = ""; };
   fresh9();
   await page.evaluate(() => localStorage.setItem("puPend", JSON.stringify({ at: 1 })));
   await page.click("#getst"); await page.waitForFunction(() => /still waiting to be logged/.test(document.getElementById("gst").textContent));
@@ -444,12 +457,22 @@ async function main() {
   assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
   const L = (id) => M.live.find((x) => x[0] === String(id));
   assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);
-  const bak = await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")));
-  assert.strictEqual(bak.text, toCSV(PUSHED())); assert(!(await page.$eval("#bakdl", (e) => e.hidden)));
-  ok("Send: Staged saved, cleared, upload with copies (Gamma 1 + 2 = 3), Move to Live, Live checked");
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem("inStagedBak")), null); assert(await page.$eval("#bakdl", (e) => e.hidden));
+  ok("Send: Staged saved, cleared, upload with copies (Gamma 1 + 2 = 3), Move to Live, Live checked; the saved Staged file is gone once the batch is Live");
+  const sq = M.seq.filter((x) => /^sheet:|movetolive/.test(x));
+  assert.deepStrictEqual(sq, ["sheet:moving", "movetolive", "sheet:live"], sq.join()); assert.strictEqual(M.sent, "live");
+  ok("the sheet is told \"moving\" before Move to Live and \"live\" after it");
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
-  await page.click("#rdup"); await page.waitForFunction(() => /Staged is empty: this batch may already be Live/.test(document.getElementById("ust").textContent));
-  assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again (Staged is empty)");
+  await page.click("#rdup"); await page.waitForFunction(() => /already went to Live/.test(document.getElementById("ust").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again");
+  // the batch pushed to Staged a second time after it went Live (the double listing Derek named, 2026-12-21)
+  M.staged = PUSHED(); M.calls = [];
+  await page.click("#rdup"); await page.waitForFunction(() => /already went to Live/.test(document.getElementById("ust").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled) && await page.$eval("#updry", (e) => e.disabled) && await page.$eval("#mvw", (e) => e.hidden)); assert(!M.calls.length);
+  ok("the same batch pushed to Staged again after it went Live: the upload is not handed over, Send stays off, no way round it on the page");
+  M.stWhy = "Staged holds a batch that was sent before: exactly these cards and copies already went to Live on Dec 21, 3:05 PM (batch 82). Nothing was changed.";
+  await page.click("#getst"); await page.waitForFunction(() => /sent before/.test(document.getElementById("gst").textContent)); M.stWhy = "";
+  ok("...and Get Staged says so first");
   fresh9(); M.refuse = "1004";
   await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
@@ -460,7 +483,42 @@ async function main() {
   await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
   lt = await logTxt(); assert(!M.calls.includes("initializeexportcsv") && /Download what Staged held/.test(lt), lt); M.failClear = false;
-  ok("Clear Staged failing: nothing uploaded, says how to put Staged back");
+  assert(/Do ONE of these, not both/.test(lt)); assert.strictEqual((await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")))).text, toCSV(PUSHED()));
+  ok("Clear Staged failing: nothing uploaded, Staged as it was is kept to download, says to put it back one way only");
+  const sendIt = async () => { await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+    await page.click("#upgo"); await page.waitForFunction(() => /Stopped|are Live/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 }); return logTxt(); };
+  fresh9(); M.failMark = true; lt = await sendIt();
+  assert(/couldn't note this Send/.test(lt) && /NOT moved to Live/.test(lt) && /Send again/.test(lt), lt); assert(!M.calls.includes("movetolive"));
+  ok("the sheet can't note the Send: nothing is moved to Live");
+  fresh9(); M.failMove = true; lt = await sendIt();
+  assert(/TCGplayer refused the move and Staged still holds the whole batch, so nothing went Live/.test(lt), lt);
+  assert.deepStrictEqual(M.seq.filter((x) => /^sheet:|movetolive/.test(x)), ["sheet:moving", "movetolive", "sheet:notlive"]); assert.strictEqual(M.sent, "notlive");
+  M.failMove = false; lt = await sendIt(); assert(/All 4 cards are Live/.test(lt), lt); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
+  ok("Move to Live refused by TCGplayer (Staged still whole): marked not Live, Send again works, copies added once");
+  fresh9(); M.dropMove = true; lt = await sendIt();
+  assert(/NOT clear whether the batch went Live/.test(lt) && /Don't push the batch again/.test(lt), lt); assert.strictEqual(M.sent, "moving");
+  M.dropMove = false; M.calls = [];
+  await page.click("#rdup"); await page.waitForFunction(() => /never reported back/.test(document.getElementById("ust").textContent));
+  assert(!(await page.$eval("#mvw", (e) => e.hidden)) && await page.$eval("#mvgo", (e) => e.disabled) && await page.$eval("#upgo", (e) => e.disabled)); assert(!M.calls.length);
+  ok("Move to Live with no answer: nothing more is sent, and the page asks you to look at Live before it will send again");
+  await page.check("#mvchk"); await page.click("#mvgo"); await page.waitForFunction(() => /Noted/.test(document.getElementById("ust").textContent)); assert.strictEqual(M.sent, "notlive");
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  ok("only your tick (\"they did not get their copies\") lets that batch be read for sending again");
+  fresh9(); M.noPrint = true;
+  await page.click("#rdup"); await page.waitForFunction(() => /older than this page/.test(document.getElementById("ust").textContent)); assert(await page.$eval("#upgo", (e) => e.disabled));
+  ok("a Pull Sheet script without the send marks: the page won't send");
+  // a batch switched midway: steps 4-6 forget the other batch
+  fresh9(); QL_TWO = true;
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  await page.click("#list"); await page.waitForFunction(() => document.querySelectorAll("#batches tbody tr").length === 2);
+  await page.click("#batches tbody tr:nth-child(2)"); await page.waitForFunction(() => /PKM-OTHER/.test(document.getElementById("bname").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled) && await page.$eval("#updry", (e) => e.disabled) && !(await upTxt()) && !(await stTxt()));
+  await page.waitForSelector("button[data-all='2']"); await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
+  M.stWhy = "Batch Import holds batch PKM-TEST, and the page has batch PKM-OTHER open: save batch PKM-OTHER (step 3) first, or pick batch PKM-TEST. Nothing was changed.";
+  await page.click("#getst"); await page.waitForFunction(() => /holds batch PKM-TEST/.test(document.getElementById("gst").textContent));
+  assert.strictEqual(M.sheetCalls.filter((b) => b.op === "stagedsave").pop().batch, "PKM-OTHER"); M.stWhy = ""; QL_TWO = false;
+  await page.click("#batches tbody tr:nth-child(1)"); await page.waitForFunction(() => /PKM-TEST/.test(document.getElementById("bname").textContent));
+  ok("another batch picked midway: the review of the first is dropped, and Get Staged names the batch so the sheet can refuse a mix");
   // ---- 10: File the batch (New batch (2) run from the page) ----
   const fTxt = () => page.$eval("#fst", (e) => e.textContent), runs = () => M.sheetCalls.filter((b) => b.op === "intakerun");
   const ASK1 = { id: "Intake batch", kind: "text", title: "Intake batch", lines: ["Leave blank for new batch 82.", "To put these cards behind an older batch, type its number (for example 77)."] };
