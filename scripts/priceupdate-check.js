@@ -132,7 +132,7 @@ const CHROME = `(() => {
 
 async function main() {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext();
+  const ctx = await browser.newContext(process.env.SHOT ? { deviceScaleFactor: 2, viewport: { width: 1100, height: 900 } } : {});   // SHOT=<file>: a picture of the Intake page after a send
   const tabs = {}; let tabN = 0;
   await ctx.route("https://store.tcgplayer.com/**", portal);
   await ctx.route("https://script.google.com/**", (route) => {   // the Pull Sheet web app: logs what went live
@@ -446,6 +446,7 @@ async function main() {
   const bak = await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")));
   assert.strictEqual(bak.text, toCSV(PUSHED())); assert(!(await page.$eval("#bakdl", (e) => e.hidden)));
   ok("Send: Staged saved, cleared, upload with copies (Gamma 1 + 2 = 3), Move to Live, Live checked");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
   await page.click("#rdup"); await page.waitForFunction(() => /Staged is empty: this batch may already be Live/.test(document.getElementById("ust").textContent));
   assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again (Staged is empty)");
   fresh9(); M.refuse = "1004";
