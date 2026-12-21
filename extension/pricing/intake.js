@@ -240,15 +240,96 @@
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
       S.staged = st;
       $("gst").className = "ok";
-      $("gst").textContent = "✓ Calculate! holds Staged: " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: New batch ② will ask in Fix Intake)" : "") + ". Next: New batch ② in the Pull Sheet, then step 5.";
+      $("gst").textContent = "✓ Calculate! holds Staged: " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: step 5 will ask you to pair them)" : "") + ". Next: step 5, File this batch.";
     } catch (e) { $("gst").className = "err"; $("gst").textContent = e.message; }
     S.busy = false; $("getst").disabled = false;
   };
 
-  // ---- step 5: the batch upload -> Clear Staged, upload, Move to Live (after review + countdown) ----
+  // ---- step 5: File the batch = New batch (2) run in the Pull Sheet, its questions asked here ----
+  // The sheet answers "ask" (a question, nothing written yet), "stopped" (its message, maybe Fix Intake rows) or "filed".
+  let ANS = { prompts: {}, asks: {} }, KEPT = null, FIXED = false;   // KEPT: the answers of the run that stopped at Fix Intake, sent again with the pairings
+  const FIX_ACTS = ["Use staged row", "Remove from batch", "Leave"];
+  const flog = (t, cls) => $("flog").append(el("li", cls || "", t));
+  const showMsgs = (msgs) => (msgs || []).forEach((m) => {
+    const lines = (m.lines || []).filter((l) => !/^Next: |"Run Notes" tab$/.test(l));
+    flog([m.title].concat(lines).filter(Boolean).join(" · "), /⛔/.test(m.title) ? "err" : /⚠/.test(m.title) ? "warn" : "");
+    (m.details || []).slice(0, 40).forEach((d) => flog(d, "dim"));
+  });
+  function showAsk(a) {
+    const box = $("ask"); box.replaceChildren(el("b", "", a.title));
+    (a.lines || []).forEach((l) => box.append(el("div", "", l)));
+    const bar = el("div", "bar");
+    const go = (fn) => { fn(); box.hidden = true; fileRun(); };
+    if (a.kind === "text") {
+      const inp = el("input"); inp.type = "text"; inp.inputMode = "numeric"; inp.maxLength = 5; inp.placeholder = "blank = new batch"; inp.id = "askin";
+      const b = el("button", "main", "OK"); b.id = "askok";
+      b.onclick = () => { const v = inp.value.trim(); if (!/^\d{0,5}$/.test(v)) { inp.focus(); return; } go(() => { ANS.prompts[a.id] = v; }); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") b.click(); };
+      bar.append(inp, b);
+    } else (a.options || []).forEach((o) => {
+      const b = el("button", o === "YES" || o === "OK" ? "main" : "", o === "YES" ? "Yes" : o === "OK" ? "OK" : o === "NO" ? "No" : "Stop"); b.dataset.ans = o;
+      b.onclick = () => { if (o === "CANCEL") { box.hidden = true; ANS = { prompts: {}, asks: {} }; $("fst").className = "dim"; $("fst").textContent = "Stopped: nothing was added."; return; } go(() => { ANS.asks[a.id] = o; }); };
+      bar.append(b);
+    });
+    box.append(bar); box.hidden = false;
+    const f = box.querySelector("input"); if (f) f.focus();
+  }
+  function showFix(fix) {
+    const tb = $("fixt").tBodies[0]; tb.replaceChildren();
+    fix.rows.forEach((r) => {
+      const tr = el("tr"); tr.dataset.seq = String(r[2]);
+      const act = el("select"); FIX_ACTS.forEach((x) => { const o = el("option", "", x); o.value = x; act.append(o); }); act.value = FIX_ACTS.indexOf(r[0]) >= 0 ? r[0] : "Leave";
+      const st = el("select"); const none = el("option", "", "(pick a Staged row)"); none.value = ""; st.append(none);
+      fix.options.forEach((x) => { const o = el("option", "", x); o.value = x; st.append(o); }); st.value = fix.options.indexOf(r[4]) >= 0 ? r[4] : "";
+      const a = el("td"), b = el("td"); a.append(act); b.append(st);
+      tr.append(el("td", "n", String(r[2])), el("td", "", r[3]), el("td", r[1] === "Sure" ? "" : "warn", r[1]), a, b); tb.append(tr);
+    });
+    $("fixn").textContent = "(" + fix.rows.length + ")"; $("fixw").hidden = false;
+  }
+  async function fileRun(fixes) {
+    if (S.busy) return;
+    S.busy = true; $("file").disabled = true; $("fixgo").disabled = true; $("fst").className = "dim"; $("fst").textContent = "Filing in the Pull Sheet (up to a few minutes)…";
+    const sent = ANS;
+    const r = await sheet(fixes ? { op: "intakerun", answers: ANS, fixes } : { op: "intakerun", answers: ANS });
+    if (fixes) FIXED = true;
+    S.busy = false; $("file").disabled = false; $("fixgo").disabled = false;
+    if (!r.ok) {
+      ANS = { prompts: {}, asks: {} }; $("fst").className = "err";
+      $("fst").textContent = r.why === "unknown request" ? "Your Pull Sheet's script is older than this page: paste the newest script and deploy a New version."
+        : /couldn't reach|no answer|timed out/i.test(r.why) ? "No answer from the Pull Sheet. It may still be running: wait 2 minutes, then press File this batch again (a batch already filed is not filed twice)."
+        : "the Pull Sheet: " + r.why;
+      return;
+    }
+    if (r.state === "ask") {
+      if (FIXED) { $("flog").replaceChildren(); $("fixw").hidden = true; showMsgs(r.msgs); }   // the pairings are applied to Batch Import; the question comes after
+      $("fst").textContent = FIXED ? "Pairings applied. One question before the cards are added:" : "One question first (nothing is written yet):"; showAsk(r.ask); return;
+    }
+    ANS = { prompts: {}, asks: {} }; $("flog").replaceChildren(); $("fixw").hidden = true;
+    KEPT = r.state === "stopped" && r.fix && !r.filed ? sent : null;
+    showMsgs(r.msgs);
+    if (r.note) flog(r.note, "warn");
+    if (r.state === "filed") {
+      $("fst").className = "ok"; $("fst").textContent = "✓ " + (r.again ? "Already filed" : "Filed") + " as batch " + String(r.as).replace(/^0+(?=\d)/, "") + ". Reading the upload…";
+      if (r.again) (r.where || []).forEach((l) => flog(l));
+      $("rdup").click();
+      return;
+    }
+    $("fst").className = "err";
+    $("fst").textContent = r.filed ? "The cards are in Locations, but the upload wasn't built. Press File this batch again." : r.fix ? "Stopped: nothing added. Pair the cards below, then Apply and file." : "Stopped: nothing was added.";
+    if (r.fix && !r.filed) showFix(r.fix);
+  }
+  $("file").onclick = () => { $("ask").hidden = true; ANS = { prompts: {}, asks: {} }; FIXED = false; fileRun(); };
+  $("fixgo").onclick = () => {
+    const fixes = [...$("fixt").tBodies[0].rows].map((tr) => { const s = tr.querySelectorAll("select"); return { seq: tr.dataset.seq, action: s[0].value, staged: s[1].value }; });
+    const bad = fixes.find((f) => f.action === "Use staged row" && !f.staged);
+    if (bad) { $("fst").className = "err"; $("fst").textContent = "Scan #" + bad.seq + ": pick its Staged row, or choose Remove from batch."; return; }
+    ANS = KEPT || { prompts: {}, asks: {} }; fileRun(fixes);
+  };
+
+  // ---- step 6: the batch upload -> Clear Staged, upload, Move to Live (after review + countdown) ----
   let CD = null;
   function ulog(t, cls) { $("ulog").append(el("li", cls || "", t)); }
-  function lockUp(on) { S.busy = on; ["getst", "rdup", "updry", "list", "again", "save"].forEach((id) => { $(id).disabled = on; }); if (!on) paintUp(); }
+  function lockUp(on) { S.busy = on; ["getst", "rdup", "updry", "list", "again", "save", "file", "fixgo"].forEach((id) => { $(id).disabled = on; }); if (!on) paintUp(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy && CD == null && S.sending) { e.preventDefault(); e.returnValue = ""; } });
   const bakGet = () => { try { return JSON.parse(localStorage.getItem("inStagedBak") || "null"); } catch (_) { return null; } };
   function paintUp() {
@@ -272,7 +353,7 @@
       const st = await readStaged();
       if (!st.length) throw new Error("Staged is empty: this batch may already be Live (check the Pricing page), or push it to Staged again.");
       const U = inUploadPlan(r.head, r.rows, st);
-      if (U.why) throw new Error("not sent: " + U.why + ". Run New batch ② again, or press Get Staged if you pushed again.");
+      if (U.why) throw new Error("not sent: " + U.why + ". Press Get Staged again if you pushed again.");
       Object.assign(U, { tab: r.tab, rows: r.rows, staged: st, at: Date.now() });
       S.up = U;
       $("uptiles").hidden = false;

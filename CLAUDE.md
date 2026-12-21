@@ -1218,6 +1218,13 @@ Staged as upload N, or not: import the saved file). After a send Staged is empty
 The sheet also refuses Get Staged while a price update read in the last 2 h isn't applied (`puOpenAt`) or when more than a few
 Staged Ids aren't in Batch Import, and hands over only an upload tab built after Get Staged (`upBuiltAt` / `stSavedAt`).
 priceupdate-check section 9. Extension 0.9.56. Same version: the Price update page says where a round's time went (Derek,
+Phase 3, no sheet step (Derek, 2026-12-21: "i was hoping that i wouldnt have to do ANY of this spreadsheet work"). Step 5 "File
+this batch" (`fileRun`, sheet op `intakerun`) runs the Pull Sheet's New batch ② from the page; Send is step 6. The sheet answers
+`ask` (a question, nothing written yet: kind text = the batch number, only digits or blank sent; kind pick = Yes / No / Stop),
+`stopped` (its messages, and Fix Intake rows to pair: Use staged row / Remove from batch / Leave, a Staged row only from the
+sheet's own list) or `filed` (where to file the cards; the page then reads the upload by itself). Answers are kept only for one
+run (`ANS`); everything rendered with textContent. A script without the op says to paste the newest one. Nothing goes to
+TCGplayer in this step. priceupdate-check section 10. Extension 0.9.57.
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 

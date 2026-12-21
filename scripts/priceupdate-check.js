@@ -140,6 +140,7 @@ async function main() {
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
     if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj({ ok: true, rows: rs.length, copies: 5, idsOff: 0 }); }
+    if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
     if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
     if (b.op === "batchsave") return sj({ ok: true, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
@@ -460,6 +461,47 @@ async function main() {
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
   lt = await logTxt(); assert(!M.calls.includes("initializeexportcsv") && /Download what Staged held/.test(lt), lt); M.failClear = false;
   ok("Clear Staged failing: nothing uploaded, says how to put Staged back");
+  // ---- 10: File the batch (New batch (2) run from the page) ----
+  const fTxt = () => page.$eval("#fst", (e) => e.textContent), runs = () => M.sheetCalls.filter((b) => b.op === "intakerun");
+  const ASK1 = { id: "Intake batch", kind: "text", title: "Intake batch", lines: ["Leave blank for new batch 82.", "To put these cards behind an older batch, type its number (for example 77)."] };
+  const ASK2 = { id: "File 5 NM cards here?", kind: "pick", title: "File 5 NM cards here?", lines: ["→ behind batch 11's last card (column 1) as #450-454."], options: ["YES", "NO", "CANCEL"] };
+  const FILED = { ok: true, state: "filed", as: "00082", where: ["→ New batch 82 (#1-5), back of column 9."], msgs: [{ title: "✅ Upload ready", lines: ["📦 5 cards added. File them in scan order (front = last scanned):", "→ New batch 82 (#1-5), back of column 9.", "Next: download CSV → clear staged → upload → check counts → Move to Live."], details: [] }] };
+  fresh9(); M.run = null;
+  await page.click("#file"); await page.waitForFunction(() => /older than this page/.test(document.getElementById("fst").textContent));
+  ok("a Pull Sheet script without the new step says to paste the newest script");
+  M.run = (b) => { const a = b.answers || {}; if (!("Intake batch" in (a.prompts || {}))) return { ok: true, state: "ask", ask: ASK1 }; if (!(a.asks || {})[ASK2.id]) return { ok: true, state: "ask", ask: ASK2 }; return FILED; };
+  M.sheetCalls = [];
+  await page.click("#file"); await page.waitForSelector("#ask:not([hidden]) #askin");
+  assert(/new batch 82/.test(await page.$eval("#ask", (e) => e.textContent)));
+  await page.fill("#askin", "7x"); await page.click("#askok"); await page.waitForTimeout(200); assert.strictEqual(runs().length, 1);
+  await page.fill("#askin", ""); await page.click("#askok"); await page.waitForSelector('#ask:not([hidden]) button[data-ans="NO"]');
+  assert.strictEqual(runs()[1].answers.prompts["Intake batch"], ""); ok("the batch number is asked on the page (only a number or blank is sent)");
+  await page.click('#ask button[data-ans="CANCEL"]'); await page.waitForFunction(() => /Stopped: nothing was added/.test(document.getElementById("fst").textContent));
+  assert.strictEqual(runs().length, 2); ok("Stop on a placement question sends nothing more");
+  await page.click("#file"); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
+  await page.waitForSelector('#ask:not([hidden]) button[data-ans="NO"]');
+  if (process.env.SHOT2) await (await page.$("#s4b")).screenshot({ path: process.env.SHOT2 });
+  await page.click('#ask button[data-ans="NO"]');
+  await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent));
+  assert.strictEqual(runs().pop().answers.asks[ASK2.id], "NO");
+  await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  assert(/New batch 82 \(#1-5\), back of column 9/.test(await page.$eval("#flog", (e) => e.textContent)) && !/download CSV/.test(await page.$eval("#flog", (e) => e.textContent)));
+  assert(!M.calls.length); ok("answers go back, the batch is filed, where to file shows, the upload is read by itself; nothing sent to TCGplayer");
+  const FIXR = { ok: true, state: "stopped", filed: false, msgs: [{ title: "⛔ Intake stopped: nothing added", lines: ["1 in the batch, not in staged"], details: ["in the batch, not in staged: #3 <b>C</b> 3/102"] }],
+    fix: { rows: [["Leave", "None", 3, "C 3/102 · near mint · Set", "", 4]], options: ["r4 · C 3/102 · Lightly Played Holofoil"] } };
+  M.run = (b) => b.fixes ? FILED : (b.answers.prompts && "Intake batch" in b.answers.prompts) ? FIXR : { ok: true, state: "ask", ask: ASK1 };
+  M.sheetCalls = [];
+  await page.click("#file"); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
+  await page.waitForSelector("#fixw:not([hidden]) #fixt tbody tr");
+  assert(/#3 <b>C<\/b> 3\/102/.test(await page.$eval("#flog", (e) => e.textContent)) && !(await page.$("#flog b")));
+  await page.selectOption("#fixt tbody tr select", "Use staged row"); await page.click("#fixgo");
+  await page.waitForFunction(() => /Scan #3: pick its Staged row/.test(document.getElementById("fst").textContent)); assert.strictEqual(runs().length, 2);
+  await page.selectOption("#fixt tbody tr td:nth-child(5) select", "r4 · C 3/102 · Lightly Played Holofoil"); await page.click("#fixgo");
+  await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent));
+  assert.deepStrictEqual(runs().pop().fixes, [{ seq: "3", action: "Use staged row", staged: "r4 · C 3/102 · Lightly Played Holofoil" }]);
+  assert.strictEqual(runs().pop().answers.prompts["Intake batch"], "");   // the batch answer goes along with the pairings
+  if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3, fullPage: true });
+  ok("a card that doesn't match Staged is paired on the page (text only), then filed");
   await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_401 = true;
   await page.click("#list"); await page.waitForFunction(() => /sign in to the Seller Portal/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
   QL_401 = false; ok("TCGplayer refusing says to sign in");
