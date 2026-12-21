@@ -136,7 +136,7 @@ async function main() {
     await page.goto(ORIGIN + "/update.html");
     await page.evaluate(({ text, sheet, at }) => {
       window.__store.puUrl = "https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"; window.__store.puKey = "k".repeat(40);
-      localStorage.removeItem("puUndo"); localStorage.removeItem("puPend");
+      localStorage.removeItem("puUndo"); localStorage.removeItem("puPend"); localStorage.removeItem("puPick");
       localStorage.setItem("puLast", JSON.stringify({ at: at || new Date().toISOString(), text, resp: { ok: true, sheet: "Pull Sheet", rows: sheet } }));
     }, { text: toCSV(M.live), sheet: sheet || SHEET, at });
     await page.reload();
@@ -150,8 +150,10 @@ async function main() {
 
   console.log("1. what goes: changes only, big moves held until ticked, custom listings left out");
   await open();
-  const plan = await page.$eval("#aplan", (e) => e.textContent);
-  assert(/^5 price changes: 4 up \(\+\$2\.00\), 1 down \(-\$0\.50\)/.test(plan), plan); assert(/1 held back/.test(plan), plan); assert(/1 photo listing\(s\) left out/.test(plan), plan); assert(/1 custom listing\(s\) left out.*Custom Zeta \$22\.00/.test(plan));
+  const aplan = () => page.$eval("#apply", (e) => e.querySelector("#aplan").textContent + " | " + e.querySelector("#asend").textContent);
+  const plan = await aplan();
+  assert(/^Apply sends 5 price changes: 4 up \(\+\$2\.00\), 1 down \(-\$0\.50\)/.test(plan), plan); assert(/5 as your sheet priced them/.test(plan), plan);
+  assert(/Not sent: 1 keep today's price \(1 held back/.test(plan), plan); assert(/1 photo listing\(s\), never sent/.test(plan), plan); assert(/1 custom listing\(s\).*Custom Zeta \$22\.00/.test(plan), plan);
   ok("plan: 5 changes (4 up +$2.00, 1 down), the $15 drop held as a big move, the custom listing named, the photo listing left out, the unchanged card not sent");
 
   console.log("2. check only: TCGplayer's converter reads it, nothing is written");
@@ -188,7 +190,7 @@ async function main() {
   ok("the Pull Sheet is told only the 3 cards that went live, with old and new prices (Price Log / History)");
   const sc = M.sheetCalls[0];
   assert.deepStrictEqual(sc.holds.map((h) => [h[3], h[4]]), [["big move", "held"]], JSON.stringify(sc.holds));
-  assert.deepStrictEqual(sc.run, { skipped: 1, refused: 1, notTaken: 0, held: 1, forced: 0, photo: 1, custom: 1 }, JSON.stringify(sc.run));
+  assert.deepStrictEqual(sc.run, { skipped: 1, refused: 1, notTaken: 0, held: 1, forced: 0, mine: 0, photo: 1, custom: 1 }, JSON.stringify(sc.run));
   ok("and each hold with what you did with it, plus what the run left out (Price Holds, Price Log note)");
   const undo = await page.evaluate(() => JSON.parse(localStorage.getItem("puUndo")));
   assert.deepStrictEqual(undo.rows.map((r) => r.slice(0, 3)), [["5001", 10, 11], ["5003", 2, 2.2], ["5005", 8, 8.5], ["5007", 3, 3.3]]);
@@ -228,11 +230,44 @@ async function main() {
   const own = card(5101, "Own cheapest", 50); own[11] = "50.00";
   const chk = card(5102, "Check row", 20);
   await open({ live: [own, chk, card(5103, "Plain", 10)] }, [["5101", 52, 50, "priced", "matches cheapest listing $50.00"], ["5102", 21, 20, "priced", "check: lowest listed 3.0x market · matches cheapest listing $60.00"], ["5103", 10.2, 10, "priced", "market"]]);
-  let p5 = await page.$eval("#aplan", (e) => e.textContent);
-  assert(/^1 price changes/.test(p5) && /2 held back/.test(p5), p5); ok("a raise that only follows your own cheapest listing, and a \"check:\" row, are held");
-  await page.click("#chips button:nth-child(5)");   // Held back
-  await page.$$eval("#rows input[type=checkbox]", (cs) => cs.forEach((c) => c.click()));
-  p5 = await page.$eval("#aplan", (e) => e.textContent); assert(/^3 price changes/.test(p5), p5); ok("ticking apply anyway sends them");
+  let p5 = await aplan();
+  assert(/^Apply sends 1 price changes/.test(p5) && /2 held back/.test(p5), p5); ok("a raise that only follows your own cheapest listing, and a \"check:\" row, are held");
+  assert.strictEqual(await page.$eval("#chips button.on", (e) => e.dataset.f), "held"); assert.strictEqual(await page.$$eval("#rows tr", (r) => r.length), 2);
+  assert(/2 held back for you to decide/.test(await page.$eval("#needs", (e) => e.textContent))); ok("the page opens on Held back and says how many wait for you");
+  assert.deepStrictEqual(await page.$$eval("#rows input[type=radio]:checked", (r) => r.map((x) => x.value)), ["keep", "keep"]); ok("each held card starts on Keep");
+  await page.click('#rows tr:nth-child(1) input[type=radio][value=sheet]'); await page.click('#rows tr:nth-child(2) input[type=radio][value=sheet]');
+  p5 = await aplan(); assert(/^Apply sends 3 price changes/.test(p5) && /2 held back that you chose to send at the sheet's price/.test(p5), p5); ok("choosing Sheet sends them, and the summary says so");
+  assert(/All 2 held back cards decided/.test(await page.$eval("#needs", (e) => e.textContent))); ok("the callout counts what's decided");
+  await open({ live: [card(5201, "Sold out big drop", 40, 0), card(5202, "In stock big drop", 40, 1)] }, [["5201", 20, 40, "priced", "market"], ["5202", 20, 40, "priced", "market"]]);
+  p5 = await aplan(); assert(/^Apply sends 1 price changes/.test(p5) && /1 as your sheet priced them/.test(p5) && /1 held back/.test(p5), p5);
+  assert.deepStrictEqual(await page.$$eval("#rows tr", (r) => r.map((x) => x.cells[0].firstChild.textContent)), ["In stock big drop"]); ok("only cards in stock are held: a sold-out one goes as the sheet priced it");
+
+  console.log("5c. your price: typed, checked, far from market needs a yes, survives a reload, sent and logged as yours");
+  await open({ live: [own, chk, card(5103, "Plain", 10)] }, [["5101", 52, 50, "priced", "matches cheapest listing $50.00"], ["5102", 21, 20, "priced", "check: lowest listed 3.0x market · matches cheapest listing $60.00"], ["5103", 10.2, 10, "priced", "market"]]);
+  await page.click('#rows tr:nth-child(2) input[type=radio][value=mine]');   // Check row (market $10): my price
+  const typ = async (sel, v) => { await page.fill(sel, v); await page.$eval(sel, (e) => e.dispatchEvent(new Event("change"))); };
+  await page.fill("input.mine", "abc"); assert(/type a price like/.test(await page.$eval("#rows", (e) => e.textContent))); ok("a price that isn't a number is refused on the spot");
+  await typ("input.mine", "24.50");
+  p5 = await aplan(); assert(/^Apply sends 1 price changes/.test(p5), p5); assert(!/at your price/.test(p5), p5);
+  assert(/245% of market \$10\.00: yes, \$24\.50/.test(await page.$eval("#rows", (e) => e.textContent))); ok("over 2x market: not counted until you tick yes");
+  await page.click("#rows .msg input[type=checkbox]");
+  p5 = await aplan(); assert(/^Apply sends 2 price changes/.test(p5) && /1 at your price/.test(p5), p5); ok("ticked: sent at your price");
+  await page.reload(); await page.waitForSelector("#apply:not([hidden])");
+  p5 = await aplan(); assert(/1 at your price/.test(p5), p5); assert.strictEqual(await page.$eval("input.mine", (e) => e.value), "24.50"); ok("your choices survive a reload of the page");
+  await page.click("#chips button[data-f=changes]");
+  await page.click("#rows tr:nth-child(3) a.mylink");                         // Plain: my price on a card that isn't held
+  await typ("input.mine[data-sku='5103']", "10");
+  p5 = await aplan(); assert(/^Apply sends 1 price changes/.test(p5) && /1 where your price equals today's/.test(p5), p5); ok("your price equal to today's keeps the card");
+  await typ("input.mine[data-sku='5103']", "10.80");
+  p5 = await aplan(); assert(/^Apply sends 2 price changes/.test(p5) && /2 at your price/.test(p5), p5); ok("my price works on any changing card, not only held ones");
+  await press("#go"); await waitLog(/new prices are Live|Stopped/, 60000);
+  assert.deepStrictEqual([price("5101"), price("5102"), price("5103")], [50, 24.5, 10.8], await logText());
+  await waitLog(/Pull Sheet: Logged/, 10000);
+  const c5 = M.sheetCalls[0];
+  assert.deepStrictEqual(c5.done, [["5102", 20, 24.5, "y"], ["5103", 10, 10.8, "y"]], JSON.stringify(c5.done));
+  assert.deepStrictEqual(c5.holds.map((h) => [h[0], h[2], h[4]]), [["5101", 52, "held"], ["5102", 21, "your price"]], JSON.stringify(c5.holds));
+  assert.strictEqual(c5.run.mine, 2);
+  ok("sent at your prices; the Pull Sheet is told which prices were yours (\"y\") and the hold's decision \"your price\"");
   const many = [], drop = [];
   for (let i = 0; i < 300; i++) { const sku = String(80000 + i); many.push(card(sku, "Card " + i, 10)); drop.push([sku, 9, 10, "priced", "market"]); }
   await open({ live: many }, drop);
@@ -257,7 +292,7 @@ async function main() {
   console.log("6b. one run at a time, stale review, big files, Staged surprises");
   await open();
   await page.click("#go"); await page.waitForTimeout(800);
-  await page.click("#chips button:nth-child(4)");                       // a repaint during the countdown (Big moves filter)
+  await page.click("#chips button[data-f=big]");                       // a repaint during the countdown (Big moves filter)
   assert(await page.$eval("#dry", (e) => e.disabled)); assert(await page.$eval("#run", (e) => e.disabled));
   await page.waitForFunction(() => /Done|Stopped/.test(document.getElementById("alog").textContent), null, { timeout: 60000 });
   assert.deepStrictEqual(M.calls.filter((c) => c === "initializeexportcsv"), ["initializeexportcsv"]); ok("countdown locks the page: a repaint doesn't re-enable Check only, one upload");

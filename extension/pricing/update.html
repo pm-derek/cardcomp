@@ -40,15 +40,37 @@
   .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; margin-left: 4px; white-space: nowrap; }
   #setup[hidden], #review[hidden], #apply[hidden], button[hidden] { display: none; }
   .alog { margin: 8px 0 0; padding-left: 18px; font-size: 13px; } .alog li { margin: 2px 0; } .alog .ok { color: var(--up); }
-  label.tick input { width: auto; margin: 0 2px 0 0; vertical-align: -2px; }
-  label.tick { display: inline-block; margin: 4px 0 0 6px; color: var(--ink2); font-size: 12px; white-space: nowrap; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .step { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 6px; margin: 0 0 16px; }
+  .sh { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sh .num { flex: none; width: 24px; height: 24px; border-radius: 12px; background: var(--acc); color: #fff; font-weight: 600; font-size: 13px; display: grid; place-items: center; }
+  .sh b { font-size: 16px; }
+  button.q { flex: none; width: 22px; height: 22px; padding: 0; border-radius: 11px; font-size: 12px; font-weight: 600; color: var(--ink2); line-height: 20px; }
+  button.q[aria-expanded="true"] { border-color: var(--acc); color: var(--acc); }
+  .help { background: var(--panel); border-left: 3px solid var(--acc); border-radius: 4px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px; color: var(--ink); max-width: 820px; }
+  .help p { margin: 4px 0; } .help ul { margin: 4px 0; padding-left: 18px; }
+  .help[hidden] { display: none; }
+  .callout { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .callout[hidden] { display: none; }
+  .sendsum { font-size: 14px; margin: 0 0 6px; } .sendsum b { font-variant-numeric: tabular-nums; }
+  .sendlist { margin: 0 0 10px; padding-left: 18px; font-size: 13px; } .sendlist li { margin: 2px 0; }
+  .secondary { margin-top: 4px; font-size: 13px; color: var(--ink2); }
+  .pick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
+  .pick label { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; font-size: 12px; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .pick label.on { border-color: var(--acc); color: var(--acc); font-weight: 600; }
+  .pick input[type=radio] { width: auto; margin: 0; }
+  .pick input.mine { width: 80px; padding: 2px 6px; font-size: 12px; }
+  .pick .msg { font-size: 12px; } .pick .msg label { border: 0; padding: 0; }
+  .pick .msg label.warn { color: var(--warn); font-weight: 600; }
+  a.mylink { font-size: 12px; margin-left: 6px; }
+  tr.decided td { background: color-mix(in srgb, var(--acc) 6%, transparent); }
 </style>
 </head>
 <body>
 <main>
   <h1>Price update</h1>
-  <p class="sub">Reads your Live listings, prices them in your Pull Sheet (the same rules and checks as Build upload) and shows what
-    would change. Nothing is sent to TCGplayer until you press <b>Apply to TCGplayer</b>, which stages the changes and moves them to Live.</p>
+  <p class="sub">Prices your Live listings with your Pull Sheet, lets you look it over, then puts the new prices on TCGplayer.
+    Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.</p>
 
   <section id="setup" hidden>
     <h2>Connect your Pull Sheet (once)</h2>
@@ -58,22 +80,62 @@
     <div class="bar"><button id="save">Save and test</button><span id="setst" class="dim"></span></div>
   </section>
 
-  <section id="review" hidden>
-    <div class="bar">
-      <button id="run" class="main">Read Live and price it</button>
-      <button id="csv" disabled>Download upload file</button>
-      <span id="status" class="dim"></span>
-    </div>
-    <div id="stop" class="box stop" hidden></div>
-    <div class="tiles" id="tiles"></div>
-    <p class="note" id="note"></p>
-    <div id="apply" class="box" hidden>
-      <b>Apply to TCGplayer</b>
-      <p class="note" id="aplan"></p>
-      <p class="note">Reads Live again and skips any card whose price changed since this review, stops if Staged already holds anything,
-        lets TCGplayer read the file and stops unless it reads exactly these prices, saves your old prices, imports to Staged, checks
-        Staged holds only this update, moves it to Live, then reads Live to confirm. Start with <b>Check only</b> to see it read
-        everything without changing anything.</p>
+  <ol id="review" class="steps" hidden>
+    <li class="step">
+      <div class="sh"><span class="num">1</span><b>Price your Live listings</b><button class="q" data-help="h1" title="What does this do?">?</button></div>
+      <div class="help" id="h1" hidden>
+        <p>Downloads a fresh copy of your Live listings from TCGplayer (the same file as Export From Live) and sends it to your
+          Pull Sheet, which works out every new price with the same rules as Build upload.</p>
+        <p>Nothing changes on TCGplayer. It takes 1 to 5 minutes; keep this tab open. Apply only uses a result under 2 hours old,
+          so run this again first if you come back later.</p>
+      </div>
+      <div class="bar">
+        <button id="run" class="main">Read Live and price it</button>
+        <span id="status" class="dim"></span>
+      </div>
+      <p class="note" id="note"></p>
+    </li>
+
+    <li class="step">
+      <div class="sh"><span class="num">2</span><b>Look it over</b><button class="q" data-help="h2" title="How do I review this?">?</button></div>
+      <div class="help" id="h2" hidden>
+        <p><b>Most changes need nothing from you.</b> They go as your sheet priced them.</p>
+        <p><b>Held back</b> cards are the ones the page won't change unless you say so:</p>
+        <ul>
+          <li><b>big move</b>: the price moves 25%+ and $1+, or $5+ a copy</li>
+          <li><b>the sheet says check</b>: your sheet marked the row "check:" (usually the cheapest listing is far over market)</li>
+          <li><b>your own copy is the cheapest listing</b>: the raise only follows your own listing, so every round would push it higher</li>
+        </ul>
+        <p>Only cards you have in stock are held. A sold-out card can't sell at a wrong price, so it goes as your sheet priced it.</p>
+        <p>For each held card pick <b>Keep</b> (stays at today's price, the default), <b>Sheet</b> (use the sheet's new price) or
+          <b>My price</b> (type your own). Any other card can also get your price with "my price" under its reason.</p>
+        <p>Photo listings (Chinese, Korean, special condition) and custom listings ("C-" Ids) are never sent: change those by hand.</p>
+      </div>
+      <div id="stop" class="box stop" hidden></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="callout" id="needs" hidden></div>
+      <div class="bar chips" id="chips"></div>
+      <div class="wrap"><table>
+        <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New</th><th class="n">Change</th><th class="n">Market</th><th class="n">Direct Low</th><th>Why / your call</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <p class="note" id="more"></p>
+    </li>
+
+    <li class="step" id="apply" hidden>
+      <div class="sh"><span class="num">3</span><b>Send to TCGplayer</b><button class="q" data-help="h3" title="What happens when I apply?">?</button></div>
+      <div class="help" id="h3" hidden>
+        <p><b>Check only</b> runs every safety check against your real account and changes nothing: it reads Live again, checks
+          Staged is empty, and has TCGplayer's own Pricing page read the prices. Use it before your first apply, or whenever
+          something looks off.</p>
+        <p><b>Apply to TCGplayer</b> sends exactly the list below, after a 5 second countdown (tap again to cancel). It reads Live
+          again and skips any card you repriced since step 1, stops if Staged already holds anything, imports to Staged, checks
+          Staged holds only this update, then moves it to Live. Afterwards it checks Live and logs the round in your Pull Sheet
+          (Price Log, Price History, Price Holds).</p>
+        <p><b>Put back</b> restores the prices from before your last apply, on the cards still at the price it set.</p>
+      </div>
+      <p class="sendsum" id="aplan"></p>
+      <ul class="sendlist" id="asend"></ul>
       <div class="bar">
         <button id="dry">Check only (changes nothing)</button>
         <button id="go" class="main">Apply to TCGplayer</button>
@@ -82,15 +144,14 @@
         <button id="undocsv" hidden>Download undo file</button>
       </div>
       <ul id="alog" class="alog"></ul>
-    </div>
-    <div class="bar chips" id="chips"></div>
-    <div class="wrap"><table>
-      <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New</th><th class="n">Change</th><th class="n">Market</th><th class="n">Direct Low</th><th>Why</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table></div>
-    <p class="note" id="more"></p>
-    <p class="note"><a href="#" id="reconnect">Change the Pull Sheet connection</a></p>
-  </section>
+    </li>
+
+    <li class="secondary">
+      <button id="csv" disabled title="Your sheet's prices for every card, held ones included, like the Upload tab. Your choices here are not in it.">Download upload file</button>
+      for a hand upload (your sheet's prices for every card, like the Upload tab; your choices on this page are not in it) ·
+      <a href="#" id="reconnect">Change the Pull Sheet connection</a>
+    </li>
+  </ol>
 </main>
 <script src="update-core.js"></script>
 <script src="update-tcg.js"></script>

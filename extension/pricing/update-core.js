@@ -71,7 +71,9 @@
       // that only follows the cheapest listing while that listing is your own copy (each round would ratchet it up:
       // Gengar Skyridge LP $663.99 -> $1,065.99 over 6 rounds on a flat $569 market), and big moves
       const own = it.dir === "up" && /matches cheapest listing/i.test(it.why) && it.low != null && it.cur != null && Math.abs(it.low - it.cur) < 0.011;
-      it.hold = it.dir !== "up" && it.dir !== "down" ? "" : own ? "your own copy is the cheapest listing" : /^check:/i.test(it.why) ? "the sheet says check" : it.big ? "big move" : "";
+      // only cards in stock are held (Derek, 2026-12-20: "only focus on cards with qty >= 1"): a sold-out listing can't
+      // sell at a wrong price, and intake prices it again when copies come back, so it goes as the sheet priced it
+      it.hold = (it.dir !== "up" && it.dir !== "down") || !(qty > 0) ? "" : own ? "your own copy is the cheapest listing" : /^check:/i.test(it.why) ? "the sheet says check" : it.big ? "big move" : "";
       return it;
     });
   }
@@ -129,9 +131,27 @@
   const PU_BREAK = { value: 0.08, cards: 0.4 };   // first guesses: stop a run that drops 8%+ of listed value or 40%+ of cards
   const priceKey = (v) => { const x = num(v); return x == null ? null : Math.round(x * 100); };   // cents, so 0.1 + 0.2 never misleads
 
-  /** Which changes go: every up / down, except big moves not ticked (held) and prices that can't be right (blocked). */
-  function puPlan(items, ticked) {
-    const t = ticked || {}, send = [], held = [], blocked = [], custom = [], photo = [];
+  /**
+   * A price Derek typed for one card ("your price", 2026-12-20: "maybe I want to apply a custom change"). Returns the price
+   * in cents-exact dollars, or why it can't be used. far = more than 2x or under half of the card's market (else its current
+   * price): the page then wants a second "yes" before it counts.
+   */
+  function puMineCheck(it, text) {
+    const t = String(text == null ? "" : text).trim().replace(/^\$/, "").replace(/,/g, "");
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return { why: "type a price like 12.99" };
+    const p = r2(parseFloat(t));
+    if (!(p > 0)) return { why: "a price over $0" };
+    if (p > PU_APPLY.maxPrice) return { why: "over $" + PU_APPLY.maxPrice.toLocaleString("en-US") };
+    const ref = it.market > 0 ? it.market : it.cur, far = ref > 0 && (p > ref * 2 || p < ref * 0.5);
+    return { p, far, ref: ref > 0 ? ref : null, refIs: it.market > 0 ? "market" : "now" };
+  }
+
+  /**
+   * Which changes go: every up / down, except held ones not ticked (held) and prices that can't be right (blocked).
+   * mine {sku: price}: your price for that card, sent in place of the sheet's (held or not); equal to today's price = keep it.
+   */
+  function puPlan(items, ticked, mine) {
+    const t = ticked || {}, m = mine || {}, send = [], held = [], blocked = [], custom = [], photo = [], kept = [];
     for (const it of items) {
       if (it.dir !== "up" && it.dir !== "down") continue;
       // custom listings ("C-4381748"): TCGplayer's import skips them without a word (Derek's full upload, 2026-12-19:
@@ -139,10 +159,18 @@
       if (/^C-/i.test(it.sku)) { custom.push(it); continue; }
       if (it.photo) { photo.push(it); continue; }
       if (it.missing || it.mismatch || !(it.nw > 0) || it.nw > PU_APPLY.maxPrice || !(it.cur > 0) || !it.sku) { blocked.push(it); continue; }
+      const mp = Object.prototype.hasOwnProperty.call(m, it.sku) ? Number(m[it.sku]) : null;
+      if (mp != null) {
+        if (!(mp > 0) || mp > PU_APPLY.maxPrice) { blocked.push(it); continue; }
+        if (Math.abs(mp - it.cur) < 0.005) { kept.push(it); continue; }
+        const diff = r2(mp - it.cur);
+        send.push(Object.assign({}, it, { nw: mp, mine: true, sheetNw: it.nw, diff, usd: r2(diff * (it.qty || 0)), pct: it.cur > 0 ? diff / it.cur : null, dir: diff > 0 ? "up" : "down" }));
+        continue;
+      }
       if (it.hold && !t[it.sku]) { held.push(it); continue; }
       send.push(it);
     }
-    return { send, held, blocked, custom, photo };
+    return { send, held, blocked, custom, photo, kept };
   }
 
   /** Why the reviewed proposal can't be applied, or "". */
@@ -243,7 +271,7 @@
     return { ok, off };
   }
 
-  const api = { PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
