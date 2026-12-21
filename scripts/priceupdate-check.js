@@ -27,6 +27,15 @@ const SHEET = [["5001", 11, 10, "priced", "market +3%"], ["5002", 3.5, 4, "price
   ["5004", 25, 40, "priced", "market"], ["5005", 8.5, 8, "priced", "market"], ["C-77", 22, 20, "priced", "market"],
   ["5007", 3.3, 3, "priced", "market"], ["5008", 5, 5, "priced", "market"], ["5009", 33, 30, "custom", "photo listing: your price kept x1.10"]];
 let M;
+// Intake (section 8): a made-up Scan & Identify batch, the export's columns as in Derek's capture of batch 81
+const INTAKE_CSV = "Card Name,Card #,Condition,Printing,Language,Rarity,Listing Price,Qty,Import Sequence,Bin,Set Name,TCGplayer ID\r\n" +
+  "Alpha,26/112,Damaged,Reverse Holofoil,English,Rare,6.71,1,1,Bin3,Set A,1001\r\n" +
+  "Beta (Cosmos Holo),20/149,Damaged,Holofoil,English,Promo,6.20,1,2,Bin3,Blister Exclusives,1002\r\n" +
+  "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,3,Bin2,Set B,1003\r\n" +
+  "Delta,7/102,Damaged,1st Edition Holofoil,English,Holo Rare,11.31,1,4,Bin2,Set B,1004\r\n" +
+  "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,5,Bin2,Set B,1003\r\n" +
+  "\"Epsilon, the \"\"big\"\" one\",100/108,Damaged,Holofoil,English,Ultra Rare,35.90,1,6,Bin2,Set C,1006\r\n";
+let QL = [], QL_UNID = 1, QL_401 = false;
 function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
@@ -104,6 +113,7 @@ const CHROME = `(() => {
     tabs: {
       create(opts, cb) { window.__openTab(opts.url).then((id) => { cb({ id }); setTimeout(() => listeners.slice().forEach((f) => f(id, { status: "complete" }, { id, url: opts.url })), 50); }); },
       remove(id, cb) { window.__closeTab(id).then(() => cb && cb()); },
+      get(id, cb) { window.__hasTab(id).then((x) => cb(x ? { id } : undefined)); },
       onUpdated: { addListener(f) { listeners.push(f); }, removeListener(f) { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); } } },
     scripting: { executeScript(o) { if (o.world !== "MAIN") throw new Error("not MAIN"); return window.__exec(o.target.tabId, o.func.toString(), o.args).then((result) => [{ result }]); } }
   };
@@ -117,7 +127,24 @@ async function main() {
   await ctx.route("https://store.tcgplayer.com/**", portal);
   await ctx.route("https://script.google.com/**", (route) => {   // the Pull Sheet web app: logs what went live
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
+    const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
+    if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
+    if (b.op === "batchsave") return sj({ ok: true, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
+  });
+  await ctx.route("https://sellerportal.tcgplayer.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scan & Identify</title>" }));
+  await ctx.route("https://ql-api.tcgplayer.com/**", (route) => {
+    const req = route.request(), u = new URL(req.url());
+    const cors = { "access-control-allow-origin": "https://sellerportal.tcgplayer.com", "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "Authorization, Cache-Control, Content-Type", "access-control-allow-methods": "POST,GET,OPTIONS" };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
+    QL.push(req.method() + " " + u.pathname);
+    if (QL_401) return route.fulfill({ status: 401, headers: cors, body: "" });
+    const js = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(o) });
+    if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }] });
+    if (u.pathname === "/batch/81001") return js({ id: 81001, unidentifiedCount: QL_UNID, identifiedCount: 6 });
+    if (u.pathname === "/search/batch/81001/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: INTAKE_CSV });
+    return route.fulfill({ status: 404, headers: cors, body: "" });
   });
   await ctx.route(ORIGIN + "/**", (route) => {
     const f = path.join(EXT, path.basename(new URL(route.request().url()).pathname));
@@ -125,6 +152,7 @@ async function main() {
   });
   await ctx.exposeFunction("__openTab", async (url) => { const pg = await ctx.newPage(); await pg.goto(url); const id = ++tabN; tabs[id] = pg; return id; });
   await ctx.exposeFunction("__closeTab", async (id) => { if (tabs[id]) { await tabs[id].close(); delete tabs[id]; } });
+  await ctx.exposeFunction("__hasTab", async (id) => !!tabs[id]);
   await ctx.exposeFunction("__exec", async (id, src, args) => tabs[id].evaluate("(" + src + ").apply(null, " + JSON.stringify(args) + ")"));
   await ctx.addInitScript(CHROME);
   await ctx.addInitScript("window.__puLiveWait = [100, 1, 200];");
@@ -319,6 +347,50 @@ async function main() {
   assert.deepStrictEqual(posts, ["/admin/pricing/finalizeexportcsv", "/admin/pricing/initializeexportcsv", "/admin/pricing/movetolive", "/admin/pricing/rollbackexportcsv", "/admin/pricing/uploadexportcsv"]);
   assert(!/clearstaged|clearlive|updateinventory|bulkpricematch/i.test(tcg + pg)); ok("calls only Import to Staged, its rollback and Move to Live (never Clear Staged / Live)");
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(pg + tcg)); ok("text only");
+
+  console.log("8. Intake page: reads a batch, checks it in the sheet, saves it to Batch Import; reads only from TCGplayer");
+  const IN = require(path.join(EXT, "intake-core.js"));
+  for (const [m, u, want] of [["POST", "https://ql-api.tcgplayer.com/search/batch/summaries", true], ["GET", "https://ql-api.tcgplayer.com/batch/81001", true],
+    ["POST", "https://ql-api.tcgplayer.com/search/batch/81001/matched-items/export", true], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged", false],
+    ["POST", "https://ql-api.tcgplayer.com/batch/81001/update-items-with-version", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/delete-items", false],
+    ["GET", "https://ql-api.tcgplayer.com/batch/81001?x=1", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001", false],
+    ["POST", "https://evil.test/search/batch/summaries", false], ["POST", "https://ql-api.tcgplayer.com.evil.test/search/batch/summaries", false]]) assert.strictEqual(IN.inAllowed(m, u), want, m + " " + u);
+  ok("only four reads allowed: no push, fix, delete, other host or query");
+  const P = IN.inParse(INTAKE_CSV); assert.strictEqual(P.cards.length, 6); assert.strictEqual(P.cards[5].name, 'Epsilon, the "big" one');
+  assert(/twice/.test(IN.inParse(INTAKE_CSV + "Zeta,1/1,Damaged,Normal,English,Common,1,1,6,Bin2,S,9\r\n").why)); assert(/not a Scan/.test(IN.inParse("a,b\n1,2").why));
+  const pos = IN.inPositions(P.cards, { 1: "2", 2: "out" }); assert.deepStrictEqual([pos[6], pos[5], pos[4], pos[3], pos[1], pos[2]], [1, 2, 3, 4, 5, undefined]);
+  ok("export parsed (quotes, commas), a repeated scan refused; # from front counts the kept bin 3 card at the back of Bin 2");
+  QL = []; QL_UNID = 1; M.sheetCalls = [];
+  await page.goto(ORIGIN + "/intake.html");
+  await page.evaluate(() => { window.__store.puUrl = "https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"; window.__store.puKey = "k".repeat(40); localStorage.removeItem("inBins"); });
+  await page.reload(); await page.waitForSelector("#flow:not([hidden])");
+  await page.click("#list"); await page.waitForSelector("#batches:not([hidden]) tbody tr");
+  await page.click("#batches tbody tr"); await page.waitForFunction(() => /Read /.test(document.getElementById("rst").textContent), null, { timeout: 20000 });
+  assert(/1 scan\(s\) not identified/.test(await page.$eval("#block", (e) => e.textContent))); assert(await page.$eval("#save", (e) => e.disabled));
+  ok("a scan not identified blocks the save (the export leaves it out)");
+  QL_UNID = 0; await page.click("#again"); await page.waitForFunction(() => /2 bin 3 card/.test(document.getElementById("block").textContent), null, { timeout: 20000 });
+  assert(await page.$eval("#save", (e) => e.disabled)); ok("undecided bin 3 cards block the save");
+  const flagRows = () => page.$$eval("#flags tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+  let fr = await flagRows(); assert.strictEqual(fr.length, 3); assert.deepStrictEqual(fr.map((r) => r[3]), ["6", "4", "2"]); assert.strictEqual(fr[2][1], "Bin 3 (choose)");
+  assert.strictEqual(fr[0][2], "#1"); ok("flags priciest first, with # from front; an undecided bin 3 card shows its flag");
+  await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
+  fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6", "4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
+  assert(/Saves 5 card\(s\).*1 bin 3 left out/.test(await page.$eval("#savesum", (e) => e.textContent)));
+  ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
+  await page.click("#save"); await page.waitForFunction(() => /Batch Import holds/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
+  const sv = M.sheetCalls.find((b) => b.op === "batchsave");
+  assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
+  assert(/1 bin 3 kept, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
+  ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
+  assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items\/export)$/.test(x)), QL.join(" | "));
+  ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export");
+  await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_401 = true;
+  await page.click("#list"); await page.waitForFunction(() => /sign in to the Seller Portal/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
+  QL_401 = false; ok("TCGplayer refusing says to sign in");
+  const ij = fs.readFileSync(path.join(EXT, "intake.js"), "utf8");
+  assert(!/onMessage|addEventListener\("message"/.test(ij)); assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(ij));
+  assert.strictEqual((ij.match(/executeScript/g) || []).length, 1); assert(/inAllowed\(method, url\)/.test(ij));
+  ok("intake.js: no message listener, text only, one injected fetch that checks inAllowed first");
 
   await browser.close();
   console.log(n + " checks passed");
