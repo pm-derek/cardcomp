@@ -50,6 +50,7 @@ async function portal(route) {
   const cors = { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" };
   const json = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(o) });
   if (req.method() === "GET") {
+    if (p === "/admin/pricing/downloadmyexportcsv" && M.lagMove && M.lag-- <= 0) { M.lagMove(); M.lagMove = null; }
     if (p === "/admin/pricing/downloadmyexportcsv") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: toCSV(M.live) });
     if (p === "/admin/pricing/downloadstagedinventoryexportcsv") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: toCSV(M.staged) });
     if (p === "/admin/pricing") return route.fulfill({ status: 200, contentType: "text/html", body: PAGE });
@@ -81,7 +82,9 @@ async function portal(route) {
   if (p === "/admin/pricing/movetolive") {
     assert.strictEqual(q.get("scope"), "3"); assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id)); assert.strictEqual(q.get("connectionId"), "conn-1");
     if (M.failMove) return route.fulfill({ status: 500, headers: cors, body: "boom" });
-    const upd = M.staged.map((s) => { const l = M.live.find((x) => x[0] === s[0]); l[14] = s[14]; return { ProductConditionId: Number(s[0]), ProductName: s[3], ChannelName: "Marketplace" }; });
+    const st = M.staged.slice(), go = () => st.forEach((s) => { M.live.find((x) => x[0] === s[0])[14] = s[14]; });
+    if (M.lag) M.lagMove = go; else go();
+    const upd = M.staged.map((s) => { return { ProductConditionId: Number(s[0]), ProductName: s[3], ChannelName: "Marketplace" }; });
     M.staged = [];
     return json({ Success: [], Warning: [], Error: [], Update: upd });
   }
@@ -124,6 +127,7 @@ async function main() {
   await ctx.exposeFunction("__closeTab", async (id) => { if (tabs[id]) { await tabs[id].close(); delete tabs[id]; } });
   await ctx.exposeFunction("__exec", async (id, src, args) => tabs[id].evaluate("(" + src + ").apply(null, " + JSON.stringify(args) + ")"));
   await ctx.addInitScript(CHROME);
+  await ctx.addInitScript("window.__puLiveWait = [100, 1, 200];");
   const page = await ctx.newPage();
   page.on("pageerror", (e) => { console.error("page error:", e.message); process.exitCode = 1; });
 
@@ -132,7 +136,7 @@ async function main() {
     await page.goto(ORIGIN + "/update.html");
     await page.evaluate(({ text, sheet, at }) => {
       window.__store.puUrl = "https://script.google.com/macros/s/AKfycbx_abcdefghijklmnopqrstuvwxyz0123/exec"; window.__store.puKey = "k".repeat(40);
-      localStorage.removeItem("puUndo");
+      localStorage.removeItem("puUndo"); localStorage.removeItem("puPend");
       localStorage.setItem("puLast", JSON.stringify({ at: at || new Date().toISOString(), text, resp: { ok: true, sheet: "Pull Sheet", rows: sheet } }));
     }, { text: toCSV(M.live), sheet: sheet || SHEET, at });
     await page.reload();
@@ -200,6 +204,25 @@ async function main() {
 
   assert.deepStrictEqual(M.sheetCalls.slice(-1).map((c) => [c.op, c.undo, c.done.length]), [["applied", true, 2]]); ok("put back is logged as an undo");
   assert.deepStrictEqual(M.sheetCalls.slice(-1)[0].holds, []); ok("a put back logs no holds");
+
+  console.log("4b. Live shows the move late (Dec 20: 0 of 3,504 right after the move)");
+  await open({ lag: 2 });
+  await press("#go"); await waitLog(/so far|new prices are Live|Stopped/, 60000);
+  await page.waitForSelector("#recheck:not([hidden])", { timeout: 20000 });
+  let L4b = await logText();
+  assert(/Moved to Live/.test(L4b) && !/Done: all/.test(L4b), L4b);
+  assert.deepStrictEqual(M.sheetCalls, []); { const rt = await page.$eval("#recheck", (e) => e.textContent); assert(/Check Live again \(5 not shown yet\)/.test(rt), rt + " | " + await logText()); }
+  ok("Live still old after the reads: nothing logged yet, \"Check Live again\" offered");
+  await page.click("#recheck"); await waitLog(/new prices are Live|not yet/, 20000);
+  await waitLog(/Pull Sheet|didn.t log/, 10000).catch(async () => { throw new Error(await logText()); });
+  assert.deepStrictEqual(M.sheetCalls.map((c) => [c.op, c.done.length, c.holds.length, c.run.notTaken]), [["applied", 5, 1, 0]]);
+  assert(await page.$eval("#recheck", (e) => e.hidden)); assert.strictEqual(await page.evaluate(() => localStorage.getItem("puPend")), null);
+  ok("Check Live again: the Pull Sheet logs them once they show, with the holds; nothing left waiting");
+  await page.evaluate(() => localStorage.setItem("puUndo", JSON.stringify({ at: new Date().toISOString(), rows: [["5001", 10, 11, "Alpha"], ["5003", 2, 2.2, "Gamma"]] })));
+  await page.reload(); await page.waitForSelector("#recheck:not([hidden])", { timeout: 10000 });
+  assert(/\(2 not shown yet\)/.test(await page.$eval("#recheck", (e) => e.textContent)));
+  await page.reload(); assert(/\(2 not shown yet\)/.test(await page.$eval("#recheck", (e) => e.textContent)));
+  ok("a round from 0.9.52 that was never logged (its undo record) can still be logged with Check Live again, once");
 
   console.log("5b. held back: the sheet's check rows, raises off your own listing; the circuit breaker");
   const own = card(5101, "Own cheapest", 50); own[11] = "50.00";

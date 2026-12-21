@@ -205,7 +205,7 @@
       (J.plan.custom.length ? " " + J.plan.custom.length + " custom listing(s) left out: TCGplayer's import skips them, so change those by hand (" +
         J.plan.custom.slice(0, 3).map((i) => i.name + " " + usd(i.nw)).join(", ") + (J.plan.custom.length > 3 ? ", …" : "") + ")." : "");
     if (!S.busy) { $("dry").disabled = !!J.block; $("go").disabled = !!J.block; $("run").disabled = false; }
-    paintUndo();
+    paintUndo(); paintRecheck();
   }
 
   // old prices live in this page's own storage (content scripts can reach chrome.storage.local, not this)
@@ -220,7 +220,7 @@
   function log(t, cls) { const li = el("li", cls || "", t); $("alog").append(li); }
   // one run at a time: S.busy from the countdown's first second to the run's end (every button and repaint respects it), and
   // across tabs of this page a Web Lock ("pu-apply")
-  function lockUI(on) { S.busy = on; ["run", "dry", "go", "undo", "csv"].forEach((id) => { $(id).disabled = on; }); }
+  function lockUI(on) { S.busy = on; ["run", "dry", "go", "undo", "csv", "recheck"].forEach((id) => { $(id).disabled = on; }); paintRecheck(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ""; } });
 
   // countdown on the button that started it; a second tap within it cancels
@@ -233,6 +233,35 @@
       n--; if (n > 0) { btn.textContent = "Starting in " + n + " s: tap to cancel"; return; }
       clearInterval(CD.t); btn.textContent = label; CD = null; then();
     }, 1000) };
+  }
+
+  // after Move to Live: cards waiting to show on Live, logged to the Pull Sheet as they do
+  const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first read after 8 s, then up to 10 more, 30 s apart
+  const pendGet = () => { try { return JSON.parse(localStorage.getItem("puPend") || "null"); } catch (_) { return null; } };
+  const pendSet = (p) => { if (p && p.rows.length) localStorage.setItem("puPend", JSON.stringify(p)); else localStorage.removeItem("puPend"); paintRecheck(); };
+  function paintRecheck() {
+    const p = pendGet();
+    $("recheck").hidden = !p || S.busy;
+    if (p) $("recheck").textContent = "Check Live again (" + p.rows.length.toLocaleString("en-US") + " not shown yet)";
+  }
+  /** Reads which waiting cards Live now shows, logs those to the Pull Sheet (holds and run counts with the first log), keeps the rest. */
+  async function logTaken(liveRows) {
+    const p = pendGet(); if (!p) return { took: 0, all: 0, left: 0 };
+    const exp = {}; p.rows.forEach(([sku, , nw]) => { exp[sku] = nw; });
+    const v = puVerifyLive(liveRows, exp), off = {}; v.off.forEach((o) => { off[o.sku] = 1; });
+    const done = p.rows.filter((r) => !off[r[0]]), left = p.rows.filter((r) => off[r[0]]);
+    const all = (p.all || p.rows.length);
+    if (!left.length) { log("Done: all " + all.toLocaleString("en-US") + " new prices are Live.", "ok"); if (p.undo) undoSet(null); }
+    if (done.length) {
+      const first = !p.logged, run = first ? Object.assign({}, p.run, { notTaken: left.length }) : {};
+      try {
+        const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!p.undo, holds: first ? p.holds : [], run });
+        log(r.ok ? "Pull Sheet: " + r.logged : "The Pull Sheet didn't log these: " + r.why + " (prices are Live; nothing else is wrong).", r.ok ? "" : "warn");
+      } catch (e) { log("The Pull Sheet didn't log these: " + e.message + " (prices are Live; nothing else is wrong).", "warn"); }
+      pendSet(Object.assign({}, p, { rows: left, logged: true, all }));
+    }
+    if (left.length && !done.length && p.all == null) pendSet(Object.assign({}, p, { all }));
+    return { took: all - left.length, all, left: left.length, off: v.off };
   }
 
   /**
@@ -276,7 +305,7 @@
       log("TCGplayer reads all " + cv.list.length.toLocaleString("en-US") + " exactly as reviewed.", "ok");
       if (dry) { log("Check only: nothing was sent to TCGplayer.", "ok"); return; }
       // old prices for undo: kept aside now, they become "Put back" only once this run reaches Live
-      const pending = undo ? null : { at: new Date().toISOString(), rows: rc.keep.map((i) => [i.sku, i.cur, i.nw, i.name]) };
+      const pending = undo ? null : { v: 2, at: new Date().toISOString(), rows: rc.keep.map((i) => [i.sku, i.cur, i.nw, i.name]) };
       log("Importing to Staged…");
       const up = await inPage(tabId, puTcgUpload, { list: cv.list, filename });
       if (up.staged) stagedId = up.id;
@@ -298,27 +327,22 @@
       moved = true;
       if (pending) { undoSet(pending); log("Old prices saved (Put back / Download undo file)."); }
       log("Moved to Live: " + mv.res.update.toLocaleString("en-US") + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + (mv.res.warning.length ? ", warnings: " + mv.res.warning.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
-      log("Checking Live…");
-      await new Promise((r) => setTimeout(r, 8000));
-      const v = puVerifyLive(await readLive(), expect);
-      if (v.off.length) log(v.ok.toLocaleString("en-US") + " prices took. " + v.off.length + " didn't (yet): " + v.off.slice(0, 8).map((o) => o.sku + " wants " + usd(o.want) + ", Live " + usd(o.live)).join(", ") + (v.off.length > 8 ? ", …" : "") + ". Check again in a few minutes on the Pricing page.", "warn");
-      else log("Done: all " + v.ok.toLocaleString("en-US") + " new prices are Live.", "ok");
-      if (undo && !v.off.length) undoSet(null);
-      // the Pull Sheet logs what went live (Price Log, Price History, Direct Ceilings), as Build upload does for a hand upload
-      const off = {}; v.off.forEach((o) => { off[o.sku] = 1; });
-      const done = rc.keep.filter((i) => !off[i.sku] && expect[i.sku] != null).map((i) => [i.sku, i.cur, expect[i.sku]]);
-      // tracking for later rules (2026-12-20): each hold and what you did with it, and what the run left out or lost
-      const went = {}; done.forEach((d) => { went[d[0]] = 1; });
+      // what to log once it shows on Live: kept in this page's storage, so "Check Live again" can finish it later
+      const went0 = {}; rc.keep.forEach((i) => { if (expect[i.sku] != null) went0[i.sku] = 1; });
       const holds = undo || !plan ? [] : plan.held.map((i) => [i.sku, i.cur, i.nw, i.hold, "held"])
-        .concat(rc.keep.filter((i) => i.hold && went[i.sku]).map((i) => [i.sku, i.cur, i.nw, i.hold, "applied anyway"]));
-      const run = { skipped: rc.changed.length, refused: up.refused.length, notTaken: v.off.length,
+        .concat(rc.keep.filter((i) => i.hold && went0[i.sku]).map((i) => [i.sku, i.cur, i.nw, i.hold, "applied anyway"]));
+      const run = { skipped: rc.changed.length, refused: up.refused.length, notTaken: 0,
         held: plan ? plan.held.length : 0, forced: holds.filter((h) => h[4] === "applied anyway").length,
         photo: plan ? plan.photo.length : 0, custom: plan ? plan.custom.length : 0 };
-      if (done.length) {
-        try {
-          const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!undo, holds, run });
-          log(r.ok ? "Pull Sheet: " + r.logged : "The Pull Sheet didn't log this round: " + r.why + " (prices are Live; nothing else is wrong).", r.ok ? "" : "warn");
-        } catch (e) { log("The Pull Sheet didn't log this round: " + e.message + " (prices are Live; nothing else is wrong).", "warn"); }
+      pendSet({ at: new Date().toISOString(), undo: !!undo, rows: rc.keep.filter((i) => went0[i.sku]).map((i) => [i.sku, i.cur, expect[i.sku]]), holds, run });
+      // TCGplayer's Live export can lag the move (Dec 20: 0 of 3,504 showed 8 s after "3,504 updated"): read it for up to 5 minutes
+      log("Checking Live… (TCGplayer can take a few minutes to show moved prices)");
+      await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
+      for (let i = 0; ; i++) {
+        const r = await logTaken(await readLive());
+        if (!r.left || i >= LIVE_WAIT[1]) break;
+        log("Live shows " + r.took.toLocaleString("en-US") + " of " + r.all.toLocaleString("en-US") + " so far…");
+        await new Promise((res) => setTimeout(res, LIVE_WAIT[2]));
       }
     } catch (e) { fail(e.message + "."); }
     finally {
@@ -339,6 +363,16 @@
     // put back = set the old price where Live still shows the price this run set
     countdown($("undo"), $("undo").textContent, () => applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true));
   };
+  $("recheck").onclick = async () => {
+    const p = pendGet(); if (!p || S.busy) return;
+    lockUI(true); $("alog").replaceChildren();
+    try {
+      log("Reading Live…");
+      const r = await logTaken(await readLive());
+      if (r.left) log(r.took.toLocaleString("en-US") + " of " + r.all.toLocaleString("en-US") + " new prices are Live. " + r.left.toLocaleString("en-US") + " not yet: " + r.off.slice(0, 8).map((o) => o.sku + " wants " + usd(o.want) + ", Live " + usd(o.live)).join(", ") + (r.off.length > 8 ? ", …" : "") + ". Try again in a few minutes; if they never show, look at them on the Pricing page.", "warn");
+    } catch (e) { log("Couldn't read Live: " + e.message + ".", "err"); }
+    finally { lockUI(false); paintApply(); }
+  };
   $("undocsv").onclick = async () => {
     const u = undoGet(); if (!u) return;
     let rows; try { rows = await readLive(); } catch (e) { log("Couldn't make the undo file: " + e.message + ".", "err"); return; }
@@ -352,7 +386,13 @@
     if (!c.puUrl || !c.puKey) { showSetup(); return; }
     $("setup").hidden = true; $("review").hidden = false;
     try { S.last = JSON.parse(localStorage.getItem("puLast") || "null"); } catch (_) { S.last = null; }
-    paint();
+    // a round applied with 0.9.51-0.9.52 that Live didn't show in time was never logged: its undo record (no v) lists it
+    const u = undoGet();
+    if (u && !u.v && !pendGet() && Date.now() - Date.parse(u.at) < 3 * 864e5 && Array.isArray(u.rows)) {
+      pendSet({ at: u.at, undo: false, rows: u.rows.filter(UNDO_OK).map((r) => r.slice(0, 3)), holds: [], run: {} });
+      undoSet(Object.assign({}, u, { v: 2 }));
+    }
+    paint(); paintRecheck();
   }
   load();
 })();
