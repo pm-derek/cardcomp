@@ -1217,7 +1217,9 @@ out of Staged) -> Staged must equal the upload (`inStagedExact`) ->
 Staged as upload N, or not: import the saved file). After a send Staged is empty, so the same upload can't go twice.
 The sheet also refuses Get Staged while a price update read in the last 2 h isn't applied (`puOpenAt`) or when more than a few
 Staged Ids aren't in Batch Import, and hands over only an upload tab built after Get Staged (`upBuiltAt` / `stSavedAt`).
-priceupdate-check section 9. Extension 0.9.56.
+priceupdate-check section 9. Extension 0.9.56. Same version: the Price update page says where a round's time went (Derek,
+2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
+of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 
 ## Other UI notes
 
