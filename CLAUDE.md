@@ -1211,9 +1211,12 @@ needs "I've looked at these". "Check only" / "Send" (5 s countdown, tap cancels;
 Staged re-read must equal the reviewed one (`inStagedSame`), Live read for the copies before, TCGplayer's converter must read
 every price and Add to Quantity exactly (`inCheckConverted`; Check only stops here) -> the Staged CSV saved (localStorage
 `inStagedBak`, "Download what Staged held") -> `inTcgClear` (intake-tcg.js, the only file allowed to clear Staged) -> Staged
-must read empty -> `puTcgUpload` (any refused card stops before the move) -> Staged must equal the upload (`inStagedExact`) ->
+must read empty -> `puTcgUpload` (any refused card stops before the move and `inTcgRollback` takes the partial upload back
+out of Staged) -> Staged must equal the upload (`inStagedExact`) ->
 `puTcgMove` -> Live polled for the price and copies added (`inLiveCheck`). A stop after the clear says where the batch is (in
 Staged as upload N, or not: import the saved file). After a send Staged is empty, so the same upload can't go twice.
+The sheet also refuses Get Staged while a price update read in the last 2 h isn't applied (`puOpenAt`) or when more than a few
+Staged Ids aren't in Batch Import, and hands over only an upload tab built after Get Staged (`upBuiltAt` / `stSavedAt`).
 priceupdate-check section 9. Extension 0.9.56.
 
 ## Other UI notes

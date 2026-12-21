@@ -355,7 +355,14 @@
       const up = await inPage(tabId, puTcgUpload, { list: cv.list, filename });
       if (up.staged || up.ok) stagedId = up.id;
       if (!up.ok) { stagedId = up.staged ? up.id : 0; return fail(up.why + "."); }
-      if (up.refused.length) return fail("TCGplayer refused " + up.refused.length + " card(s) (" + up.refused.slice(0, 5).join(", ") + "), so it was NOT moved to Live.");
+      if (up.refused.length) {
+        // never leave part of the batch in Staged: take this upload back out
+        const why = "TCGplayer refused " + up.refused.length + " card(s) (" + up.refused.slice(0, 5).join(", ") + "), so it was NOT moved to Live.";
+        const rb = await inPage(tabId, inTcgRollback, { id: up.id });
+        if (!rb.ok) return fail(why + " Taking the upload back out of Staged failed too (" + rb.why + "): on the Pricing page, Clear Staged before anything else.");
+        stagedId = 0;
+        return fail(why + " The upload was taken back out of Staged. Fix those cards in Scan & Identify, then push the batch again.");
+      }
       ulog("Staged " + nf(up.count) + " cards.");
       let mm = ["not read"];
       for (let i = 0; i < 4 && mm.length; i++) { if (i) await new Promise((r) => setTimeout(r, 3000)); mm = inStagedExact(await readStaged(), U.expect); }
@@ -369,7 +376,10 @@
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
       for (let i = 0; ; i++) {
         const c = inLiveCheck(await readPx(LIVE_URL, "the Live export"), before, U.expect);
-        if (!c.off.length) { ulog("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added.", "ok"); break; }
+        if (!c.off.length) {
+          ulog("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added.", "ok");
+          if (c.over.length) ulog("Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added.", "warn");
+          break; }
         if (i >= LIVE_WAIT[1]) { ulog(nf(c.took) + " of " + nf(c.all) + " show on Live so far. Not yet: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page in a few minutes.", "warn"); break; }
         ulog("Live shows " + nf(c.took) + " of " + nf(c.all) + " so far…");
         await new Promise((r) => setTimeout(r, LIVE_WAIT[2]));

@@ -15,3 +15,16 @@ function inTcgClear() {
       .fail((x, s) => resolve({ ok: false, why: "Clear Staged failed (" + (x && x.status ? "HTTP " + x.status : s || "no answer") + ")" }));
   });
 }
+
+/** Takes this intake's upload back out of Staged (the page's own rollback) when TCGplayer refused a card, so a part of the
+ *  batch never sits in Staged waiting for a Move to Live. -> { ok } or { ok:false, why } */
+function inTcgRollback(a) {
+  const $ = window.jQuery;
+  if (location.hostname !== "store.tcgplayer.com" || !/^\/admin\/pricing\/?$/i.test(location.pathname)) return Promise.resolve({ ok: false, why: "not the Seller Portal Pricing page" });
+  if (!$ || !(Number(a && a.id) > 0)) return Promise.resolve({ ok: false, why: "no upload to roll back" });
+  return new Promise((resolve) => {
+    $.ajax({ type: "POST", url: "/admin/pricing/rollbackexportcsv", data: { stagedPricingUploadId: a.id, type: "Pricing" }, timeout: 120000 })
+      .done(() => resolve({ ok: true }))
+      .fail((x, s) => resolve({ ok: false, why: "rolling it back failed (" + (x && x.status ? "HTTP " + x.status : s || "no answer") + ")" }));
+  });
+}

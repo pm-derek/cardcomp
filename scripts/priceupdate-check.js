@@ -359,8 +359,8 @@ async function main() {
   assert.deepStrictEqual(posts, ["/admin/pricing/finalizeexportcsv", "/admin/pricing/initializeexportcsv", "/admin/pricing/movetolive", "/admin/pricing/rollbackexportcsv", "/admin/pricing/uploadexportcsv"]);
   assert(!/clearstaged|clearlive|updateinventory|bulkpricematch/i.test(tcg + pg)); ok("calls only Import to Staged, its rollback and Move to Live (never Clear Staged / Live)");
   const it = fs.readFileSync(path.join(EXT, "intake-tcg.js"), "utf8");
-  assert.deepStrictEqual([...it.matchAll(/"(\/admin\/\w+\/\w+)"/g)].map((m) => m[1]), ["/admin/pricing/clearstagedinventory"]); assert(!/clearlive|movetolive|uploadexportcsv/i.test(it));
-  ok("intake-tcg.js only clears Staged (the one file that may)");
+  assert.deepStrictEqual([...it.matchAll(/"(\/admin\/\w+\/\w+)"/g)].map((m) => m[1]), ["/admin/pricing/clearstagedinventory", "/admin/pricing/rollbackexportcsv"]); assert(!/clearlive|movetolive|uploadexportcsv/i.test(it));
+  ok("intake-tcg.js only clears Staged (the one file that may) and rolls back its own upload");
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(pg + tcg)); ok("text only");
 
   console.log("8. Intake page: reads a batch, checks it in the sheet, saves it to Batch Import; reads only from TCGplayer");
@@ -451,8 +451,9 @@ async function main() {
   fresh9(); M.refuse = "1004";
   await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
-  lt = await logTxt(); assert(/refused 1 card\(s\) \(1004\), so it was NOT moved to Live/.test(lt) && /The batch is in Staged/.test(lt), lt);
-  assert(!M.calls.includes("movetolive")); ok("a card TCGplayer refuses: stops before Move to Live and says the batch sits in Staged");
+  lt = await logTxt(); assert(/refused 1 card\(s\) \(1004\), so it was NOT moved to Live/.test(lt) && /taken back out of Staged/.test(lt), lt);
+  assert(!M.calls.includes("movetolive") && M.calls.includes("rollbackexportcsv") && !M.staged.length);
+  ok("a card TCGplayer refuses: stops before Move to Live and takes the partial batch back out of Staged");
   fresh9(); M.failClear = true;
   await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
@@ -464,8 +465,8 @@ async function main() {
   const ij = fs.readFileSync(path.join(EXT, "intake.js"), "utf8");
   assert(!/onMessage|addEventListener\("message"/.test(ij)); assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(ij));
   assert.strictEqual((ij.match(/executeScript/g) || []).length, 2); assert(/inAllowed\(method, url\)/.test(ij));
-  assert.deepStrictEqual([...new Set([...ij.matchAll(/inPage\(tabId, (\w+)/g)].map((m) => m[1]))].filter((x) => x !== "func").sort(), ["inTcgClear", "puTcgConvert", "puTcgMove", "puTcgUpload"]);
-  ok("intake.js: no message listener, text only; injects the checked Scan & Identify read and only the four Pricing page functions");
+  assert.deepStrictEqual([...new Set([...ij.matchAll(/inPage\(tabId, (\w+)/g)].map((m) => m[1]))].filter((x) => x !== "func").sort(), ["inTcgClear", "inTcgRollback", "puTcgConvert", "puTcgMove", "puTcgUpload"]);
+  ok("intake.js: no message listener, text only; injects the checked Scan & Identify read and only the five Pricing page functions");
 
   await browser.close();
   console.log(n + " checks passed");

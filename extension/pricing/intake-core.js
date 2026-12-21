@@ -214,13 +214,13 @@
   /** Live after the move: each card at its new price with its copies added to what Live held before. */
   function inLiveCheck(live, before, expect) {
     const by = {}; live.forEach((r) => { by[r.id] = r; });
-    const off = []; let took = 0;
+    const off = [], over = []; let took = 0;
     for (const id of Object.keys(expect)) {
       const r = by[id], e = expect[id], need = (before[id] || 0) + e.q;
-      if (r && cents(r.price) === Math.round(e.p * 100) && r.total >= need) took++;
+      if (r && cents(r.price) === Math.round(e.p * 100) && r.total >= need) { took++; if (r.total > need) over.push({ id, q: need, total: r.total }); }
       else off.push({ id, want: e.p, q: need, live: r ? r.price : null, total: r ? r.total : 0 });
     }
-    return { took, all: Object.keys(expect).length, off };
+    return { took, all: Object.keys(expect).length, off, over };
   }
 
   const api = { IN_HEAD, QL, inAllowed, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
