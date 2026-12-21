@@ -648,6 +648,14 @@ Rules: a strong suggestion is never the wrong card; no closest-by-name fallback;
 Any new hook line in an existing file gets the `RECOG` tag.
 
 <!-- RECOG-END -->
+Scan speed, full frames for two weeks (Derek, 2026-12-21: other tools "scan and recognize cards on screen 10x faster"; they
+match the card's picture against a stored fingerprint per card, no language model; he wants about 1 second at 95% and chose
+"prove it first", with the phone saving full frames for 2 weeks). Phone reads this month: tap to first answer 2.5 s median,
+all of it the API call. bridge.js `frameSave`: each read's frame (longest side 1280, JPEG 0.8) goes to cardcomp-data
+`phone-frames/YYYY-MM-DD/HHMMSS-name.jpg`, the same name as its `phone-reads` journal file, on the branch `frames` (started from main by the phone on the first save; main and
+the logs do not grow; delete the branch when done). Stops at `FRAME_UNTIL` (end of 2027-01-04 Pacific, a fixed date). Scans
+unchanged. Remove `frameSave` / `JFRAME` after that date. Bridge 0.16.33; phone-check 3e.
+
 ## Live now + weak room (extension/scout/)
 
 Derek, 2026-12-15: a scout that watches streams and ranks them, then "a quick way to find the best streams for me ... on a

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.32";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.33";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -138,9 +138,35 @@
   // re-read), what CardComp suggested and listed, the picture match, the card on the small card and the last bid tapped.
   // Needs the GitHub token (same as the log). One file per read: nothing is read back or rewritten.
   let JOURNAL = null;
+  // Full frames for two weeks (Derek, 2026-12-21, scan speed: "Yes, prove it first ... phone also saves full scan frames
+  // to your private repo for 2 weeks"): a picture-search model is scored on what the phone really saw, and the win
+  // pictures are cut with the model's own card box, so they cannot test finding the card. Each read's frame (longest side
+  // 1280, ~100 KB) goes beside its journal file under the same name, phone-frames/YYYY-MM-DD/HHMMSS-name.jpg, on the
+  // "frames" branch of cardcomp-data, so main (the logs the Sales Tracker reads) does not grow and the branch can be
+  // deleted afterwards. Stops by itself at FRAME_UNTIL (a fixed date, never load time).
+  let FRAME_UNTIL = Date.parse("2027-01-05T08:00:00Z");   // end of Jan 4, Pacific
+  let JFRAME = null;
+  async function frameSave(img, path, tok) {
+    try {
+      const bmp = await createImageBitmap(await (await fetch(img)).blob());
+      const z = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(bmp.width * z)); cv.height = Math.max(1, Math.round(bmp.height * z));
+      cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+      const content = cv.toDataURL("image/jpeg", 0.8).replace(/^data:image\/\w+;base64,/, "");
+      const api = "https://api.github.com/repos/pm-derek/cardcomp-data/", h = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "Content-Type": "application/json" };
+      const put = () => fetch(api + "contents/" + path, { method: "PUT", headers: h, body: JSON.stringify({ message: "scan frame", branch: "frames", content }) });
+      let r = await put();
+      if (r.status === 404) {   // the branch does not exist yet: start it from main once, then save
+        const m = await fetch(api + "git/ref/heads/main", { headers: h }), sha = m.ok ? ((await m.json()).object || {}).sha : "";
+        if (sha) { await fetch(api + "git/refs", { method: "POST", headers: h, body: JSON.stringify({ ref: "refs/heads/frames", sha }) }); r = await put(); }
+      }
+      if (!r.ok && r.status !== 422) log("scan frame: " + r.status);
+    } catch (er) { log("scan frame: " + er.message); }
+  }
   function journalStart(p, img) {
     journalFlush();
     const e = JOURNAL = { v: 1, at: p.at, src: p.src, seller: SELLER || "", lot: lot ? lot.title : "" };   // text only, no picture (Derek: images eat space)
+    JFRAME = Date.now() < FRAME_UNTIL ? { e, img } : null;
     clearTimeout(e.timer); e.timer = setTimeout(() => { if (JOURNAL === e) journalFlush(); }, 25000);
   }
   function journalFlush() {
@@ -161,11 +187,13 @@
     const d = new Date(e.at), pad = (n) => String(n).padStart(2, "0");
     const name = ((e.read && e.read.name) || e.err || "none").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30).replace(/^-|-$/g, "");
     const path = `phone-reads/${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}/${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${name || "read"}.json`;
+    const jf = JFRAME; JFRAME = null;
+    if (jf && jf.e === e && e.read && Date.now() < FRAME_UNTIL) frameSave(jf.img, path.replace(/^phone-reads\//, "phone-frames/").replace(/\.json$/, ".jpg"), tok);
     const body = JSON.stringify({ message: "phone read " + (e.read && e.read.name || ""), content: btoa(unescape(encodeURIComponent(JSON.stringify(e)))) });
     fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/" + path, { method: "PUT", headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "Content-Type": "application/json" }, body })
       .then((r) => { if (!r.ok) log("read journal: " + r.status); }, (er) => log("read journal: " + er.message));
   }
-  P.journalNow = journalFlush;   // tests
+  P.journalNow = journalFlush; P.frameUntil = (t) => (t === undefined ? FRAME_UNTIL : (FRAME_UNTIL = t));   // tests
 
   // ---------------------------------------------------------------- scan pictures on wins (Derek, 2026-12-15: "i want to
   // see the image of what was scanned, the text doesnt help"). The journal keeps text only (images eat space), so a small
