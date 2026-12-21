@@ -648,7 +648,7 @@ Rules: a strong suggestion is never the wrong card; no closest-by-name fallback;
 Any new hook line in an existing file gets the `RECOG` tag.
 
 <!-- RECOG-END -->
-Scan speed, full frames for two weeks (Derek, 2026-12-21: other tools "scan and recognize cards on screen 10x faster"; they
+Scan speed, full frames for two weeks (Derek, 2026-12-21: other tools scan cards on screen "10x faster"; they
 match the card's picture against a stored fingerprint per card, no language model; he wants about 1 second at 95% and chose
 "prove it first", with the phone saving full frames for 2 weeks). Phone reads this month: tap to first answer 2.5 s median,
 all of it the API call. bridge.js `frameSave`: each read's frame (longest side 1280, JPEG 0.8) goes to cardcomp-data
