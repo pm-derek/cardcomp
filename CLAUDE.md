@@ -110,7 +110,7 @@ else ME; set names decide 2003 / 2007 / 2011 / 2025; Japanese, Chinese copies an
 table (`nd_markup`, no era) for MP / HP / DMG and sealed, the $0.40 floor route, then rounding (.99 charm, $5.00-5.20 ->
 $4.99, $50-52 -> $49.99). Copies held 1, no cheapest listing, no Direct Low, no markdowns: each only raises the sheet's price,
 so bids stay on the safe side. Nets: `netRegular` = the Shipped Log model (10.75% commission to $75, 2.5% processing on price
-+ the buyer's $1.49 shipping under $5, x1.07 tax, + $0.30, envelope $0.97 / tracked $6.18 from $49.99 / +$4 signature from
++ the buyer's $1.49 shipping under $5, x1.07 tax, + $0.30, envelope $0.97 / tracked $6.18 from $50 (a $49.99 order goes in an envelope; was $49.99 until 2026-12-13) / +$4 signature from
 $250; sealed keeps its weight-tier postage `buildSealedFeeTiers`), `netDirect` = $1.12 + 8.95% (to $75) + 2.5% + ~$0.15 RI
 shipping and insurance a card (under $2.50 it pays 50%: those stay regular). Settings "sale channel" (`cfg-chan`, saved with
 the other settings, now including selects): lower of the two (default, cautious), 2/3 Direct + 1/3 regular, or regular only.
