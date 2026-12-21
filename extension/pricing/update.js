@@ -79,6 +79,7 @@
     const say = (t) => { $("status").textContent = t; };
     try {
       say("Reading your Live export…");
+      const tRead = Date.now();
       let text;
       try {
         const r = await fetch(EXPORT_URL, { credentials: "include", cache: "no-store" });
@@ -92,7 +93,9 @@
       const resp = await sheet(cfg, { op: "propose", csv: text });
       if (!resp.ok) { say("The Pull Sheet didn't price it: " + resp.why); return; }
       // the age check runs on this computer's clock, never on a time the sheet's answer carries
-      S.last = { at: new Date().toISOString(), text, resp }; S.tick = {}; S.mine = {}; S.open = {}; S.filter = "";
+      // where the time went (shown under the tiles): reading Live, the whole Pull Sheet call, and the sheet's own count of it
+      const took = { read: Math.round((t0 - tRead) / 1000), sheet: Math.round((Date.now() - t0) / 1000), own: Number(resp.secs) || 0 };
+      S.last = { at: new Date().toISOString(), text, resp, took }; S.tick = {}; S.mine = {}; S.open = {}; S.filter = "";
       try { localStorage.setItem("puLast", JSON.stringify(S.last)); } catch (_) { /* too big to keep: shown until the tab closes */ }
       pickSave();
       say("Done in " + Math.round((Date.now() - t0) / 1000) + " s.");
@@ -181,6 +184,7 @@
     $("csv").disabled = !!block;
     const age = Date.now() - new Date(L.at).getTime();
     const bits = ["Priced " + when(L.at) + " by " + (L.resp.sheet || "your Pull Sheet") + ", " + s.cards.toLocaleString("en-US") + " cards in the export (" + s.listed.toLocaleString("en-US") + " in stock)."];
+    if (L.took) bits.push("Took " + (L.took.read + L.took.sheet) + " s: " + L.took.read + " s reading Live, " + L.took.sheet + " s in the Pull Sheet" + (L.took.own ? " (" + L.took.own + " s of it pricing)" : "") + ".");
     if (age > STALE_MS) bits.push("This is " + Math.round(age / 3600e3) + " h old: prices and Direct Lows move, so run it again before uploading.");
     if ((L.resp.bigDrops || []).length) bits.push((L.resp.bigDrops.length) + " price(s) drop by more than half: look at them before uploading (Big moves).");
     bits.push("Your Pull Sheet now holds this export in Calculate!: Build upload there gives these same prices and writes the Price Log.");
@@ -319,7 +323,14 @@
     if (u) $("undo").textContent = "Put back the " + u.rows.length.toLocaleString("en-US") + " old prices from " + when(u.at);
   }
 
-  function log(t, cls) { const li = el("li", cls || "", t); $("alog").append(li); }
+  // each line of a run carries the seconds since the run's first line, so a slow step shows
+  let LOG0 = 0;
+  function log(t, cls) {
+    if (!$("alog").children.length) LOG0 = Date.now();
+    const li = el("li", cls || "", t), s = Math.round((Date.now() - LOG0) / 1000);
+    if (s > 0) li.append(el("span", "dim", "  +" + s + " s"));
+    $("alog").append(li);
+  }
   // one run at a time: S.busy from the countdown's first second to the run's end (every button and repaint respects it), and
   // across tabs of this page a Web Lock ("pu-apply")
   function lockUI(on) { S.busy = on; ["run", "dry", "go", "undo", "csv", "recheck"].forEach((id) => { $(id).disabled = on; }); paintRecheck(); }

@@ -1,8 +1,13 @@
 // Intake page, Part 1 (Derek, 2026-12-20: steps 1-5 of his 14-step batch intake). Runs in the extension page.
-// Reads only, from TCGplayer: the Scan & Identify batch list, a batch's export and its not-identified count, through a
+// Part 1 reads only, from TCGplayer: the Scan & Identify batch list, a batch's export and its not-identified count, through a
 // background Seller Portal tab (the requests run there, as the page's own would; inAllowed in intake-core.js lists the
 // only four). Writes only to the Pull Sheet (its web app, same URL + key as Price update): batchcheck writes nothing,
 // batchsave replaces Batch Import after backing it up. Shown with textContent only.
+// Part 2 (2026-12-21, Derek picked "Yes, with the guards"): step 4 reads the Staged export and has the sheet put it in
+// Calculate! (stagedsave); step 5 reads the batch Upload tab (intakeupload) and, after his review and a countdown, does his
+// steps 12-14 in a background Pricing tab: Clear Staged (only when Staged holds exactly the reviewed batch, a copy saved
+// first), upload the priced file with its copies (TCGplayer's own converter, puTcgUpload), Move to Live (this upload only),
+// then reads Live for the new prices and copies.
 (() => {
   const PORTAL = "https://sellerportal.tcgplayer.com/scan-identify";
   const STALE_MS = 15 * 60e3;
@@ -192,6 +197,218 @@
       (r.left ? ", " + r.left + " bin 3 left out" : "") + (r.backedUp ? ". The " + r.backedUp + " row(s) it held are in Batch Import backup." : ".") +
       " Next: push to Staged in Scan & Identify.";
     $("save").disabled = false;
+  };
+
+  // ---- step 4: Staged -> Calculate! (reads TCGplayer, writes the sheet) ----
+  const STAGED_URL = "https://store.tcgplayer.com/Admin/Pricing/DownloadStagedInventoryExportCSV?type=Pricing";
+  const LIVE_URL = "https://store.tcgplayer.com/Admin/Pricing/DownloadMyExportCSV?type=Pricing";
+  const PRICING_URL = "https://store.tcgplayer.com/admin/pricing";
+  const COUNTDOWN = 5;
+  const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first look, more looks, gap (Live lags a move)
+  async function readPx(url, what) {
+    const r = await fetch(url, { credentials: "include", cache: "no-store" });
+    if (!r.ok) throw new Error("couldn't read " + what + " (HTTP " + r.status + ")");
+    const p = inPxRows(await r.text(), what);
+    if (p.why) throw new Error(p.why);
+    return p.rows;
+  }
+  const readStaged = () => readPx(STAGED_URL, "the Staged export");
+  const nf = (n) => Number(n).toLocaleString("en-US");
+  const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); return t; };
+  // a price update that went Live but isn't logged yet reads Calculate!: never replace it under it
+  const pendingRound = () => { try { return !!JSON.parse(localStorage.getItem("puPend") || "null"); } catch (_) { return false; } };
+
+  $("getst").onclick = async () => {
+    if (S.busy) return;
+    S.busy = true; $("getst").disabled = true; $("gst").className = "dim"; $("gst").textContent = "Reading Staged…";
+    $("stdiff").hidden = true; S.staged = null; S.up = null; paintUp();
+    try {
+      if (pendingRound()) throw new Error("a price update is still waiting to be logged (Price update page: Check Live again). Getting Staged replaces Calculate!, which that log reads. Nothing was changed.");
+      const r0 = await fetch(STAGED_URL, { credentials: "include", cache: "no-store" });
+      if (!r0.ok) throw new Error("couldn't read the Staged export (HTTP " + r0.status + ")");
+      const raw = await r0.text(), px = inPxRows(raw, "the Staged export");
+      if (px.why) throw new Error(px.why);
+      const st = px.rows, chk = inStagedCheck(st, S.cards, S.bins);
+      $("sttiles").hidden = false;
+      $("sttiles").replaceChildren(tile("Cards in Staged", nf(chk.cards)), tile("Copies", nf(chk.copies)), tile("Batch keeps", chk.batch == null ? "(sheet checks)" : nf(chk.batch)), tile("Listing value", usd(chk.value)));
+      const tb = $("stdiff").tBodies[0]; tb.replaceChildren();
+      chk.diff.slice(0, 40).forEach((d) => { const tr = el("tr"); tr.append(el("td", "", d.id), el("td", "n", String(d.batch)), el("td", "n warn", String(d.staged))); tb.append(tr); });
+      $("stdiff").hidden = !chk.diff.length;
+      if (chk.block) throw new Error(chk.block);
+      $("gst").textContent = "Putting it in Calculate!…";
+      const r = await sheet({ op: "stagedsave", csv: raw });
+      if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
+      S.staged = st;
+      $("gst").className = "ok";
+      $("gst").textContent = "✓ Calculate! holds Staged: " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: New batch ② will ask in Fix Intake)" : "") + ". Next: New batch ② in the Pull Sheet, then step 5.";
+    } catch (e) { $("gst").className = "err"; $("gst").textContent = e.message; }
+    S.busy = false; $("getst").disabled = false;
+  };
+
+  // ---- step 5: the batch upload -> Clear Staged, upload, Move to Live (after review + countdown) ----
+  let CD = null;
+  function ulog(t, cls) { $("ulog").append(el("li", cls || "", t)); }
+  function lockUp(on) { S.busy = on; ["getst", "rdup", "updry", "list", "again", "save"].forEach((id) => { $(id).disabled = on; }); if (!on) paintUp(); }
+  window.addEventListener("beforeunload", (e) => { if (S.busy && CD == null && S.sending) { e.preventDefault(); e.returnValue = ""; } });
+  const bakGet = () => { try { return JSON.parse(localStorage.getItem("inStagedBak") || "null"); } catch (_) { return null; } };
+  function paintUp() {
+    const U = S.up;
+    $("bakdl").hidden = !bakGet();
+    const ready = !!U && (!U.flags.length || $("looked").checked);
+    $("updry").disabled = S.busy || !U; if (!CD) $("upgo").disabled = S.busy || !ready;
+    if (!U) { $("upplan").textContent = ""; return; }
+    $("upplan").textContent = ready ? "Send clears Staged (it holds exactly this batch), uploads these " + nf(U.items.length) + " cards (" + nf(U.copies) + " copies, " + usd(U.value) + ") and moves them to Live."
+      : "Tick that you've looked at the " + U.flags.length + " flagged price(s) to send.";
+  }
+  $("looked").onchange = paintUp;
+
+  $("rdup").onclick = async () => {
+    if (S.busy) return;
+    S.up = null; $("uptiles").hidden = true; $("upflagw").hidden = true; $("looked").checked = false; $("ulog").replaceChildren();
+    $("ust").className = "dim"; $("ust").textContent = "Reading the upload and Staged…"; $("rdup").disabled = true;
+    try {
+      const r = await sheet({ op: "intakeupload" });
+      if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
+      const st = await readStaged();
+      if (!st.length) throw new Error("Staged is empty: this batch may already be Live (check the Pricing page), or push it to Staged again.");
+      const U = inUploadPlan(r.head, r.rows, st);
+      if (U.why) throw new Error("not sent: " + U.why + ". Run New batch ② again, or press Get Staged if you pushed again.");
+      Object.assign(U, { tab: r.tab, rows: r.rows, staged: st, at: Date.now() });
+      S.up = U;
+      $("uptiles").hidden = false;
+      $("uptiles").replaceChildren(tile("Cards", nf(U.items.length)), tile("Copies", nf(U.copies)), tile("Listing value", usd(U.value)), tile("To look at", String(U.flags.length)));
+      const tb = $("upflags").tBodies[0]; tb.replaceChildren();
+      U.flags.forEach((i) => { const tr = el("tr"); tr.append(el("td", "", i.name), el("td", "", i.set + " · " + i.num), el("td", "", i.cond), el("td", "n", String(i.q)), el("td", "n", i.mk ? usd(i.mk) : "none"), el("td", "n", usd(i.p)), el("td", "warn", i.flag)); tb.append(tr); });
+      $("upfn").textContent = "(" + U.flags.length + ")"; $("upflagw").hidden = !U.flags.length;
+      $("ust").className = "ok"; $("ust").textContent = "✓ " + r.tab + " matches Staged card for card and copy for copy.";
+    } catch (e) { $("ust").className = "err"; $("ust").textContent = e.message; }
+    $("rdup").disabled = false; paintUp();
+  };
+
+  function pricingTab() {
+    return new Promise((res, rej) => {
+      chrome.tabs.create({ url: PRICING_URL, active: false }, (tab) => {
+        if (!tab) return rej(new Error("couldn't open the Pricing page"));
+        const stop = setTimeout(() => { chrome.tabs.onUpdated.removeListener(on); rej(new Error("the Pricing page didn't load in 60 s")); }, 60000);
+        function on(id, info, t) {
+          if (id !== tab.id || info.status !== "complete") return;
+          chrome.tabs.onUpdated.removeListener(on); clearTimeout(stop);
+          if (!/^https:\/\/store\.tcgplayer\.com\/admin\/pricing\/?(\?|#|$)/i.test(t.url || "")) { chrome.tabs.remove(tab.id); return rej(new Error("the Pricing page went to " + (t.url || "another page") + " (signed out?)")); }
+          setTimeout(() => res(tab.id), 1500);
+        }
+        chrome.tabs.onUpdated.addListener(on);
+      });
+    });
+  }
+  async function inPage(tabId, func, arg) {
+    const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] });
+    const r = out && out[0] && out[0].result;
+    if (!r) throw new Error("the Pricing page gave no answer");
+    return r;
+  }
+
+  function sendRun(dry) {
+    lockUp(true); S.sending = !dry;
+    return navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
+      if (!lock) { ulog("Stopped: a Price update is applying right now. Nothing was sent.", "err"); S.sending = false; lockUp(false); return; }
+      await sendLocked(dry);
+    });
+  }
+  async function sendLocked(dry) {
+    $("ulog").replaceChildren();
+    const U = S.up;
+    let tabId = null, cleared = false, stagedId = 0, moved = false;
+    const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The batch is in Staged (upload " + stagedId + "): Move to Live or Clear Staged yourself on the Pricing page."
+      : " Staged was cleared and the batch is NOT in Staged: on the Pricing page import \"Download what Staged held\" to Staged to put it back, or push the batch again.") : ""), "err");
+    try {
+      if (!U) return fail("read the upload first.");
+      if (Date.now() - U.at > 30 * 60e3) return fail("the upload was read more than 30 minutes ago: press Read the upload again.");
+      ulog("Reading Staged again…");
+      const st = await readStaged();
+      if (!inStagedSame(st, U.staged)) return fail("Staged changed since you read the upload (" + nf(st.length) + " cards now). Press Read the upload again.");
+      ulog("Reading Live (to check the copies after)…");
+      const before = {}; (await readPx(LIVE_URL, "the Live export")).forEach((r) => { before[r.id] = r.total; });
+      ulog("Opening the Pricing page in a background tab…");
+      tabId = await pricingTab();
+      const d = new Date(), p2 = (x) => ("0" + x).slice(-2);
+      const filename = "CardComp intake " + U.tab.replace(/^Upload /, "") + " " + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + p2(d.getMinutes()) + ".csv";
+      ulog("TCGplayer reads the " + nf(U.items.length) + " cards…");
+      const cv = await inPage(tabId, puTcgConvert, { csv: inUploadCSV(U.rows) });
+      if (!cv.ok) return fail(cv.why + ".");
+      const probs = inCheckConverted(cv.list, U.expect);
+      if (probs.length) return fail("TCGplayer read the upload differently, so nothing was sent: " + probs.join("; ") + ".");
+      ulog("TCGplayer reads all " + nf(cv.list.length) + " cards exactly as the upload: prices and copies.", "ok");
+      if (dry) { ulog("Check only: nothing was sent to TCGplayer.", "ok"); return; }
+      // what Staged held, kept before clearing: the Staged export as read (TCGplayer imports it back as is)
+      const raw = await (await fetch(STAGED_URL, { credentials: "include", cache: "no-store" })).text();
+      const rr = inPxRows(raw, "the Staged export");
+      if (rr.why || !inStagedSame(rr.rows, U.staged)) return fail("Staged changed just now. Nothing was sent.");
+      localStorage.setItem("inStagedBak", JSON.stringify({ at: new Date().toISOString(), tab: U.tab, text: raw })); paintUp();
+      ulog("Saved what Staged holds (Download what Staged held). Clearing Staged…");
+      const cl = await inPage(tabId, inTcgClear, {});
+      cleared = true;
+      if (!cl.ok) return fail(cl.why + ".");
+      let left = U.staged;
+      for (let i = 0; i < 4 && left.length; i++) { if (i) await new Promise((r) => setTimeout(r, 2000)); left = await readStaged(); }
+      if (left.length) return fail("Staged still holds " + nf(left.length) + " card(s) after Clear Staged. Nothing was uploaded.");
+      ulog("Uploading the priced batch to Staged…");
+      const up = await inPage(tabId, puTcgUpload, { list: cv.list, filename });
+      if (up.staged || up.ok) stagedId = up.id;
+      if (!up.ok) { stagedId = up.staged ? up.id : 0; return fail(up.why + "."); }
+      if (up.refused.length) {
+        // never leave part of the batch in Staged: take this upload back out
+        const why = "TCGplayer refused " + up.refused.length + " card(s) (" + up.refused.slice(0, 5).join(", ") + "), so it was NOT moved to Live.";
+        const rb = await inPage(tabId, inTcgRollback, { id: up.id });
+        if (!rb.ok) return fail(why + " Taking the upload back out of Staged failed too (" + rb.why + "): on the Pricing page, Clear Staged before anything else.");
+        stagedId = 0;
+        return fail(why + " The upload was taken back out of Staged. Fix those cards in Scan & Identify, then push the batch again.");
+      }
+      ulog("Staged " + nf(up.count) + " cards.");
+      let mm = ["not read"];
+      for (let i = 0; i < 4 && mm.length; i++) { if (i) await new Promise((r) => setTimeout(r, 3000)); mm = inStagedExact(await readStaged(), U.expect); }
+      if (mm.length) return fail("Staged doesn't match the upload, so it was NOT moved to Live: " + mm.join("; ") + ".");
+      ulog("Moving to Live…");
+      const mv = await inPage(tabId, puTcgMove, { id: up.id });
+      if (!mv.ok) return fail(mv.why + ".");
+      moved = true; S.up = null;
+      ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
+      ulog("Checking Live… (TCGplayer can take a few minutes)");
+      await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
+      for (let i = 0; ; i++) {
+        const c = inLiveCheck(await readPx(LIVE_URL, "the Live export"), before, U.expect);
+        if (!c.off.length) {
+          ulog("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added.", "ok");
+          if (c.over.length) ulog("Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added.", "warn");
+          break; }
+        if (i >= LIVE_WAIT[1]) { ulog(nf(c.took) + " of " + nf(c.all) + " show on Live so far. Not yet: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page in a few minutes.", "warn"); break; }
+        ulog("Live shows " + nf(c.took) + " of " + nf(c.all) + " so far…");
+        await new Promise((r) => setTimeout(r, LIVE_WAIT[2]));
+      }
+    } catch (e) { fail(e.message + "."); }
+    finally {
+      if (tabId) chrome.tabs.remove(tabId, () => void chrome.runtime.lastError);
+      S.sending = false; lockUp(false);
+    }
+  }
+
+  $("updry").onclick = () => { if (!S.busy && S.up) sendRun(true); };
+  $("upgo").onclick = () => {
+    if (CD) { clearInterval(CD.t); $("upgo").textContent = "Send to TCGplayer"; CD = null; lockUp(false); ulog("Cancelled. Nothing was sent."); return; }
+    if (S.busy || !S.up || (S.up.flags.length && !$("looked").checked)) return;
+    lockUp(true); $("upgo").disabled = false; $("ulog").replaceChildren();
+    let k = COUNTDOWN;
+    $("upgo").textContent = "Sending in " + k + "… (tap to cancel)";
+    CD = { t: setInterval(() => {
+      k--;
+      if (k > 0) { $("upgo").textContent = "Sending in " + k + "… (tap to cancel)"; return; }
+      clearInterval(CD.t); CD = null; $("upgo").textContent = "Send to TCGplayer"; $("upgo").disabled = true;
+      S.busy = false; sendRun(false);
+    }, 1000) };
+  };
+  $("bakdl").onclick = () => {
+    const b = bakGet(); if (!b) return;
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([b.text], { type: "text/csv" }));
+    a.download = "Staged before intake " + b.at.slice(0, 16).replace(/[T:]/g, "-") + ".csv"; document.body.append(a); a.click(); a.remove();
   };
 
   (async () => {
