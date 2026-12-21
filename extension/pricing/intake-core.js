@@ -88,6 +88,142 @@
     return { cards: n, value: Math.round(v * 100) / 100, out };
   }
 
-  const api = { IN_HEAD, QL, inAllowed, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals };
+  // ---- Part 2 (2026-12-21): Staged -> Calculate!, then the batch upload to Staged and Move to Live ----
+  // A TCGplayer pricing export (Live or Staged), as in Derek's captures; the batch upload tab has the same columns.
+  const IN_PX_HEAD = ["TCGplayer Id", "Product Line", "Set Name", "Product Name", "Title", "Number", "Rarity", "Condition",
+    "TCG Market Price", "TCG Direct Low", "TCG Low Price With Shipping", "TCG Low Price", "Total Quantity", "Add to Quantity",
+    "TCG Marketplace Price", "Photo URL"];
+  const IN_MAX_PRICE = 50000;
+  const IN_FAR = { hi: 2, lo: 0.5 };   // a price over 2x or under half of market asks for a look before sending
+  const money = (v) => { const n = Number(String(v == null ? "" : v).replace(/[$,]/g, "")); return isFinite(n) ? n : NaN; };
+  const cents = (v) => Math.round(money(v) * 100);
+
+  /** Pricing export CSV -> { rows: [{ id, name, set, num, cond, market, total, add, price, photo }] } or { why }. */
+  function inPxRows(text, what) {
+    const all = csv(text);
+    if (!all.length) return { why: what + " was empty (not even a header)" };
+    const head = all[0].map((h) => String(h).trim());
+    if (IN_PX_HEAD.some((h, i) => head[i] !== h))
+      return { why: /<html|<!doctype/i.test(String(text).slice(0, 500)) ? "signed out of the Seller Portal (got a web page, not " + what + ")" : what + " isn't a TCGplayer pricing export" };
+    const rows = all.slice(1).map((r) => {
+      const g = (i) => String(r[i] == null ? "" : r[i]).trim();
+      return { id: g(0), name: g(3), set: g(2), num: g(5), cond: g(7), market: money(g(8)), total: parseInt(g(12), 10) || 0,
+        add: parseInt(g(13), 10) || 0, price: money(g(14)), photo: g(15) };
+    });
+    return { rows };
+  }
+
+  /** Staged (just pushed from Scan & Identify) against the batch as saved: copies per TCGplayer ID. block = "" when it may go
+   *  to Calculate!. cards / bins are optional (a reload loses them): then the sheet's own count is the check. */
+  function inStagedCheck(staged, cards, bins) {
+    const by = {}, seen = {}; let copies = 0, value = 0; const probs = [];
+    for (const r of staged) {
+      if (!/^\d{1,12}$/.test(r.id)) { probs.push("a Staged row has no usable TCGplayer Id"); continue; }
+      if (seen[r.id]) probs.push("card " + r.id + " is in Staged twice"); seen[r.id] = 1;
+      if (!(r.add > 0)) probs.push(r.name + " adds no copies");
+      by[r.id] = (by[r.id] || 0) + r.add; copies += r.add; value += (r.price > 0 ? r.price : 0) * r.add;
+    }
+    const out = { cards: staged.length, copies, value: Math.round(value * 100) / 100, batch: null, diff: [] };
+    if (!staged.length) return Object.assign(out, { block: "Staged is empty: push the batch to Staged in Scan & Identify first." });
+    if (probs.length) return Object.assign(out, { block: probs.slice(0, 5).join("; ") + "." });
+    if (cards && cards.length) {
+      const want = {}; let n = 0;
+      cards.forEach((c) => { const b = inBin(c, bins); if (!b || b === "out" || b === "3") return; want[c.id] = (want[c.id] || 0) + c.qty; n += c.qty; });
+      out.batch = n;
+      const ids = new Set(Object.keys(want).concat(Object.keys(by)));
+      ids.forEach((id) => { if ((want[id] || 0) !== (by[id] || 0)) out.diff.push({ id, batch: want[id] || 0, staged: by[id] || 0 }); });
+      if (n !== copies) return Object.assign(out, { block: "Staged adds " + copies + " copies and the batch keeps " + n + ": push exactly this batch (and nothing else), then read Staged again." });
+    }
+    out.block = "";
+    return out;
+  }
+
+  /** Same Staged as when it went to Calculate!: same cards, copies and prices. */
+  function inStagedSame(a, b) {
+    const k = (rows) => rows.map((r) => r.id + ":" + r.add + ":" + cents(r.price)).sort().join("|");
+    return k(a) === k(b);
+  }
+
+  /** The batch upload (from the sheet) against Staged as read: same cards, same copies, a real price each; never a photo
+   *  listing. -> { why } or { expect: { id: { p, q } }, items, flags, copies, value }. */
+  function inUploadPlan(head, rows, staged) {
+    if (!Array.isArray(head) || IN_PX_HEAD.some((h, i) => head[i] !== h)) return { why: "the upload from the sheet isn't a pricing file" };
+    const want = {}; staged.forEach((r) => { want[r.id] = r; });
+    const expect = {}, items = [], flags = []; let copies = 0, value = 0;
+    for (const r of rows || []) {
+      const g = (i) => String(r[i] == null ? "" : r[i]).trim();
+      const id = g(0), q = parseInt(g(13), 10) || 0, p = money(g(14)), mk = money(g(8));
+      if (!want[id]) return { why: "the upload has card " + id + " (" + g(3) + "), which isn't in Staged" };
+      if (expect[id]) return { why: "the upload has card " + id + " twice" };
+      if (q !== want[id].add) return { why: g(3) + ": the upload adds " + q + ", Staged adds " + want[id].add };
+      if (!(p > 0) || p > IN_MAX_PRICE) return { why: g(3) + ": the upload price " + g(14) + " can't be right" };
+      if (g(15)) return { why: g(3) + " is a photo listing: intake never sends those" };
+      expect[id] = { p: Math.round(p * 100) / 100, q };
+      const it = { id, name: g(3), set: g(2), num: g(5), cond: g(7), q, p: expect[id].p, mk: mk > 0 ? mk : 0, scan: want[id].price };
+      if (!it.mk) it.flag = "no market price";
+      else if (p > it.mk * IN_FAR.hi) it.flag = "over 2x market";
+      else if (p < it.mk * IN_FAR.lo) it.flag = "under half of market";
+      if (it.flag) flags.push(it);
+      items.push(it); copies += q; value += p * q;
+    }
+    const miss = staged.filter((r) => !expect[r.id]);
+    if (miss.length) return { why: miss.length + " Staged card(s) are not in the upload (" + miss.slice(0, 3).map((r) => r.name).join(", ") + ")" };
+    items.sort((a, b) => b.p - a.p);
+    return { expect, items, flags, copies, value: Math.round(value * 100) / 100 };
+  }
+
+  /** Upload rows -> the CSV TCGplayer's converter reads (the Upload tab as downloaded). */
+  function inUploadCSV(rows) {
+    const q = (c) => { const s = String(c == null ? "" : c); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    return [IN_PX_HEAD.map(q).join(",")].concat(rows.map((r) => IN_PX_HEAD.map((h, i) => q(r[i])).join(","))).join("\r\n") + "\r\n";
+  }
+
+  /** What TCGplayer's converter read must be exactly the upload: same cards, prices, copies, valid. */
+  function inCheckConverted(list, expect) {
+    const p = [], seen = {}, want = Object.keys(expect);
+    if (!Array.isArray(list)) return ["TCGplayer's converter gave nothing back"];
+    if (list.length !== want.length) p.push("TCGplayer read " + list.length + " row(s), the upload has " + want.length);
+    for (const x of list) {
+      const id = String(x && x.ProductConditionId != null ? x.ProductConditionId : "").trim();
+      if (!Object.prototype.hasOwnProperty.call(expect, id)) { p.push("TCGplayer read a card that isn't in the upload (" + id + ")"); continue; }
+      if (seen[id]) p.push("card " + id + " twice"); seen[id] = 1;
+      if (cents(x.MyPrice) !== Math.round(expect[id].p * 100)) p.push("card " + id + ": TCGplayer read $" + x.MyPrice + ", the upload says $" + expect[id].p.toFixed(2));
+      if ((parseInt(x.AddToQuantity, 10) || 0) !== expect[id].q) p.push("card " + id + ": TCGplayer read " + x.AddToQuantity + " copies, the upload adds " + expect[id].q);
+      if (x.isPriceValid !== true && x.isPriceValid !== "true") p.push("card " + id + ": TCGplayer says the price isn't valid");
+    }
+    for (const id of want) if (!seen[id]) p.push("card " + id + " missing from what TCGplayer read");
+    return p.slice(0, 12).concat(p.length > 12 ? ["… and " + (p.length - 12) + " more"] : []);
+  }
+
+  /** After the upload: Staged must hold exactly the upload (cards, prices, copies), nothing else. */
+  function inStagedExact(staged, expect) {
+    const p = [], seen = {};
+    for (const r of staged) {
+      const e = expect[r.id];
+      if (!e) { p.push("Staged holds a card that isn't in the upload (" + r.id + ")"); continue; }
+      if (seen[r.id]) { p.push("card " + r.id + " is staged twice"); continue; }
+      seen[r.id] = 1;
+      if (cents(r.price) !== Math.round(e.p * 100)) p.push(r.name + " is staged at $" + r.price + ", the upload says $" + e.p.toFixed(2));
+      if (r.add !== e.q) p.push(r.name + " adds " + r.add + " in Staged, the upload " + e.q);
+    }
+    const miss = Object.keys(expect).filter((id) => !seen[id]);
+    if (miss.length) p.push(miss.length + " card(s) of the upload are not in Staged");
+    return p.slice(0, 12).concat(p.length > 12 ? ["… and " + (p.length - 12) + " more"] : []);
+  }
+
+  /** Live after the move: each card at its new price with its copies added to what Live held before. */
+  function inLiveCheck(live, before, expect) {
+    const by = {}; live.forEach((r) => { by[r.id] = r; });
+    const off = []; let took = 0;
+    for (const id of Object.keys(expect)) {
+      const r = by[id], e = expect[id], need = (before[id] || 0) + e.q;
+      if (r && cents(r.price) === Math.round(e.p * 100) && r.total >= need) took++;
+      else off.push({ id, want: e.p, q: need, live: r ? r.price : null, total: r ? r.total : 0 });
+    }
+    return { took, all: Object.keys(expect).length, off };
+  }
+
+  const api = { IN_HEAD, QL, inAllowed, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
+    IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

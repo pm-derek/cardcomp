@@ -1184,7 +1184,7 @@ pricecheck-check section 6. Sanity pass (Derek, 2026-12-19: "think of ways I cou
 ## Intake, Part 1 (extension/pricing/intake.*)
 
 Derek, 2026-12-20: batch intake is 14 hand steps ("it's starting to get on my nerves how manual it is"); plan approved: Part 1
-checks the batch and fills Batch Import, Part 2 (not built) does push check, Staged export, Intake batch and the apply. His
+checks the batch and fills Batch Import, Part 2 does push check, Staged export, Intake batch and the apply. His
 capture of batch 81 (2026-12-21) showed Scan & Identify runs on ql-api.tcgplayer.com JSON (CORS from sellerportal, his login).
 `pricing/intake.html` (Options page link): "Show my batches" (search/batch/summaries) -> tap one -> GET batch/{id} (not
 identified count) + POST search/batch/{id}/matched-items/export (the batch CSV) -> the Pull Sheet web app op `batchcheck` (its
@@ -1196,7 +1196,25 @@ or the read is 15+ min old. The requests run in a background Seller Portal tab (
 (intake-core.js) allows only those four reads: no push, fix, delete. Bins never change on TCGplayer (sheet only). 23 pushed
 cards became 22 upload rows in his capture (two identical cards = one row, qty 2): Part 2 counts copies, not rows.
 priceupdate-check section 8. Extension 0.9.55. Unknown for the first live run: whether ql-api takes his login cookie alone
-(the sanitized capture strips any Authorization header); a refusal says so.
+(the sanitized capture strips any Authorization header); a refusal says so. First live run 2026-12-21: it read batch and saved
+Batch Import (cookie login works).
+
+Part 2 (2026-12-21, Derek: "time for part 2?"; clearing Staged was put to him on a decision card, built on the recommended
+"Yes, with the guards"). Derek still pushes the batch to Staged in Scan & Identify (his click). Step 4 "Get Staged": reads the
+Staged export, `inStagedCheck` against the batch read in step 1 (copies per TCGplayer Id of bins 1 / 2 and kept bin 3; a copy
+short, an extra card, a duplicate or a row adding no copies stops it and lists the cards), refused while a price round waits to
+be logged (`puPend`, it reads Calculate!), then the sheet op `stagedsave` (counts again against Batch Import, clears Calculate!
+A2:P, writes the export as text). Derek runs New batch ② in the sheet as before (batch number, boxes, Fix Intake). Step 5: "Read
+the upload" (op `intakeupload`: the "Upload batch N" tab, checked against Calculate!) -> `inUploadPlan` against Staged as read
+(same cards, same copies, a price over $0 and up to $50k each, never a photo listing); a price over 2x or under half of market
+needs "I've looked at these". "Check only" / "Send" (5 s countdown, tap cancels; shares the `pu-apply` lock with Price update):
+Staged re-read must equal the reviewed one (`inStagedSame`), Live read for the copies before, TCGplayer's converter must read
+every price and Add to Quantity exactly (`inCheckConverted`; Check only stops here) -> the Staged CSV saved (localStorage
+`inStagedBak`, "Download what Staged held") -> `inTcgClear` (intake-tcg.js, the only file allowed to clear Staged) -> Staged
+must read empty -> `puTcgUpload` (any refused card stops before the move) -> Staged must equal the upload (`inStagedExact`) ->
+`puTcgMove` -> Live polled for the price and copies added (`inLiveCheck`). A stop after the clear says where the batch is (in
+Staged as upload N, or not: import the saved file). After a send Staged is empty, so the same upload can't go twice.
+priceupdate-check section 9. Extension 0.9.56.
 
 ## Other UI notes
 

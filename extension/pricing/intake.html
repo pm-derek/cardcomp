@@ -54,7 +54,7 @@
 <main>
   <h1>Intake</h1>
   <p class="sub">Checks a Scan &amp; Identify batch and puts it in your Pull Sheet's Batch Import tab, bins sorted. It only reads
-    TCGplayer: fixes still happen in Scan &amp; Identify, and you push the batch to Staged yourself.</p>
+    TCGplayer until step 5: fixes still happen in Scan &amp; Identify, and you push the batch to Staged yourself.</p>
 
   <div id="setup" class="step" hidden>
     <p>Connect your Pull Sheet first, on the <a href="update.html">Price update</a> page (same web app and key).</p>
@@ -104,15 +104,62 @@
       <div class="help" id="h3" hidden>
         <p>Writes the batch into your Pull Sheet's Batch Import tab with your bin choices, replacing what's there. What it held
           is copied to the hidden "Batch Import backup" tab first.</p>
-        <p>Then, as before: push the batch to Staged in Scan &amp; Identify, export Staged, paste it at Calculate! A1, Intake batch.
-          Those steps are next to automate.</p>
+        <p>Next: push the batch to Staged in Scan &amp; Identify (that click stays yours), then step 4.</p>
       </div>
       <p class="note" id="savesum"></p>
       <div class="bar"><button id="save" class="main">Save to Batch Import</button><span id="sst"></span></div>
     </li>
+
+    <li class="step" id="s4">
+      <div class="sh"><span class="num">4</span><b>Get Staged</b>
+        <button class="q" data-help="h4" title="What this step does">?</button></div>
+      <div class="help" id="h4" hidden>
+        <p>After you push the batch to Staged in Scan &amp; Identify: reads Staged and puts it in Calculate! for you (what Clear
+          Calculate! inputs and the paste at A1 did). Writes nothing to TCGplayer.</p>
+        <ul>
+          <li>Staged must add exactly the copies Batch Import keeps (bins 1 and 2), and nothing else, or it stops and says
+            what's off. Your sheet counts again before it writes.</li>
+          <li>Then run <b>New batch ②</b> in the Pull Sheet as usual: it asks the batch number and where to file the cards,
+            sends misses to Fix Intake and builds the upload.</li>
+        </ul>
+      </div>
+      <div class="bar"><button id="getst" class="main">Get Staged</button><span id="gst" class="dim"></span></div>
+      <div class="tiles" id="sttiles" hidden></div>
+      <div class="wrap"><table id="stdiff" hidden><thead><tr><th>TCGplayer ID</th><th class="n">Batch keeps</th><th class="n">Staged adds</th></tr></thead><tbody></tbody></table></div>
+    </li>
+
+    <li class="step" id="s5">
+      <div class="sh"><span class="num">5</span><b>Send to TCGplayer</b>
+        <button class="q" data-help="h5" title="What this step does">?</button></div>
+      <div class="help" id="h5" hidden>
+        <p>After New batch ② built the upload: reads it from your sheet and shows what goes Live. <b>Send</b> does what you did by
+          hand: Clear Staged, upload the priced file, Move to Live. It runs only on your click, after a 5 second countdown (tap
+          again to cancel).</p>
+        <ul>
+          <li>It stops, sending nothing, if Staged changed since step 4, if the upload isn't exactly what's in Staged (same
+            cards, same copies), or if TCGplayer reads a price or a copy count differently.</li>
+          <li>A price over 2x or under half of market needs your tick first.</li>
+          <li>What Staged held is saved before it's cleared (Download what Staged held), so nothing is lost if a step fails.</li>
+          <li><b>Check only</b> runs every check and changes nothing.</li>
+        </ul>
+      </div>
+      <div class="bar"><button id="rdup">Read the upload</button><span id="ust" class="dim"></span></div>
+      <div class="tiles" id="uptiles" hidden></div>
+      <div id="upflagw" hidden>
+        <h3>Prices to look at <span class="dim" id="upfn"></span></h3>
+        <div class="wrap"><table id="upflags"><thead><tr><th>Card</th><th>Set · #</th><th>Condition</th><th class="n">Copies</th><th class="n">Market</th><th class="n">Upload</th><th>Why</th></tr></thead><tbody></tbody></table></div>
+        <label><input type="checkbox" id="looked"> I've looked at these prices: send them as they are</label>
+      </div>
+      <p class="note" id="upplan"></p>
+      <div class="bar"><button id="updry" disabled>Check only (changes nothing)</button><button id="upgo" class="main" disabled>Send to TCGplayer</button>
+        <button id="bakdl" hidden>Download what Staged held</button></div>
+      <ul id="ulog" class="note"></ul>
+    </li>
   </ol>
 </main>
 <script src="update-core.js"></script>
+<script src="update-tcg.js"></script>
+<script src="intake-tcg.js"></script>
 <script src="intake-core.js"></script>
 <script src="intake.js"></script>
 </body>

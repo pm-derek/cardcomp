@@ -82,8 +82,15 @@ async function portal(route) {
     if (M.short) count--;
     return json({ Success: true, Messages: msgs, StagedPricingUploadId: M.up.id, SuccessfulProductCount: count, DecommissionedProductErrors: [] });
   }
+  if (p === "/admin/pricing/clearstagedinventory") {
+    assert.strictEqual(q.get("type"), "Pricing");
+    if (M.failClear) return route.fulfill({ status: 500, headers: cors, body: "" });
+    M.staged = []; return route.fulfill({ status: 200, headers: cors, body: "" });
+  }
   if (p === "/admin/pricing/finalizeexportcsv") {
-    M.staged = M.up.rows.map((r) => { const l = M.live.find((x) => x[0] === r.ProductConditionId); const c = l.slice(); c[14] = Number(r.MyPrice).toFixed(2); return c; });
+    M.staged = M.up.rows.map((r) => {
+      const l = M.live.find((x) => x[0] === r.ProductConditionId) || (M.cat || []).find((x) => x[0] === r.ProductConditionId); const c = l.slice();
+      c[14] = Number(r.MyPrice).toFixed(2); if (Number(r.AddToQuantity) > 0) c[13] = String(r.AddToQuantity); return c; });
     if (M.extraStaged) M.staged.push(card(6001, "Not in the update", 1));
     return json({ success: true });
   }
@@ -91,7 +98,10 @@ async function portal(route) {
   if (p === "/admin/pricing/movetolive") {
     assert.strictEqual(q.get("scope"), "3"); assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id)); assert.strictEqual(q.get("connectionId"), "conn-1");
     if (M.failMove) return route.fulfill({ status: 500, headers: cors, body: "boom" });
-    const st = M.staged.slice(), go = () => st.forEach((s) => { M.live.find((x) => x[0] === s[0])[14] = s[14]; });
+    const st = M.staged.slice(), go = () => st.forEach((s) => {   // intake adds copies (new cards join Live)
+      const l = M.live.find((x) => x[0] === s[0]), add = parseInt(s[13], 10) || 0;
+      if (!l) { const c = s.slice(); c[12] = String(add); c[13] = ""; M.live.push(c); return; }
+      l[14] = s[14]; if (add) l[12] = String((parseInt(l[12], 10) || 0) + add); });
     if (M.lag) M.lagMove = go; else go();
     const upd = M.staged.map((s) => { return { ProductConditionId: Number(s[0]), ProductName: s[3], ChannelName: "Marketplace" }; });
     M.staged = [];
@@ -129,6 +139,8 @@ async function main() {
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
+    if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj({ ok: true, rows: rs.length, copies: 5, idsOff: 0 }); }
+    if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
     if (b.op === "batchsave") return sj({ ok: true, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
   });
@@ -346,6 +358,9 @@ async function main() {
   const posts = [...new Set([...tcg.matchAll(/"(\/admin\/pricing\/\w+)"/g)].map((m) => m[1]))].sort();
   assert.deepStrictEqual(posts, ["/admin/pricing/finalizeexportcsv", "/admin/pricing/initializeexportcsv", "/admin/pricing/movetolive", "/admin/pricing/rollbackexportcsv", "/admin/pricing/uploadexportcsv"]);
   assert(!/clearstaged|clearlive|updateinventory|bulkpricematch/i.test(tcg + pg)); ok("calls only Import to Staged, its rollback and Move to Live (never Clear Staged / Live)");
+  const it = fs.readFileSync(path.join(EXT, "intake-tcg.js"), "utf8");
+  assert.deepStrictEqual([...it.matchAll(/"(\/admin\/\w+\/\w+)"/g)].map((m) => m[1]), ["/admin/pricing/clearstagedinventory"]); assert(!/clearlive|movetolive|uploadexportcsv/i.test(it));
+  ok("intake-tcg.js only clears Staged (the one file that may)");
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(pg + tcg)); ok("text only");
 
   console.log("8. Intake page: reads a batch, checks it in the sheet, saves it to Batch Import; reads only from TCGplayer");
@@ -384,13 +399,73 @@ async function main() {
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
   assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items\/export)$/.test(x)), QL.join(" | "));
   ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export");
+
+  console.log("9. Intake page: Staged -> Calculate!, then Clear Staged, upload with copies, Move to Live after review");
+  // the batch as pushed: kept copies 1001 x1, 1003 x2 (Gamma, two scans), 1004 x1, 1006 x1; Live already holds one Gamma
+  const stg = (id, name, price, add) => { const r = card(id, name, price, 0); r[13] = String(add); return r; };
+  const PUSHED = () => [stg(1001, "Alpha", 6.71, 1), stg(1003, "Gamma", 0.69, 2), stg(1004, "Delta", 11.31, 1), stg(1006, 'Epsilon, the "big" one', 35.9, 1)];
+  const priced = (rows, ps) => rows.map((r) => { const c = r.slice(); c[14] = ps[c[0]].toFixed(2); return c; });
+  const PRICES = { 1001: 12, 1003: 0.99, 1004: 14, 1006: 15 };
+  const stTxt = () => page.$eval("#gst", (e) => e.textContent), upTxt = () => page.$eval("#ust", (e) => e.textContent), logTxt = () => page.$eval("#ulog", (e) => e.textContent);
+  const fresh9 = () => { M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.cat = PUSHED(); M.staged = PUSHED(); M.calls = []; M.sheetCalls = []; M.upRows = priced(PUSHED(), PRICES); M.misread = false; M.refuse = ""; M.extraStaged = false; M.short = false; M.failMove = false; M.failClear = false; };
+  fresh9();
+  await page.evaluate(() => localStorage.setItem("puPend", JSON.stringify({ at: 1 })));
+  await page.click("#getst"); await page.waitForFunction(() => /still waiting to be logged/.test(document.getElementById("gst").textContent));
+  assert(!M.sheetCalls.some((b) => b.op === "stagedsave")); await page.evaluate(() => localStorage.removeItem("puPend"));
+  ok("a price round not yet logged blocks Get Staged (Calculate! untouched)");
+  M.staged = [];
+  await page.click("#getst"); await page.waitForFunction(() => /Staged is empty/.test(document.getElementById("gst").textContent)); ok("empty Staged says to push first");
+  M.staged = PUSHED(); M.staged[1][13] = "1";
+  await page.click("#getst"); await page.waitForFunction(() => /adds 4 copies and the batch keeps 5/.test(document.getElementById("gst").textContent));
+  assert.deepStrictEqual(await page.$$eval("#stdiff tbody tr", (rs) => rs.map((r) => r.textContent)), ["100321"]);
+  assert(!M.sheetCalls.some((b) => b.op === "stagedsave")); ok("a copy short: stops, names the card (keeps 2, Staged 1), Calculate! untouched");
+  M.staged = PUSHED(); M.staged.push(card(7777, "Someone else's card", 3, 0)); M.staged[4][13] = "1";
+  await page.click("#getst"); await page.waitForFunction(() => /adds 6 copies/.test(document.getElementById("gst").textContent)); ok("an extra card in Staged stops it");
+  M.staged = PUSHED();
+  await page.click("#getst"); await page.waitForFunction(() => /Calculate! holds Staged/.test(document.getElementById("gst").textContent));
+  assert.strictEqual(M.sheetCalls.find((b) => b.op === "stagedsave").csv, toCSV(PUSHED())); assert(!M.calls.length);
+  ok("exact Staged goes to the sheet as read (" + (await stTxt()).slice(0, 60) + "…); nothing written to TCGplayer");
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  assert.deepStrictEqual(await page.$$eval("#upflags tbody tr", (rs) => rs.map((r) => r.cells[0].textContent + " " + r.cells[6].textContent)), ["Gamma under half of market"]);
+  assert(await page.$eval("#upgo", (e) => e.disabled)); await page.check("#looked"); assert(!(await page.$eval("#upgo", (e) => e.disabled)));
+  ok("upload read: 4 cards, 5 copies; the price under half of market needs a tick before Send");
+  const runOnly = async () => { await page.click("#updry"); await page.waitForFunction(() => !document.getElementById("updry").disabled && /Stopped|Check only/.test(document.getElementById("ulog").textContent), null, { timeout: 30000 }); return logTxt(); };
+  let lt = await runOnly(); assert(/reads all 4 cards exactly/.test(lt) && /Check only: nothing was sent/.test(lt), lt);
+  assert(!M.calls.length); ok("Check only: TCGplayer reads prices and copies right; no call to TCGplayer");
+  M.misread = true; lt = await runOnly(); assert(/read the upload differently/.test(lt), lt); M.misread = false; assert(!M.calls.length); ok("a converter misread stops before anything is cleared");
+  M.staged.push(card(7777, "Someone else's card", 3, 0)); lt = await runOnly(); assert(/Staged changed since you read the upload/.test(lt), lt); assert(!M.calls.length);
+  M.staged = PUSHED(); ok("Staged changed since the review: stops, nothing cleared");
+  await page.click("#upgo"); await page.waitForTimeout(1200); await page.click("#upgo");
+  assert(/Cancelled/.test(await logTxt())); await page.waitForTimeout(5000); assert(!M.calls.length); ok("Send counts down and a second tap cancels: nothing sent");
+  await page.click("#upgo");
+  await page.waitForFunction(() => /All 4 cards are Live|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  lt = await logTxt(); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
+  assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
+  const L = (id) => M.live.find((x) => x[0] === String(id));
+  assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);
+  const bak = await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")));
+  assert.strictEqual(bak.text, toCSV(PUSHED())); assert(!(await page.$eval("#bakdl", (e) => e.hidden)));
+  ok("Send: Staged saved, cleared, upload with copies (Gamma 1 + 2 = 3), Move to Live, Live checked");
+  await page.click("#rdup"); await page.waitForFunction(() => /Staged is empty: this batch may already be Live/.test(document.getElementById("ust").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again (Staged is empty)");
+  fresh9(); M.refuse = "1004";
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  lt = await logTxt(); assert(/refused 1 card\(s\) \(1004\), so it was NOT moved to Live/.test(lt) && /The batch is in Staged/.test(lt), lt);
+  assert(!M.calls.includes("movetolive")); ok("a card TCGplayer refuses: stops before Move to Live and says the batch sits in Staged");
+  fresh9(); M.failClear = true;
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  lt = await logTxt(); assert(!M.calls.includes("initializeexportcsv") && /Download what Staged held/.test(lt), lt); M.failClear = false;
+  ok("Clear Staged failing: nothing uploaded, says how to put Staged back");
   await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_401 = true;
   await page.click("#list"); await page.waitForFunction(() => /sign in to the Seller Portal/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
   QL_401 = false; ok("TCGplayer refusing says to sign in");
   const ij = fs.readFileSync(path.join(EXT, "intake.js"), "utf8");
   assert(!/onMessage|addEventListener\("message"/.test(ij)); assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(ij));
-  assert.strictEqual((ij.match(/executeScript/g) || []).length, 1); assert(/inAllowed\(method, url\)/.test(ij));
-  ok("intake.js: no message listener, text only, one injected fetch that checks inAllowed first");
+  assert.strictEqual((ij.match(/executeScript/g) || []).length, 2); assert(/inAllowed\(method, url\)/.test(ij));
+  assert.deepStrictEqual([...new Set([...ij.matchAll(/inPage\(tabId, (\w+)/g)].map((m) => m[1]))].filter((x) => x !== "func").sort(), ["inTcgClear", "puTcgConvert", "puTcgMove", "puTcgUpload"]);
+  ok("intake.js: no message listener, text only; injects the checked Scan & Identify read and only the four Pricing page functions");
 
   await browser.close();
   console.log(n + " checks passed");
