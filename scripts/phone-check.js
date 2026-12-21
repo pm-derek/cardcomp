@@ -215,12 +215,17 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const h2 = await fit();
   ok(h2 > 150 && h2 < 260, "small card with a result (B2): big picture, name and buttons beside it, condition tiles under, printing buttons, " + h2 + " css px tall at 250 px wide");
   // the printing on the picture, both parts (Derek, 2026-12-01: "holo vs non-holo and unlimited vs 1st edition are not all shown at once")
+  // today's catalog decides which printing opens first (2026-12-21: a "Shadowless Unlimited Holofoil" printing appeared), so pick Shadowless 1st Edition
+  const was = await page.evaluate(() => { const on = document.querySelector("#results .card.open .pchip.on"), c = document.querySelector('#results .card.open .pchip[data-k="Shadowless 1st Edition Holofoil"]');
+    if (c && on !== c) { c.click(); return on ? on.dataset.k : ""; } return ""; });
+  await page.waitForTimeout(300);
   const bdg = await page.evaluate(() => { const b = document.querySelector("#phonebar .pbadges"); const on = document.querySelector("#results .card.open .pchip.on");
     const pq = document.querySelector("#phonebar .pq.on b");
     return { lines: b ? Array.from(b.querySelectorAll(".pbadge")).map((x) => x.textContent) : [], k: on ? on.dataset.k : "", chip: pq ? pq.textContent : "",
       parts: ["Normal", "Holofoil", "Reverse Holofoil", "1st Edition", "Unlimited Holofoil", "Shadowless 1st Edition Holofoil", "Master Ball Pattern"].map((k) => window.__phone.printParts(k, ["1st Edition", "Unlimited", "Shadowless 1st Edition Holofoil"])).map((x) => [x.ed, x.fi].filter(Boolean).join(" ")) }; });
   ok(bdg.lines.length >= 2 && /^(1ST ED|UNLIMITED|SHADOWLESS)/.test(bdg.lines[0]) && /HOLO/.test(bdg.lines[bdg.lines.length - 1]) && bdg.parts.join("|") === "UNLIMITED NON-HOLO|UNLIMITED HOLO|UNLIMITED REVERSE HOLO|1ST ED NON-HOLO|UNLIMITED HOLO|SHADOWLESS,1ST ED HOLO|UNLIMITED MASTER BALL" && bdg.chip === "Shdl 1st",
     `printing badge shows edition and finish together: ${bdg.lines.join(" / ")} (${bdg.k}, chip "${bdg.chip}"); keys: ${bdg.parts.join(", ")}`);
+  if (was) { await page.evaluate((k) => { const c = document.querySelector('#results .card.open .pchip[data-k="' + k + '"]'); if (c) c.click(); }, was); await page.waitForTimeout(300); }   // back to the printing the rest expects
   // the holo kind from the product name (Derek, 2026-12-01: "Cosmos or Cracked Ice, I want to see that")
   const kinds = await page.evaluate(() => [["Holofoil", "Drifloon 005 Cosmos Holo"], ["Holofoil", "Yveltal 78 146 Cracked Ice Holo"], ["Reverse Holofoil", "Meowth 80 99 Mirror Reverse Holo"],
     ["Reverse Holofoil", "Eevee 130 185 Reverse Cosmos Holo"], ["Holofoil", "Solgaleo 87 145 Water Web Holo"], ["Holofoil", "Psyduck 032 193 Love Ball Pattern"], ["Holofoil", "Charizard"], ["Reverse Holofoil", "Gengar Cosmos Holo"]]
