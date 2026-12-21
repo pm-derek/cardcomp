@@ -412,7 +412,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   console.log("3e. read journal: every read saved to the private repo (text only): reading, match and pick");
   await page.evaluate(() => {
     window.__puts = []; const of = window.fetch;
-    window.fetch = (u, o) => { if (/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/phone-reads\//.test(String(u))) { window.__puts.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); } return of(u, o); };
+    window.fetch = (u, o) => { if (/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/phone-reads\//.test(String(u))) { window.__puts.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); }
+      if (/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/phone-frames\//.test(String(u))) { if (!window.__fbranch) return Promise.resolve({ ok: false, status: 404 }); window.__fputs.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); }
+      if (/cardcomp-data\/git\/ref\/heads\/main$/.test(String(u))) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ object: { sha: "abc123" } }) });
+      if (/cardcomp-data\/git\/refs$/.test(String(u))) { const b = JSON.parse(o.body); window.__fbranch = b.ref + "@" + b.sha; return Promise.resolve({ ok: true, status: 201 }); }
+      return of(u, o); };
+    window.__fbranch = "";
+    window.__fputs = []; window.__phone.frameUntil(Date.now() + 60e3);
     window.__keyOrig = window.Android.key; window.Android.key = (n) => (n === "github" ? "ghp_test" : n === "anthropic" ? "sk-ant-test" : "");
   });
   await page.evaluate(() => window.__phone.readNow("bubble")); await page.waitForTimeout(100);
@@ -423,6 +429,21 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const jl = jr[jr.length - 1] || {}, je = jl.e || {};
   ok(jr.length >= 1 && /phone-reads\/\d{4}-\d\d-\d\d\/\d{6}-/.test(jl.u) && !je.frame && JSON.stringify(je).length < 4000 && je.read && je.read.name && je.match && je.match.kind && "shown" in je,
     `read saved (the previous read is saved when the next starts): ${jl.u ? jl.u.split("/contents/")[1] : "none"} (read ${je.read && je.read.name}, match ${je.match && je.match.kind}, ${JSON.stringify(je).length} bytes, no picture)`);
+  // full frames for two weeks (Derek, 2026-12-21): beside the journal file, same name, on the "frames" branch; none after the end date
+  await page.waitForTimeout(300);
+  const fp = await page.evaluate(() => window.__fputs.map((x) => ({ u: x.u.split("/contents/")[1], br: x.b.branch, n: (x.b.content || "").length })));
+  const fl = fp[fp.length - 1] || {};
+  const fbr = await page.evaluate(() => window.__fbranch);
+  ok(fbr === "refs/heads/frames@abc123", "no frames branch yet: started from main, then the frame saved (" + fbr + ")");
+  ok(fp.length >= 1 && fl.br === "frames" && fl.n > 500 && jl.u && fl.u === jl.u.split("/contents/")[1].replace("phone-reads/", "phone-frames/").replace(/\.json$/, ".jpg"),
+    `the read's full frame saved beside it on the frames branch: ${fl.u} (${fl.n} base64 chars)`);
+  await page.evaluate(() => { window.__fputs.length = 0; window.__puts.length = 0; window.__phone.frameUntil(Date.now() - 1); });
+  await page.evaluate(() => window.__phone.readNow("bubble")); await page.waitForTimeout(100);
+  await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+  await page.waitForTimeout(1800);
+  await page.evaluate(() => window.__phone.journalNow()); await page.waitForTimeout(400);
+  const fp2 = await page.evaluate(() => ({ f: window.__fputs.length, j: window.__puts.length }));
+  ok(fp2.f === 0 && fp2.j >= 1, `after the end date no frame is saved, the text journal still is (${fp2.f} frames, ${fp2.j} journal)`);
   // a small picture of the card is kept from each read; a win saves the newest one taken during its lot (Derek, 2026-12-15:
   // "i want to see the image of what was scanned")
   const spc = await page.evaluate(async () => {
