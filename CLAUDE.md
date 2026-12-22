@@ -1256,6 +1256,19 @@ that shares most of its cards with one from the last 60 days reads as that batch
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 
+## Extension pages, one look (extension/ui/)
+
+Derek, 2026-12-21: "put on our UI/UX hat ... improve with our options menu and these new features we just built. Right now, it
+looks like a 1990s website". The extension's own pages share `ui/ui.css` (the app's dark palette and fonts, bundled as woff2 with
+their OFL texts: no page loads anything from the network), `ui/nav.css` + `ui/ui.js` (a top bar on every page: Home, Intake, Price
+update, Price check, Customers; Customers keeps its own look and takes only the bar). Options is the Home page: tool cards first
+(each says whether it is read only or acts on a click), then Connections and About you with a Connected / Saved / Not set chip per
+row (`chipPaint` in options.js, storage reads only). Intake and Price update are a numbered rail; a step's number turns into a
+green tick, a spinner, amber or red from its own status line (`data-status`, `data-ok`, `data-done`; ui.js sets `data-state` from
+a MutationObserver and calls nothing). Gold marks the next click only: a finished step's button and a disabled one are grey. A
+stop message is a full-width red box. While a step is working, a click on the bar opens the other page in a new tab. Looks only:
+every id, step number and message of 0.9.60 is unchanged. Extension 0.9.61; priceupdate-check serves `/ui/`.
+
 ## Price review facts (extension/pricing/review-bg.js)
 
 Derek, 2026-12-21: hard, low-volume cards get a review by Claude (he approves, edits or skips each price), beside the one-click

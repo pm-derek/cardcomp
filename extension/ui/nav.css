@@ -1,0 +1,19 @@
+/* CardComp extension pages: the bundled fonts and the shared top bar. Safe on a page with its own look
+   (Customers): it sets no variables and styles nothing outside .ccnav. */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 500 800; font-display: swap; src: url(bricolage.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(jbmono.woff2) format("woff2"); }
+
+
+/* ---- top bar (also on the Customers page, which keeps its own look below it) ---- */
+.ccnav { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 24px;
+  background: rgba(11, 13, 16, .92); backdrop-filter: blur(8px); border-bottom: 1px solid #2a313a;
+  font: 500 14px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.ccnav .brand { font: 800 19px/1 "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif; letter-spacing: -.4px; color: #e8edf2; text-decoration: none; margin-right: 18px; }
+.ccnav .brand i { font-style: normal; color: #f5b301; }
+.ccnav a.tab { display: flex; align-items: center; height: 52px; padding: 0 12px; color: #9aa5b3; text-decoration: none; border-bottom: 2px solid transparent; border-top: 2px solid transparent; white-space: nowrap; }
+.ccnav a.tab:hover { color: #e8edf2; }
+.ccnav a.tab.on { color: #e8edf2; border-bottom-color: #f5b301; }
+.ccnav a:focus-visible { outline: 2px solid #f5b301; outline-offset: -4px; border-radius: 6px; }
+.ccnav .ver { margin-left: auto; color: #677282; font: 12px "JetBrains Mono", ui-monospace, monospace; }
+@media (max-width: 760px) { .ccnav .ver { display: none; } }
+@media (max-width: 640px) { .ccnav { padding: 0 12px; overflow-x: auto; } }
