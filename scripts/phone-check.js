@@ -905,6 +905,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       await dp.evaluate((q) => { delete VOL[q.pid + "|" + (q.printing || "")]; LIVE_REDRAW(); }, f[0]);
       ok(await dp.evaluate(() => !document.querySelector(".card.open .volrow .vol")), "no read yet: no chip");
     }
+    const cut = await dp.evaluate(() => { const g = document.querySelector(".card.open .ovrgo"), R = g.getBoundingClientRect().right, b = [...g.querySelectorAll(".ovrgob")];
+      return { n: b.length, bad: b.filter((x) => x.style.visibility !== "hidden" && x.getBoundingClientRect().right > R + 0.5).map((x) => x.textContent) }; });
+    ok(cut.n > 1 && !cut.bad.length, "no profit button shows a cut-off bid (" + cut.n + " buttons" + (cut.bad.length ? ", cut: " + cut.bad.join(", ") : "") + ")");
     const st = await dp.evaluate(() => ({ note: (document.querySelector(".card.open .livenote") || {}).textContent || "", grid: (document.querySelector(".card.open .condgrid") || {}).textContent || "" }));
     ok(/TCGplayer 0\.5s: NM \$512\.34 · LP \$333\.33/.test(st.note) && /333\.33/.test(st.grid), "the reply prices the grid and says so (" + st.note.slice(0, 80) + ")");
     await dp.waitForTimeout(600);

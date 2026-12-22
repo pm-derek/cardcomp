@@ -1339,7 +1339,7 @@ Statement rollover (Derek, 2026-12-22: "it says I've spent 13 of 11K for this mo
 target is per Amex statement (closes the 20th), never per calendar month. The day after budget.json's close the chip used to
 fall back to December's spend over planMonth + safe, which was no target at all. `goalCycle` now rolls to the next statement by
 itself: target = the plan's daily Whatnot budget after the close (worked out from planMonth / planToClose) x the statement's
-days, spent from its first day; an old cash read shows amber "cash tab <date>" in place of the month total. With a cash read
+days, spent from its first day; an old cash read shows an amber "⚠ to <close>" and, with room, "cash tab <date>" in place of the month total. With a cash read
 inside the statement the bar still runs over the whole statement (spent before the read on both sides), so typing a new
 balance does not send it to $0; the room left is unchanged. Red (`G.low`, desktop and phone): under $250, or under half of
 what an even pace leaves for the days to go. goals-check. Bridge 0.16.34.

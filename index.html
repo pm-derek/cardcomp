@@ -164,6 +164,7 @@
     body:not(.phone) .volrow{min-height:26px}
     body:not(.phone) .ovrgo{display:flex!important;flex-wrap:nowrap!important;overflow:hidden;min-height:37px}
     body:not(.phone) .ovrgo>*{flex:none}
+    body:not(.phone) .mbsub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* one line: the warning comes first, the flat bid last */
     body:not(.phone) .condgrid{grid-template-columns:52px minmax(136px,auto) minmax(92px,1fr) 36px 72px 48px}
     body:not(.phone) .condgrid .cdet{min-height:28.4px}
   }
@@ -4513,6 +4514,7 @@ function goalCycle(B, n){
   const as=goalDay(B.asOf), c0=goalDay(B.close); if(!as || !c0) return null;
   const nth=k=>{ const f=new Date(c0.getFullYear(), c0.getMonth()+k, 1); return new Date(f.getFullYear(), f.getMonth(), Math.min(c0.getDate(), daysIn(f))); };
   const next=d=>new Date(d.getFullYear(), d.getMonth(), d.getDate()+1), day=(a,b)=>Math.round((b-a)/864e5);
+  // assumes the later rate starts at the close (the Cash tab's "...until" date, the 20th as shipped)
   let k=0; while(next(nth(k))<=n && k<24) k++;
   const close=nth(k), start=next(nth(k-1));
   if(!k) return {as, close, start:as<start?as:start, cap:null, rolled:false};
@@ -4572,7 +4574,7 @@ function paintGoal(){
   const cd=cyc?G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"}):"";
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"short"});
   el.innerHTML=`<span>${mn} made</span><b>${goalK(G.profit)}<small>/${goalK(G.goal)}</small></b>${bar(pf,"var(--green)")}`+
-    (cyc ? `<span>${G.stale?`<em class="gm" style="color:#e8a33d">cash tab ${G.asOf.toLocaleDateString("en-US",{month:"short",day:"numeric"})} · </em>`:goalK(G.spent)===goalK(G.cycSpent)?"":`<em class="gm">${mn} ${goalK(G.spent)} · </em>`}to ${cd}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
+    (cyc ? `<span>${G.stale?`<em class="gm" style="color:#e8a33d">cash tab ${G.asOf.toLocaleDateString("en-US",{month:"short",day:"numeric"})} · </em>`:goalK(G.spent)===goalK(G.cycSpent)?"":`<em class="gm">${mn} ${goalK(G.spent)} · </em>`}${G.stale?`<em style="color:#e8a33d">⚠ to ${cd}</em>`:`to ${cd}`}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
       : `<span>${G.room!=null?"room":G.budget==null?"spent · no target":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`);
   el.title=goalTitle(G);
   try{ fitHdr(); }catch(_){ }
@@ -5419,10 +5421,12 @@ function renderPrices(host, data, prices, src){
     const sig=cond+"|"+mkt.toFixed(2)+"|"+opts.map(o=>o.b).join(",");
     if(goEl.dataset.sig!==sig){   // rebuild only when the prices change, so a tapped button keeps its "Whatnot $X" flash
       goEl.dataset.sig=sig;
-      goEl.innerHTML=opts.length?`<span style="color:var(--faint);font-size:10px">${cond} profit</span>`+opts.map(o=>`<button class="ovrgob" data-b="${o.b}" data-bid="${o.b}" data-cond="${cond}" data-mkt="${mkt.toFixed(2)}" title="send $${o.b}: nets $${o.p.toFixed(2)} if you list ${cond} at market ($${mkt.toFixed(2)})" style="background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);cursor:pointer;font:inherit;font-size:12.5px;padding:8px 10px;min-height:36px">+$${o.p.toFixed(2)} → $${o.b}</button>`).join(""):"";
+      goEl.innerHTML=opts.length?`<span style="color:var(--faint);font-size:10px">${cond} profit</span>`+opts.map(o=>`<button class="ovrgob" data-b="${o.b}" data-bid="${o.b}" data-cond="${cond}" data-mkt="${mkt.toFixed(2)}" title="send $${o.b}: nets $${o.p.toFixed(2)} if you list ${cond} at market ($${mkt.toFixed(2)})" style="background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);cursor:pointer;font:inherit;font-size:12.5px;padding:8px 10px;min-height:36px">+$${o.p>=100?Math.round(o.p):o.p.toFixed(2)} → $${o.b}</button>`).join(""):"";
       goEl.querySelectorAll(".ovrgob").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); ovrIn.dataset.cond=b.dataset.cond; copyAmt(b.dataset.b, b); });
     }
     goEl.style.display=opts.length?"flex":"none";
+    // one line on desktop: a button that would be cut goes (a cut "→ $1492" read as "→ $14"); the smallest profits are last
+    if(innerWidth>=600 && !document.body.classList.contains("phone")){ const R=goEl.getBoundingClientRect().right; if(R>0) goEl.querySelectorAll(".ovrgob").forEach(b=>{ b.style.visibility=b.getBoundingClientRect().right>R+0.5?"hidden":""; }); }
     goEl.querySelectorAll(".ovrgob").forEach(b=>{ const on=+b.dataset.b===v; b.style.borderColor=on?"var(--green)":(+b.dataset.b>Math.floor(rec)?"rgba(245,179,1,.55)":"var(--line)"); b.style.background=on?"rgba(51,168,118,.18)":"var(--panel2)"; });   // gold edge: above the recommended max
   };
   const step=(dir)=>{ const cur=parseInt(ovrIn.value,10)||0, st=stepOf(dir>0?cur:Math.max(1,cur-1)); ovrIn.value=String(Math.max(1, cur+dir*st)); mine(); };
@@ -5447,7 +5451,9 @@ function renderPrices(host, data, prices, src){
     const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
     const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
-    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>NM ${Math.round(sp.margin*100)}%${spdTxt}${flatTxt}${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>`+invLine(card);
+    const sub=[`NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
+    if(!document.body.classList.contains("phone")) sub.splice(1, 4, sub[4], sub[2], sub[3], sub[1]);   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,
     // otherwise the header keeps quoting 1st Edition while the detail is showing Unlimited

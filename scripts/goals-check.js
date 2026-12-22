@@ -108,8 +108,8 @@ async function appChecks(browser, base) {
   ok(roll.apr.close === "2030-04-20" && roll.apr.cap === 3100 && roll.apr.sp === 100, "a new month with the same old cash read: same statement, same target");
   ok(roll.read.sp === 100 && roll.read.cap === 70 + 3100 && !roll.read.stale, "a new cash read does not send the bar back to $0 (" + JSON.stringify(roll.read) + ")");
   const tag = await page.evaluate(() => { const n = new Date(), y = (d) => goalYmd(new Date(n.getFullYear(), n.getMonth(), n.getDate() + d));
-    GOAL_B = { v: 1, month: y(0).slice(0, 7), asOf: y(-4), close: y(-1), safe: 100, planToClose: 30, planMonth: 3000, goal: 3000, buffer: 0 }; GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return el.textContent + " // " + el.title; });
-  ok(/cash tab [A-Z][a-z]{2} \d+ · to /.test(tag) && /update it/.test(tag), "an old cash read says so on the chip (" + tag.split(" // ")[0] + ")");
+    GOAL_B = { v: 1, month: y(0).slice(0, 7), asOf: y(-4), close: y(-1), safe: 100, planToClose: 30, planMonth: 3000, goal: 3000, buffer: 0 }; GOAL_C = null; paintGoal(); document.querySelector("#hdrR").classList.add("tight2"); const el = document.querySelector("#goalchip"), t = el.innerText; document.querySelector("#hdrR").classList.remove("tight2"); return el.textContent + " // " + el.title + " // " + t.replace(/\s+/g, " "); });
+  ok(/cash tab [A-Z][a-z]{2} \d+ · ⚠ to /.test(tag) && /update it/.test(tag) && /⚠ to [A-Z][a-z]{2} \d+/.test(tag.split(" // ")[2]), "an old cash read says so on the chip (" + tag.split(" // ")[0] + ")");
   const old = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { month: "1999-01" }); GOAL_C = null; const G = goalNow(); return G.budget; }, B);
   ok(old === null, "last month's budget file is not used");
   // A stream whose seller name never read is named by its Whatnot address, so its wins still make one stream.

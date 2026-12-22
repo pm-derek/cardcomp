@@ -1419,7 +1419,7 @@
           // days left to the Amex close, not its date (Derek, 2026-12-18: "to 12/20 takes up so much space ... just 7d")
           const cd = goalDaysLeft(G.close), cf = G.cycSpent / G.roomCap;
           // the month's live total first (Derek, 2026-12-18: "total spend this month, live, vs goal"), the first thing to drop when tight
-          html += `<span class="g gb${warn ? " w" : ""}">${G.stale ? `<em class="gm" style="color:#e8a33d">cash tab ${G.asOf.getMonth() + 1}/${G.asOf.getDate()} · </em>` : K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl">${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
+          html += `<span class="g gb${warn ? " w" : ""}">${G.stale ? `<em class="gm" style="color:#e8a33d">cash tab ${G.asOf.getMonth() + 1}/${G.asOf.getDate()} · </em>` : K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl"${G.stale ? ' style="color:#e8a33d"' : ""}>${G.stale ? "⚠" : ""}${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
         } else {
           const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? '<em class="gw">room </em>' : "budget room "}<b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
           html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
