@@ -108,6 +108,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
       const hit = on ? [...document.querySelectorAll("#results .cpy,#results .bd,#results .be,#results .ovr button,#results .ovrgob,#results .pchip,#results .mk,#lotstrip,#autoline,#lotstats,#cart button")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top && r.bottom > document.querySelector(".searchrow").getBoundingClientRect().bottom - (e.closest("#results") ? 0 : 1e4); }).map((e) => e.className || e.id) : [];
       return { on, h: Math.round(b.height), th: Math.round(t.height), hit, in: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, big: /_hires|1000x1000/.test(H.querySelector("img").src) }; }, [sel, i]);
     const good = (r) => r.on && r.in && !r.hit.length && r.h >= r.th * 1.25 && r.big;
+    const goodOpen = (r) => r.on && r.in && r.big && r.h >= r.th * 1.25 && r.hit.every((c) => /pchip/.test(c));   // an open card's printing chips may be covered when nothing else is free (wider fonts, 3+ chips)
     const say = (rs) => rs.map((r) => (r.on ? `${r.th}->${r.h}${r.hit.length ? " COVERS " + r.hit[0] : ""}` : "none")).join(", ");
     const T = "#results .card .row>img", rs = []; for (const i of [0, 3, 4, 6]) rs.push(await over(T, i));
     ok(rs.every(good), `${tag}: tiles (${say(rs)} px)`);
@@ -117,11 +118,11 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     await over(T, 5); await p.evaluate(() => window.run("charizard")); await p.waitForTimeout(300); ok(!(await look(T, 0)).on, `${tag}: new results under a resting mouse show no picture`);
     await p.evaluate(() => { window.run("umbreon neo discovery"); scrollTo(0, 0); document.querySelector("#results .card .row .nm").click(); }); await p.waitForTimeout(900);
     const y0 = await p.evaluate(() => document.querySelector(".card.open .bd[data-cond]").getBoundingClientRect().top), o = await over("#results .card.open .ohd>img", 0);
-    ok(good(o) && y0 === await p.evaluate(() => document.querySelector(".card.open .bd[data-cond]").getBoundingClientRect().top), `${tag}: the open card, no bid moves (${say([o])} px)`);
+    ok(goodOpen(o) && y0 === await p.evaluate(() => document.querySelector(".card.open .bd[data-cond]").getBoundingClientRect().top), `${tag}: the open card, no bid moves (${say([o])} px)`);
     await p.mouse.down(); await p.mouse.up(); ok(await p.evaluate(() => document.querySelector("#zoom").classList.contains("open") && !document.querySelector("#hov").classList.contains("on")), `${tag}: a click still opens it full size`); await p.evaluate(() => document.querySelector("#zoom").classList.remove("open"));
     // three printing chips fill the side panel's head: the picture may cover those, never a bid or break-even
     await p.evaluate(() => { window.run("charizard base set 4/102"); scrollTo(0, 0); document.querySelector("#results .card .row .nm").click(); }); await p.waitForTimeout(900); const cz = await over("#results .card.open .ohd>img", 0);
-    ok(cz.on && cz.in && cz.h >= cz.th * 1.25 && !cz.hit.some((c) => !/pchip/.test(c)), `${tag}: Base Set Charizard open (${say([cz])} px)`);
+    ok(goodOpen(cz), `${tag}: Base Set Charizard open (${say([cz])} px)`);
     // the mouse is there before the picture has loaded: it shows on the next move
     await p.evaluate(() => { setView("grid"); window.run("umbreon"); const im = document.querySelectorAll("#results .card .row>img")[1]; im.dataset.s = im.src; im.removeAttribute("src"); }); await over(T, 1);
     await p.evaluate(() => { const im = document.querySelectorAll("#results .card .row>img")[1]; im.src = im.dataset.s; }); await p.waitForTimeout(150);
