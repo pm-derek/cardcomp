@@ -289,6 +289,8 @@
   .zoom{position:fixed;inset:0;background:rgba(0,0,0,.86);display:none;align-items:center;justify-content:center;z-index:50;padding:20px;cursor:zoom-out}
   .zoom.open{display:flex}
   .zoom img{max-width:100%;max-height:100%;border-radius:12px}
+  #hov{position:fixed;display:none;z-index:45;pointer-events:none;box-sizing:border-box;border:1px solid var(--gold);border-radius:12px;overflow:hidden;background:#0b0d10;box-shadow:0 12px 40px rgba(0,0,0,.65)} #hov.on{display:block}
+  #hov img{display:block;width:100%;height:100%;object-fit:contain}
 
   /* ---- Desktop (Derek, 2026-12-22: "clean it all up ... 5x better in how readable and useful the entire UI is ... start with
      browser"). body.desk = 600 px and wider, never inside the phone app (layoutMode); body.wide = 1120 px+, where the open card
@@ -405,6 +407,7 @@
   body.wide #cart{max-width:1240px!important}
 </style></head><body>
 <div class="zoom" id="zoom"><img src="" alt=""></div>
+<div id="hov" aria-hidden="true"><img alt=""></div>
 <div class="wrap">
   <h1>CardComp<span class="dot">.</span></h1>
   <div id="hdrR">
@@ -5721,7 +5724,72 @@ function renderSealed(host, prices, card, pid){
   chipsEl.querySelectorAll(".pchip").forEach(ch=>ch.onclick=(e)=>{ e.stopPropagation(); sel=ch.dataset.k; chipsEl.querySelectorAll(".pchip").forEach(x=>x.classList.toggle("on",x===ch)); draw(); });
   draw();
 }
-function zoom(url){ const z=$("#zoom"); z.querySelector("img").src=url; z.classList.add("open"); }
+function zoom(url, small){ const z=$("#zoom"), im=z.querySelector("img"); im.onerror=small&&small!==url?()=>{ im.onerror=null; im.src=small; }:null; im.src=url; z.classList.add("open"); hovHide(); }
+// the larger copy of a card picture: pokemontcg.io "_hires", TCGplayer's largest (its 200 px one is the thumbnail)
+function bigImg(u){ return (u||"").replace(/(pokemontcg\.io\/.+?)(_hires)?\.png$/,"$1_hires.png").replace(/_200w\.jpg$/,"_in_1000x1000.jpg"); }
+
+/* ---------- larger picture on mouseover (Derek, 2026-12-22: "mouseover on images in browser should bring up a larger image,
+   without covering up price buttons") ----------
+   Mouse only, never the phone app. hovSpot takes the largest spot in the window that touches no bid, break-even or price
+   (nor the live lot line and the cart), near the picture when sizes are close; none clearly larger = nothing shows. It never
+   takes a click (pointer-events none). It needs a real mouse move, so results landing under a resting mouse show nothing. */
+const HOV_KEEP="#results .cpy,#results .condgrid,#results .bidtbl,#results .ovr,#results .ovrgo,#results .pchip,#results .wchips>*,#results .pickrow,#results .zhrow,#pickbar,#lotstrip,#cart";
+let HOV=null, HOV_T=0, HOV_XY="", HOV_IV=0;
+function hovHide(){ clearTimeout(HOV_T); clearInterval(HOV_IV); HOV_T=HOV_IV=0; HOV=null; const h=$("#hov"); if(h) h.classList.remove("on"); }
+function hovKeep(){
+  const sr=document.querySelector(".searchrow"), top=sr?sr.getBoundingClientRect().bottom:0, out=[];
+  document.querySelectorAll(HOV_KEEP).forEach(e=>{ const b=e.getBoundingClientRect(); if(!b.width || !b.height || b.bottom<=0 || b.top>=innerHeight) return;
+    if(b.bottom<=top && e.closest("#results") && !e.closest(".card.w .detail")) return;   // scrolled away under the search row
+    out.push({l:b.left-5, t:b.top-5, r:b.right+5, b:b.bottom+5}); });
+  return out;
+}
+const hovHits=(k,x,y,w,h)=>k.some(o=>x<o.r && x+w>o.l && y<o.b && y+h>o.t);
+function hovSpot(im, ratio){
+  const t=im.getBoundingClientRect(), k=hovKeep(), W=document.documentElement.clientWidth, H=innerHeight, M=8;
+  const nm=im.closest(".card").querySelector(im.closest(".ohd")?".onm":".nm"), n=nm?nm.getBoundingClientRect():null;
+  const min=Math.max(t.height*1.25, 180); let best=null;
+  for(let h=Math.min(560, H-2*M); h>=min; h-=12){
+    if(best && h<=best.s) break;   // nothing smaller can score higher
+    const w=h*ratio; if(w>W-2*M) continue;
+    const xs=[t.left, t.right-w, t.right+M, t.left-M-w, t.left+t.width/2-w/2, M, W-M-w], ys=[t.top, t.bottom-h, t.top+t.height/2-h/2, M, H-M-h];
+    k.forEach(o=>{ xs.push(o.r, o.l-w); ys.push(o.b, o.t-h); });
+    const X=[...new Set(xs.filter(x=>x>=M-.5 && x+w<=W-M+.5))], Y=[...new Set(ys.filter(y=>y>=M-.5 && y+h<=H-M+.5))];
+    for(const x of X) for(const y of Y){
+      const gap=Math.hypot(Math.max(0, t.left-x-w, x-t.right), Math.max(0, t.top-y-h, y-t.bottom));
+      const s=h-gap*.3-(n && x<n.right && x+w>n.left && y<n.bottom && y+h>n.top ? 50 : 0);   // the card's own name stays readable when it can
+      if((best && s<=best.s) || hovHits(k,x,y,w,h)) continue;
+      best={s,x,y,w,h};
+    }
+  }
+  return best;
+}
+function hovPlace(){
+  const im=HOV, b=im && im.isConnected && im.naturalWidth ? hovSpot(im, im.naturalWidth/im.naturalHeight) : null, h=$("#hov");
+  if(!b){ h.classList.remove("on"); return false; }
+  Object.assign(h.style, {left:b.x+"px", top:b.y+"px", width:b.w+"px", height:b.h+"px"}); h.classList.add("on"); return true;
+}
+function hovShow(im){
+  hovHide(); HOV=im; const pic=$("#hov img"), src=im.src, big=bigImg(src); pic.src=src;
+  if(!hovPlace()) return;
+  if(big!==src){ const l=new Image(); l.onload=()=>{ if(HOV===im && im.src===src && l.naturalWidth>=im.naturalWidth) pic.src=big; }; l.src=big; }
+  const at=()=>{ const r=im.getBoundingClientRect(); return [r.left,r.top,r.width].map(Math.round).join(); }, was=at();
+  HOV_IV=setInterval(()=>{   // the page changed under it: gone with its card, moved off anything that appeared
+    if(!im.isConnected || im.src!==src || at()!==was) return hovHide();
+    const b=$("#hov").getBoundingClientRect(); if(hovHits(hovKeep(), b.left+5, b.top+5, b.width-10, b.height-10) && !hovPlace()) hovHide();
+  }, 120);
+}
+document.addEventListener("pointermove", (e)=>{
+  if(e.pointerType!=="mouse" || document.body.classList.contains("phone")) return;
+  const xy=e.clientX+","+e.clientY; if(xy===HOV_XY) return; HOV_XY=xy;
+  const im=!e.buttons && e.target.closest ? e.target.closest("#results .card .row>img,#results .card .ohd>img") : null;
+  if(!im || im.classList.contains("noimg")){ if(HOV || HOV_T) hovHide(); return; }
+  if(im===HOV) return;
+  if(HOV){ hovShow(im); return; }
+  clearTimeout(HOV_T); HOV_T=setTimeout(()=>{ HOV_T=0; if(im.isConnected) hovShow(im); }, 130);   // a pass over the pictures on the way to a bid shows nothing
+}, {passive:true});
+["pointerdown","keydown","wheel"].forEach(t=>document.addEventListener(t, hovHide, {capture:true, passive:true}));
+document.addEventListener("scroll", hovHide, {capture:true, passive:true});
+document.documentElement.addEventListener("pointerleave", hovHide); addEventListener("blur", hovHide); addEventListener("resize", hovHide);
 
 /* ---------- cart ---------- */
 let CART = [];
@@ -6402,7 +6470,7 @@ function openHead(el, r, open){
   if(wide) document.querySelectorAll("#results .card.open").forEach(x=>{ if(x!==el) x.classList.remove("open","w"); });
   const h=el.querySelector(".ohd"), nm=el.querySelector(".row .nm"), tg=el.querySelector(".row .tags");
   h.innerHTML=`<img src="${imgOf(r)}" alt="" onerror="this.classList.add('noimg')"><div class="oinfo"><div class="onm" title="${escH(r.n)}">${nm.innerHTML}</div><div class="otg">${r.ps?tg.innerHTML:tg.innerHTML.replace(trendTag(r),"")}</div><button class="ocl" title="close this card">✕</button></div>`;
-  h.querySelector("img").onclick=(e)=>{ e.stopPropagation(); zoom(imgOf(r).replace(/\.png$/,"_hires.png")); };
+  h.querySelector("img").onclick=(e)=>{ e.stopPropagation(); zoom(bigImg(imgOf(r)), imgOf(r)); };
   h.querySelector(".oinfo").onclick=(e)=>{ e.stopPropagation(); el.querySelector(".row").click(); };
 }
 // the live lot's condition (the seller's line) is the filled bid button; marks only, sizes never change
@@ -6448,7 +6516,7 @@ function render(res, literal, newestFirst){
     const im = el.querySelector("img");
     // in tile view the art IS the tap target, so let the click bubble to the row and open the card;
     // once open the tile is list-shaped again and the thumbnail goes back to zooming.
-    if(im) im.onclick = (e)=>{ if(VIEW==="grid" && !el.classList.contains("open")) return; e.stopPropagation(); zoom(imgOf(r).replace(/\.png$/,"_hires.png")); };
+    if(im) im.onclick = (e)=>{ if(VIEW==="grid" && !el.classList.contains("open")) return; e.stopPropagation(); zoom(bigImg(imgOf(r)), imgOf(r)); };
     el.querySelectorAll(".row .cpy").forEach(c=>c.onclick=(e)=>{ e.stopPropagation(); copyAmt(c.dataset.bid, c); });
     wrap.appendChild(el);
   });
