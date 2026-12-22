@@ -103,14 +103,17 @@
   });
 
   async function sheet(cfg, body) {
-    let r;
+    let r; const t0 = Date.now();
     try {
       r = await fetch(cfg.puUrl, { method: "POST", credentials: "include", redirect: "follow", cache: "no-store",
         headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key: cfg.puKey }, body)) });
     } catch (e) { return { ok: false, why: "couldn't reach the Pull Sheet (" + e.message + ")" }; }
     const t = await r.text();
     try { return JSON.parse(t); } catch (_) {
-      return { ok: false, why: "Google answered with a page, not the Pull Sheet (HTTP " + r.status + "). Usually: signed out of Google in this Chrome, " +
+      const secs = Math.round((Date.now() - t0) / 1000), signin = /accounts\.google\.com|ServiceLogin|Sign in/i.test(t.slice(0, 4000));
+      // a page after minutes is Google's time limit on the sheet's run, not a sign-in problem (2026-12-22: the two looked the same)
+      if (secs >= 240 && !signin) return { ok: false, why: "Google stopped the Pull Sheet after " + secs + " s (its limit is about 6 minutes). Nothing is wrong on your side: wait 2 minutes and try once more" };
+      return { ok: false, why: "Google answered with a " + (signin ? "sign-in " : "") + "page after " + secs + " s, not the Pull Sheet (HTTP " + r.status + "). Usually: signed out of Google in this Chrome, " +
         "signed in with several Google accounts (sign out of the others, or use a Chrome profile with only this one), or the web app isn't deployed as \"Only myself\" yet." };
     }
   }
@@ -136,11 +139,13 @@
   };
   $("reconnect").onclick = (e) => { e.preventDefault(); showSetup(); };
 
-  $("run").onclick = async () => {
-    if (S.busy) return;
+  /** Reads Live and has the Pull Sheet price it. -> "" when the new prices are on screen, else what went wrong (also shown). */
+  async function priceNow() {
+    if (S.busy) return "the page is busy";
     lockUI(true);   // Apply too: what is on screen is about to be replaced
     const cfg = await get(["puUrl", "puKey"]);
-    const say = (t) => { $("status").textContent = t; };
+    let said = "";
+    const say = (t) => { said = t; $("status").textContent = t; };
     try {
       say("Reading your Live export…");
       const tRead = Date.now();
@@ -149,13 +154,13 @@
         const r = await fetch(EXPORT_URL, { credentials: "include", cache: "no-store" });
         if (!r.ok) throw new Error("HTTP " + r.status);
         text = await r.text();
-      } catch (e) { say("Couldn't read the Live export: " + e.message + "."); return; }
+      } catch (e) { say("Couldn't read the Live export: " + e.message + "."); return said; }
       const ex = puExport(text);
-      if (ex.why) { say("Couldn't use the export: " + ex.why + "."); return; }
+      if (ex.why) { say("Couldn't use the export: " + ex.why + "."); return said; }
       say("Pricing " + ex.rows.length.toLocaleString("en-US") + " cards in your Pull Sheet (a minute or two; keep this tab open)…");
       const t0 = Date.now();
       const resp = await sheet(cfg, { op: "propose", csv: text });
-      if (!resp.ok) { say("The Pull Sheet didn't price it: " + resp.why); return; }
+      if (!resp.ok) { say("The Pull Sheet didn't price it: " + resp.why); return said; }
       // the age check runs on this computer's clock, never on a time the sheet's answer carries
       // where the time went (shown under the tiles): reading Live, the whole Pull Sheet call, and the sheet's own count of it
       const took = { read: Math.round((t0 - tRead) / 1000), sheet: Math.round((Date.now() - t0) / 1000), own: Number(resp.secs) || 0 };
@@ -167,8 +172,11 @@
       pickSave();
       say("Done in " + Math.round((Date.now() - t0) / 1000) + " s.");
       paint();
-    } finally { lockUI(false); if (S.last) paint(); }
-  };
+      return "";
+    } catch (e) { say("Stopped: " + e.message + "."); return said; }
+    finally { lockUI(false); if (S.last) paint(); }
+  }
+  $("run").onclick = () => { priceNow(); };
 
   $("csv").onclick = () => {
     const L = S.last; if (!L) return;
@@ -374,11 +382,13 @@
     return r;
   }
 
+  // a round whose record the Pull Sheet hasn't taken is logged before anything else is sent, or its record would be overwritten
+  const unlogged = () => { const p = pendGet(); return p && (p.tolog || []).length ? "the last round isn't in the Pull Sheet's record yet (press \"Log this round in the Pull Sheet\" first)" : ""; };
   function job() {
     const L = S.last; if (!L) return null;
     const ex = puExport(L.text); if (ex.why) return null;
     const items = puJoin(ex.rows, L.resp), plan = puPlan(items, S.tick, mineMap(items), reviewed(items));
-    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) || (S.appr && !S.appr.list && !S.noRev ? "your reviewed prices couldn't be read (" + S.appr.why + ")" : "") };
+    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) || unlogged() || (S.appr && !S.appr.list && !S.noRev ? "your reviewed prices couldn't be read (" + S.appr.why + ")" : "") };
   }
 
   function paintApply() {
@@ -449,27 +459,30 @@
   // after Move to Live: cards waiting to show on Live, logged to the Pull Sheet as they do
   const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first read after 8 s, then up to 10 more, 30 s apart
   const pendGet = () => { try { return JSON.parse(localStorage.getItem("puPend") || "null"); } catch (_) { return null; } };
-  const pendSet = (p) => { if (p && p.rows.length) localStorage.setItem("puPend", JSON.stringify(p)); else localStorage.removeItem("puPend"); paintRecheck(); };
+  const pendSet = (p) => { if (p && (p.rows.length || (p.tolog || []).length)) localStorage.setItem("puPend", JSON.stringify(p)); else localStorage.removeItem("puPend"); paintRecheck(); };
   function paintRecheck() {
     const p = pendGet();
     $("recheck").hidden = !p || S.busy;
-    if (p) $("recheck").textContent = "Check Live again (" + p.rows.length.toLocaleString("en-US") + " not shown yet)";
+    // tolog: prices that are Live but that the Pull Sheet hasn't recorded yet (it was busy); the same button sends the record again
+    if (p) $("recheck").textContent = p.rows.length ? "Check Live again (" + p.rows.length.toLocaleString("en-US") + " not shown yet)" : "Log this round in the Pull Sheet (" + (p.tolog || []).length.toLocaleString("en-US") + " prices)";
   }
   /** Reads which waiting cards Live now shows, logs those to the Pull Sheet (holds and run counts with the first log), keeps the rest. */
   async function logTaken(liveRows) {
     const p = pendGet(); if (!p) return { took: 0, all: 0, left: 0 };
     const exp = {}; p.rows.forEach(([sku, , nw]) => { exp[sku] = nw; });
     const v = puVerifyLive(liveRows, exp), off = {}; v.off.forEach((o) => { off[o.sku] = 1; });
-    const done = p.rows.filter((r) => !off[r[0]]), left = p.rows.filter((r) => off[r[0]]);
+    const done = (p.tolog || []).concat(p.rows.filter((r) => !off[r[0]])), left = p.rows.filter((r) => off[r[0]]);
     const all = (p.all || p.rows.length);
     if (!left.length) { log("Done: all " + all.toLocaleString("en-US") + " new prices are Live.", "ok"); if (p.undo) undoSet(null); }
     if (done.length) {
       const first = !p.logged, run = first ? Object.assign({}, p.run, { notTaken: left.length }) : {};
-      try {
-        const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!p.undo, holds: first ? p.holds : [], run });
-        log(r.ok ? "Pull Sheet: " + r.logged : "The Pull Sheet didn't log these: " + r.why + " (prices are Live; nothing else is wrong).", r.ok ? "" : "warn");
-      } catch (e) { log("The Pull Sheet didn't log these: " + e.message + " (prices are Live; nothing else is wrong).", "warn"); }
-      pendSet(Object.assign({}, p, { rows: left, logged: true, all }));
+      // a record the sheet didn't take is kept and sent again by the same button (2026-12-22: the sheet was busy, the list was
+      // dropped, and "press the button again" read as "press Apply again")
+      let r; try { r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", round: String(p.at || ""), done, undo: !!p.undo, holds: first ? p.holds : [], run }); } catch (e) { r = { ok: false, why: e.message }; }
+      if (r.ok) log("Pull Sheet: " + r.logged);
+      else log("Your prices are Live and correct: do NOT press Apply again. Only the Pull Sheet's record is missing (" + String(r.why || "no answer").replace(/\s*Nothing was changed:.*$/, "") +
+        "). In a minute, press \"Log this round in the Pull Sheet\".", "warn");
+      pendSet(Object.assign({}, p, { rows: left, tolog: r.ok ? [] : done, logged: r.ok ? true : !!p.logged, all }));
     }
     if (left.length && !done.length && p.all == null) pendSet(Object.assign({}, p, { all }));
     return { took: all - left.length, all, left: left.length, off: v.off };
@@ -479,18 +492,26 @@
    * One run. send: [{ sku, name, cur (price it was worked out from), nw (price to set) }]. dry: stop before any write.
    * undo: true for putting old prices back (then nothing new is saved for undo).
    */
+  let RAN = null;   // how the last run ended: { stop } or { moved, sent: [[sku, old, new]] } (read by a round that runs by itself)
   function applyRun(send, rows, dry, undo, plan) {
-    lockUI(true);
+    lockUI(true); RAN = null;
     return navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
-      if (!lock) { log("Stopped: another Price update tab is applying right now. Nothing was sent.", "err"); lockUI(false); paintApply(); return; }
+      if (!lock) { RAN = { stop: "another Price update or Intake tab is sending right now" }; log("Stopped: another Price update tab is applying right now. Nothing was sent.", "err"); lockUI(false); paintApply(); return; }
       await applyLocked(send, dry, undo, plan);
     });
+  }
+  /** The round's record for the worker to file in the private repo (auto-bg.js): what was sent, what waits and why. */
+  function roundSave(o) {
+    const up = o.sent.filter((r) => r[2] > r[1]), q = (o.qty || {}), usdOf = (a) => Math.round(a.reduce((t, r) => t + (r[2] - r[1]) * (q[r[0]] || 0), 0) * 100) / 100;
+    const dn = o.sent.filter((r) => r[2] < r[1]);
+    return set({ puRound: { v: 1, at: new Date().toISOString(), auto: !!o.auto, stop: o.stop || "", quiet: !!o.quiet, moved: o.moved || 0,
+      up: up.length, down: dn.length, upUsd: usdOf(up), downUsd: usdOf(dn), sent: o.sent, held: o.held || [] } });
   }
   async function applyLocked(send, dry, undo, plan) {
     $("alog").replaceChildren();
     let tabId = null, stagedId = 0, moved = false;
     // once an upload is finished in Staged, every stop says so: Move to Live there would still take it live
-    const fail = (why) => { log("Stopped: " + why + (stagedId && !moved ? " Your update is in Staged (upload " + stagedId + "): on the Pricing page look at Staged, then Move to Live or Clear Staged yourself." : ""), "err"); };
+    const fail = (why) => { RAN = { stop: why + (stagedId && !moved ? " The update is in Staged (upload " + stagedId + ")." : "") }; log("Stopped: " + why + (stagedId && !moved ? " Your update is in Staged (upload " + stagedId + "): on the Pricing page look at Staged, then Move to Live or Clear Staged yourself." : ""), "err"); };
     try {
       log("Reading Live again…");
       const live = await readLive();
@@ -514,7 +535,7 @@
       const probs = puCheckConverted(cv.list, expect);
       if (probs.length) return fail("TCGplayer read the file differently from the review, so nothing was sent: " + probs.join("; ") + ".");
       log("TCGplayer reads all " + cv.list.length.toLocaleString("en-US") + " exactly as reviewed.", "ok");
-      if (dry) { log("Check only: nothing was sent to TCGplayer.", "ok"); return; }
+      if (dry) { RAN = { stop: "check only" }; log("Check only: nothing was sent to TCGplayer.", "ok"); return; }
       // old prices for undo: kept aside now, they become "Put back" only once this run reaches Live
       const pending = undo ? null : { v: 2, at: new Date().toISOString(), rows: rc.keep.map((i) => [i.sku, i.cur, i.nw, i.name]) };
       log("Importing to Staged…");
@@ -536,6 +557,11 @@
       const mv = await inPage(tabId, puTcgMove, { id: up.id });
       if (!mv.ok) return fail(mv.why + ".");
       moved = true;
+      // the outcome and the record to log are kept the moment the move went through, before anything below can throw
+      const sent0 = rc.keep.filter((i) => expect[i.sku] != null);
+      RAN = { moved: (mv.res && mv.res.update) || sent0.length, sent: sent0.map((i) => [i.sku, i.cur, expect[i.sku]]) };
+      const pend0 = { at: new Date().toISOString(), undo: !!undo, rows: sent0.map((i) => i.mine ? [i.sku, i.cur, expect[i.sku], "y"] : [i.sku, i.cur, expect[i.sku]]), holds: [], run: {} };
+      pendSet(pend0);
       if (undo) rc.keep.forEach((i) => { if (S.appr && S.appr.list && S.appr.list[i.sku] && Math.abs(S.appr.list[i.sku].p - i.cur) < 0.005) { noSet(i.sku, "keep"); } });   // put back: not filled in again
       else rc.keep.forEach((i) => { if (!i.mine && expect[i.sku] != null) noSet(i.sku, "sheet"); });   // reviewed, but you sent the sheet's price
       if (pending) { undoSet(pending); log("Old prices saved (Put back / Download undo file)."); }
@@ -549,7 +575,11 @@
         held: plan ? plan.held.length + plan.kept.filter((i) => i.hold).length : 0, forced: holds.filter((h) => h[4] === "applied anyway").length,
         mine: rc.keep.filter((i) => i.mine && went0[i.sku]).length,
         photo: plan ? plan.photo.length : 0, custom: plan ? plan.custom.length : 0 };
-      pendSet({ at: new Date().toISOString(), undo: !!undo, rows: rc.keep.filter((i) => went0[i.sku]).map((i) => i.mine ? [i.sku, i.cur, expect[i.sku], "y"] : [i.sku, i.cur, expect[i.sku]]), holds, run });
+      const sentRows = rc.keep.filter((i) => went0[i.sku]).map((i) => [i.sku, i.cur, expect[i.sku]]);
+      RAN = { moved: mv.res.update, sent: sentRows };
+      if (!undo) { const qty = {}; rc.keep.forEach((i) => { qty[i.sku] = i.qty || 0; });
+        roundSave({ auto: !!(plan && plan.auto), moved: mv.res.update, sent: sentRows, qty, held: holds.filter((h) => h[4] === "held").map((h) => [h[0], h[1], h[2], h[3]]) }); }
+      pendSet(Object.assign({}, pend0, { holds, run }));
       // TCGplayer's Live export can lag the move (Dec 20: 0 of 3,504 showed 8 s after "3,504 updated"): read it for up to 5 minutes
       log("Checking Live… (TCGplayer can take a few minutes to show moved prices)");
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
@@ -559,11 +589,91 @@
         log("Live shows " + r.took.toLocaleString("en-US") + " of " + r.all.toLocaleString("en-US") + " so far…");
         await new Promise((res) => setTimeout(res, LIVE_WAIT[2]));
       }
-    } catch (e) { fail(e.message + "."); }
+    } catch (e) { if (moved) log("After the move: " + e.message + ". The prices were moved to Live; press Check Live again later.", "warn"); else fail(e.message + "."); }
     finally {
       if (tabId) chrome.tabs.remove(tabId, () => void chrome.runtime.lastError);
       lockUI(false); paintApply();
     }
+  }
+
+  // ---------------- A round with no one looking (Derek, 2026-12-22: "autonomously make that update without my intervention but
+  // if there's any risk tag me in") ----------------
+  // Starts only when all three hold: the switch below is on (his click), the worker's alarm opened this page as #auto, and
+  // left a ticket under 3 minutes old (used once). It presses nothing a person could not: the same pricing step, then the same
+  // run as Apply with nothing ticked and nothing typed, minus what puAutoPlan makes wait. Any stop leaves prices as they were.
+  const AUTO_TICKET_MS = 3 * 60e3;
+  const autoGet = async () => { const a = (await get(["puAuto"])).puAuto; return a && typeof a === "object" ? a : {}; };
+  async function paintAuto() {
+    autoGet().then((a) => { const n = $("subauto"); if (n) n.hidden = a.on !== true; });
+    const x = await get(["puAuto", "puAutoLast", "puRoundErr"]), a = x.puAuto || {}, l = x.puAutoLast;
+    $("autoon").checked = a.on === true;
+    $("autohr").value = String(Number.isInteger(a.hour) ? a.hour : 6);
+    $("autohr").disabled = a.on !== true;
+    const when = l && l.at ? new Date(l.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    $("autolast").textContent = (a.on === true ? "On: one round a day, while Chrome is open on this computer." : "Off: prices change only when you press Apply.") +
+      (when ? " Last one " + when + ": " + (l.res || "started") + "." : "") + (x.puRoundErr && x.puRoundErr.why ? " The last record wasn't saved to GitHub (" + x.puRoundErr.why + ")." : "");
+    $("autolast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : "";
+  }
+  $("autoon").onchange = async () => { const a = await autoGet(); await set({ puAuto: { on: $("autoon").checked === true, hour: Number.isInteger(a.hour) ? a.hour : 6 } }); paintAuto(); };
+  $("autohr").onchange = async () => { const a = await autoGet(), h = parseInt($("autohr").value, 10); await set({ puAuto: { on: a.on === true, hour: h >= 0 && h <= 23 ? h : 6 } }); paintAuto(); };
+
+  async function autoRound() {
+    // one ticket, one round: taken under a lock, so two pages opened together can't both hold it
+    const x = await navigator.locks.request("pu-auto-ticket", async () => {
+      const y = await get(["puAuto", "puAutoGo", "puUrl", "puKey"]);
+      await new Promise((res) => chrome.storage.local.remove("puAutoGo", res));
+      return y;
+    }), go = x.puAutoGo;
+    const age = go && typeof go.at === "number" ? Date.now() - go.at : -1;
+    if (!x.puAuto || x.puAuto.on !== true || !(age >= 0 && age < AUTO_TICKET_MS)) return false;   // opened by hand: the page as usual
+    document.body.dataset.auto = "1";
+    const end = async (res, o) => {
+      await set({ puAutoLast: { at: new Date().toISOString(), res } });
+      if (o) await roundSave(Object.assign({ auto: true, sent: [] }, o));
+      paintAuto();
+      // a stop that needs him keeps the tab, so the reason is on screen when he looks
+      if (!o || !o.stop || o.quiet) setTimeout(() => chrome.tabs.getCurrent((t) => { if (t && !S.busy) chrome.tabs.remove(t.id, () => void chrome.runtime.lastError); }), 4000);
+    };
+    const stop = (why, held) => { log("By itself: stopped, nothing was sent. " + why, "err"); return end("stopped: " + why, { stop: why, held: held || [] }); };
+    if (!x.puUrl || !x.puKey) return stop("The Pull Sheet isn't connected on this page."), true;
+    if (S.busy) return stop("The page was busy."), true;
+    // a round still waiting to show on Live is finished first; if it still isn't there, no new round on top of it
+    if (pendGet()) {
+      const got = await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lk) => {
+        if (!lk) return false;
+        try { lockUI(true); await logTaken(await readLive()); } catch (e) { /* stops below */ } finally { lockUI(false); }
+        return true;
+      });
+      if (!got) return stop("Another Price update or Intake page was working."), true;
+      const pp = pendGet();
+      if (pp) return stop(pp.rows.length ? "The last round's prices haven't all shown on Live yet (press Check Live again)." : "The last round isn't in the Pull Sheet's record yet (press Log this round in the Pull Sheet)."), true;
+    }
+    const bad = await priceNow();
+    if (bad) return stop(bad), true;
+    if (!S.appr || !S.appr.list || S.appr.why) return stop("Your reviewed prices couldn't be checked (" + ((S.appr && S.appr.why) || "no list") + ")."), true;
+    const L = S.last, ex = puExport(L.text), items = puJoin(ex.rows, L.resp);
+    const A = puAutoPlan(L, items, reviewed(items), Date.now());
+    const held = A.wait.map(([i, why]) => [i.sku, i.cur, i.nw, String(why)]);
+    const rvN = A.plan.kept.filter((i) => i.reviewed).length;
+    // across days: what rounds by themselves took off in the last 7 days, plus this one, has its own limit
+    const before = items.reduce((t, i) => t + (i.cur > 0 && i.qty > 0 ? i.cur * i.qty : 0), 0);
+    const downNow = A.send.reduce((t, i) => t + (i.dir === "down" && i.qty > 0 ? (i.cur - i.nw) * i.qty : 0), 0);
+    const sum = ((await get(["puAutoSum"])).puAutoSum || []).filter((r) => Array.isArray(r) && Date.now() - r[0] < 7 * 864e5 && r[1] >= 0);
+    const week = sum.reduce((t, r) => t + r[1], 0) + downNow;
+    if (!A.stop && before > 0 && week > before * PU_AUTO.week) A.stop = "rounds by themselves have taken $" + Math.round(week).toLocaleString("en-US") + " off your listed value in 7 days with this one, more than they may (" + Math.round(PU_AUTO.week * 100) + "%): look the prices over and press Apply yourself";
+    if (A.stop) {
+      if (A.quiet) { log("By itself: nothing to change today.", "ok"); return end("nothing to change", { stop: A.stop, quiet: true, held }), true; }
+      return stop(A.stop.charAt(0).toUpperCase() + A.stop.slice(1) + ".", held), true;
+    }
+    S.filter = "hold"; paint();
+    // what waits is logged as held: the sheet's own holds as they are, this round's extra waits with their reason
+    const waits = A.wait.filter(([i]) => !i.hold).map(([i, why]) => Object.assign({}, i, { hold: String(why) }));
+    const plan = Object.assign({}, A.plan, { auto: true, send: A.send, held: A.plan.held.concat(waits) });
+    await applyRun(A.send, ex.rows, false, false, plan);
+    const r = RAN || { stop: "the run ended without a result" };
+    if (!r.stop) await set({ puAutoSum: sum.concat([[Date.now(), Math.round(downNow * 100) / 100]]).slice(-30) });
+    if (r.stop) return end("stopped: " + r.stop, { stop: r.stop, held }), true;   // applyLocked has said why on screen
+    return end("sent " + r.sent.length.toLocaleString("en-US") + " price changes, " + held.length.toLocaleString("en-US") + " wait for you" + (rvN ? ", " + rvN + " reviewed left alone" : "")), true;
   }
 
   $("dry").onclick = () => { const J = job(); if (!J || J.block || S.busy) return; applyRun(J.plan.send, J.rows, true, false); };
@@ -584,6 +694,7 @@
   };
   $("undo").onclick = async () => {
     const u = undoGet(); if (!u || (S.busy && !CD)) return;
+    if (!CD && unlogged()) { log("Not yet: " + unlogged() + ".", "warn"); return; }
     if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right (a $0 or missing price), so nothing was put back.", "err"); return; }
     // put back = set the old price where Live still shows the price this run set
     countdown($("undo"), $("undo").textContent, () => applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true));
@@ -619,7 +730,9 @@
       pendSet({ at: u.at, undo: false, rows: u.rows.filter(UNDO_OK).map((r) => r.slice(0, 3)), holds: [], run: {} });
       undoSet(Object.assign({}, u, { v: 2 }));
     }
-    paint(); paintRecheck();
+    paint(); paintRecheck(); paintAuto();
+    if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); autoRound().catch((e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); }); }
   }
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.puAuto || ch.puAutoLast || ch.puRoundErr)) paintAuto(); });
   load();
 })();

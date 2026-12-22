@@ -231,6 +231,37 @@
     return "";
   }
 
+  /**
+   * A round with no one looking (Derek, 2026-12-22: "autonomously make that update without my intervention but if there's any
+   * risk tag me in"). Never more than a round on the page would send with nothing ticked and nothing typed: the sheet's own
+   * price for cards that are not held, not reviewed, not photo or custom listings. On top of that, cuts a person would want
+   * to see wait for one (first guesses, tighter than the page's): a card in stock cut 15%+ and $1+, or cut to 10%+ under
+   * TCGplayer's market. The circuit breaker is half the page's. Anything that stops the page stops this too.
+   * -> { send, wait: [[item, why]], stop: "" | why nothing was sent, quiet: true when the stop needs no one }
+   */
+  const PU_AUTO = { cutPct: 0.15, cutUsd: 1, underMkt: 0.9, underUsd: 0.5, value: 0.04, cards: 0.2, gapMs: 20 * 3600e3, week: 0.08, gone: 0.5 };
+  function puAutoPlan(L, items, reviewed, now) {
+    const plan = puPlan(items, {}, {}, reviewed || {});
+    const wait = plan.held.map((i) => [i, i.hold]), send = [];
+    for (const it of plan.send) {
+      const drop = it.dir === "down" ? r2(it.cur - it.nw) : 0, cut = it.qty > 0 ? drop : 0, n = Math.max(1, it.qty || 0);
+      if (it.mine || it.hold) { wait.push([it, it.hold || "your price"]); continue; }   // can't happen with nothing ticked or typed
+      if (cut >= PU_AUTO.cutUsd && cut >= it.cur * PU_AUTO.cutPct) { wait.push([it, "cut of " + Math.round(cut / it.cur * 100) + "%"]); continue; }
+      if (!(it.qty > 0) && drop >= PU_AUTO.cutUsd && drop >= it.cur * PU_AUTO.gone) { wait.push([it, "cut of " + Math.round(drop / it.cur * 100) + "% (sold out)"]); continue; }
+      if (cut * n >= PU_AUTO.underUsd && it.market > 0 && it.nw < it.market * PU_AUTO.underMkt) { wait.push([it, "new price is " + Math.round((1 - it.nw / it.market) * 100) + "% under market"]); continue; }
+      send.push(it);
+    }
+    const out = (stop, quiet) => ({ send: stop ? [] : send, wait, stop: stop || "", quiet: !!quiet, plan });
+    const block = puApplyBlock(L, items, Object.assign({}, plan, { send }), now);
+    if (block === "nothing to change") return out(block, true);
+    if (block) return out(block);
+    const before = items.reduce((t, i) => t + (i.cur > 0 && i.qty > 0 ? i.cur * i.qty : 0), 0);
+    const downUsd = send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0), downN = send.filter((i) => i.dir === "down").length;
+    if (before > 0 && downUsd > before * PU_AUTO.value) return out("these changes take $" + Math.round(downUsd).toLocaleString("en-US") + " (" + Math.round(downUsd / before * 100) + "%) off your listed value, more than a round by itself may (" + Math.round(PU_AUTO.value * 100) + "%)");
+    if (items.length >= 200 && downN > items.length * PU_AUTO.cards) return out(downN.toLocaleString("en-US") + " of " + items.length.toLocaleString("en-US") + " cards go down, more than a round by itself may (" + Math.round(PU_AUTO.cards * 100) + "%)");
+    return out("");
+  }
+
   /** A file of only the rows in prices {sku: price}: export rows and order, Add to Quantity 0, the price replaced. */
   function puSubsetCSV(rows, prices) {
     const q = (v) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
@@ -311,7 +342,7 @@
     return { ok, off };
   }
 
-  const api = { puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
