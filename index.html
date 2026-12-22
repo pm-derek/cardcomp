@@ -1963,8 +1963,9 @@ function saleOf(m, ctx){   // -> {list, net, ch, reg, dir}: the sale a bid is bu
   // list price is an ask (x1.20 markup x1.10 WOTC = $40.92), not what the card reliably sells for, so bidding off it reached
   // 100% of market. Default back to market +4% (the old assumption) with the new channel fees; the sheet price is a setting.
   const C=normCtx(ctx), cr=C.crowd && C.crowd.find(x=>Math.abs(x.m-m)<0.006);
-  let list=listBasis()==="sheet" ? sheetList(m, C) : (m>0 ? Math.round(m*LIST_UP*100)/100 : 0);
-  if(cr && list>cr.at) list=Math.round(cr.at*100)/100;
+  const listAt=v=>listBasis()==="sheet" ? sheetList(v, C) : (v>0 ? Math.round(v*LIST_UP*100)/100 : 0);
+  let list=listAt(m);
+  if(cr){ const at=cr.top>0 ? Math.min(cr.at, listAt(cr.top)) : Math.max(cr.at, cr.mk>0 ? listAt(cr.mk) : 0); if(list>at) list=Math.round(at*100)/100; }   // crowded: nor over what the uncut price would list at (a price band's edge); rising: not over the cheapest listing, unless the plain market already was
   let best=saleAt(list, C);
   if(!C.tiers && !C.sealed) for(const c of SALE_CLIFFS) if(list>c){ const o=saleAt(c, C); if(o.net>best.net+1e-9) best=o; }   // sealed keeps its weight-tier postage
   return best;
@@ -2119,7 +2120,8 @@ function compInfo(url, cond){
   const all=(typeof pidIndex==="function" && pidIndex()[pid])||[], hit=all.find(x=>tcgPrint(x.key)===pr)||all[0];
   const lv=liveFor(pid, cond, 1, hit&&hit.key); if(!lv) return null;
   const ss=(lv.ss||[]).filter(x=>x && x[0]>0), vi=volInfo(url, cond);
-  const stale=!ss.length || Date.now()-ss[0][1]>30*864e5, over=overAny(lv, lv.m);   // over: market 15%+ above its falling sales
+  const stale=!ss.length || Date.now()-ss[0][1]>30*864e5, v=hit&&hit.card.px[hit.key], b0=v ? (v.m!=null?v.m:v.l) : 0,
+    row=b0>0 ? condPrices(b0, hit.key, hit.card.y, pid).find(r=>r.cond===cond) : null, over=row ? row.over && Object.assign({at:row.atc}, row.over) : overSales(lv, lv.m);   // over: market 15%+ above its falling sales
   if(!(stale || over || (vi && vi.t<=2))) return null;
   const d=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
   return {lo:lv.lo>0?lv.lo:null, lc:lv.lc, sold:ss.slice(0,3).map(([p,at])=>({p, at, d:d(at)})), cond, over};
@@ -2129,8 +2131,8 @@ function compLine(url, cond){
   const m=v=>"$"+(v>=100?Math.round(v):v.toFixed(2));
   const L=c.lo ? `${c.cond} listed ${m(c.lo)}${c.lc>1?` (${c.lc})`:""}` : `${c.cond} none listed`;
   const S=c.sold.length ? "sold "+c.sold.map(x=>`${m(x.p)} ${x.d}`).join(" · ") : "no recent sale seen";
-  if(c.over && c.over.by==="crowd"){ const o=c.over; return `⚠ 3+ sellers by ${m(o.l3)} · TCG ${m(o.read)} · ${S}`; }
-  if(c.over && c.over.by==="rising"){ const o=c.over; return `↑ ${o.n} sold ~${m(o.med)} · TCG ${m(o.read)} · listed ${m(o.lo)} · ${S}`; }
+  if(c.over && c.over.by==="crowd"){ const o=c.over; return `⚠ ${m(o.at)} crowd · TCG ${m(o.read)} · ${S}`; }
+  if(c.over && c.over.by==="rising"){ const o=c.over; return `↑ ${m(o.at)} rising · TCG ${m(o.read)} · listed ${m(o.lo)} · ${S}`; }
   if(c.over){ const o=c.over;   // the price bids use first (the sales median), then TCG's market, then the sales
     return `⚠ ${o.n} sold ~${m(o.med)} · listed ${m(o.lo)}${c.lc>1?` (${c.lc})`:""} · TCG ${m(o.read)} · ${S}`; }
   return `${L} · ${S}`;
@@ -5345,22 +5347,22 @@ function crowdCut(lv, read){
   return {price:Math.min(lv.l3, (s[0]+s[1])/2), n:2, last:s[0], prev:s[1], lo:lv.lo, l3:lv.l3, lc:lv.lc, read, by:"crowd"};
 }
 // Market behind rising sales (Derek, 2026-12-21: "some cards the market hasnt caught up to prices, where higher bidding is
-// required"). The mirror of overSales: $10+, 3+ sales in 30 days on 2+ days, the newest 3 sales AND the cheapest listing all
-// 15%+ over the market, in a read of the last 7 days. Priced at the median of the newest 5 sales, never over the cheapest
+// required"). The mirror of overSales: $10+, 3+ sales in 30 days, the newest 3 sales (24+ hours from first to last) AND the
+// cheapest listing all 15%+ over the market, both when it was read and today, in a read of the last 2 days (a price that falls
+// after the read must not look like rising sales). Priced at the median of the newest 5 sales, never over the cheapest
 // listing and never more than 25% (RISE_MAX) over the market, so a few odd sales cannot push a bid far. Listings alone never
 // raise a price, and the conditions below do not move with it.
-const RISE_MAX=1.25;
+const RISE_MAX=1.25, RISE_READ=2;
 function riseSales(lv, read){
-  if(!lv || lv.src==="low" || !(read>=OVER_MIN) || !(lv.lo>0) || !(lv.days<=READ_DAYS)) return null;
-  const now=Date.now(), ss=(lv.ss||[]).filter(x=>x && x[0]>0 && x[1]>0 && now-x[1]<=OVER_DAYS*864e5), lim=read*OVER_X;
-  const rec=ss.filter(x=>now-x[1]<=OVER_RECENT*864e5);
-  if(rec.length<3 || new Set(rec.map(x=>new Date(x[1]).toDateString())).size<2) return null;
+  if(!lv || lv.src==="low" || !(read>=OVER_MIN) || !(lv.lo>0) || !(lv.m>0) || !(lv.days<=RISE_READ)) return null;
+  const now=Date.now(), ss=(lv.ss||[]).filter(x=>x && x[0]>0 && x[1]>0 && now-x[1]<=OVER_DAYS*864e5), lim=Math.max(read, lv.m)*OVER_X;
+  if(ss.filter(x=>now-x[1]<=OVER_RECENT*864e5).length<3) return null;
+  const t3=ss.slice(0,3).map(x=>x[1]); if(Math.max(...t3)-Math.min(...t3)<864e5) return null;   // one buyer in one evening is not a trend
   if(!ss.slice(0,3).every(x=>x[0]>=lim) || !(lv.lo>=lim)) return null;
   const s=ss.slice(0,5).map(x=>x[0]), o=s.slice().sort((a,b)=>a-b), med=o.length%2 ? o[(o.length-1)/2] : (o[o.length/2-1]+o[o.length/2])/2;
-  const price=Math.min(med, lv.lo, read*RISE_MAX); if(!(price>read)) return null;
+  const price=Math.min(med, lv.lo, Math.min(read, lv.m)*RISE_MAX); if(!(price>read)) return null;
   return {price, med, n:s.length, last:s[0], lo:lv.lo, lc:lv.lc, read, by:"rising", held:price<med-0.005};
 }
-function overAny(lv, read){ return overSales(lv, read)||crowdCut(lv, read)||riseSales(lv, read); }
 function thinWhy(t, short){   // how thinNM reached the NM price
   const P=v=>"$"+v.toFixed(2), lp=t.lpN ? `LP sold ${t.lpN>1?P(t.lpLo)+"-"+P(t.lpHi):P(t.lpLo)}` : "";
   const how=t.capped ? `= cheapest NM listed` : t.lpN && t.fromLP>=t.floor ? `est. = LP sales ÷ ${THIN_LP}` : `est. = top ${t.floorC} sale`;
@@ -5441,8 +5443,8 @@ function thinNM(base, key, pid, nmLv){
   if(ask>0 && price>ask){ price=ask; capped=true; }
   return {price, floor, floorC:top?top.c:"", fromLP, lpN:lp.length, lpLo:lp[0]||0, lpHi:lp[lp.length-1]||0, ask, capped};
 }
-function condPrices(base, key, year, pid){
-  let anchor=null, prevP=Infinity, prevC="", crowd=0;
+function condWalk(base, key, year, pid, useCrowd){
+  let anchor=null, prevP=Infinity, prevC="";
   return CONDS.map(cond=>{
     const lv=liveFor(pid, cond, base, key), tierP=base*condMult(cond, year, base);
     let atc, dv=null, cap=null, stale=null, thin=null, over=null;
@@ -5451,7 +5453,7 @@ function condPrices(base, key, year, pid){
     if(cond==="NM" && (thin=thinNM(base, key, pid, lv))){ atc=thin.price; if(tierP>0) anchor={cond, k:atc/tierP, pct:1, usual:1}; }
     else if(lv && lv.src==="low"){ const est=anchor&&tierP>0 ? tierP*anchor.k : tierP; atc=est>0 ? Math.min(est, lv.price) : lv.price; if(anchor && est<lv.price) dv=anchor; }
     else if(lv && (stale=staleMarket(lv, anchor&&tierP>0 ? tierP*anchor.k : tierP))){ atc=stale.price; }
-    else if(lv && (over=overSales(lv, lv.price)||(lv.price<prevP-0.005 ? crowdCut(lv, lv.price)||riseSales(lv, lv.price) : null))){ atc=over.price; const ap=Math.min(atc, lv.price); if(tierP>0) anchor={cond, k:ap/tierP, pct:base>0?ap/base:0, usual:base>0?tierP/base:0}; }   // market over its own sales and listings
+    else if(lv && (over=overSales(lv, lv.price)||(useCrowd && lv.price<prevP-0.005 ? crowdCut(lv, lv.price) : null))){ atc=over.price; if(tierP>0) anchor={cond, k:atc/tierP, pct:base>0?atc/base:0, usual:base>0?tierP/base:0}; }   // market over its own sales and listings
     else if(lv && lv.price>=prevP-0.005){   // inverted: this condition's market at or above the one above it
       const est=anchor&&tierP>0 ? tierP*anchor.k : tierP, s=lv.ls, sold=s && s.p>0 && s.p<prevP-0.005 && Date.now()-s.at<=INV_SALE_DAYS*86400000 ? s.p : 0;
       atc=sold || est; cap={cond:prevC, read:lv.price, sold, est};
@@ -5462,9 +5464,25 @@ function condPrices(base, key, year, pid){
     const pre=atc, aboveC=prevC;
     if(atc>prevP) atc=prevP;
     prevP=atc; prevC=cond;
-    if(over && over.by==="crowd") crowd=over.price;   // no lower condition lists over it either
-    const ck=pid+"|"+key+"|"+cond; if(crowd) CROWD_AT.set(ck, {m:atc, at:crowd}); else CROWD_AT.delete(ck);
     return {cond, lv, tierP, atc, dv, cap, stale, pre, aboveC, thin, over};
+  });
+}
+// The crowd check may only lower a price and the rising check only raise its own condition (review, 2026-12-22): a crowded NM
+// lowers what the conditions below are compared with, which let a stale LP market back in ($20 -> $34), and a raised NM let an
+// inverted LP market in ($28 -> $52). So each condition takes the lower of the rows with and without the crowd check, then a
+// rising condition alone moves up, never over the condition above it.
+function condPrices(base, key, year, pid){
+  const rows=condWalk(base, key, year, pid, false), cr=condWalk(base, key, year, pid, true), cut=cr.some(r=>r.over && r.over.by==="crowd");
+  let above=null, crowd=0;
+  return rows.map((r,i)=>{
+    const top=r.atc; if(cut && cr[i].atc<r.atc-1e-9) r=cr[i];
+    if(above && r.atc>above.atc) r=Object.assign({}, r, {atc:above.atc});
+    let at=0, mk=0;
+    if(r.over && r.over.by==="crowd") crowd=r.over.price;   // no lower condition lists over it either
+    const lv=r.lv, up=!r.over && !r.stale && !r.cap && !r.thin && lv && Math.abs(r.atc-lv.price)<0.005 ? riseSales(lv, lv.price) : null;
+    if(up){ const p=above ? Math.min(up.price, above.atc) : up.price; if(p>r.atc+0.005){ r=Object.assign({}, r, {atc:p, pre:up.price, over:up}); at=up.lo; mk=up.read; } }
+    const ck=pid+"|"+key+"|"+r.cond; if(crowd) CROWD_AT.set(ck, {m:r.atc, at:crowd, top}); else if(at) CROWD_AT.set(ck, {m:r.atc, at, mk}); else CROWD_AT.delete(ck);
+    above=r; return r;
   });
 }
 // NM price of a card's printing (default: the top printing, what result tiles bid), the same number as its NM grid row

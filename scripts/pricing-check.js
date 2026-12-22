@@ -99,7 +99,13 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
     "19|NM": pk({ ss: [[62, now - 70 * d], [69.95, now - 80 * d]] }),
     "21|NM": mw(), "22|NM": mw({ lo: 50 }), "23|NM": mw({ ss: [[50, now - 1 * d], [58, now - 2 * d], [60, now - 3 * d], [61, now - 4 * d]] }),
     "24|NM": mw({ ss: [[60, now - 5 * d], [60, now - 5 * d], [60, now - 5 * d]] }), "25|NM": mw({ ss: [[150, now - 5 * d], [160, now - 6 * d], [155, now - 7 * d]] }),
-    "26|NM": mw({ ss: [[60, now - 5 * d], [61, now - 45 * d], [62, now - 50 * d]] }), "27|NM": mw({ at: now - 10 * d }) });
+    "26|NM": mw({ ss: [[60, now - 5 * d], [61, now - 45 * d], [62, now - 50 * d]] }), "27|NM": mw({ at: now - 3 * d }),
+    // 31-35: the wrong bids the review of 2026-12-22 found (a crowd or a rise leaking into other conditions, a price falling after the read)
+    "31|NM": pk(), "31|LP": pk({ r: 34 / 89.88, m: 34, n: 0, sv: 40, lo: 20, l3: 22, lc: 3, ss: [] }), "32|LP": pk({ r: 34 / 89.88, m: 34, n: 0, sv: 40, lo: 20, l3: 22, lc: 3, ss: [] }),
+    "33|NM": mw(), "33|LP": mw({ r: 52 / 47.45, m: 52, n: 1, lo: 60, ss: [[45, now - 50 * d]], ls: { p: 45, at: now - 50 * d } }),
+    "34|NM": mw({ lo: 50 }), "34|LP": mw({ r: 52 / 47.45, m: 52, n: 1, lo: 60, ss: [[45, now - 50 * d]], ls: { p: 45, at: now - 50 * d } }),
+    "35|NM": mw({ m: 50, nm: 50, lo: 55, ss: [[55, now - 2 * d], [55, now - 4 * d], [56, now - 6 * d], [55, now - 9 * d], [54, now - 12 * d]] }),
+    "36|NM": mw({ m: 20, nm: 20, lo: 24, ss: [[26, now - 1 * d], [26, now - 3 * d], [26, now - 5 * d]] }) });
   vm.createContext(cx); vm.runInContext("const CROWD_AT=new Map();" + g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices; this.CROWD=CROWD_AT;", cx);
   const p1 = cx.CP(26.38, "Holofoil", 2023, 1), p2 = cx.CP(20, "Holofoil", 2023, 2), p3 = cx.CP(20, "Holofoil", 2023, 3);
   ok(Math.abs(p1[0].atc - 27.3) < 0.01 && p1[1].atc === 24 && p1[1].cap && Math.abs(p2[1].atc - 17) < 0.01 && Math.abs(p3[1].atc - 19) < 0.01 && !p3[1].cap,
@@ -131,8 +137,15 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
   const up = P(47.45, 21), flat = P(47.45, 26);
   ok(near(up[0], 55) && up[0].over.by === "rising" && Math.abs(up[1].atc - flat[1].atc) < 0.01 && order(up), "rising: Mew XY192 $47.45 -> $55 (sales median), the conditions below do not rise with it");
   ok(near(Q(25, 47.45), 47.45 * 1.25), "rising: three $150+ sales on a $47 market raise it 25% at most");
-  for (const [k, why] of [[22, "cheapest listing near market"], [23, "newest sale near market"], [24, "all sales on one day"], [26, "one sale in 30 days"], [27, "a read 10 days old"]])
+  for (const [k, why] of [[22, "cheapest listing near market"], [23, "newest sale near market"], [24, "all sales on one day"], [26, "one sale in 30 days"], [27, "a read 3 days old"]])
     ok(near(Q(k, 47.45), 47.45) && !Q(k, 47.45).over, `not rising, market kept: ${why}`);
+  const c1 = P(89.88, 31), c0 = P(89.88, 32);
+  ok(near(c1[0], 59.97) && c1.every((r, i) => r.atc <= c0[i].atc + 1e-9), `a crowded NM raises no condition below it (LP $${c1[1].atc.toFixed(2)}, without the crowd $${c0[1].atc.toFixed(2)})`);
+  const r1 = P(47.45, 33), r0 = P(47.45, 34);
+  ok(near(r1[0], 55) && r1.slice(1).every((r, i) => near(r, r0[i + 1].atc)), `a rising NM moves no condition below it, also with an LP market above the old NM (${r1.map((r) => r.atc.toFixed(2))} vs ${r0.map((r) => r.atc.toFixed(2))})`);
+  ok(near(Q(35, 47), 47) && near(Q(35, 50), 50), "a catalog price that falls after the read does not look like rising sales");
+  const rc = P(20, 36)[0], hold = cx.CROWD.get("36|Holofoil|NM"), W = { y: 2002 }, was = so(20, "NM", W), nowS = so(rc.atc, "NM", Object.assign({ crowd: [hold] }, W));
+  ok(near(rc, 24) && nowS.list <= Math.max(24, was.list) + 1e-9 && nowS.net >= was.net - 1e-9, `rising: the assumed sale is not over the cheapest listing ($24) unless the plain market's already was ($${was.list} -> $${nowS.list})`);
 }
 
 // 8. Following another seller's Direct Low lists exactly 1 cent under it, never snapped further down (Pikachu, 2026-12:

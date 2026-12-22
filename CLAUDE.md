@@ -1381,10 +1381,13 @@ up those instances?"). `crowdCut`: a $25+ condition where 3 different sellers (`
 shipping, tcgfast.js `low3`) AND the newest 2 sales (60 days) are all 15%+ under TCG's market is priced at the lower of that 3rd
 price and the average of those sales; the sale it assumes lists at the crowd at most (`CROWD_AT`, `crowdOf`; the phone's usual
 markup would have assumed $66.99 beside five copies at $60). Pikachu EX XY174 NM $89.88: price $59.98, phone bid $73 -> $42.
-`riseSales`, the mirror of `overSales`: $10+, 3+ sales in 30 days on 2+ days, newest 3 sales AND cheapest listing all 15%+ over
-the market: priced at the median of the newest 5 sales, never over the cheapest listing or 25% over the market, and the
-conditions below do not rise with it (Mew XY192 MP $47.45 -> $55). A listing alone never raises a price. Both need a read of the
-last 7 days and leave a condition alone when its market is at or above the one over it. Checks: pricing-check 7c / 7d,
+`riseSales`, the mirror of `overSales`: $10+, 3+ sales in 30 days, newest 3 sales (24+ hours apart) AND cheapest listing all
+15%+ over the market, both at the read and today, in a read of the last 2 days: priced at the median of the newest 5 sales,
+never over the cheapest listing or 25% over the market (Mew XY192 MP $47.45 -> $55); the assumed list price stays at the
+cheapest listing unless the plain market's was already over it. A listing alone never raises a price. `condPrices` runs
+`condWalk` with and without the crowd check and takes the lower price per condition, then raises a rising condition alone:
+the first version let either one bring a rejected LP market back ($20 -> $34, $28 -> $52; review, 2026-12-22). The crowd check
+needs a read of the last 7 days. The desktop cart still prices off the catalog market and uses neither (nor `overSales`). Checks: pricing-check 7c / 7d,
 recog-check 4c. Extension 0.9.62 (desktop needs it for the crowd check; the phone takes tcgfast.js from the site).
 
 ## Velocity-tiered margin (speedOf in index.html)
