@@ -470,7 +470,10 @@ function coverageProblems(kept){
   let prev; try { prev = JSON.parse(fs.readFileSync("data.json", "utf8")).cards || []; } catch { return out; }
   if (!prev.length) return out;
   const now = new Set(kept.map(c => c.id));
-  const solid = prev.filter(c => bestPrice(c.px || {}) >= 3);
+  // A card already carried forward (`ps`: no TCGplayer price for a day or more) is not counted: it is carried
+  // again below until its 30 days run out, so it is not lost today. Counting it made the carried pile alone
+  // (838 of 1,015 on 2026-12-22, ~1,000 cards carried) trip the 3% limit and froze prices for 2 days.
+  const solid = prev.filter(c => !c.ps && bestPrice(c.px || {}) >= 3);
   const lost = solid.filter(c => !now.has(c.id));
   const seg = c => (c.game || "pkmn") === "pkmn" ? "Pokemon " + (c.lang || "en").toUpperCase() + (c.sealed ? " sealed" : "") : c.game;
   const count = (arr, f) => { const m = {}; for (const c of arr){ const k = f(c); m[k] = (m[k] || 0) + 1; } return m; };
