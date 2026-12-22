@@ -538,12 +538,18 @@ async function main() {
   await page.click("#list"); await page.waitForFunction(() => document.querySelectorAll("#batches tbody tr").length === 2);
   await page.click("#batches tbody tr:nth-child(2)"); await page.waitForFunction(() => /PKM-OTHER/.test(document.getElementById("bname").textContent));
   assert(await page.$eval("#upgo", (e) => e.disabled) && await page.$eval("#updry", (e) => e.disabled) && !(await upTxt()) && !(await stTxt()));
+  assert.strictEqual(await page.$eval("#sst", (e) => e.textContent), ""); assert(/PKM-OTHER/.test(await page.$eval("#s4 .bname", (e) => e.textContent)));
   await page.waitForSelector("button[data-all='2']"); await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
   M.stWhy = "Batch Import holds batch PKM-TEST, and the page has batch PKM-OTHER open: save batch PKM-OTHER (step 3) first, or pick batch PKM-TEST. Nothing was changed.";
   await page.click("#getst"); await page.waitForFunction(() => /holds batch PKM-TEST/.test(document.getElementById("gst").textContent));
   assert.strictEqual(M.sheetCalls.filter((b) => b.op === "stagedsave").pop().batch, "PKM-OTHER"); M.stWhy = ""; QL_TWO = false;
   await page.click("#batches tbody tr:nth-child(1)"); await page.waitForFunction(() => /PKM-TEST/.test(document.getElementById("bname").textContent));
   ok("another batch picked midway: the review of the first is dropped, and Get Staged names the batch so the sheet can refuse a mix");
+  await page.waitForFunction(() => /^Read /.test(document.getElementById("rst").textContent));
+  await page.evaluate(() => { const r = document.querySelectorAll("#batches tbody tr"); r[0].click(); r[1].click(); });   // the second tap lands while the first is still reading
+  assert(/Still working on batch PKM-TEST/.test(await page.$eval("#lst", (e) => e.textContent)) && await page.$eval("#batches tbody tr:nth-child(1)", (e) => e.classList.contains("on")));
+  await page.waitForFunction(() => /^Read /.test(document.getElementById("rst").textContent)); assert(/PKM-TEST/.test(await page.$eval("#bname", (e) => e.textContent)));
+  ok("a batch tapped while a step runs is not switched, and the page says so");
   // ---- 10: File the batch (New batch (2) run from the page) ----
   const fTxt = () => page.$eval("#fst", (e) => e.textContent), runs = () => M.sheetCalls.filter((b) => b.op === "intakerun");
   const ASK1 = { id: "Intake batch", kind: "text", title: "Intake batch", lines: ["Leave blank for new batch 82.", "To put these cards behind an older batch, type its number (for example 77)."] };
