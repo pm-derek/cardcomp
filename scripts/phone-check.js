@@ -565,7 +565,8 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     "lot ended once with winner, final and leaders: " + JSON.stringify({ n: lots.length, title: L.title, final: L.final, winner: L.winner, leaders: L.leaders, src: L.src }));
   const saves = await page.evaluate(() => window.__saves);
   ok(saves.length >= 1 && saves[0].card && /charizard/i.test(saves[0].card.n || "") && saves[0].card.cond === "NM", "logged with the tapped card: " + (saves[0] && saves[0].card ? `${saves[0].card.n} ${saves[0].card.cond} max $${saves[0].card.myMax}` : "none"));
-  // Derek wins the next one: "You won" in the middle + "rewired won!" learns his name
+  // Derek wins the next one: he leads ("You're winning!"), then "You won" in the middle + "rewired won!" learns no name
+  await feed([...live(141, 9, "00:03", "", 10), T("You're winning!", 101, 1880, 364, 1925)]);
   await feed([...sold(141, 9, "rewired"), T("You won", 400, 1000, 700, 1050)]);
   await page.waitForTimeout(3500);
   const me = await page.evaluate(() => ({ lots: window.__lots.filter((r) => !r.empty), user: localStorage.getItem("cardcomp_wn_user") }));
@@ -597,7 +598,24 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(ph.end.seenSold === true && ph.save.me === false && ph.save.wonUnseen === true && ph.save.sold === true,
     `a lot first seen on its end screen with no bid from Derek is not his win: ${JSON.stringify({ seenSold: ph.end.seenSold, me: ph.save.me, wonUnseen: ph.save.wonUnseen, sold: ph.save.sold })}`);
   const L2b = await page.evaluate(() => (window.__saves.find((r) => r.title === "Card on screen #141") || {}).me);
-  ok(L2b === true, `a win seen running first still counts as his (${L2b})`);
+  ok(L2b === true, `a win he led still counts as his (${L2b})`);
+  // seen running for one frame, then "You won", no lead / max / tap (pokedexboyz_tcg $670 Giratina, 2026-12-22): not his
+  await feed(live(991, 670, "00:01", "", 675)); await page.waitForTimeout(150);
+  await feed([...sold(991, 670, "rewired"), T("You won", 400, 1000, 700, 1050)]);
+  await page.waitForTimeout(3500);
+  const ph2 = await page.evaluate(() => ({ end: window.__lots.find((r) => r.title === "Card on screen #991") || {}, save: window.__saves.find((r) => r.title === "Card on screen #991") || {} }));
+  ok(!ph2.end.seenSold && ph2.save.me === false && ph2.save.wonUnseen === true && ph2.save.sold === true,
+    `a lot seen running but with no bid from Derek is not his win: ${JSON.stringify({ seenSold: ph2.end.seenSold, me: ph2.save.me, wonUnseen: ph2.save.wonUnseen })}`);
+  // a 0-second repeat of the lot just logged (Kyogre-EX $120 twice, 2026-12-21): logged once
+  const rp = await page.evaluate(() => {
+    const n0 = window.__saves.length, base = window.__saves[window.__saves.length - 1];
+    const now = Date.now(), r = { seller: base.seller, title: base.title, final: base.final, startedAt: now, at: now, hist: [], me: base.me, sold: true };
+    finishLot(r, now - 1000, now, now - 1000);
+    const r2 = Object.assign({}, r, { final: (base.final || 0) + 1, at: now + 1, startedAt: now + 1 });
+    finishLot(r2, now - 1000, now + 1, now - 1000);
+    return n0;
+  }).then(async (n0) => { await page.waitForTimeout(400); return { a: await page.evaluate((n) => window.__saves.length - n, n0) }; });
+  ok(rp.a === 1, `a 0-second repeat of the last logged lot is skipped, a different price is not (${rp.a} new row, want 1)`);
 
   // 2026-10-31 audit (fixtures from real phone dumps, names made up)
   const rd = (items) => page.evaluate(([i, w, h]) => window.__phone.readLotPhone(i, w, h), [items, W, H]);

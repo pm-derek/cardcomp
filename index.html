@@ -5176,6 +5176,12 @@ window.addEventListener("message", e=>{
     paintLot();
   }
 });
+let LAST_LOGGED=null;
+function lotRepeat(rec){
+  const L=LAST_LOGGED, at=rec.at||Date.now();
+  return !!L && !(rec.hist||[]).length && at-(rec.startedAt||at)<2000 && at-L.at<180000 && at>=L.at
+    && (rec.seller||"")===L.seller && (rec.title||"")===L.title && rec.final===L.final;
+}
 function finishLot(rec, from, to, vFrom){
   if(rec.empty){ TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t.lot!=null || t.t>to); paintLot(); return; }   // a lot that never showed a price: nothing to log; tagged taps wait for their lot
   // tagged taps: the ones made for this lot, plus "next" taps since the previous logged lot; untagged (older
@@ -5192,9 +5198,15 @@ function finishLot(rec, from, to, vFrom){
   // Phantom wins (Derek, 2026-12-15: "$570 livetaxi Dec 3, I never bought that"): the phone sometimes first sees a lot on its
   // end screen (2 ms long, start = final) and read it as his. A lot first seen sold counts as his only with a sign he bid:
   // a lead, a max set in Whatnot, or a bid tapped here. Otherwise it is logged sold, not his (`wonUnseen` keeps the read).
-  if(rec.me && rec.seenSold && !rec.iLed && !(rec.placedMax>0) && !(rec.hist||[]).some(h=>h && h.u==="me") && !mine.length){
+  // Any lot, not only one first seen sold (Derek, 2026-12-22: a fake $670 Giratina, on screen 2 s, one frame before its end
+  // screen, then "You won": seenSold was not set and it counted).
+  if(rec.me && !rec.iLed && !(rec.placedMax>0) && !(rec.hist||[]).some(h=>h && h.u==="me") && !mine.length){
     rec.me=false; rec.wonUnseen=true; if(rec.winner==="me") rec.winner="";
   }
+  // Repeats (2026-12-22: Kyogre-EX $120 logged twice, the second 0 s long, no bids seen, 69 s after the real one): a lot
+  // under 2 s with no bid history that repeats the last logged lot's seller, title and price within 3 min is not logged.
+  if(lotRepeat(rec)){ paintLot(); return; }
+  LAST_LOGGED={ seller:rec.seller||"", title:rec.title||"", final:rec.final, at:rec.at||Date.now() };
   if(rec.me){ LOT_FLASH=`won $${rec.final}${tap?" · "+escH(tap.n)+" "+tap.cond:""}`; setTimeout(()=>{ LOT_FLASH=""; paintLot(); }, 12000); }
   if(window.recogLotDone) try{ recogLotDone(rec); }catch(_){ }   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js (before the stats row: a scan counts as sourcing time)
   { const tl=window.scoutTileFor && scoutTileFor(rec.seller); if(tl && !rec.show) rec.show=tl; }   // SCOUT the stream's last Whatnot tile (title, tags, viewers), to learn which rooms pay
