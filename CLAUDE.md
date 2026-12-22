@@ -1401,7 +1401,7 @@ cheapest listing unless the plain market's was already over it. A listing alone 
 `condWalk` with and without the crowd check and takes the lower price per condition, then raises a rising condition alone:
 the first version let either one bring a rejected LP market back ($20 -> $34, $28 -> $52; review, 2026-12-22). The crowd check
 needs a read of the last 7 days. The desktop cart still prices off the catalog market and uses neither (nor `overSales`). Checks: pricing-check 7c / 7d,
-recog-check 4c. Extension 0.9.62 (desktop needs it for the crowd check; the phone takes tcgfast.js from the site).
+phone-check 22b. Extension 0.9.62 (desktop needs it for the crowd check; the phone takes tcgfast.js from the site).
 
 ## Velocity-tiered margin (speedOf in index.html)
 
