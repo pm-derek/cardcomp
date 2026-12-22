@@ -35,7 +35,7 @@ const INTAKE_CSV = "Card Name,Card #,Condition,Printing,Language,Rarity,Listing 
   "Delta,7/102,Damaged,1st Edition Holofoil,English,Holo Rare,11.31,1,4,Bin2,Set B,1004\r\n" +
   "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,5,Bin2,Set B,1003\r\n" +
   "\"Epsilon, the \"\"big\"\" one\",100/108,Damaged,Holofoil,English,Ultra Rare,35.90,1,6,Bin2,Set C,1006\r\n";
-let QL = [], QL_UNID = 1, QL_401 = false;
+let QL = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
 function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
@@ -69,7 +69,7 @@ async function portal(route) {
     return route.fulfill({ status: 404, body: "" });
   }
   const { q, rows } = rowsOf(req.postData() || "");
-  M.calls.push(p.split("/").pop());
+  M.calls.push(p.split("/").pop()); (M.seq = M.seq || []).push(p.split("/").pop());
   if (p === "/admin/pricing/initializeexportcsv") { M.up = { id: ++M.nextId, rows: [] }; return json({ StagedPricingUploadId: M.up.id }); }
   if (p === "/admin/pricing/uploadexportcsv") {
     assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id));
@@ -84,7 +84,7 @@ async function portal(route) {
   }
   if (p === "/admin/pricing/clearstagedinventory") {
     assert.strictEqual(q.get("type"), "Pricing");
-    if (M.failClear) return route.fulfill({ status: 500, headers: cors, body: "" });
+    if (M.failClear) { if (M.clearThenFail) M.staged = []; return route.fulfill({ status: 500, headers: cors, body: "" }); }
     M.staged = []; return route.fulfill({ status: 200, headers: cors, body: "" });
   }
   if (p === "/admin/pricing/finalizeexportcsv") {
@@ -98,6 +98,8 @@ async function portal(route) {
   if (p === "/admin/pricing/movetolive") {
     assert.strictEqual(q.get("scope"), "3"); assert.strictEqual(q.get("stagedPricingUploadId"), String(M.up.id)); assert.strictEqual(q.get("connectionId"), "conn-1");
     if (M.failMove) return route.fulfill({ status: 500, headers: cors, body: "boom" });
+    if (M.dropMove === "lost") return route.abort();   // no answer at all, and it did not move
+    // "moved": it does move, the answer is lost (falls through, aborted below)
     const st = M.staged.slice(), go = () => st.forEach((s) => {   // intake adds copies (new cards join Live)
       const l = M.live.find((x) => x[0] === s[0]), add = parseInt(s[13], 10) || 0;
       if (!l) { const c = s.slice(); c[12] = String(add); c[13] = ""; M.live.push(c); return; }
@@ -105,6 +107,7 @@ async function portal(route) {
     if (M.lag) M.lagMove = go; else go();
     const upd = M.staged.map((s) => { return { ProductConditionId: Number(s[0]), ProductName: s[3], ChannelName: "Marketplace" }; });
     M.staged = [];
+    if (M.dropMove === "moved") return route.abort();
     return json({ Success: [], Warning: [], Error: [], Update: upd });
   }
   return route.fulfill({ status: 404, body: "" });
@@ -139,8 +142,29 @@ async function main() {
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
-    if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj({ ok: true, rows: rs.length, copies: 5, idsOff: 0 }); }
-    if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
+    if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj(M.stWhy ? { ok: false, why: M.stWhy } : { ok: true, rows: rs.length, copies: 5, idsOff: 0, batch: b.batch || "", note: M.stNote || "" }); }
+    // the sheet's send marks, as inSent_ / stUpload_ keep them: moving before the move, live after, never handed over twice
+    if (b.op === "intakesent") {
+      (M.seq = M.seq || []).push("sheet:" + b.state);
+      if (M.failMark || b.print !== "4.40.test") return sj({ ok: false, why: "busy" });
+      if (b.state === "moving") { if (M.sent === "live") return sj({ ok: false, why: "this batch already went to Live" });
+        assert(Array.isArray(b.live) && b.live.length && b.live.every((r) => r.length === 4 && Number.isInteger(r[1]) && Number.isInteger(r[2]) && Number.isInteger(r[3]) && r[3] > 0), "moving carries Live before + copies"); M.mvLive = b.live; M.sent = "moving"; }
+      else if (M.sent !== "moving") return sj({ ok: false, why: "no Send was started for this batch" });
+      else if (b.state === "notlive") {
+        if (M.early) return sj({ ok: false, waitMin: 7, why: "too early to tell: Live can take minutes to show a move. Try again in 7 minutes." });
+        const cur = {}; (b.now || []).forEach((r) => { cur[r[0]] = r[1]; });
+        if (!Array.isArray(b.now) || !b.now.every((r) => r.length === 2 && M.mvLive.some((m) => m[0] === r[0])) || !Array.isArray(b.staged) || !b.staged.every((r) => r.length === 3 && Number.isInteger(r[1]) && Number.isInteger(r[2]))) return sj({ ok: false, why: "the page didn't say what Live and Staged hold now" });
+        M.nlStaged = b.staged;
+        if (M.mvLive.some((r) => (cur[r[0]] || 0) > r[1])) { M.sent = "live"; return sj({ ok: false, went: true, why: "Live shows more copies than before the Send, so the batch DID go Live. It is marked as Live and will not be sent again." }); }
+        M.sent = "notlive";
+      } else M.sent = b.state;
+      return sj({ ok: true, state: b.state });
+    }
+    if (b.op === "intakeupload" && M.sent === "live") return sj({ ok: false, sent: true, moving: false, print: "4.40.test", why: "not handed over: exactly these cards and copies already went to Live on Dec 21, 3:05 PM (batch 82). Sending them again would list cards you don't have." });
+    if (b.op === "intakeupload" && M.sent === "moving") return sj({ ok: false, sent: true, moving: true, print: "4.40.test", ids: M.mvLive.map((r) => r[0]), why: "not handed over: a Send of exactly these cards started at Dec 21, 3:05 PM and never reported back, so they may already be Live." });
+    if (b.op === "intakeupload" && M.noPrint) return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
+    if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
+    if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows, print: "4.40.test", batch: "82" });
     if (b.op === "batchsave") return sj({ ok: true, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
   });
@@ -153,9 +177,9 @@ async function main() {
     QL.push(req.method() + " " + u.pathname);
     if (QL_401) return route.fulfill({ status: 401, headers: cors, body: "" });
     const js = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(o) });
-    if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }] });
-    if (u.pathname === "/batch/81001") return js({ id: 81001, unidentifiedCount: QL_UNID, identifiedCount: 6 });
-    if (u.pathname === "/search/batch/81001/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: INTAKE_CSV });
+    if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }].concat(QL_TWO ? [{ id: 81002, name: "PKM-OTHER", createdAt: "2026-12-21T06:32:34Z", totalItemCount: 6, unidentifiedItemsCount: 0, totalPrice: 61.5 }] : []) });
+    if (u.pathname === "/batch/81001" || u.pathname === "/batch/81002") return js({ id: Number(u.pathname.slice(7)), unidentifiedCount: u.pathname === "/batch/81002" ? 0 : QL_UNID, identifiedCount: 6 });
+    if (u.pathname === "/search/batch/81001/matched-items/export" || u.pathname === "/search/batch/81002/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: INTAKE_CSV });
     return route.fulfill({ status: 404, headers: cors, body: "" });
   });
   await ctx.route(ORIGIN + "/**", (route) => {
@@ -394,6 +418,7 @@ async function main() {
   ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
   await page.click("#save"); await page.waitForFunction(() => /Batch Import holds/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
   const sv = M.sheetCalls.find((b) => b.op === "batchsave");
+  assert(/^\d+$/.test(sv.sid), "Save to Batch Import names the Scan & Identify batch id");
   assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
   assert(/1 bin 3 kept, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
@@ -407,7 +432,7 @@ async function main() {
   const priced = (rows, ps) => rows.map((r) => { const c = r.slice(); c[14] = ps[c[0]].toFixed(2); return c; });
   const PRICES = { 1001: 12, 1003: 0.99, 1004: 14, 1006: 15 };
   const stTxt = () => page.$eval("#gst", (e) => e.textContent), upTxt = () => page.$eval("#ust", (e) => e.textContent), logTxt = () => page.$eval("#ulog", (e) => e.textContent);
-  const fresh9 = () => { M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.cat = PUSHED(); M.staged = PUSHED(); M.calls = []; M.sheetCalls = []; M.upRows = priced(PUSHED(), PRICES); M.misread = false; M.refuse = ""; M.extraStaged = false; M.short = false; M.failMove = false; M.failClear = false; };
+  const fresh9 = () => { M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.cat = PUSHED(); M.staged = PUSHED(); M.calls = []; M.sheetCalls = []; M.upRows = priced(PUSHED(), PRICES); M.misread = false; M.refuse = ""; M.extraStaged = false; M.short = false; M.failMove = false; M.failClear = false; M.dropMove = false; M.sent = ""; M.failMark = false; M.noPrint = false; M.seq = []; M.stWhy = ""; M.stNote = ""; };
   fresh9();
   await page.evaluate(() => localStorage.setItem("puPend", JSON.stringify({ at: 1 })));
   await page.click("#getst"); await page.waitForFunction(() => /still waiting to be logged/.test(document.getElementById("gst").textContent));
@@ -443,12 +468,22 @@ async function main() {
   assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
   const L = (id) => M.live.find((x) => x[0] === String(id));
   assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);
-  const bak = await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")));
-  assert.strictEqual(bak.text, toCSV(PUSHED())); assert(!(await page.$eval("#bakdl", (e) => e.hidden)));
-  ok("Send: Staged saved, cleared, upload with copies (Gamma 1 + 2 = 3), Move to Live, Live checked");
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem("inStagedBak")), null); assert(await page.$eval("#bakdl", (e) => e.hidden));
+  ok("Send: Staged saved, cleared, upload with copies (Gamma 1 + 2 = 3), Move to Live, Live checked; the saved Staged file is gone once the batch is Live");
+  const sq = M.seq.filter((x) => /^sheet:|movetolive/.test(x));
+  assert.deepStrictEqual(sq, ["sheet:moving", "movetolive", "sheet:live"], sq.join()); assert.strictEqual(M.sent, "live");
+  ok("the sheet is told \"moving\" before Move to Live and \"live\" after it");
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
-  await page.click("#rdup"); await page.waitForFunction(() => /Staged is empty: this batch may already be Live/.test(document.getElementById("ust").textContent));
-  assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again (Staged is empty)");
+  await page.click("#rdup"); await page.waitForFunction(() => /already went to Live/.test(document.getElementById("ust").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again");
+  // the batch pushed to Staged a second time after it went Live (the double listing Derek named, 2026-12-21)
+  M.staged = PUSHED(); M.calls = [];
+  await page.click("#rdup"); await page.waitForFunction(() => /already went to Live/.test(document.getElementById("ust").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled) && await page.$eval("#updry", (e) => e.disabled) && await page.$eval("#mvw", (e) => e.hidden)); assert(!M.calls.length);
+  ok("the same batch pushed to Staged again after it went Live: the upload is not handed over, Send stays off, no way round it on the page");
+  M.stWhy = "Staged holds a batch that was sent before: exactly these cards and copies already went to Live on Dec 21, 3:05 PM (batch 82). Nothing was changed.";
+  await page.click("#getst"); await page.waitForFunction(() => /sent before/.test(document.getElementById("gst").textContent)); M.stWhy = "";
+  ok("...and Get Staged says so first");
   fresh9(); M.refuse = "1004";
   await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
@@ -458,8 +493,98 @@ async function main() {
   fresh9(); M.failClear = true;
   await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
   await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
-  lt = await logTxt(); assert(!M.calls.includes("initializeexportcsv") && /Download what Staged held/.test(lt), lt); M.failClear = false;
-  ok("Clear Staged failing: nothing uploaded, says how to put Staged back");
+  lt = await logTxt(); assert(!M.calls.includes("initializeexportcsv") && /Staged still holds the batch as you pushed it and nothing was sent/.test(lt) && !/import|push the batch again/.test(lt), lt);
+  ok("Clear Staged refused, Staged untouched: nothing uploaded, and it doesn't tell you to put anything back");
+  M.clearThenFail = true; M.staged = PUSHED(); M.calls = [];
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.click("#upgo"); await page.waitForFunction(() => /Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  lt = await logTxt(); M.failClear = false; M.clearThenFail = false;
+  assert(!M.calls.includes("initializeexportcsv") && /Do ONE of these, not both/.test(lt), lt); assert.strictEqual((await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")))).text, toCSV(PUSHED()));
+  ok("Clear Staged answered with an error but Staged is empty: Staged as it was is kept to download, says to put it back one way only");
+  const sendIt = async () => { await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+    await page.click("#upgo"); await page.waitForFunction(() => /Stopped|are Live/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 }); return logTxt(); };
+  fresh9(); M.failMark = true; lt = await sendIt();
+  assert(/couldn't note this Send/.test(lt) && /NOT moved to Live/.test(lt) && /Send again/.test(lt), lt); assert(!M.calls.includes("movetolive"));
+  ok("the sheet can't note the Send: nothing is moved to Live");
+  const stuck = async () => { await page.click("#rdup"); await page.waitForFunction(() => /never reported back/.test(document.getElementById("ust").textContent));
+    assert(!(await page.$eval("#mvw", (e) => e.hidden)) && await page.$eval("#mvgo", (e) => e.disabled) && await page.$eval("#upgo", (e) => e.disabled)); };
+  // TCGplayer answers the move with an error: only Live can say whether it moved (an error page can come back while the move runs)
+  fresh9(); M.failMove = true; lt = await sendIt();
+  assert(/NOT clear whether the batch went Live/.test(lt) && /Don't push the batch again/.test(lt) && !/Send again/.test(lt), lt);
+  assert.deepStrictEqual(M.seq.filter((x) => /^sheet:|movetolive/.test(x)), ["sheet:moving", "movetolive"]); assert.strictEqual(M.sent, "moving");
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem("inStagedBak")), null);
+  ok("Move to Live answered with an error: the mark stays, no file is left to import, nothing says to send or push again");
+  M.failMove = false; M.calls = []; await stuck(); assert(!M.calls.length);
+  M.early = true; await page.check("#mvchk"); await page.click("#mvgo"); await page.waitForFunction(() => /too early to tell/.test(document.getElementById("ust").textContent)); assert.strictEqual(M.sent, "moving"); M.early = false;
+  ok("...asked too soon, the sheet says to wait (Live lags)");
+  await page.waitForFunction(() => !document.getElementById("mvgo").disabled); await page.click("#mvgo"); await page.waitForFunction(() => /did not go through/.test(document.getElementById("ust").textContent)); assert.strictEqual(M.sent, "notlive");
+  lt = await sendIt(); assert(/All 4 cards are Live/.test(lt), lt); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
+  ok("...Live shows none of the new copies: the batch can be read and sent again, copies added once");
+  // the move went through but its answer was lost: the tick can't unblock it
+  fresh9(); M.dropMove = "moved"; lt = await sendIt();
+  assert(/NOT clear whether the batch went Live/.test(lt), lt); assert.strictEqual(M.sent, "moving"); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
+  M.dropMove = false; M.staged = PUSHED(); M.calls = []; await stuck();
+  await page.check("#mvchk"); await page.click("#mvgo"); await page.waitForFunction(() => /DID go Live/.test(document.getElementById("ust").textContent));
+  assert.strictEqual(M.sent, "live"); assert(await page.$eval("#mvw", (e) => e.hidden)); assert(!M.calls.length);
+  await page.click("#rdup"); await page.waitForFunction(() => /already went to Live/.test(document.getElementById("ust").textContent)); assert(await page.$eval("#upgo", (e) => e.disabled));
+  assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
+  ok("Move to Live went through but its answer was lost, batch pushed again, tick given: Live shows the copies, so it is marked Live and never sent again");
+  fresh9(); M.noPrint = true;
+  await page.click("#rdup"); await page.waitForFunction(() => /older than this page/.test(document.getElementById("ust").textContent)); assert(await page.$eval("#upgo", (e) => e.disabled));
+  ok("a Pull Sheet script without the send marks: the page won't send");
+  // a batch switched midway: steps 4-6 forget the other batch
+  fresh9(); QL_TWO = true;
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  await page.click("#list"); await page.waitForFunction(() => document.querySelectorAll("#batches tbody tr").length === 2);
+  await page.click("#batches tbody tr:nth-child(2)"); await page.waitForFunction(() => /PKM-OTHER/.test(document.getElementById("bname").textContent));
+  assert(await page.$eval("#upgo", (e) => e.disabled) && await page.$eval("#updry", (e) => e.disabled) && !(await upTxt()) && !(await stTxt()));
+  await page.waitForSelector("button[data-all='2']"); await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
+  M.stWhy = "Batch Import holds batch PKM-TEST, and the page has batch PKM-OTHER open: save batch PKM-OTHER (step 3) first, or pick batch PKM-TEST. Nothing was changed.";
+  await page.click("#getst"); await page.waitForFunction(() => /holds batch PKM-TEST/.test(document.getElementById("gst").textContent));
+  assert.strictEqual(M.sheetCalls.filter((b) => b.op === "stagedsave").pop().batch, "PKM-OTHER"); M.stWhy = ""; QL_TWO = false;
+  await page.click("#batches tbody tr:nth-child(1)"); await page.waitForFunction(() => /PKM-TEST/.test(document.getElementById("bname").textContent));
+  ok("another batch picked midway: the review of the first is dropped, and Get Staged names the batch so the sheet can refuse a mix");
+  // ---- 10: File the batch (New batch (2) run from the page) ----
+  const fTxt = () => page.$eval("#fst", (e) => e.textContent), runs = () => M.sheetCalls.filter((b) => b.op === "intakerun");
+  const ASK1 = { id: "Intake batch", kind: "text", title: "Intake batch", lines: ["Leave blank for new batch 82.", "To put these cards behind an older batch, type its number (for example 77)."] };
+  const ASK2 = { id: "File 5 NM cards here?", kind: "pick", title: "File 5 NM cards here?", lines: ["→ behind batch 11's last card (column 1) as #450-454."], options: ["YES", "NO", "CANCEL"] };
+  const FILED = { ok: true, state: "filed", as: "00082", where: ["→ New batch 82 (#1-5), back of column 9."], msgs: [{ title: "✅ Upload ready", lines: ["📦 5 cards added. File them in scan order (front = last scanned):", "→ New batch 82 (#1-5), back of column 9.", "Next: download CSV → clear staged → upload → check counts → Move to Live."], details: [] }] };
+  fresh9(); M.run = null;
+  await page.click("#file"); await page.waitForFunction(() => /older than this page/.test(document.getElementById("fst").textContent));
+  ok("a Pull Sheet script without the new step says to paste the newest script");
+  M.run = (b) => { const a = b.answers || {}; if (!("Intake batch" in (a.prompts || {}))) return { ok: true, state: "ask", ask: ASK1 }; if (!(a.asks || {})[ASK2.id]) return { ok: true, state: "ask", ask: ASK2 }; return FILED; };
+  M.sheetCalls = [];
+  await page.click("#file"); await page.waitForSelector("#ask:not([hidden]) #askin");
+  assert(/new batch 82/.test(await page.$eval("#ask", (e) => e.textContent)));
+  await page.fill("#askin", "7x"); await page.click("#askok"); await page.waitForTimeout(200); assert.strictEqual(runs().length, 1);
+  await page.fill("#askin", ""); await page.click("#askok"); await page.waitForSelector('#ask:not([hidden]) button[data-ans="NO"]');
+  assert.strictEqual(runs()[1].answers.prompts["Intake batch"], ""); ok("the batch number is asked on the page (only a number or blank is sent)");
+  await page.click('#ask button[data-ans="CANCEL"]'); await page.waitForFunction(() => /Stopped: nothing was added/.test(document.getElementById("fst").textContent));
+  assert.strictEqual(runs().length, 2); ok("Stop on a placement question sends nothing more");
+  await page.click("#file"); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
+  await page.waitForSelector('#ask:not([hidden]) button[data-ans="NO"]');
+  if (process.env.SHOT2) await (await page.$("#s4b")).screenshot({ path: process.env.SHOT2 });
+  await page.click('#ask button[data-ans="NO"]');
+  await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent));
+  assert.strictEqual(runs().pop().answers.asks[ASK2.id], "NO");
+  await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  assert(/New batch 82 \(#1-5\), back of column 9/.test(await page.$eval("#flog", (e) => e.textContent)) && !/download CSV/.test(await page.$eval("#flog", (e) => e.textContent)));
+  assert(!M.calls.length); ok("answers go back, the batch is filed, where to file shows, the upload is read by itself; nothing sent to TCGplayer");
+  const FIXR = { ok: true, state: "stopped", filed: false, msgs: [{ title: "⛔ Intake stopped: nothing added", lines: ["1 in the batch, not in staged"], details: ["in the batch, not in staged: #3 <b>C</b> 3/102"] }],
+    fix: { rows: [["Leave", "None", 3, "C 3/102 · near mint · Set", "", 4]], options: ["r4 · C 3/102 · Lightly Played Holofoil"] } };
+  M.run = (b) => b.fixes ? FILED : (b.answers.prompts && "Intake batch" in b.answers.prompts) ? FIXR : { ok: true, state: "ask", ask: ASK1 };
+  M.sheetCalls = [];
+  await page.click("#file"); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
+  await page.waitForSelector("#fixw:not([hidden]) #fixt tbody tr");
+  assert(/#3 <b>C<\/b> 3\/102/.test(await page.$eval("#flog", (e) => e.textContent)) && !(await page.$("#flog b")));
+  await page.selectOption("#fixt tbody tr select", "Use staged row"); await page.click("#fixgo");
+  await page.waitForFunction(() => /Scan #3: pick its Staged row/.test(document.getElementById("fst").textContent)); assert.strictEqual(runs().length, 2);
+  await page.selectOption("#fixt tbody tr td:nth-child(5) select", "r4 · C 3/102 · Lightly Played Holofoil"); await page.click("#fixgo");
+  await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent));
+  assert.deepStrictEqual(runs().pop().fixes, [{ seq: "3", action: "Use staged row", staged: "r4 · C 3/102 · Lightly Played Holofoil" }]);
+  assert.strictEqual(runs().pop().answers.prompts["Intake batch"], "");   // the batch answer goes along with the pairings
+  if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3, fullPage: true });
+  ok("a card that doesn't match Staged is paired on the page (text only), then filed");
   await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_401 = true;
   await page.click("#list"); await page.waitForFunction(() => /sign in to the Seller Portal/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
   QL_401 = false; ok("TCGplayer refusing says to sign in");

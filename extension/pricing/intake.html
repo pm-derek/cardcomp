@@ -54,7 +54,7 @@
 <main>
   <h1>Intake</h1>
   <p class="sub">Checks a Scan &amp; Identify batch and puts it in your Pull Sheet's Batch Import tab, bins sorted. It only reads
-    TCGplayer until step 5: fixes still happen in Scan &amp; Identify, and you push the batch to Staged yourself.</p>
+    TCGplayer until step 6: fixes still happen in Scan &amp; Identify, and you push the batch to Staged yourself.</p>
 
   <div id="setup" class="step" hidden>
     <p>Connect your Pull Sheet first, on the <a href="update.html">Price update</a> page (same web app and key).</p>
@@ -119,8 +119,7 @@
         <ul>
           <li>Staged must add exactly the copies Batch Import keeps (bins 1 and 2), and nothing else, or it stops and says
             what's off. Your sheet counts again before it writes.</li>
-          <li>Then run <b>New batch ②</b> in the Pull Sheet as usual: it asks the batch number and where to file the cards,
-            sends misses to Fix Intake and builds the upload.</li>
+          <li>Then step 5 files the batch for you (what New batch ② did in the Pull Sheet).</li>
         </ul>
       </div>
       <div class="bar"><button id="getst" class="main">Get Staged</button><span id="gst" class="dim"></span></div>
@@ -128,11 +127,34 @@
       <div class="wrap"><table id="stdiff" hidden><thead><tr><th>TCGplayer ID</th><th class="n">Batch keeps</th><th class="n">Staged adds</th></tr></thead><tbody></tbody></table></div>
     </li>
 
+    <li class="step" id="s4b">
+      <div class="sh"><span class="num">5</span><b>File the batch</b>
+        <button class="q" data-help="h4b" title="What this step does">?</button></div>
+      <div class="help" id="h4b" hidden>
+        <p>Runs New batch ② in your Pull Sheet for you: adds the cards to Locations and Batches, matches costs and builds the
+          priced upload. Nothing goes to TCGplayer in this step.</p>
+        <ul>
+          <li>It asks the same questions the sheet asked, here: the batch number (blank = a new batch), and where to file the
+            cards when the open column is full. Nothing is written until they're answered.</li>
+          <li>A card you corrected after scanning shows here to pair with its Staged row (the Fix Intake tab).</li>
+          <li>Locations is backed up first, and one Staged export is only ever filed once.</li>
+        </ul>
+      </div>
+      <div class="bar"><button id="file" class="main">File this batch</button><span id="fst" class="dim"></span></div>
+      <div class="callout" id="ask" hidden></div>
+      <div id="fixw" hidden>
+        <h3>Cards that don't match Staged <span class="dim" id="fixn"></span></h3>
+        <div class="wrap"><table id="fixt"><thead><tr><th class="n">Scan #</th><th>Scanned as</th><th>Match</th><th>Do</th><th>Staged row to use</th></tr></thead><tbody></tbody></table></div>
+        <div class="bar"><button id="fixgo" class="main">Apply and file</button></div>
+      </div>
+      <ul id="flog" class="note"></ul>
+    </li>
+
     <li class="step" id="s5">
-      <div class="sh"><span class="num">5</span><b>Send to TCGplayer</b>
+      <div class="sh"><span class="num">6</span><b>Send to TCGplayer</b>
         <button class="q" data-help="h5" title="What this step does">?</button></div>
       <div class="help" id="h5" hidden>
-        <p>After New batch ② built the upload: reads it from your sheet and shows what goes Live. <b>Send</b> does what you did by
+        <p>After step 5 built the upload: reads it from your sheet and shows what goes Live. <b>Send</b> does what you did by
           hand: Clear Staged, upload the priced file, Move to Live. It runs only on your click, after a 5 second countdown (tap
           again to cancel).</p>
         <ul>
@@ -140,10 +162,20 @@
             cards, same copies), or if TCGplayer reads a price or a copy count differently.</li>
           <li>A price over 2x or under half of market needs your tick first.</li>
           <li>What Staged held is saved before it's cleared (Download what Staged held), so nothing is lost if a step fails.</li>
+          <li>A batch goes to Live once. Your sheet remembers every batch sent (by its cards and copies) and never hands the
+            same one over again, even if it is pushed to Staged a second time.</li>
           <li><b>Check only</b> runs every check and changes nothing.</li>
         </ul>
       </div>
       <div class="bar"><button id="rdup">Read the upload</button><span id="ust" class="dim"></span></div>
+      <div class="callout stop" id="mvw" hidden>
+        <b>A Send of this batch started and never reported back.</b>
+        <div>Don't push the batch again. From 10 minutes after that Send, this page can read Staged and Live and tell you whether
+          the copies arrived. If they did, the batch is marked Live and you're done. It can be sent again only when Live shows
+          none of them and the priced upload is still sitting in Staged (or an hour has passed with nothing on Live).</div>
+        <label><input type="checkbox" id="mvchk"> I haven't uploaded or moved this batch by hand</label>
+        <div class="bar"><button id="mvgo" disabled>Check Live</button></div>
+      </div>
       <div class="tiles" id="uptiles" hidden></div>
       <div id="upflagw" hidden>
         <h3>Prices to look at <span class="dim" id="upfn"></span></h3>

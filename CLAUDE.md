@@ -1226,6 +1226,31 @@ Staged as upload N, or not: import the saved file). After a send Staged is empty
 The sheet also refuses Get Staged while a price update read in the last 2 h isn't applied (`puOpenAt`) or when more than a few
 Staged Ids aren't in Batch Import, and hands over only an upload tab built after Get Staged (`upBuiltAt` / `stSavedAt`).
 priceupdate-check section 9. Extension 0.9.56. Same version: the Price update page says where a round's time went (Derek,
+Phase 3, no sheet step (Derek, 2026-12-21: "i was hoping that i wouldnt have to do ANY of this spreadsheet work"). Step 5 "File
+this batch" (`fileRun`, sheet op `intakerun`) runs the Pull Sheet's New batch ② from the page; Send is step 6. The sheet answers
+`ask` (a question, nothing written yet: kind text = the batch number, only digits or blank sent; kind pick = Yes / No / Stop),
+`stopped` (its messages, and Fix Intake rows to pair: Use staged row / Remove from batch / Leave, a Staged row only from the
+sheet's own list) or `filed` (where to file the cards; the page then reads the upload by itself). Answers are kept only for one
+run (`ANS`); everything rendered with textContent. A script without the op says to paste the newest one. Nothing goes to
+TCGplayer in this step. priceupdate-check section 10. Extension 0.9.57.
+Listed once (Derek, 2026-12-21: "the worst-case scenario is we list cards more than once ... we get kicked out of the [Direct] program"; Cycle 3 (2026-12-22): Save to Batch Import sends the scan batch id (`sid`); the sheet knows a scan batch pushed again by that id whatever cards it shows, never files one twice (File this batch only rebuilds the upload) and its shared-card check no longer blocks normal batches. Check Live also sends Staged (`staged`): cleared only when Live shows none of the copies and the upload still sits in Staged, or an hour on. `moved` is set and the saved Staged file removed BEFORE `puTcgMove` is awaited (a closed tab once left "nothing went Live, Send again"); a move stopped by the page's own checks (`pre`) tells the sheet `notsent`. Cycle 4: the moving mark and Check Live's Staged read carry prices in cents (a batch pushed again while a Send waits holds scan prices, so it is not "the upload still in Staged"); first check from 10 minutes; the sheet stamps the scan batch id at Get Staged (`stSid`, survives Fix Intake) and refuses Get Staged with none.
+states he named: Staged not cleared, another batch picked midway, a price update during an intake and the reverse). The Pull Sheet keeps
+a fingerprint (TCGplayer Ids + copies) of each batch filed and each batch sent in the last 60 days. Send tells the sheet "moving"
+(op `intakesent`) before `puTcgMove` and "live" after; a mark that fails stops before the move. The sheet never hands a marked
+upload to the page again (`intakeupload` answers `sent`), refuses it at Get Staged and files nothing for it, so the same batch pushed
+to Staged a second time cannot be sent twice from the page. Any Move to Live failure (an error or no answer) stays "moving": an error page can come back while the move still
+runs, so only Live decides. The mark carries what Live held before and what the Send adds; from 15 minutes later (Live lags)
+"Check Live" (`#mvw`, a tick that nothing was done by hand) sends Live's copies now, and the sheet either marks the batch Live
+(any card gained copies: never sent again) or clears the mark (none did). Second review (same day): a batch pushed again with a
+card added or left out has a new fingerprint, so the sheet also keeps each batch's cards and refuses one that shares most of
+them with a batch filed, being sent or sent in the last 60 days (`inOverlap_`: 3+ shared cards making up half of either
+batch; 1-2 card batches only when identical); after a stopped Send and a second Get Staged, File this batch only rebuilds the
+upload (it never files again, and no message names New batch ②); the saved Staged file is removed as soon as the move is asked
+for; a refused Clear Staged that left Staged untouched no longer tells you to put anything back. Picking another batch drops steps 4-6
+(`resetLater`), never during a run or countdown; Get Staged sends the batch name, which must be the one saved to Batch Import. The
+saved Staged file (`inStagedBak`) is removed once the batch is Live, and every stop message gives one way back, never two. A page
+talking to a script without the marks will not send. Not covered: an upload or Move to Live done by hand on TCGplayer; a new batch
+that shares most of its cards with one from the last 60 days reads as that batch again (use the sheet's menu, which asks first). priceupdate-check section 9 (81 checks).
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 
