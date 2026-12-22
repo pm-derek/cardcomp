@@ -1255,6 +1255,17 @@ that shares most of its cards with one from the last 60 days reads as that batch
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 
+## Price review facts (extension/pricing/review-bg.js)
+
+Derek, 2026-12-21: hard, low-volume cards get a review by Claude (he approves, edits or skips each price), beside the one-click
+update for the rest. This file only gathers facts: the card list is `price-review/watch.json` in the PRIVATE cardcomp-data repo
+({v:1, built, rows:[{sku, pid, printing}]}, max 60), and per card every condition's market, up to 100 listings and the recent
+sales of that printing go to `price-review/evidence.json` there. Which cards are hard and how they are priced never goes in this
+public repo. The SKU must belong to the product and printing, else that row is an error with no facts. No listing titles,
+descriptions or seller names are kept (other people's text, read by an AI); sellers are numbers per card. Once a day, or when the
+list's `built` changes; hourly alarm, no page message can start it; TCGplayer's public data services only, no Seller Portal.
+`salesCut` = TCGplayer gave only the 5 newest sales. pricecheck-check section 7. Extension 0.9.58.
+
 ## Other UI notes
 
 - **Stale-price banner**: if `data.json`'s `updated` is > 2 days old, a warning shows (the daily ingest may have stalled).
