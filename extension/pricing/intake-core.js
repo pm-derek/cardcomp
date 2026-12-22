@@ -11,7 +11,18 @@
     ["GET", /^batch\/\d{1,12}$/],
     ["POST", /^search\/batch\/\d{1,12}\/matched-items\/export$/],
     ["POST", /^search\/batch\/\d{1,12}\/unidentified-items$/],
+    // one-button push (2026-12-22): the batch's scans with their ids, the page's own pre-push question, a push's progress
+    ["POST", /^search\/batch\/\d{1,12}\/matched-items$/],
+    ["POST", /^batch\/\d{1,12}\/push\/presale-summary$/],
+    ["GET", /^batch\/\d{1,12}\/push\/\d{1,12}$/],
   ];
+  // The one Scan & Identify request that changes anything: push scans to STAGED (never Live; Staged lists nothing). Derek,
+  // 2026-12-21, decision card "Yes, one button". Kept apart from the reads so a read can never become a push.
+  const IN_PUSH = /^batch\/\d{1,12}\/push\/staged$/;
+  function inPushAllowed(method, url) {
+    if (method !== "POST" || typeof url !== "string" || url.indexOf(QL) !== 0 || /[?#]/.test(url)) return false;
+    return IN_PUSH.test(url.slice(QL.length));
+  }
 
   /** True when (method, url) is one of the reads above, on ql-api.tcgplayer.com, with no query. */
   function inAllowed(method, url) {
@@ -223,7 +234,51 @@
     return { took, all: Object.keys(expect).length, off, over };
   }
 
-  const api = { IN_HEAD, QL, inAllowed, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
+  // ---- one button (2026-12-22): which scans to push, and whether the push did exactly that ----
+  /** The batch as reviewed (cards from its export, your bin choices) against Scan & Identify's own list of its scans
+   *  (matched-items). -> { ids, copies, cards } to push (bins 1 and 2 and bin 3 kept), or { why }; pushed:true when a scan
+   *  of the batch was pushed before. Nothing is pushed unless every scan is the card that was reviewed. */
+  function inPushPlan(cards, bins, items) {
+    if (!Array.isArray(items) || !items.length) return { why: "Scan & Identify listed no scans for this batch" };
+    if (items.length !== cards.length) return { why: "Scan & Identify lists " + items.length + " scans, the batch you reviewed has " + cards.length + ": press Read again" };
+    const by = {};
+    for (const it of items) {
+      const seq = Number(it && it.sequenceId), id = Number(it && it.batchItemId);
+      if (!Number.isInteger(seq) || seq <= 0 || !Number.isInteger(id) || id <= 0) return { why: "a scan has no usable id" };
+      if (by[seq]) return { why: "scan #" + seq + " is listed twice" };
+      by[seq] = it;
+    }
+    const ids = [], seen = {}; let copies = 0, pushed = 0;
+    for (const c of cards) {
+      const it = by[c.seq];
+      if (!it) return { why: "scan #" + c.seq + " (" + c.name + ") is no longer in the batch: press Read again" };
+      if (!/^\d+$/.test(String(c.id)) || !/^\d+$/.test(String(it.productConditionId == null ? "" : it.productConditionId))) return { why: "scan #" + c.seq + " (" + c.name + ") has no TCGplayer Id" };
+      if (String(it.productConditionId == null ? "" : it.productConditionId) !== String(c.id)) return { why: "scan #" + c.seq + " (" + c.name + ") was changed since you reviewed it: press Read again" };
+      if (it.isPushed === true || it.pushStatus || it.batchPushedAt) pushed++;
+      const b = inBin(c, bins);
+      if (!b) return { why: "scan #" + c.seq + " still needs a bin choice" };
+      if (b === "out") continue;
+      if (c.qty !== 1) return { why: "scan #" + c.seq + " has quantity " + c.qty + ": push this batch in Scan & Identify yourself" };
+      if (seen[it.batchItemId]) return { why: "two scans share one id" };
+      seen[it.batchItemId] = 1; ids.push(Number(it.batchItemId)); copies += c.qty;
+    }
+    if (pushed) return { pushed: true, why: pushed + " scan(s) of this batch were already pushed once" };
+    if (!ids.length) return { why: "no card of this batch is kept" };
+    return { ids, copies, cards: ids.length };
+  }
+
+  /** A finished push's own report must say: all of them in Staged, none Live, none refused. "" when so. */
+  function inPushDone(d, n) {
+    if (!d || d.pushComplete !== true) return "the push didn't finish";
+    const arr = (x) => (Array.isArray(x) ? x.length : x ? 1 : 0);
+    if (Number(d.liveCount) > 0) return "TCGplayer says " + d.liveCount + " card(s) went straight to LIVE, which this page never asks for. Look at your Live inventory now";
+    if (arr(d.itemsWithErrors)) return "TCGplayer refused " + arr(d.itemsWithErrors) + " card(s)";
+    if (arr(d.itemsMissingPrices)) return arr(d.itemsMissingPrices) + " card(s) have no price in Scan & Identify";
+    if (Number(d.stagedCount) !== n) return "TCGplayer staged " + d.stagedCount + " of " + n + " card(s)";
+    return "";
+  }
+
+  const api = { IN_HEAD, QL, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
