@@ -89,7 +89,9 @@
         tr.append(el("td", "", String(b.name || b.id)), el("td", "", b.createdAt ? when(b.createdAt) : ""),
           el("td", "n", String(b.totalItemCount || 0)), el("td", "n" + (b.unidentifiedItemsCount ? " warn" : ""), String(b.unidentifiedItemsCount || 0)),
           el("td", "n", usd(b.totalPrice)));
-        tr.onclick = () => { [...tb.rows].forEach((x) => x.classList.remove("on")); tr.classList.add("on"); pick({ id: Number(b.id), name: String(b.name || b.id) }); };
+        tr.onclick = () => {
+          if (S.busy || CD) return;   // never switch batches under a running step or a countdown
+          [...tb.rows].forEach((x) => x.classList.remove("on")); tr.classList.add("on"); pick({ id: Number(b.id), name: String(b.name || b.id) }); };
         tb.append(tr);
       }
       $("batches").hidden = !tb.rows.length;
@@ -98,7 +100,15 @@
     $("list").disabled = false;
   };
 
+  // Steps 4-6 belong to one batch: picking another one forgets what they read (the sheet checks the batch again too).
+  function resetLater() {
+    S.staged = null; S.up = null; ANS = { prompts: {}, asks: {} }; KEPT = null; FIXED = false;
+    ["gst", "fst", "ust"].forEach((id) => { $(id).textContent = ""; $(id).className = "dim"; });
+    ["sttiles", "stdiff", "ask", "fixw", "uptiles", "upflagw", "mvw"].forEach((id) => { $(id).hidden = true; });
+    $("flog").replaceChildren(); $("ulog").replaceChildren(); $("looked").checked = false; paintUp();
+  }
   function pick(b) {
+    if (S.batch && S.batch.id !== b.id) resetLater();
     S.batch = b;
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
     $("fix").href = PORTAL + "/batch/" + b.id;
@@ -190,7 +200,7 @@
     if (blk) { $("sst").textContent = blk; $("sst").className = "err"; return; }
     if (Date.now() - S.at > STALE_MS) { $("sst").textContent = "Read more than 15 minutes ago: press Read again first (you may have fixed cards since)."; $("sst").className = "err"; return; }
     $("save").disabled = true; $("sst").textContent = "Writing Batch Import…"; $("sst").className = "dim";
-    const r = await sheet({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name });
+    const r = await sheet({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name, sid: String(S.batch.id) });
     if (!r.ok) { $("sst").textContent = "Not saved: " + r.why; $("sst").className = "err"; $("save").disabled = false; return; }
     $("sst").className = "ok";
     $("sst").textContent = "✓ Batch Import holds batch " + S.batch.name + ": " + r.rows + " scans" + (r.kept ? ", " + r.kept + " bin 3 kept" : "") +
@@ -236,19 +246,100 @@
       $("stdiff").hidden = !chk.diff.length;
       if (chk.block) throw new Error(chk.block);
       $("gst").textContent = "Putting it in Calculate!…";
-      const r = await sheet({ op: "stagedsave", csv: raw });
+      const r = await sheet({ op: "stagedsave", csv: raw, batch: S.batch ? S.batch.name : "" });
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
       S.staged = st;
       $("gst").className = "ok";
-      $("gst").textContent = "✓ Calculate! holds Staged: " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: New batch ② will ask in Fix Intake)" : "") + ". Next: New batch ② in the Pull Sheet, then step 5.";
+      $("gst").textContent = "✓ Calculate! holds Staged" + (r.batch ? " for batch " + r.batch : "") + ": " + nf(r.rows) + " cards, " + nf(r.copies) + " copies" + (chk.diff.length ? " (" + chk.diff.length + " card(s) differ from the scan: step 5 will ask you to pair them)" : "") + ". Next: step 5, File this batch." + (r.note ? " Note: " + r.note : "");
     } catch (e) { $("gst").className = "err"; $("gst").textContent = e.message; }
     S.busy = false; $("getst").disabled = false;
   };
 
-  // ---- step 5: the batch upload -> Clear Staged, upload, Move to Live (after review + countdown) ----
+  // ---- step 5: File the batch = New batch (2) run in the Pull Sheet, its questions asked here ----
+  // The sheet answers "ask" (a question, nothing written yet), "stopped" (its message, maybe Fix Intake rows) or "filed".
+  let ANS = { prompts: {}, asks: {} }, KEPT = null, FIXED = false;   // KEPT: the answers of the run that stopped at Fix Intake, sent again with the pairings
+  const FIX_ACTS = ["Use staged row", "Remove from batch", "Leave"];
+  const flog = (t, cls) => $("flog").append(el("li", cls || "", t));
+  const showMsgs = (msgs) => (msgs || []).forEach((m) => {
+    const lines = (m.lines || []).filter((l) => !/^Next: |"Run Notes" tab$/.test(l));
+    flog([m.title].concat(lines).filter(Boolean).join(" · "), /⛔/.test(m.title) ? "err" : /⚠/.test(m.title) ? "warn" : "");
+    (m.details || []).slice(0, 40).forEach((d) => flog(d, "dim"));
+  });
+  function showAsk(a) {
+    const box = $("ask"); box.replaceChildren(el("b", "", a.title));
+    (a.lines || []).forEach((l) => box.append(el("div", "", l)));
+    const bar = el("div", "bar");
+    const go = (fn) => { fn(); box.hidden = true; fileRun(); };
+    if (a.kind === "text") {
+      const inp = el("input"); inp.type = "text"; inp.inputMode = "numeric"; inp.maxLength = 5; inp.placeholder = "blank = new batch"; inp.id = "askin";
+      const b = el("button", "main", "OK"); b.id = "askok";
+      b.onclick = () => { const v = inp.value.trim(); if (!/^\d{0,5}$/.test(v)) { inp.focus(); return; } go(() => { ANS.prompts[a.id] = v; }); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") b.click(); };
+      bar.append(inp, b);
+    } else (a.options || []).forEach((o) => {
+      const b = el("button", o === "YES" || o === "OK" ? "main" : "", o === "YES" ? "Yes" : o === "OK" ? "OK" : o === "NO" ? "No" : "Stop"); b.dataset.ans = o;
+      b.onclick = () => { if (o === "CANCEL") { box.hidden = true; ANS = { prompts: {}, asks: {} }; $("fst").className = "dim"; $("fst").textContent = "Stopped: nothing was added."; return; } go(() => { ANS.asks[a.id] = o; }); };
+      bar.append(b);
+    });
+    box.append(bar); box.hidden = false;
+    const f = box.querySelector("input"); if (f) f.focus();
+  }
+  function showFix(fix) {
+    const tb = $("fixt").tBodies[0]; tb.replaceChildren();
+    fix.rows.forEach((r) => {
+      const tr = el("tr"); tr.dataset.seq = String(r[2]);
+      const act = el("select"); FIX_ACTS.forEach((x) => { const o = el("option", "", x); o.value = x; act.append(o); }); act.value = FIX_ACTS.indexOf(r[0]) >= 0 ? r[0] : "Leave";
+      const st = el("select"); const none = el("option", "", "(pick a Staged row)"); none.value = ""; st.append(none);
+      fix.options.forEach((x) => { const o = el("option", "", x); o.value = x; st.append(o); }); st.value = fix.options.indexOf(r[4]) >= 0 ? r[4] : "";
+      const a = el("td"), b = el("td"); a.append(act); b.append(st);
+      tr.append(el("td", "n", String(r[2])), el("td", "", r[3]), el("td", r[1] === "Sure" ? "" : "warn", r[1]), a, b); tb.append(tr);
+    });
+    $("fixn").textContent = "(" + fix.rows.length + ")"; $("fixw").hidden = false;
+  }
+  async function fileRun(fixes) {
+    if (S.busy) return;
+    S.busy = true; $("file").disabled = true; $("fixgo").disabled = true; $("fst").className = "dim"; $("fst").textContent = "Filing in the Pull Sheet (up to a few minutes)…";
+    const sent = ANS;
+    const r = await sheet(fixes ? { op: "intakerun", answers: ANS, fixes } : { op: "intakerun", answers: ANS });
+    if (fixes) FIXED = true;
+    S.busy = false; $("file").disabled = false; $("fixgo").disabled = false;
+    if (!r.ok) {
+      ANS = { prompts: {}, asks: {} }; $("fst").className = "err";
+      $("fst").textContent = r.why === "unknown request" ? "Your Pull Sheet's script is older than this page: paste the newest script and deploy a New version."
+        : /couldn't reach|no answer|timed out/i.test(r.why) ? "No answer from the Pull Sheet. It may still be running: wait 2 minutes, then press File this batch again (a batch already filed is not filed twice)."
+        : "the Pull Sheet: " + r.why;
+      return;
+    }
+    if (r.state === "ask") {
+      if (FIXED) { $("flog").replaceChildren(); $("fixw").hidden = true; showMsgs(r.msgs); }   // the pairings are applied to Batch Import; the question comes after
+      $("fst").textContent = FIXED ? "Pairings applied. One question before the cards are added:" : "One question first (nothing is written yet):"; showAsk(r.ask); return;
+    }
+    ANS = { prompts: {}, asks: {} }; $("flog").replaceChildren(); $("fixw").hidden = true;
+    KEPT = r.state === "stopped" && r.fix && !r.filed ? sent : null;
+    showMsgs(r.msgs);
+    if (r.note) flog(r.note, "warn");
+    if (r.state === "filed") {
+      $("fst").className = "ok"; $("fst").textContent = "✓ " + (r.again ? "Already filed" : "Filed") + " as batch " + String(r.as).replace(/^0+(?=\d)/, "") + ". Reading the upload…";
+      if (r.again) (r.where || []).forEach((l) => flog(l));
+      $("rdup").click();
+      return;
+    }
+    $("fst").className = "err";
+    $("fst").textContent = r.filed ? "The cards are in Locations, but the upload wasn't built. Press File this batch again." : r.fix ? "Stopped: nothing added. Pair the cards below, then Apply and file." : "Stopped: nothing was added.";
+    if (r.fix && !r.filed) showFix(r.fix);
+  }
+  $("file").onclick = () => { $("ask").hidden = true; ANS = { prompts: {}, asks: {} }; FIXED = false; fileRun(); };
+  $("fixgo").onclick = () => {
+    const fixes = [...$("fixt").tBodies[0].rows].map((tr) => { const s = tr.querySelectorAll("select"); return { seq: tr.dataset.seq, action: s[0].value, staged: s[1].value }; });
+    const bad = fixes.find((f) => f.action === "Use staged row" && !f.staged);
+    if (bad) { $("fst").className = "err"; $("fst").textContent = "Scan #" + bad.seq + ": pick its Staged row, or choose Remove from batch."; return; }
+    ANS = KEPT || { prompts: {}, asks: {} }; fileRun(fixes);
+  };
+
+  // ---- step 6: the batch upload -> Clear Staged, upload, Move to Live (after review + countdown) ----
   let CD = null;
   function ulog(t, cls) { $("ulog").append(el("li", cls || "", t)); }
-  function lockUp(on) { S.busy = on; ["getst", "rdup", "updry", "list", "again", "save"].forEach((id) => { $(id).disabled = on; }); if (!on) paintUp(); }
+  function lockUp(on) { S.busy = on; ["getst", "rdup", "updry", "list", "again", "save", "file", "fixgo"].forEach((id) => { $(id).disabled = on; }); if (!on) paintUp(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy && CD == null && S.sending) { e.preventDefault(); e.returnValue = ""; } });
   const bakGet = () => { try { return JSON.parse(localStorage.getItem("inStagedBak") || "null"); } catch (_) { return null; } };
   function paintUp() {
@@ -267,13 +358,16 @@
     S.up = null; $("uptiles").hidden = true; $("upflagw").hidden = true; $("looked").checked = false; $("ulog").replaceChildren();
     $("ust").className = "dim"; $("ust").textContent = "Reading the upload and Staged…"; $("rdup").disabled = true;
     try {
+      $("mvw").hidden = true; $("mvchk").checked = false; $("mvgo").disabled = true; S.mvPrint = "";
       const r = await sheet({ op: "intakeupload" });
+      if (!r.ok && r.moving && r.print) { S.mvPrint = String(r.print); S.mvIds = Array.isArray(r.ids) ? r.ids.map(String) : []; $("mvw").hidden = false; }
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
+      if (!r.print) throw new Error("your Pull Sheet's script is older than this page: paste the newest script and deploy a New version.");
       const st = await readStaged();
       if (!st.length) throw new Error("Staged is empty: this batch may already be Live (check the Pricing page), or push it to Staged again.");
       const U = inUploadPlan(r.head, r.rows, st);
-      if (U.why) throw new Error("not sent: " + U.why + ". Run New batch ② again, or press Get Staged if you pushed again.");
-      Object.assign(U, { tab: r.tab, rows: r.rows, staged: st, at: Date.now() });
+      if (U.why) throw new Error("not sent: " + U.why + ". Press Get Staged again if you pushed again.");
+      Object.assign(U, { tab: r.tab, rows: r.rows, staged: st, at: Date.now(), print: String(r.print) });
       S.up = U;
       $("uptiles").hidden = false;
       $("uptiles").replaceChildren(tile("Cards", nf(U.items.length)), tile("Copies", nf(U.copies)), tile("Listing value", usd(U.value)), tile("To look at", String(U.flags.length)));
@@ -318,8 +412,8 @@
     $("ulog").replaceChildren();
     const U = S.up;
     let tabId = null, cleared = false, stagedId = 0, moved = false;
-    const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The batch is in Staged (upload " + stagedId + "): Move to Live or Clear Staged yourself on the Pricing page."
-      : " Staged was cleared and the batch is NOT in Staged: on the Pricing page import \"Download what Staged held\" to Staged to put it back, or push the batch again.") : ""), "err");
+    const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. Press Read the upload, then Send again."
+      : " Staged was cleared and the batch is NOT in Staged. Do ONE of these, not both: on the Pricing page import \"Download what Staged held\" to Staged, or push the batch again in Scan & Identify. Then Get Staged.") : ""), "err");
     try {
       if (!U) return fail("read the upload first.");
       if (Date.now() - U.at > 30 * 60e3) return fail("the upload was read more than 30 minutes ago: press Read the upload again.");
@@ -346,8 +440,12 @@
       localStorage.setItem("inStagedBak", JSON.stringify({ at: new Date().toISOString(), tab: U.tab, text: raw })); paintUp();
       ulog("Saved what Staged holds (Download what Staged held). Clearing Staged…");
       const cl = await inPage(tabId, inTcgClear, {});
+      if (!cl.ok) {   // TCGplayer said no: Staged is most likely as it was. Look before putting anything back.
+        let same = false; try { same = inStagedSame(await readStaged(), U.staged); } catch (_) { same = false; }
+        if (same) { ulog("Stopped: " + cl.why + ". Staged still holds the batch as you pushed it and nothing was sent. Press Read the upload, then Send again.", "err"); return; }
+        cleared = true; return fail(cl.why + ".");
+      }
       cleared = true;
-      if (!cl.ok) return fail(cl.why + ".");
       let left = U.staged;
       for (let i = 0; i < 4 && left.length; i++) { if (i) await new Promise((r) => setTimeout(r, 2000)); left = await readStaged(); }
       if (left.length) return fail("Staged still holds " + nf(left.length) + " card(s) after Clear Staged. Nothing was uploaded.");
@@ -367,10 +465,36 @@
       let mm = ["not read"];
       for (let i = 0; i < 4 && mm.length; i++) { if (i) await new Promise((r) => setTimeout(r, 3000)); mm = inStagedExact(await readStaged(), U.expect); }
       if (mm.length) return fail("Staged doesn't match the upload, so it was NOT moved to Live: " + mm.join("; ") + ".");
+      // The sheet notes "moving" before the move and "live" after: a batch it has noted is never handed over again, so
+      // the same cards can't go to Live twice (a second push, a second click, a page that closed mid-move).
+      // It also keeps what Live held before and what this Send adds, so "did it go Live?" is answered by Live, not by memory.
+      const mk = await sheet({ op: "intakesent", print: U.print, state: "moving", live: Object.keys(U.expect).map((id) => [id, before[id] || 0, U.expect[id].q, Math.round(U.expect[id].p * 100)]) });
+      if (!mk.ok) return fail("your Pull Sheet couldn't note this Send (" + mk.why + "), so it was NOT moved to Live.");
       ulog("Moving to Live…");
-      const mv = await inPage(tabId, puTcgMove, { id: up.id });
-      if (!mv.ok) return fail(mv.why + ".");
+      // From here that Staged file must never be imported again, and nothing may say "nothing went Live": the upload is
+      // in Staged or on its way to Live, even if the Pricing tab closes or this page dies before the answer.
+      moved = true;
+      try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }
+      paintUp();
+      let mv;
+      try { mv = await inPage(tabId, puTcgMove, { id: up.id }); } catch (x) { mv = { ok: false, why: "the Pricing tab gave no answer (" + x.message + ")" }; }
+      if (!mv.ok && mv.pre) {
+        // The page's own checks stopped it before it asked TCGplayer anything: the upload is still in Staged, not moving.
+        const un = await sheet({ op: "intakesent", print: U.print, state: "notsent" }).catch(() => ({ ok: false }));
+        S.up = null; paintUp();
+        ulog("Stopped before Move to Live was asked: " + mv.why + ". The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. " + (un.ok ? "Press Read the upload, then Send again." : "Press Read the upload: this page will check Live before it lets this batch be sent again."), "err");
+        return;
+      }
+      if (!mv.ok) {
+        // Whatever TCGplayer answered (an error page can come back while the move still runs), only Live can say whether
+        // the copies arrived. The sheet's mark stays; "Read the upload" checks Live itself after 15 minutes.
+        moved = true; S.up = null; paintUp();
+        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait 10 minutes, press Read the upload, and this page will check Staged and Live and tell you.", "err");
+        return;
+      }
       moved = true; S.up = null;
+      const lv = await sheet({ op: "intakesent", print: U.print, state: "live" });
+      if (!lv.ok) ulog("Your Pull Sheet couldn't note that this batch is Live (" + lv.why + "). It will ask you to confirm before this batch can be sent again.", "warn");
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       ulog("Checking Live… (TCGplayer can take a few minutes)");
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
@@ -404,6 +528,25 @@
       clearInterval(CD.t); CD = null; $("upgo").textContent = "Send to TCGplayer"; $("upgo").disabled = true;
       S.busy = false; sendRun(false);
     }, 1000) };
+  };
+  $("mvchk").onchange = () => { $("mvgo").disabled = !$("mvchk").checked || S.busy; };
+  $("mvgo").onclick = async () => {
+    if (S.busy || !$("mvchk").checked || !S.mvPrint) return;
+    $("mvgo").disabled = true; S.busy = true;
+    const say = (t, c) => { $("ust").className = c; $("ust").textContent = t; };
+    try {
+      // Live answers, not memory: the sheet compares these copies with what Live held before the Send.
+      say("Reading Live…", "dim");
+      const want = {}; (S.mvIds || []).forEach((id) => { want[id] = 1; });
+      const now = (await readPx(LIVE_URL, "the Live export")).filter((r) => want[r.id]).map((r) => [r.id, r.total]);
+      say("Reading Staged…", "dim");
+      const staged = (await readStaged()).map((r) => [r.id, r.add, Math.round(r.price * 100)]);   // prices too: the batch pushed again holds scan prices, not the upload's
+      const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive", now, staged });
+      if (r.ok) { $("mvw").hidden = true; say("Live shows none of the new copies and the upload is still waiting, so that Send did not go through. Press Read the upload.", "dim"); }
+      else if (r.went) { $("mvw").hidden = true; say(r.why, "ok"); }
+      else say("the Pull Sheet: " + r.why, "err");
+    } catch (x) { say("Couldn't check Live: " + x.message, "err"); }
+    S.busy = false; $("mvgo").disabled = !$("mvchk").checked;
   };
   $("bakdl").onclick = () => {
     const b = bakGet(); if (!b) return;

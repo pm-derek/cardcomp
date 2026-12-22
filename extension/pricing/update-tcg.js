@@ -78,9 +78,9 @@ function puTcgUpload(a) {
 /** Step 3, writes Live: Move to Live for this one upload (scope 3), the way the page's own dialog does. -> { ok, res } */
 function puTcgMove(a) {
   const $ = window.jQuery;
-  if (location.hostname !== "store.tcgplayer.com" || !/^\/admin\/pricing\/?$/i.test(location.pathname)) return Promise.resolve({ ok: false, why: "not the Seller Portal Pricing page" });
-  if (!$ || !$.connection || !$.connection.pricingHub || !$.connection.hub) return Promise.resolve({ ok: false, why: "the page's Move to Live connection is missing: TCGplayer changed the page" });
-  if (!(Number(a.id) > 0)) return Promise.resolve({ ok: false, why: "no upload to move" });
+  if (location.hostname !== "store.tcgplayer.com" || !/^\/admin\/pricing\/?$/i.test(location.pathname)) return Promise.resolve({ ok: false, why: "not the Seller Portal Pricing page", pre: true });
+  if (!$ || !$.connection || !$.connection.pricingHub || !$.connection.hub) return Promise.resolve({ ok: false, why: "the page's Move to Live connection is missing: TCGplayer changed the page", pre: true });
+  if (!(Number(a.id) > 0)) return Promise.resolve({ ok: false, why: "no upload to move", pre: true });
   return new Promise((resolve) => {
     const proxy = $.connection.pricingHub;
     proxy.client.onUpdate = proxy.client.onUpdate || function () {};
@@ -91,7 +91,7 @@ function puTcgMove(a) {
       $.ajax({ type: "POST", url: "/admin/pricing/movetolive", dataType: "json", timeout: 600000,
         data: { scope: 3, connectionId: $.connection.hub.id, stagedPricingUploadId: a.id, type: "Pricing" } })
         .done((r) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: true, res: { success: (r && r.Success || []).length, warning: (r && r.Warning || []).slice(0, 20).map(String), error: (r && r.Error || []).slice(0, 20).map((x) => (typeof x === "string" ? x : JSON.stringify(x))), update: (r && r.Update || []).length } }); })
-        .fail((x) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: false, why: "Move to Live failed (" + (x && x.responseText ? String(x.responseText).slice(0, 120) : x && x.status ? "HTTP " + x.status : "no answer") + ")" }); });
+        .fail((x) => { try { $.connection.hub.stop(); } catch (_) { /* fine */ } resolve({ ok: false, status: (x && x.status) || 0, why: "Move to Live failed (" + (x && x.responseText ? String(x.responseText).slice(0, 120) : x && x.status ? "HTTP " + x.status : "no answer") + ")" }); });
     };
     // the page's own dialog starts the progress connection first and moves even when it fails (it only loses the progress bar)
     try { $.connection.hub.start().always(go); } catch (_) { go(); }
