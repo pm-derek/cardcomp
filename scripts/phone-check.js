@@ -737,6 +737,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
 
   console.log("7. getting back to the small card");
   await page.evaluate(() => { window.__phone.setMode("list"); });
+  // the desktop's 120 x 168 picture once leaked in here and pushed the bids 92 px down (QA on PR 221)
+  const fullPic = await page.evaluate(() => { if (!document.querySelector("#results .card.open")) document.querySelector("#results .card .row .nm").click(); window.__phone.setMode("list"); const i = document.querySelector("#results .card.open > .row img"); return i ? i.offsetWidth : 0; });
+  ok(fullPic > 0 && fullPic <= 60, `full view: the open card keeps its small picture (${fullPic} px)`);
   await page.evaluate(() => { const r = document.querySelectorAll("#results .card .row")[1]; r.querySelector(".nm").click(); });
   await page.waitForTimeout(300);
   const back = await page.evaluate(() => ({ mode: window.__phone.mode(), name: document.querySelector("#phonebar .pn b").textContent, second: (document.querySelectorAll("#results .card .nm")[1] || {}).textContent }));

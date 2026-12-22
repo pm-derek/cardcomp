@@ -157,7 +157,7 @@
   .condgrid .mgm{display:none;color:var(--dim)}
   .condgrid .cdet{grid-column:1/-1;margin:-6px 0 3px;font-size:10.5px;line-height:1.35;color:var(--faint)}
   .condgrid .cdet.warn{color:#e8a33d}
-  @media (max-width:440px){ .card img,.card.open > .row img,#results.grid .card.open:not(.w) img{width:44px;height:62px} }   /* phone: names keep their width; tap the picture for full size */
+  @media (max-width:440px){ .card img,.card.open:not(.w) > .row img,#results.grid .card.open:not(.w) img{width:44px;height:62px} }   /* phone: names keep their width; tap the picture for full size */
   @media (max-width:440px){   /* phone: drop the % column so the bid button keeps its width */
     .condgrid{grid-template-columns:auto auto minmax(80px,1fr) auto auto;gap:7px 7px}
     .condgrid .pc{display:none}
@@ -312,7 +312,7 @@
   body.desk #toolrow #sug{position:absolute;inset:0;z-index:2;background:var(--bg);align-items:center}
   body.desk #toolrow #filterbar{height:35px;margin:0!important}
   body.desk #status{margin:0 2px 0 4px;flex:0 1 auto;min-width:0;height:18px;line-height:18px;font-size:13px;color:var(--ink)}
-  body.desk #wnstat{margin:0!important;flex:none;white-space:nowrap}
+  body.desk #wnstat{margin:0!important;flex:0 100 auto;min-width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   body.desk #wnstat[data-ok="1"]{font-size:0!important} body.desk #wnstat[data-ok="1"]::before{content:"● linked";font-size:11.5px;color:var(--green)}
   body.desk #filterbar #gamesel{margin-left:0!important}
   body.desk #read{margin:0;font-size:12px;line-height:18px;height:18px;min-height:0;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -320,11 +320,11 @@
   /* results */
   body.desk .tags{font-size:12px}
   body.desk #results.grid .row .tnum{display:inline;color:var(--ink)}
-  body.desk #results.grid .row .nm{font-size:13px!important} body.desk #results.grid .row .tags{font-size:11.5px!important}
+  body.desk #results.grid .row .nm{font-size:12.5px!important;-webkit-line-clamp:2!important} body.desk #results.grid .row .tags{font-size:11.5px!important;display:flex;column-gap:3px} body.desk #results.grid .row .tags>*{flex:none} body.desk #results.grid .row .tags>b:first-of-type{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* the set name gives way first, never a ⚠ or the 30d move */
   body.desk #results.grid .card{padding:5px;position:relative}
   body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids{flex-wrap:nowrap;gap:4px} body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids .bp b{font-size:11.5px;padding:7px 4px} body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids .bm b.rounded{padding:8px 7px}   /* $1,000+ cards stay on one line */
   body.desk #results.grid .card:is(:not(.open),.w) .bids .bs{position:absolute;top:9px;right:9px;background:rgba(11,13,16,.86);border-radius:999px} body.desk #results.grid .bids .bs .spd{margin:0} body.desk #results.grid .bids .bs .flat{display:none}   /* on the picture: beside the bids it pushed b/e to a second line */
-  body.desk #results:not(.grid) .card:is(:not(.open),.w) img{width:48px;height:67px}
+  body.desk #results:not(.grid) .card:is(:not(.open),.w) .row img{width:48px;height:67px}
   body.desk #results:not(.grid) .card .row{align-items:center}
   body.desk #results:not(.grid) .bids{display:flex;align-items:center;gap:8px}
   body.desk #results:not(.grid) .bids .exact,body.desk .bids .bm .blab,body.desk #results.grid .bids .blab{display:none}
@@ -338,7 +338,7 @@
   /* the open card */
   body.desk .card.open:not(.w){padding:12px;border-width:1px}
   body.desk .card.open:not(.w)>.row{display:none}
-  body.desk .card.open .detail{display:grid;grid-template-columns:120px minmax(0,1fr);column-gap:14px;grid-template-rows:auto 1fr auto;margin:0;padding:0;border:0}
+  body.desk .card.open .detail{display:grid;grid-template-columns:120px minmax(0,1fr);column-gap:14px;grid-template-rows:auto 1fr auto auto;margin:0;padding:0;border:0}
   body.desk .detail .ohd,body.desk .detail .dh{display:contents}
   body.desk .detail .dh>*{grid-column:1/-1}
   body.desk #results .card .ohd img{grid-column:1;grid-row:1/3;width:120px;height:168px;aspect-ratio:auto;object-fit:contain;object-position:center;cursor:zoom-in}
@@ -350,11 +350,11 @@
   body.desk .ohead .pchips{margin:0;gap:6px} body.desk .pchip{font-size:12.5px;padding:6px 11px;border-radius:8px}
   body.desk .pchip.on{font-weight:600}
   body.desk .ohead .maxbid{margin:0;order:3} body.desk .ohead .maxbid .bidtbl{display:none}
-  body.desk .ohead .volrow{order:4;margin:0;min-height:24px;font-size:12px;color:var(--faint)} body.desk .volc{display:none}
-  body.desk .ohead .mbsub{display:block;font-size:12.5px;line-height:18px;height:18px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  body.desk .ohead .mbsub.binv{margin-top:2px!important}
-  body.desk .detail .obody{display:flex;flex-direction:column;grid-column:1/-1;grid-row:3;min-width:0;padding-top:12px}
-  body.desk .detail .pickrow{grid-row:auto;margin:10px 0 0}
+  body.desk .ohead .volrow{order:2;margin:0;min-height:24px;font-size:12px;color:var(--faint)} body.desk .volc{display:none}
+  body.desk .ohead .mbsub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:12.5px;line-height:18px;height:36px;color:var(--dim);overflow:hidden}   /* always two lines of room: a second warning is never cut, and nothing moves */
+  body.desk .ohead .mbsub.binv{height:18px;margin-top:2px!important}
+  body.desk .detail .obody{display:flex;flex-direction:column;grid-column:1/-1;grid-row:4;min-width:0;padding-top:12px}
+  body.desk .detail .pickrow{grid-row:3;margin:10px 0 0}   /* labels a win: above the bid buttons, which still send a bid */
   body.desk .obody .condgrid{order:1;grid-template-columns:44px 124px minmax(110px,1fr) 78px 104px 44px;gap:0 12px;font-size:15px}
   body.desk .condgrid .h,body.desk .condgrid .c.h{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;padding-bottom:4px} body.desk .condgrid .mk.h{color:var(--faint)}
   body.desk .condgrid .pc{display:none} body.desk .condgrid .mgm{display:inline} body.desk .condgrid .mgm::before{content:" · "}
@@ -368,7 +368,7 @@
   body.desk .condgrid .bd.cpy.lot:not([data-fl]){background:var(--gold);border-color:var(--gold);color:#14181d!important}
   body.desk .condgrid .bd.cpy small{display:none}
   body.desk .condgrid .be{display:block;overflow:hidden;text-align:right;color:var(--blue);font-weight:600;cursor:pointer;white-space:nowrap} body.desk .condgrid .be.h{color:var(--faint);font-weight:400;cursor:default}
-  body.desk .condgrid .be.cpy:hover{text-decoration:underline}
+  body.desk .condgrid .be.cpy{box-sizing:border-box;height:34px;line-height:32px;text-align:center;font-size:14px;border:1px solid var(--line);border-radius:9px;background:var(--panel2)} body.desk .condgrid .be.cpy:hover{border-color:var(--blue)} body.desk .condgrid .be.h{text-align:center}   /* the tiles' b/e chip: looks like the button it is */
   body.desk .condgrid .mg small{font-size:12px;line-height:1.25;opacity:.95}
   body.desk .condgrid .cadd{width:44px;height:36px;font-size:0;background:none;border-color:var(--line)} body.desk .condgrid .cadd::before{content:"🛒";font-size:15px} body.desk .condgrid .cadd.ok::before{content:"✓";color:var(--green)} body.desk .condgrid .cadd:hover{border-color:var(--gold)}
   body.desk .condgrid .cdet{margin:0 0 6px;padding:1px 0 5px 56px;font-size:12.5px;line-height:18px;height:18px;box-sizing:content-box;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid rgba(255,255,255,.055)}
@@ -377,9 +377,14 @@
   body.desk .cdet .cl{display:none} body.desk .cdet .cs{display:inline}
   body.desk .obody .ovr{order:2;margin:8px 0 0!important;padding-top:11px;border-top:1px solid var(--line)} body.desk .ovr .blab{font-size:13px!important;color:var(--dim)!important;width:62px}
   body.desk .ovr .ovrnet{font-size:13px!important}
-  body.desk .obody .ovrgo{order:3;display:flex!important;flex-wrap:nowrap!important;overflow:hidden;margin:7px 0 0!important;min-height:37px} body.desk .ovrgo>*{flex:none} body.desk .ovrgo>span{font-size:13px!important;width:62px}
+  body.desk .obody .ovrgo{order:3;display:flex!important;flex-wrap:nowrap!important;overflow:hidden;margin:7px 0 0!important;min-height:37px} body.desk .ovrgo>*{flex:none} body.desk .ovrgo .ovrgob{padding-left:7px!important;padding-right:7px!important} body.desk .ovrgo>span{font-size:13px!important;width:62px}
   body.desk .obody .livenote{order:4;color:var(--dim)!important;font-size:12.5px!important}
   body.desk .obody .tcglink{order:5} body.desk .obody .zhrow{order:6}
+  @media (max-height:800px){   /* short window: all five bids still in sight */
+    body.desk #results .card .ohd img{width:93px;height:130px} body.desk .card.open .detail{grid-template-columns:93px minmax(0,1fr)}
+    body.desk .condgrid .bd.cpy{height:36px;padding:6px;font-size:19px} body.desk .condgrid .bd.cpy[data-fl]{padding:9px 4px} body.desk .condgrid .cadd{height:32px} body.desk .condgrid .be.cpy{height:30px;line-height:28px}
+    body.desk .condgrid .cdet{margin-bottom:3px;padding-bottom:3px;line-height:16px;height:16px;font-size:12px} body.desk .detail .obody{padding-top:7px} body.desk .detail .ohead{gap:5px;padding-top:6px}
+  }
   /* sealed: the same bid buttons as a single's grid */
   body.desk .dh>.pchips,body.desk .dh>.wchips{margin-top:10px!important} body.desk .dh>.muted{font-size:12.5px!important;color:var(--dim)!important}
   body.desk .dh>.maxbid .bidtbl{gap:4px 10px;margin:8px 0} body.desk .dh>.maxbid .lb{font-size:12px;text-transform:none;letter-spacing:0}
@@ -393,8 +398,9 @@
   body.wide.nolot #qrow{grid-column:1/-1} body.wide.nolot #toolrow{grid-column:2}
   body.desk #pickbar{top:var(--srb,0px)} body.wide #pickbar{margin-right:624px}   /* under the search row, never over the box you search in */
   body.wide #results{margin-right:624px}
+  @media (max-width:1199px){ body.wide #results.grid[data-cols="4"]{grid-template-columns:repeat(3,minmax(0,1fr))} }   /* four tiles there are too narrow for two prices */
   body.wide .card.open.w{background:rgba(245,179,1,.1)} body.wide .card.open.w:not(.autosug){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}   /* a scan's pick keeps its gold / blue / green edge */
-  body.wide .card.open .detail{position:fixed;box-sizing:border-box;width:608px;right:max(16px,calc((100vw - 1240px)/2 + 16px));top:var(--pane,220px);max-height:calc(100vh - var(--pane,220px) - 12px);overflow:auto;padding:14px;background:var(--panel);border:1px solid var(--gold);border-radius:var(--radius);z-index:10}
+  body.wide .card.open .detail{position:fixed;box-sizing:border-box;width:608px;right:max(16px,calc((100vw - 1240px)/2 + 16px));top:var(--pane,220px);max-height:calc(100vh - var(--pane,220px) - var(--cart,0px) - 12px);overflow:auto;padding:14px;background:var(--panel);border:1px solid var(--gold);border-radius:var(--radius);z-index:10}
   #pane0{display:none} body.wide #pane0{display:flex;position:fixed;box-sizing:border-box;width:608px;height:180px;right:max(16px,calc((100vw - 1240px)/2 + 16px));top:var(--pane,220px);align-items:center;justify-content:center;border:1px dashed var(--line);border-radius:var(--radius);color:var(--faint);font-size:14px}
   body.wide #cart{max-width:1240px!important}
 </style></head><body>
@@ -5328,7 +5334,7 @@ function condDetail(o){
   const two=(warn, long, short)=>`<span class="cdet${warn?" warn":""}" title="${escH(long.replace(/<[^>]+>/g,""))}"><span class="cl">${long}</span><span class="cs">${short}</span></span>`;
   if(thin) return two(true, `⚠ no TCG NM market · ${thinWhy(thin, true)}`, `⚠ no NM market · ${thinWhy(thin, true)}`);
   if(over) return two(true, `⚠ TCG ${P(over.read)} over sales · sold median ${P(over.med)} (${over.n}) · newest ${P(over.last)}${over.lo>0?` · listed ${P(over.lo)}${over.lc>1?` (${over.lc})`:""}`:""}${vi?` · <b class="vd v${vi.t}" title="${escH(vi.tip)}">${vi.t?vi.num+" sold/mo":vi.txt}</b>`:""} · est. = sales median${atc<pre-0.005?`, capped at ${aboveC}`:""}`,
-    `⚠ selling under market: last ${over.n} sold ~${P(over.med)}${over.lo>0?` · listed ${P(over.lo)}`:""} · TCG ${P(over.read)}`);
+    `⚠ last ${over.n} sold ~${P(over.med)} · newest ${P(over.last)}${over.lo>0?` · listed ${P(over.lo)}`:""} · TCG ${P(over.read)}`);
   const tm=lv&&lv.src!=="low" ? lv.m : (cond==="NM" && !lv ? base : 0);
   const lo=lv ? (lv.src==="low" ? lv.m : lv.lo||0) : 0;
   const parts=[];
@@ -5354,7 +5360,7 @@ function condDetail(o){
   if(lo>0) S.push(`listed from ${P(lo)}${lv&&lv.lc>1?` (${lv.lc})`:""}`); else if(lv && lv.lc===0) S.push("none listed"); else if(!lv && cond==="NM" && low>0) S.push(`listed from ${P(low)}, any condition`);
   if(vi) S.push(`<b class="vd v${vi.t}">${vi.t?vi.num+" sold/mo":"0 sold/mo"}</b>`);
   if(tm>0 && Math.abs(tm-atc)>0.005) S.push(`TCG ${P(tm)}`);
-  if(how!=="est. = TCG") S.push(how.replace(/^est\. = /,"price = ").replace(/^est\. NM×\d+% ×[\d.]+ \((\w+)\)/,"estimated from the $1 price").replace(/^est\. NM×(\d+%)/,"estimated at $1 of NM")); else if(!S.length) S.push("TCGplayer market");
+  if(how!=="est. = TCG") S.unshift(how.replace(/^TCG over (\w+): est\. = last sale/,"TCG price is above $1's: using the last sale").replace(/^TCG over (\w+): est\. /,"TCG price is above $1's: est. ").replace(/^est\. = /,"price = ").replace(/est\. NM×\d+% ×[\d.]+ \((\w+)\)/,"estimated from the $1 price").replace(/est\. NM×(\d+%)/,"estimated at $1 of NM")); else if(!S.length) S.push("TCGplayer market");
   return two(warn, (warn?"⚠ ":"")+parts.join(" · "), (warn?"⚠ ":"")+S.join(" · "));
 }
 // The price each condition is bid from (Derek, 2026-11-02: "break-even should be the price where I make $0 given all my
@@ -5432,7 +5438,8 @@ function condGridHTML(prices, key, mf, year, pid, card){
     const clab=cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="see ${cond} listings for this printing on TCGplayer" style="color:${col}">${cond} <span class="carr">\u2197</span></a>`:cond;
     return `<span class="c" style="color:${col}">${clab}</span><span class="mk">${cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="${thin?escH(thinWhy(thin)):over?`${cond} market on TCGplayer is $${over.read.toFixed(2)}, 15%+ over the median of its last ${over.n} sales ($${over.med.toFixed(2)}), with 3+ sales in 30 days, the newest 3 and the cheapest listed ($${over.lo.toFixed(2)}) all 15%+ under it, so it is priced at that median${atc<pre-0.005?`, capped at ${aboveC}`:""}`:stale?`${cond} market $${lv.m.toFixed(2)} has no ${cond} sale behind it ${stale.why}, so it is priced from NM: ${cond} usually sells at ${base>0?Math.round(stale.est/base*100):"?"}% of NM = $${stale.est.toFixed(2)}${stale.capped?`, capped at the cheapest ${cond} listed ($${lv.lo.toFixed(2)})`:""}${lv.lc!=null?`. ${lv.lc} listed`:""}`:cap?`${cond} market on TCGplayer is $${lv.m.toFixed(2)}, at or above ${cap.cond} (thin ${cond} market), so it is not used: ${cap.sold?`priced at the last ${cond} sale, $${cap.sold.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:`${cond} usually sells at ${base>0?Math.round(tierP/base*100):"?"}% of NM${dv?` (x${dv.k.toFixed(2)} from ${dv.cond})`:""}`}${atc<pre-0.005?`, capped at ${aboveC}`:""}. Verified ${liveAgo(lv.days)}`:lv&&lv.src==="low"?`no ${cond} market price on TCGplayer ${liveAgo(lv.days)}, lowest listing $${lv.m.toFixed(2)}: the price here is the lower of that and the estimate`:lv?`verified on TCGplayer ${liveAgo(lv.days)}: ${cond} $${lv.m.toFixed(2)} market when NM was $${(lv.nm||0).toFixed(2)}; applied to today's NM${lv.ls?`. Last ${cond} sale $${lv.ls.p.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:""}${lv.lc!=null?`. ${lv.lc} listed${lv.lo?` from $${lv.lo.toFixed(2)}`:""}`:""}`:dv?`scaled from your verified ${dv.cond}: it sells at ${Math.round(dv.pct*100)}% of NM vs the usual ${Math.round(dv.usual*100)}%, so ${cond} moves by the same factor (x${dv.k.toFixed(2)}). Tap to see ${cond} listings on TCGplayer`:`see ${cond} listings on TCGplayer`}" style="color:${lv&&lv.src!=="low"&&!cap&&!stale&&!over&&lv.days<=7?'var(--gold)':'inherit'}">${dv||stale||cap||over?"≈":""}$${atc.toFixed(2)}${over?`<sup style="color:var(--faint);font-size:8px"> ${over.by}</sup>`:stale?`<sup style="color:var(--faint);font-size:8px"> ${stale.capped?"listed":"NM"}</sup>`:cap?`<sup style="color:var(--faint);font-size:8px"> ${cap.sold?"sold":dv?dv.cond:"NM"}</sup>`:lv&&lv.src==="low"?`<sup style="color:var(--faint);font-size:8px"> listed $${lv.price.toFixed(0)}</sup>`:lv?`<sup class="vf" style="color:${lv.days<=7?'var(--gold)':'var(--faint)'};font-size:8px"> ✓${liveAge(lv.days)}</sup>`:dv?`<sup style="color:var(--faint);font-size:8px"> ${dv.cond}</sup>`:''}</a>`:`${dv?"≈":""}$${atc.toFixed(2)}`}</span><span class="bd cpy" data-bid="${wb>=1?wb:bid.toFixed(2)}" data-exact="${bid.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="sends $${wb>=1?wb:bid.toFixed(2)}: exact max $${bid.toFixed(2)}, ${wb>bid?"rounded up (keeps 75%+ of the profit)":"rounded down"}" style="color:${col}">${wb>=1?`$${wb}<small style="font-size:11px;font-weight:500;opacity:.55;margin-left:6px">${bid.toFixed(2)}</small>`:`$${bid.toFixed(2)}`}</span>${(v=>`<span class="be cpy" data-bid="${v.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="${td===0?"break-even: the most you can pay before losing money":`nets $${td} profit`} · tap to send">$${v.toFixed(2)}</span>`)(bidForProfit(atc, td, sc))}<span class="pc">${pctMkt(wb>=1?wb:bid,atc)}</span><span class="mg" style="color:${ncol}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}${(o=>o?`<small title="net % of the bid, after fees and shipping">${nmTxt(o)}<span class="mgm">${o.pm}% mkt</span></small>`:"")(bidRead(wb>=1?wb:bid, atc, np))}</span><button class="cadd" data-cond="${cond}" title="add ${cond} to cart">+ add</button>${condDetail({cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low:pr&&pr.low, thin, over, vi:cu?volInfo(cu, cond):null})}`;
   }).join("");
-  return `<span class="c h">cond</span><span class="mk h" title="the price bids use: TCGplayer's market when it holds up, else our estimate (the line under each row says which)">price</span><span class="bd h">max bid</span><span class="be h">${td===0?"break-even":"+$"+td+" profit"}</span><span class="pc h">% mkt</span><span class="mg h">you keep</span><span class="h hadd"></span>${rows}`;
+  const ph=document.body.classList.contains("phone");   // the phone keeps its own labels
+  return `<span class="c h">cond</span><span class="mk h" title="the price bids use: TCGplayer's market when it holds up, else our estimate (the line under each row says which)">${ph?"est.":"price"}</span><span class="bd h">max bid</span><span class="be h">${td===0?"break-even":"+$"+td+" profit"}</span><span class="pc h">% mkt</span><span class="mg h">${ph?"net":"you keep"}</span><span class="h hadd"></span>${rows}`;
 }
 async function loadPrices(card, host){
   const e = card && card.px;
@@ -6306,6 +6313,7 @@ $("#status").addEventListener("mouseenter", e=>{ e.target.title=e.target.textCon
 addEventListener("resize", layoutMode); addEventListener("scroll", paneTop, {passive:true});
 new MutationObserver(layoutMode).observe(document.body, {attributes:true, attributeFilter:["class"]});
 new ResizeObserver(()=>layoutMode()).observe(document.querySelector(".searchrow"));
+new ResizeObserver(()=>document.body.style.setProperty("--cart", $("#cart").offsetHeight+"px")).observe($("#cart"));   // the open pane ends above the cart bar
 layoutMode();
 // the open card's own head on desktop: picture, name, set, close (the result row above it is hidden, or stays a tile when wide)
 function openHead(el, r, open){
@@ -6313,7 +6321,7 @@ function openHead(el, r, open){
   if(!open) return;
   if(wide) document.querySelectorAll("#results .card.open").forEach(x=>{ if(x!==el) x.classList.remove("open","w"); });
   const h=el.querySelector(".ohd"), nm=el.querySelector(".row .nm"), tg=el.querySelector(".row .tags");
-  h.innerHTML=`<img src="${imgOf(r)}" alt="" onerror="this.classList.add('noimg')"><div class="oinfo"><div class="onm" title="${escH(r.n)}">${nm.innerHTML}</div><div class="otg">${tg.innerHTML}</div><button class="ocl" title="close this card">✕</button></div>`;
+  h.innerHTML=`<img src="${imgOf(r)}" alt="" onerror="this.classList.add('noimg')"><div class="oinfo"><div class="onm" title="${escH(r.n)}">${nm.innerHTML}</div><div class="otg">${r.ps?tg.innerHTML:tg.innerHTML.replace(trendTag(r),"")}</div><button class="ocl" title="close this card">✕</button></div>`;
   h.querySelector("img").onclick=(e)=>{ e.stopPropagation(); zoom(imgOf(r).replace(/\.png$/,"_hires.png")); };
   h.querySelector(".oinfo").onclick=(e)=>{ e.stopPropagation(); el.querySelector(".row").click(); };
 }
@@ -6324,6 +6332,7 @@ function markLotCond(){
 }
 function render(res, literal, newestFirst){
   const wrap = $("#results"); wrap.innerHTML = ""; wrap.classList.toggle("nohit", !res.length);
+  { const sb=$("#sug"); if(sb.classList.contains("on") && sb.dataset.v!==$("#q").value){ sb.classList.remove("on"); sb.innerHTML=""; SUG_N=0; SUG_PICK=null; } }   // a scan wrote the box: chips for the old words go
   // bare name / empty -> newest wins, relevance breaks ties. Qualified query -> relevance wins, newest breaks ties.
   res = res.slice().sort(newestFirst
     ? (a,b)=>((b.y||0)-(a.y||0)) || ((b.o||0)-(a.o||0)) || ((b.score||0)-(a.score||0))
@@ -6355,7 +6364,7 @@ function render(res, literal, newestFirst){
     // Opening a tile expanded it in place, so a card in the second row put the bid table below the
     // fold and every comp started with a scroll. Pull the opened card to the top of the viewport.
     // Anchoring on the card's top is height-independent, so it works before the detail has painted.
-    row.onclick = () => { const qel=$("#q"); if(qel) qel.blur(); const open = el.classList.toggle("open"); openHead(el, r, open); if(open){ LAST_VIEW={id:r.id, at:Date.now(), el}; if(typeof paintLot==="function") paintLot(); } if(open && !det.dataset.loaded){ det.dataset.loaded="1"; loadPrices(r, det); } else if(open && PICK) addPickRow(det, r); if(open) requestAnimationFrame(()=>{ const sr=document.querySelector(".searchrow"); el.style.scrollMarginTop=((sr?sr.offsetHeight:0)+8)+"px"; if(document.body.classList.contains("wide")) return; el.scrollIntoView({behavior:"smooth",block:"start"}); }); };
+    row.onclick = () => { const qel=$("#q"); if(qel) qel.blur(); const open = el.classList.toggle("open"); openHead(el, r, open); if(open){ LAST_VIEW={id:r.id, at:Date.now(), el}; if(typeof paintLot==="function") paintLot(); } if(open && !det.dataset.loaded){ det.dataset.loaded="1"; loadPrices(r, det); } else if(open && PICK) addPickRow(det, r); if(open) requestAnimationFrame(()=>{ const sr=document.querySelector(".searchrow"); el.style.scrollMarginTop=((sr?sr.offsetHeight:0)+(PICK&&document.body.classList.contains("desk")?$("#pickbar").offsetHeight+6:0)+8)+"px"; if(document.body.classList.contains("wide")) return; el.scrollIntoView({behavior:"smooth",block:"start"}); }); };
     const im = el.querySelector("img");
     // in tile view the art IS the tap target, so let the click bubble to the row and open the card;
     // once open the tile is list-shaped again and the thumbnail goes back to zooming.
@@ -6491,7 +6500,7 @@ function renderSug(){
   SUG_SEL=-1; SUG_N=0; SUG_PICK=null;
   if(!items.length || document.activeElement!==qel || box.dataset.hidden===qel.value){ box.classList.remove("on"); box.innerHTML=""; return; }
   box.innerHTML=items.map((x,i)=>`<button type="button" data-i="${i}"${x.set?' class="set" title="set"':""}>${escH(x.label)}<i>${x.k}</i></button>`).join("");
-  box.classList.add("on");
+  box.classList.add("on"); box.dataset.v=qel.value;
   SUG_N=items.length;
   SUG_PICK=i=>{
     const it=items[i], lab=it.label, pick = it.ins || (lab==="★" ? "star" : lab);   // parse() reads "star" as the Gold Star subtype; the glyph is ignored

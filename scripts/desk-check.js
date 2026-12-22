@@ -60,6 +60,32 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     ok(await p.evaluate(() => { const c = document.querySelector("#lotstrip .lotclr"), r = c && c.getBoundingClientRect(), s = document.querySelector("#lotstrip").getBoundingClientRect(); return !!r && r.right <= s.right && r.width > 30; }), `${w}: "clear" stays in sight beside a long card name`);
     const two = await p.evaluate(() => { render(CARDS.filter((c) => !c.sealed && nmPrice(c) > 1500 && nmPrice(c) < 9000).slice(0, 8)); return [...document.querySelectorAll("#results .card .bids")].filter((b) => { const m = b.querySelector(".bm b.rounded"), e = b.querySelector(".bp b"); return m && e && (Math.abs(m.getBoundingClientRect().top + m.offsetHeight / 2 - e.getBoundingClientRect().top - e.offsetHeight / 2) > 4 || e.scrollWidth > e.clientWidth + 1 || m.scrollWidth > m.clientWidth + 1); }).length; });
     ok(two === 0, `${w}: $1,000+ tiles show the bid and break-even whole, on one line (${two} broken)`);
+    // changing the card on a win: the "use for" row is in sight above the bid buttons, which still send bids
+    const pick = await p.evaluate(async () => {
+      const n = Date.now(); localStorage.setItem("cardcomp_lots", JSON.stringify([{ k: "a_seller|1|" + n, s: "a_seller", f: 9, w: "me", me: true, n: "Card", c: "NM", m: 14, np: 12, lab: "tap", at: n, st: n - 6e4 }]));
+      pickFor(loadLots()[0]); window.run("umbreon neo discovery"); document.querySelector("#results .card .row .nm").click(); await new Promise((r) => setTimeout(r, 900));
+      const R = document.querySelector(".card.open .pickrow").getBoundingClientRect(), B = document.querySelector(".card.open .bd[data-cond]").getBoundingClientRect(), N = document.querySelector(".card.open .onm").getBoundingClientRect(), K = document.querySelector("#pickbar").getBoundingClientRect();
+      const over = !(K.bottom <= N.top + 1 || K.top >= N.bottom || K.right <= N.left);
+      const out = { top: Math.round(R.top), ok: R.top > 0 && R.bottom <= B.top + 1 && R.bottom < innerHeight, over }; PICK = null; paintPick && paintPick(); return out; });
+    ok(pick.ok && !pick.over, `${w}: changing a win's card: its row of conditions sits above the bid buttons, the banner leaves the name in sight (${JSON.stringify(pick)})`);
+    // cart bar: the wide pane ends above it; list view keeps the pane's large picture
+    await open("umbreon neo discovery"); await p.evaluate(() => { document.querySelector(".card.open .cadd").click(); }); await p.waitForTimeout(200);
+    if (w >= 1120) {
+      await p.evaluate(() => { if (document.body.classList.contains("lsopen")) document.querySelector("#statsbtn").click(); }); await p.waitForTimeout(200);
+      ok(await p.evaluate(() => document.querySelector(".card.open .detail").getBoundingClientRect().bottom <= document.querySelector("#cart").getBoundingClientRect().top), `${w}: the open card ends above the cart bar`);
+      ok(await p.evaluate(() => { setView("list"); const c = document.querySelector("#results .card.open") || (document.querySelector("#results .card .row .nm").click(), document.querySelector("#results .card.open")); return c.querySelector(".ohd img").offsetWidth >= 90; }), `${w}: list view: the open card keeps its large picture`);
+      await p.evaluate(() => setView("grid"));
+      for (const W of [1120, 1150, 1200]) { await p.setViewportSize({ width: W, height: 900 }); await p.waitForTimeout(150);
+        ok(await p.evaluate(() => { render(CARDS.filter((c) => !c.sealed && nmPrice(c) > 200 && nmPrice(c) < 900).slice(0, 8)); return [...document.querySelectorAll("#results .card")].every((c) => { const e = c.querySelector(".bp b"); return !e || e.getBoundingClientRect().right <= c.getBoundingClientRect().right; }); }), `${W}: tile prices stay inside their tile`); }
+      await p.setViewportSize({ width: w, height: 900 });
+    }
+    await p.evaluate(() => clearCart());
+    // a short window still shows all five bids; the match count is never cut
+    await p.setViewportSize({ width: w, height: w >= 1120 ? 720 : 800 }); await open("umbreon neo discovery"); await p.waitForTimeout(700);
+    ok((await spots()).every((s) => { const [, , t, , h] = s.split(" ").map(Number); return t + h <= (w >= 1120 ? 720 : 800); }), `${w}: five bids in sight in a ${w >= 1120 ? 720 : 800} px high window`);
+    await p.setViewportSize({ width: w, height: 900 });
+    await send({ type: "cardcomp-status-ack", whatnot: false, store: true }); await p.evaluate(() => window.run("charizard")); await p.waitForTimeout(150);
+    ok(await p.evaluate(() => { const s = document.querySelector("#status"); return s.scrollWidth <= s.clientWidth + 1; }), `${w}: the match count is whole with no Whatnot tab`);
     ok(!errs.length, `${w}: no page errors (${errs.join("; ")})`);
     // a window dragged narrow gets the phone layout's rows back, and wide again the desktop ones
     await p.setViewportSize({ width: 420, height: 900 }); await p.waitForTimeout(200);

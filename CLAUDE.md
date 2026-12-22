@@ -234,6 +234,10 @@ jumped when the sales chip loaded). Desktop only, from 600 px and never `body.ph
   at a time); stats open = back in place under its result.
 - `.detail` holds `.ohd` (picture, name `.onm`, set line `.otg`, ✕) and `.dh` (the detail itself); `.ohd` never uses `.nm` /
   `.tags`, which the phone bridge and the checks read as result rows.
+- Warnings are never cut: the margin line always has two lines of room, a row's reason comes first on its grey line, a tile's set
+  name gives way before a ⚠ or the 30d move, and tile names get two lines ("GameStop Exclusive" vs "EBGames Exclusive").
+- Pick mode ("change" on a win): its row of conditions sits above the bid buttons, which still send bids.
+- QA caught (PR 221): that row had slid under the bids, and the desktop picture size leaked into the phone's full view.
 Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
 
 ## Bid into Whatnot (extension/)
