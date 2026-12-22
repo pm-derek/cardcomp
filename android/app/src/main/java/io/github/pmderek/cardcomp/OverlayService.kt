@@ -112,6 +112,7 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
     private var capture: Capture? = null
+    fun hasCapture() = capture != null
     private var web: WebView? = null
     private var band: BandLayout? = null
     private var bandLp: WindowManager.LayoutParams? = null
@@ -148,7 +149,8 @@ class OverlayService : Service() {
             ACTION_START -> {
                 startForeground(NOTE_ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
                 measure()
-                if (web == null) { makeBand(); makePill(); appOpen = MainActivity.resumed; applyVisibility() }
+                if (web == null) { makeBand(); makePill(); appOpen = MainActivity.resumed; applyVisibility(); LaunchLog.add(this, "panel made${if (appOpen) " (hidden while the CardComp app is open)" else ""}") }
+                else main.post { showPanel(true) }   // started again: bring the panel back if it was minimized or hidden
                 val code = intent.getIntExtra(EXTRA_CODE, 0)
                 val data: Intent? = if (Build.VERSION.SDK_INT >= 34) intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA)   // the typed overload is broken on 33
@@ -163,7 +165,8 @@ class OverlayService : Service() {
                         }
                     }
                     capture = if (c.start(code, data, screenW, screenH, dpi)) c else null
-                    if (capture == null) toast("screen capture did not start") else { noFrames = 0; btnIdle() }
+                    if (capture == null) { toast("screen capture did not start"); LaunchLog.add(this, "capture did not start") }
+                    else { noFrames = 0; btnIdle(); LaunchLog.add(this, "capture started: overlay ready") }
                     // started from START on the bar or the pill: go ahead with the read once the dialog is gone
                     if (capture != null && intent.getBooleanExtra(ConsentActivity.EXTRA_READ, false)) main.postDelayed({ readNow("bar") }, 700)
                 }
@@ -175,6 +178,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        LaunchLog.add(this, "overlay stopped")
         try { pool.shutdownNow() } catch (_: Exception) {}
         running = false
         instance = null
@@ -713,6 +717,7 @@ class OverlayService : Service() {
     // ---------------------------------------------------------------- capture lost -> START on READ, one tap to re-allow
     private var noFrames = 0
     private fun captureLost(why: String) {
+        LaunchLog.add(this, why)
         toast(why)
         btnIdle()
         js("window.__phone&&window.__phone.captureLost&&window.__phone.captureLost()")

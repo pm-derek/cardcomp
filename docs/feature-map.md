@@ -21,6 +21,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 
 | ID | Feature | How Derek gets there | Must show |
 |---|---|---|---|
+| P0 | Start the overlay | "CardComp ▶" icon in the app list (drag it to the home screen), or Start overlay in the app | One tap: the capture dialog (pick "A single app", Whatnot), then the panel over Whatnot. Already running with a capture: the panel shows, no dialog. Start overlay works without Stop first. "Copy start log" in the app gives the last starts step by step |
 | P1 | READ button | Top bar of the panel, or the READ pill when minimized | At rest: how you are doing, "+$42  STREAM 66% · 9 WON" (this stream, after a priced win there) else "$1.8k  OF $3.0K · 3D LEFT" (spend vs the Amex-cycle target, not profit), plain READ when neither (app API 11); READING (gold sweep), CHECK, DONE ✓ (green), AGAIN (red), "$24 COPIED" after a bid tap |
 | P1b | Search on the top bar | 🔍 left of READ (app API 11) | Opens the search box inside the small card at any panel size; a second tap closes it |
 | P2 | Bid tiles | Small card, right of the picture | NM / LP / MP / HP (DMG by swiping): whole-dollar bid, % of market, b/e. The lot's condition is solid and marked "lot" . Never cut off: a narrow tile drops "of" ("72% $75.29"); b/e from $100 in whole dollars, rounded down |
