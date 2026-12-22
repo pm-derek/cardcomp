@@ -1378,6 +1378,23 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(shown.id !== "jp:577147" || (vis && vis.right && vis.h >= 24), `${w} px: the over-sales line takes two lines and stays inside: ` + JSON.stringify(vis));
       if (process.env.SHOTS) await page.screenshot({ path: `/tmp/mew-over-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
     }
+    // crowded and rising (Derek, 2026-12-21): the line leads with the price bids use, whole at 250 and 205 px, on two lines like the others
+    for (const [by, rec, rx, want] of [
+      ["crowded", { lo: 120, l3: 128.5, ss: [[131, 9], [135, 14], [260, 20]] }, /^⚠ \$129 crowd · TCG \$192/, "128.50"],
+      ["rising", { lo: 260, ss: [[231, 2], [230, 5], [232, 8]] }, /^↑ \$231 rising · TCG \$192/, "231.00"]]) {
+      await page.evaluate((r) => { const c = BY_ID.get("jp:577147"); if (!c) return; const nm = c.px.Holofoil.m, now = Date.now();
+        LIVE[liveKey(577147, "Holofoil", "NM")] = { r: 192.33 / nm, m: 192.33, nm, src: "market", at: now, n: 9, lc: 12, lo: r.lo, l3: r.l3, sv: 60, ss: r.ss.map(([p, d]) => [p, now - d * 864e5]) };
+        run("mew ex 205 165"); window.__phone.sizeNow(); }, rec);
+      for (const w of [250, 205]) {
+        await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(700);
+        const g = await page.evaluate(() => { const e = document.querySelector("#phonebar .pcomp"), b = document.querySelector('.condgrid .bd[data-cond="NM"]'); if (!e) return null;
+          const t = e.firstChild, n = e.textContent.indexOf(" · "), r = document.createRange(); r.setStart(t, 0); r.setEnd(t, n > 0 ? n : t.length);
+          const q = r.getBoundingClientRect(), x = e.getBoundingClientRect();
+          return { t: e.textContent, over: e.classList.contains("over"), whole: q.right <= x.right + 0.5 && q.bottom <= x.bottom + 1, h: Math.round(x.height), mkt: b && b.dataset.mkt }; });
+        ok(shown.id !== "jp:577147" || (g && rx.test(g.t) && g.over && g.whole && g.h >= 24 && g.mkt === want), `${w} px, ${by}: the line leads with the price bids use and shows it whole: ` + JSON.stringify(g));
+        if (process.env.SHOTS) await page.screenshot({ path: `/tmp/mew-${by}-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+      }
+    }
     await page.setViewportSize({ width: 250, height: 600 }); await page.evaluate(() => window.__phone.sizeNow());
     await page.evaluate(() => { LIVE[liveKey(577147, "Holofoil", "NM")] = window.__mewKeep; setLang("en", true); });
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
