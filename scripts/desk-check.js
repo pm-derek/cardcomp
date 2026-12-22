@@ -94,7 +94,44 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     ok(!nar.d && !nar.f && await p.evaluate(() => document.body.classList.contains("desk") && !!document.querySelector("#toolrow #filterbar")), `${w}: narrow and back`);
     await p.context().close();
   };
-  await Promise.all([run(660), run(1280)]);
+  // Mouse over a card picture (Derek, 2026-12-22): a larger one shows and never covers a price button
+  const hover = async (w, h, stats) => {
+    const tag = `${w}x${h}${stats ? " stats" : ""} hover`, p = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage(), errs = [];
+    p.on("pageerror", (e) => errs.push(e.message)); const asked = new Set();
+    const svg = (W, H) => ({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#c9a227"/></svg>` });
+    await p.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => { const u = r.request().url(); if (!/tcgplayer-cdn|images\.pokemontcg/.test(u)) return r.fulfill({ status: 404, body: "" }); asked.add(u); r.fulfill(/_hires|1000x1000/.test(u) ? svg(734, 1024) : svg(245, 342)); });
+    await p.goto(base + "/index.html"); await p.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    await p.evaluate((stats) => { window.postMessage({ type: "cardcomp-ext-ready" }, location.origin); window.postMessage({ type: "cardcomp-lot", title: "$1 START SINGLES #76", sub: "Near Mint · Card", cond: "NM", seller: "a_seller", cur: 4, next: 5, timer: "00:24", bids: 3, lead: "someone", lotStart: 1 }, location.origin); setView("grid"); setCols(4); window.run("umbreon"); if (stats) document.querySelector("#statsbtn").click(); }, stats);
+    await p.waitForTimeout(500);
+    const over = async (sel, i) => { const b = await p.evaluate(([sel, i]) => { const e = document.querySelectorAll(sel)[i]; if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(40, r.height / 2)]; }, [sel, i]); await p.mouse.move(3, 3); await p.waitForTimeout(30); await p.mouse.move(b[0], b[1]); await p.waitForTimeout(330); return look(sel, i); };
+    const look = (sel, i) => p.evaluate(([sel, i]) => { const H = document.querySelector("#hov"), b = H.getBoundingClientRect(), im = document.querySelectorAll(sel)[i], t = im.getBoundingClientRect(), on = H.classList.contains("on");
+      const hit = on ? [...document.querySelectorAll("#results .cpy,#results .bd,#results .be,#results .ovr button,#results .ovrgob,#results .pchip,#results .mk,#lotstrip,#autoline,#lotstats,#cart button")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top && r.bottom > document.querySelector(".searchrow").getBoundingClientRect().bottom - (e.closest("#results") ? 0 : 1e4); }).map((e) => e.className || e.id) : [];
+      return { on, h: Math.round(b.height), th: Math.round(t.height), hit, in: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, big: /_hires|1000x1000/.test(H.querySelector("img").src) }; }, [sel, i]);
+    const good = (r) => r.on && r.in && !r.hit.length && r.h >= r.th * 1.25 && r.big;
+    const goodOpen = (r) => r.on && r.in && r.big && r.h >= r.th * 1.25 && r.hit.every((c) => /pchip/.test(c));   // an open card's printing chips may be covered when nothing else is free (wider fonts, 3+ chips)
+    const say = (rs) => rs.map((r) => (r.on ? `${r.th}->${r.h}${r.hit.length ? " COVERS " + r.hit[0] : ""}` : "none")).join(", ");
+    const T = "#results .card .row>img", rs = []; for (const i of [0, 3, 4, 6]) rs.push(await over(T, i));
+    ok(rs.every(good), `${tag}: tiles (${say(rs)} px)`);
+    if (!stats) { await p.evaluate(() => scrollTo(0, 130)); await p.waitForTimeout(60); const sc = await over(T, 5); ok(!sc.hit.length && sc.on, `${tag}: scrolled halfway (${say([sc])} px)`); }
+    await over(T, 5);
+    await p.keyboard.press("a"); ok(!(await look(T, 5)).on, `${tag}: a key hides it`);
+    await over(T, 5); await p.evaluate(() => window.run("charizard")); await p.waitForTimeout(300); ok(!(await look(T, 0)).on, `${tag}: new results under a resting mouse show no picture`);
+    await p.evaluate(() => { window.run("umbreon neo discovery"); scrollTo(0, 0); document.querySelector("#results .card .row .nm").click(); }); await p.waitForTimeout(900);
+    const y0 = await p.evaluate(() => document.querySelector(".card.open .bd[data-cond]").getBoundingClientRect().top), o = await over("#results .card.open .ohd>img", 0);
+    ok(goodOpen(o) && y0 === await p.evaluate(() => document.querySelector(".card.open .bd[data-cond]").getBoundingClientRect().top), `${tag}: the open card, no bid moves (${say([o])} px)`);
+    await p.mouse.down(); await p.mouse.up(); ok(await p.evaluate(() => document.querySelector("#zoom").classList.contains("open") && !document.querySelector("#hov").classList.contains("on")), `${tag}: a click still opens it full size`); await p.evaluate(() => document.querySelector("#zoom").classList.remove("open"));
+    // three printing chips fill the side panel's head: the picture may cover those, never a bid or break-even
+    await p.evaluate(() => { window.run("charizard base set 4/102"); scrollTo(0, 0); document.querySelector("#results .card .row .nm").click(); }); await p.waitForTimeout(900); const cz = await over("#results .card.open .ohd>img", 0);
+    ok(goodOpen(cz), `${tag}: Base Set Charizard open (${say([cz])} px)`);
+    // the mouse is there before the picture has loaded: it shows on the next move
+    await p.evaluate(() => { setView("grid"); window.run("umbreon"); const im = document.querySelectorAll("#results .card .row>img")[1]; im.dataset.s = im.src; im.removeAttribute("src"); }); await over(T, 1);
+    await p.evaluate(() => { const im = document.querySelectorAll("#results .card .row>img")[1]; im.src = im.dataset.s; }); await p.waitForTimeout(150);
+    { const c = await p.evaluate(() => { const r = document.querySelectorAll("#results .card .row>img")[1].getBoundingClientRect(); return [r.left + 20, r.top + 30]; }); await p.mouse.move(c[0], c[1]); await p.waitForTimeout(330); ok(good(await look(T, 1)), `${tag}: a picture that loads late still shows`); }
+    await p.evaluate(() => { setView("list"); window.run("umbreon"); }); await p.waitForTimeout(300); const li = [await over(T, 0), await over(T, 3)]; ok(li.every(good), `${tag}: list (${say(li)} px)`);
+    await p.evaluate(() => document.body.classList.add("phone")); ok(!(await over(T, 1)).on, `${tag}: never in the phone app`);
+    ok(!errs.length, `${tag}: no page errors (${errs.join("; ")})`); await p.context().close();
+  };
+  await Promise.all([run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true)]);
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} failed` : "\nall ok"); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
