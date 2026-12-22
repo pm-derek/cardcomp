@@ -149,28 +149,68 @@
   /**
    * Which changes go: every up / down, except held ones not ticked (held) and prices that can't be right (blocked).
    * mine {sku: price}: your price for that card, sent in place of the sheet's (held or not); equal to today's price = keep it.
+   * reviewed (puReviewed): cards whose price you approved in a review; the sheet's price never replaces it unless ticked.
    */
-  function puPlan(items, ticked, mine) {
-    const t = ticked || {}, m = mine || {}, send = [], held = [], blocked = [], custom = [], photo = [], kept = [];
+  function puPlan(items, ticked, mine, reviewed) {
+    const t = ticked || {}, m = mine || {}, rv = reviewed || {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    const send = [], held = [], blocked = [], custom = [], photo = [], kept = [];
     for (const it of items) {
-      if (it.dir !== "up" && it.dir !== "down") continue;
+      // a card the sheet leaves alone goes only with a price of yours
+      if (it.dir !== "up" && it.dir !== "down" && !(it.dir === "same" && has(m, it.sku))) continue;
       // custom listings ("C-4381748"): TCGplayer's import skips them without a word (Derek's full upload, 2026-12-19:
       // 48 C- rows, none counted), so they are left out and listed for a hand update
       if (/^C-/i.test(it.sku)) { custom.push(it); continue; }
       if (it.photo) { photo.push(it); continue; }
       if (it.missing || it.mismatch || !(it.nw > 0) || it.nw > PU_APPLY.maxPrice || !(it.cur > 0) || !it.sku) { blocked.push(it); continue; }
-      const mp = Object.prototype.hasOwnProperty.call(m, it.sku) ? Number(m[it.sku]) : null;
+      const mp = has(m, it.sku) ? Number(m[it.sku]) : null;
       if (mp != null) {
         if (!(mp > 0) || mp > PU_APPLY.maxPrice) { blocked.push(it); continue; }
-        if (Math.abs(mp - it.cur) < 0.005) { kept.push(it); continue; }
+        if (Math.abs(mp - it.cur) < 0.005) { if (it.dir !== "same") kept.push(it); continue; }
         const diff = r2(mp - it.cur);
         send.push(Object.assign({}, it, { nw: mp, mine: true, sheetNw: it.nw, diff, usd: r2(diff * (it.qty || 0)), pct: it.cur > 0 ? diff / it.cur : null, dir: diff > 0 ? "up" : "down" }));
         continue;
       }
+      // reviewed card with no price that counts (already Live, moved since, or not confirmed yet): today's price stays
+      if (has(rv, it.sku) && !t[it.sku]) { kept.push(Object.assign({}, it, { reviewed: true })); continue; }
       if (it.hold && !t[it.sku]) { held.push(it); continue; }
       send.push(it);
     }
     return { send, held, blocked, custom, photo, kept };
+  }
+
+  /**
+   * Prices you approved in a review (approved.json in the private cardcomp-data repo): {v:1, rows:[[sku, price, price it was
+   * approved from, "YYYY-MM-DD"]]} -> {sku: {p, was, day}}, or null when the file isn't one. One bad row refuses the file: a
+   * half-read list would leave the other cards to the sheet without a word. Rows over PU_REVIEW_DAYS old are marked
+   * old: still shown as reviewed, but the sheet prices those cards again.
+   */
+  const PU_REVIEW_DAYS = 30, PU_REVIEW_MAX = 100;
+  function puApproved(j, now) {
+    if (!j || j.v !== 1 || !Array.isArray(j.rows) || j.rows.length > PU_REVIEW_MAX) return null;
+    const out = {}, okP = (p) => typeof p === "number" && p > 0 && p <= PU_APPLY.maxPrice && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
+    for (const r of j.rows) {
+      if (!Array.isArray(r) || !/^\d{1,12}$/.test(String(r[0])) || !okP(r[1]) || !okP(r[2]) || !/^\d{4}-\d\d-\d\d$/.test(String(r[3]))) return null;
+      const sku = String(r[0]), at = Date.parse(r[3] + "T12:00:00Z");
+      if (!(at > 0) || at > now + 2 * 864e5 || Object.prototype.hasOwnProperty.call(out, sku)) return null;
+      out[sku] = { p: r[1], was: r[2], day: r[3], old: now - at > PU_REVIEW_DAYS * 864e5 };
+    }
+    for (const k of Object.keys(out)) if (!out[k].old) delete out[k].old;
+    return out;
+  }
+
+  /**
+   * Where each approved card stands: "fill" (Live still shows the price it was approved from), "live" (already at the approved
+   * price), "old" (review over PU_REVIEW_DAYS ago) or "moved" (Live shows another price, so the approval is out of date and is not filled in). Sold-out cards count too:
+   * the sheet moving one would leave the approval out of date when a copy comes back.
+   */
+  function puReviewed(items, appr) {
+    const out = {};
+    for (const it of items) {
+      const a = appr && Object.prototype.hasOwnProperty.call(appr, it.sku) ? appr[it.sku] : null;
+      if (!a || it.photo || it.missing || it.mismatch || !(it.cur > 0)) continue;
+      out[it.sku] = Object.assign({ state: a.old ? "old" : priceKey(it.cur) === priceKey(a.p) ? "live" : priceKey(it.cur) === priceKey(a.was) ? "fill" : "moved" }, a);
+    }
+    return out;
   }
 
   /** Why the reviewed proposal can't be applied, or "". */
@@ -271,7 +311,7 @@
     return { ok, off };
   }
 
-  const api = { puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

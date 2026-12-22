@@ -123,6 +123,9 @@ body.cc tr.decided td { background: rgba(109, 181, 255, .05); }
 body.cc .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-left: 4px; white-space: nowrap;
   border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 10%, transparent); }
 
+body.cc #review #rows td:first-child { white-space: normal; min-width: 130px; } body.cc #review #rows td:last-child:not(.n) { min-width: 260px; }
+body.cc .tag.rv { white-space: normal; border-radius: 9px; }
+
 /* ---- choices: Bin 1 / Bin 2 / Leave out, Keep / Sheet / My price ---- */
 body.cc .pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 body.cc .pick label { display: inline-flex; align-items: center; gap: 6px; margin: 0; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--line2); border-radius: 999px; font-size: 12.5px; color: var(--ink); cursor: pointer; white-space: nowrap; }
