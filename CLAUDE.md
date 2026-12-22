@@ -1225,7 +1225,7 @@ this batch" (`fileRun`, sheet op `intakerun`) runs the Pull Sheet's New batch â‘
 sheet's own list) or `filed` (where to file the cards; the page then reads the upload by itself). Answers are kept only for one
 run (`ANS`); everything rendered with textContent. A script without the op says to paste the newest one. Nothing goes to
 TCGplayer in this step. priceupdate-check section 10. Extension 0.9.57.
-Listed once (Derek, 2026-12-21: "the worst-case scenario is we list cards more than once ... we get kicked out of the [Direct] program";
+Listed once (Derek, 2026-12-21: "the worst-case scenario is we list cards more than once ... we get kicked out of the [Direct] program"; Cycle 3 (2026-12-22): Save to Batch Import sends the scan batch id (`sid`); the sheet knows a scan batch pushed again by that id whatever cards it shows, never files one twice (File this batch only rebuilds the upload) and its shared-card check no longer blocks normal batches. Check Live also sends Staged (`staged`): cleared only when Live shows none of the copies and the upload still sits in Staged, or an hour on. `moved` is set and the saved Staged file removed BEFORE `puTcgMove` is awaited (a closed tab once left "nothing went Live, Send again"); a move stopped by the page's own checks (`pre`) tells the sheet `notsent`.
 states he named: Staged not cleared, another batch picked midway, a price update during an intake and the reverse). The Pull Sheet keeps
 a fingerprint (TCGplayer Ids + copies) of each batch filed and each batch sent in the last 60 days. Send tells the sheet "moving"
 (op `intakesent`) before `puTcgMove` and "live" after; a mark that fails stops before the move. The sheet never hands a marked

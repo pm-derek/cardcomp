@@ -200,7 +200,7 @@
     if (blk) { $("sst").textContent = blk; $("sst").className = "err"; return; }
     if (Date.now() - S.at > STALE_MS) { $("sst").textContent = "Read more than 15 minutes ago: press Read again first (you may have fixed cards since)."; $("sst").className = "err"; return; }
     $("save").disabled = true; $("sst").textContent = "Writing Batch Import…"; $("sst").className = "dim";
-    const r = await sheet({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name });
+    const r = await sheet({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name, sid: String(S.batch.id) });
     if (!r.ok) { $("sst").textContent = "Not saved: " + r.why; $("sst").className = "err"; $("save").disabled = false; return; }
     $("sst").className = "ok";
     $("sst").textContent = "✓ Batch Import holds batch " + S.batch.name + ": " + r.rows + " scans" + (r.kept ? ", " + r.kept + " bin 3 kept" : "") +
@@ -471,14 +471,25 @@
       const mk = await sheet({ op: "intakesent", print: U.print, state: "moving", live: Object.keys(U.expect).map((id) => [id, before[id] || 0, U.expect[id].q]) });
       if (!mk.ok) return fail("your Pull Sheet couldn't note this Send (" + mk.why + "), so it was NOT moved to Live.");
       ulog("Moving to Live…");
-      const mv = await inPage(tabId, puTcgMove, { id: up.id });
-      // From here that Staged file must never be imported again: the upload is in Staged or on its way to Live.
+      // From here that Staged file must never be imported again, and nothing may say "nothing went Live": the upload is
+      // in Staged or on its way to Live, even if the Pricing tab closes or this page dies before the answer.
+      moved = true;
       try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }
+      paintUp();
+      let mv;
+      try { mv = await inPage(tabId, puTcgMove, { id: up.id }); } catch (x) { mv = { ok: false, why: "the Pricing tab gave no answer (" + x.message + ")" }; }
+      if (!mv.ok && mv.pre) {
+        // The page's own checks stopped it before it asked TCGplayer anything: the upload is still in Staged, not moving.
+        const un = await sheet({ op: "intakesent", print: U.print, state: "notsent" }).catch(() => ({ ok: false }));
+        S.up = null; paintUp();
+        ulog("Stopped before Move to Live was asked: " + mv.why + ". The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. " + (un.ok ? "Press Read the upload, then Send again." : "Press Read the upload: this page will check Live before it lets this batch be sent again."), "err");
+        return;
+      }
       if (!mv.ok) {
         // Whatever TCGplayer answered (an error page can come back while the move still runs), only Live can say whether
         // the copies arrived. The sheet's mark stays; "Read the upload" checks Live itself after 15 minutes.
         moved = true; S.up = null; paintUp();
-        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait 15 minutes, press Read the upload, and this page will check Live and tell you.", "err");
+        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait a few minutes, press Read the upload, and this page will check Staged and Live and tell you.", "err");
         return;
       }
       moved = true; S.up = null;
@@ -528,8 +539,10 @@
       say("Reading Live…", "dim");
       const want = {}; (S.mvIds || []).forEach((id) => { want[id] = 1; });
       const now = (await readPx(LIVE_URL, "the Live export")).filter((r) => want[r.id]).map((r) => [r.id, r.total]);
-      const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive", now });
-      if (r.ok) { $("mvw").hidden = true; say("Live shows none of the new copies, so that Send did not go through. Press Read the upload.", "dim"); }
+      say("Reading Staged…", "dim");
+      const staged = (await readStaged()).map((r) => [r.id, r.add]);
+      const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive", now, staged });
+      if (r.ok) { $("mvw").hidden = true; say("Live shows none of the new copies and the upload is still waiting, so that Send did not go through. Press Read the upload.", "dim"); }
       else if (r.went) { $("mvw").hidden = true; say(r.why, "ok"); }
       else say("the Pull Sheet: " + r.why, "err");
     } catch (x) { say("Couldn't check Live: " + x.message, "err"); }

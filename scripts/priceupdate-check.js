@@ -153,7 +153,8 @@ async function main() {
       else if (b.state === "notlive") {
         if (M.early) return sj({ ok: false, waitMin: 7, why: "too early to tell: Live can take minutes to show a move. Try again in 7 minutes." });
         const cur = {}; (b.now || []).forEach((r) => { cur[r[0]] = r[1]; });
-        if (!Array.isArray(b.now) || !b.now.every((r) => r.length === 2 && M.mvLive.some((m) => m[0] === r[0]))) return sj({ ok: false, why: "the page didn't say what Live holds now" });
+        if (!Array.isArray(b.now) || !b.now.every((r) => r.length === 2 && M.mvLive.some((m) => m[0] === r[0])) || !Array.isArray(b.staged) || !b.staged.every((r) => r.length === 2 && Number.isInteger(r[1]))) return sj({ ok: false, why: "the page didn't say what Live and Staged hold now" });
+        M.nlStaged = b.staged;
         if (M.mvLive.some((r) => (cur[r[0]] || 0) > r[1])) { M.sent = "live"; return sj({ ok: false, went: true, why: "Live shows more copies than before the Send, so the batch DID go Live. It is marked as Live and will not be sent again." }); }
         M.sent = "notlive";
       } else M.sent = b.state;
@@ -417,6 +418,7 @@ async function main() {
   ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
   await page.click("#save"); await page.waitForFunction(() => /Batch Import holds/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
   const sv = M.sheetCalls.find((b) => b.op === "batchsave");
+  assert(/^\d+$/.test(sv.sid), "Save to Batch Import names the Scan & Identify batch id");
   assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
   assert(/1 bin 3 kept, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");

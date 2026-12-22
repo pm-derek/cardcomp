@@ -78,9 +78,9 @@ function puTcgUpload(a) {
 /** Step 3, writes Live: Move to Live for this one upload (scope 3), the way the page's own dialog does. -> { ok, res } */
 function puTcgMove(a) {
   const $ = window.jQuery;
-  if (location.hostname !== "store.tcgplayer.com" || !/^\/admin\/pricing\/?$/i.test(location.pathname)) return Promise.resolve({ ok: false, why: "not the Seller Portal Pricing page" });
-  if (!$ || !$.connection || !$.connection.pricingHub || !$.connection.hub) return Promise.resolve({ ok: false, why: "the page's Move to Live connection is missing: TCGplayer changed the page" });
-  if (!(Number(a.id) > 0)) return Promise.resolve({ ok: false, why: "no upload to move" });
+  if (location.hostname !== "store.tcgplayer.com" || !/^\/admin\/pricing\/?$/i.test(location.pathname)) return Promise.resolve({ ok: false, why: "not the Seller Portal Pricing page", pre: true });
+  if (!$ || !$.connection || !$.connection.pricingHub || !$.connection.hub) return Promise.resolve({ ok: false, why: "the page's Move to Live connection is missing: TCGplayer changed the page", pre: true });
+  if (!(Number(a.id) > 0)) return Promise.resolve({ ok: false, why: "no upload to move", pre: true });
   return new Promise((resolve) => {
     const proxy = $.connection.pricingHub;
     proxy.client.onUpdate = proxy.client.onUpdate || function () {};
