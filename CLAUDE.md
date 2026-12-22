@@ -240,8 +240,8 @@ jumped when the sales chip loaded). Desktop only, from 600 px and never `body.ph
 - QA caught (PR 221): that row had slid under the bids, and the desktop picture size leaked into the phone's full view.
 - Larger picture on mouseover (Derek, 2026-12-22: "mouseover on images in browser should bring up a larger image, without
   covering up price buttons"): `#hov`, `hovSpot` measures the page and takes the largest spot (up to 560 px high) that touches
-  nothing in `HOV_KEEP` (bids, break-even, condition grid, printing chips, live lot strip, cart); no clearly larger spot = no
-  picture. A new priced button goes in `HOV_KEEP`. Shown only on a real mouse move (130 ms rest), so results landing under a
+  nothing in `HOV_KEEP` (bids, break-even, condition grid, live lot strip, card reader line, stats, live now, cart), nor a
+  printing chip (`HOV_CHIPS`, covered only when no other spot exists); no clearly larger spot = no picture. A new priced button goes in `HOV_KEEP`. Shown only on a real mouse move (130 ms rest), so results landing under a
   resting mouse show nothing; hidden on a key, scroll, click or redraw; takes no clicks; never in the phone app. `bigImg`
   = the large copy (pokemontcg.io `_hires`, TCGplayer `_in_1000x1000`), also used by the click-to-zoom.
 Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).

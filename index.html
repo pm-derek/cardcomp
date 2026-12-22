@@ -5731,21 +5731,21 @@ function bigImg(u){ return (u||"").replace(/(pokemontcg\.io\/.+?)(_hires)?\.png$
 /* ---------- larger picture on mouseover (Derek, 2026-12-22: "mouseover on images in browser should bring up a larger image,
    without covering up price buttons") ----------
    Mouse only, never the phone app. hovSpot takes the largest spot in the window that touches no bid, break-even or price
-   (nor the live lot line and the cart), near the picture when sizes are close; none clearly larger = nothing shows. It never
+   (nor the live lot, the card reader's line, stats, live now and the cart), near the picture when sizes are close; none clearly larger = nothing shows. It never
    takes a click (pointer-events none). It needs a real mouse move, so results landing under a resting mouse show nothing. */
-const HOV_KEEP="#results .cpy,#results .condgrid,#results .bidtbl,#results .ovr,#results .ovrgo,#results .pchip,#results .wchips>*,#results .pickrow,#results .zhrow,#pickbar,#lotstrip,#cart";
-let HOV=null, HOV_T=0, HOV_XY="", HOV_IV=0;
+const HOV_KEEP="#results .cpy,#results .condgrid,#results .bidtbl,#results .ovr,#results .ovrgo,#results .pickrow,#results .zhrow,#pickbar,#lotstrip,#autoline,#cart,#lotstats,#livebox", HOV_CHIPS="#results .pchip,#results .wchips>*";
+let HOV=null, HOV_T=0, HOV_XY="", HOV_IV=0, HOV_C=true;
 function hovHide(){ clearTimeout(HOV_T); clearInterval(HOV_IV); HOV_T=HOV_IV=0; HOV=null; const h=$("#hov"); if(h) h.classList.remove("on"); }
-function hovKeep(){
+function hovKeep(chips){
   const sr=document.querySelector(".searchrow"), top=sr?sr.getBoundingClientRect().bottom:0, out=[];
-  document.querySelectorAll(HOV_KEEP).forEach(e=>{ const b=e.getBoundingClientRect(); if(!b.width || !b.height || b.bottom<=0 || b.top>=innerHeight) return;
+  document.querySelectorAll(chips?HOV_KEEP+","+HOV_CHIPS:HOV_KEEP).forEach(e=>{ const b=e.getBoundingClientRect(); if(!b.width || !b.height || b.bottom<=0 || b.top>=innerHeight) return;
     if(b.bottom<=top && e.closest("#results") && !e.closest(".card.w .detail")) return;   // scrolled away under the search row
     out.push({l:b.left-5, t:b.top-5, r:b.right+5, b:b.bottom+5}); });
   return out;
 }
 const hovHits=(k,x,y,w,h)=>k.some(o=>x<o.r && x+w>o.l && y<o.b && y+h>o.t);
-function hovSpot(im, ratio){
-  const t=im.getBoundingClientRect(), k=hovKeep(), W=document.documentElement.clientWidth, H=innerHeight, M=8;
+function hovSpot(im, ratio, chips){
+  const t=im.getBoundingClientRect(), k=hovKeep(chips), W=document.documentElement.clientWidth, H=innerHeight, M=8;
   const nm=im.closest(".card").querySelector(im.closest(".ohd")?".onm":".nm"), n=nm?nm.getBoundingClientRect():null;
   const min=Math.max(t.height*1.25, 180); let best=null;
   for(let h=Math.min(560, H-2*M); h>=min; h-=12){
@@ -5764,25 +5764,26 @@ function hovSpot(im, ratio){
   return best;
 }
 function hovPlace(){
-  const im=HOV, b=im && im.isConnected && im.naturalWidth ? hovSpot(im, im.naturalWidth/im.naturalHeight) : null, h=$("#hov");
+  const im=HOV, q=im && im.isConnected && im.naturalWidth ? im.naturalWidth/im.naturalHeight : 0, h=$("#hov");
+  let b=q ? hovSpot(im, q, HOV_C=true) : null; if(q && !b) b=hovSpot(im, q, HOV_C=false);   // only the printing chips in the way (Base Set Charizard in the side panel): over them, never over a bid
   if(!b){ h.classList.remove("on"); return false; }
   Object.assign(h.style, {left:b.x+"px", top:b.y+"px", width:b.w+"px", height:b.h+"px"}); h.classList.add("on"); return true;
 }
 function hovShow(im){
   hovHide(); HOV=im; const pic=$("#hov img"), src=im.src, big=bigImg(src); pic.src=src;
-  if(!hovPlace()) return;
+  if(!hovPlace()) return hovHide();
   if(big!==src){ const l=new Image(); l.onload=()=>{ if(HOV===im && im.src===src && l.naturalWidth>=im.naturalWidth) pic.src=big; }; l.src=big; }
   const at=()=>{ const r=im.getBoundingClientRect(); return [r.left,r.top,r.width].map(Math.round).join(); }, was=at();
   HOV_IV=setInterval(()=>{   // the page changed under it: gone with its card, moved off anything that appeared
     if(!im.isConnected || im.src!==src || at()!==was) return hovHide();
-    const b=$("#hov").getBoundingClientRect(); if(hovHits(hovKeep(), b.left+5, b.top+5, b.width-10, b.height-10) && !hovPlace()) hovHide();
+    const b=$("#hov").getBoundingClientRect(); if(hovHits(hovKeep(HOV_C), b.left+5, b.top+5, b.width-10, b.height-10) && !hovPlace()) hovHide();
   }, 120);
 }
 document.addEventListener("pointermove", (e)=>{
   if(e.pointerType!=="mouse" || document.body.classList.contains("phone")) return;
   const xy=e.clientX+","+e.clientY; if(xy===HOV_XY) return; HOV_XY=xy;
   const im=!e.buttons && e.target.closest ? e.target.closest("#results .card .row>img,#results .card .ohd>img") : null;
-  if(!im || im.classList.contains("noimg")){ if(HOV || HOV_T) hovHide(); return; }
+  if(!im || !im.naturalWidth || im.classList.contains("noimg")){ if(HOV || HOV_T) hovHide(); return; }
   if(im===HOV) return;
   if(HOV){ hovShow(im); return; }
   clearTimeout(HOV_T); HOV_T=setTimeout(()=>{ HOV_T=0; if(im.isConnected) hovShow(im); }, 130);   // a pass over the pictures on the way to a bid shows nothing
