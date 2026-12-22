@@ -240,6 +240,14 @@ jumped when the sales chip loaded). Desktop only, from 600 px and never `body.ph
 - QA caught (PR 221): that row had slid under the bids, and the desktop picture size leaked into the phone's full view.
 Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
 
+Phone pass (same request, 2026-12-22, bridge 0.16.35, no APK): with the panel dragged shorter than the card, a last-sold line or an
+alert that landed late raised the shrink level and moved or shrank the bids (measured: 26 of 104 cases). `fitLevel` now picks the
+level from the card alone (`.core` hides the late lines), then `.x1`..`.x7` fit those lines into the room left, never touching the
+bids; a hidden "market over its sales" leaves a ⚠ before the name, and
+an alert becomes one line beside the name (its button first and whole; red warnings too, so they do not move the bids either).
+`fitBids` also fits the market line, chips and badges (nothing ends in "…"); b/e from $100 is whole dollars rounded down. The 48 px
+panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids first, the small card's copy hidden. phone-check 20a.
+
 ## Bid into Whatnot (extension/)
 
 Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its README) that puts the tapped bid into Whatnot's Custom bid box. It never presses Place bid.
