@@ -1462,14 +1462,22 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(un.a === null && un.b === null, "a card with no fingerprint, or a read with no box: no answer (the old matcher takes the scan)");
     ok(un.c === "x" && un.kept, "a new card's fingerprint is learned from its photo and kept");
     await page.evaluate(() => { const r = JSON.parse(localStorage.getItem("cardcomp_fp_extra")); delete r.fp["1"]; localStorage.setItem("cardcomp_fp_extra", JSON.stringify(r)); window.__phone.setMode && 0; });
-    // the switch, on the full view's status line
-    await page.evaluate(() => { const st = document.querySelector("#phonestat"); if (st) st.click(); }); await page.waitForTimeout(400);
-    await scan(nm);
-    await page.evaluate(() => { const st = document.querySelector("#phonestat"); if (st) st.click(); }); await page.waitForTimeout(500);
-    const sw = await page.evaluate(() => { const a = document.querySelector("#phonestat a.pmsw"); return a ? a.textContent : ""; });
-    if (sw) { await page.evaluate(() => document.querySelector("#phonestat a.pmsw").click()); await page.waitForTimeout(200); }
-    const sw2 = await page.evaluate(() => ({ t: (document.querySelector("#phonestat a.pmsw") || {}).textContent || "", ls: localStorage.getItem("cardcomp_picmodel"), on: window.__phone.pm().on }));
-    ok(/fast pick: on/.test(sw) && /fast pick: off/.test(sw2.t) && sw2.ls === "off" && !sw2.on, `"fast pick" on the full view's status line turns it off: "${sw}" -> "${sw2.t}"`);
+    // a pick that fails after the second read was skipped: the second read runs after all
+    await page.evaluate(() => { window.__rank = PM.rank; PM.rank = async () => null; });
+    const fb = await scan(nm);
+    await page.evaluate(() => { PM.rank = window.__rank; });
+    ok(fb.reads === 2 && !fb.logs.some((l) => /"by":"fp"/.test(l)), "the fingerprints give no answer: the second read and the old matcher run (" + fb.reads + " reads)");
+    // the switch: a line under the results in the full view, in sight, tapped for real
+    await page.evaluate(() => window.__phone.setMode("list")); await page.waitForTimeout(500);
+    const sw = await page.evaluate(() => { const a = document.querySelector("#phonepm a.pmsw"); if (!a) return null; a.scrollIntoView({ block: "center" }); const b = a.getBoundingClientRect(), p = document.querySelector("#phonepm").getBoundingClientRect(), r = document.querySelector("#results").getBoundingClientRect();
+      return { t: a.textContent, w: b.width, h: b.height, x: b.left + b.width / 2, y: b.top + b.height / 2, hit: document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === a, below: p.top >= r.bottom - 1 }; });
+    ok(sw && sw.t === "on" && sw.w > 10 && sw.h >= 24 && sw.hit && sw.below, "full view: \"scan fast pick: on\" is in sight under the results: " + JSON.stringify(sw));
+    if (process.env.PM_SHOT) await page.screenshot({ path: process.env.PM_SHOT });
+    if (sw) await page.mouse.click(sw.x, sw.y); await page.waitForTimeout(300);
+    const sw2 = await page.evaluate(() => ({ t: (document.querySelector("#phonepm a.pmsw") || {}).textContent || "", ls: localStorage.getItem("cardcomp_picmodel"), on: window.__phone.pm().on }));
+    ok(sw2.t === "off" && sw2.ls === "off" && !sw2.on, "a tap turns it off: " + JSON.stringify(sw2));
+    await page.evaluate(() => window.__phone.setMode("card")); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector("#phonepm")).display === "none"), "the small card never shows the switch");
     const off2 = await scan(nm);
     ok(off2.reads === 2, "off again: the second read is back (" + off2.reads + ")");
     await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; });

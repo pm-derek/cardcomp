@@ -710,8 +710,9 @@ picked card, name agreeing with the read): right picture 91% -> 94%, on the newe
 first answer median 1.8 s, 74% under 2 s, since the second read (42% of scans, +2 s) is gone. Falls back to the old path
 (second read, cells matcher) when the model is not loaded, the read has no box, the name is not in the catalog, a sealed or
 Chinese / Korean read, or more than 12 of the name's printings are newer than the fingerprint file; up to 12 new ones are
-fingerprinted on the phone from their photo (`PM.learn`, localStorage `cardcomp_fp_extra`). Off switch: the full view's status
-line "fast pick: on" (tap = off, localStorage `cardcomp_picmodel`). The scan journal keeps `fast`, `pic.by:"fp"` and the old
+fingerprinted on the phone from their photo (`PM.learn`, localStorage `cardcomp_fp_extra`). Off switch: a line under the results in the full
+view, "scan fast pick: on" (`#phonepm`; tap = off, localStorage `cardcomp_picmodel`; "did not load" = tap to try again). When
+the fingerprints give no answer after the second read was skipped, that read runs after all (`zoomLater`). The scan journal keeps `fast`, `pic.by:"fp"` and the old
 matcher's verdict on the same frame (`pic.old`, worked out after the answer) so the two can be scored from real streams.
 Phone only; desktop scans are unchanged. Rebuild `fp.bin` / `card.onnx` together (scripts and weights: project files
 scan-speed/). Bridge 0.16.37, no APK; phone-check 23.
