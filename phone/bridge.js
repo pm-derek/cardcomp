@@ -835,7 +835,7 @@
   function setLvl(l) { const w = wrapEl; if (!w) return; for (let k = 1; k <= LVL_MAX; k++) w.classList.toggle("s" + k, k <= l); LVL = l; }
   // what lands late, when the panel is short: x1 the scan status line, x2 the last-sold line of a thin card, x3 the set line (its
   // room goes to "market over its sales"), x4 that line too (a ⚠ stays before the name), x5 the row under the picture
-  // is the name alone, x6 an alert takes the name's place, x7 at the smallest panel the one bid is 28 px so the printing chips are whole
+  // is the name alone, x6 an alert shares the name's row (right side), so the name and its ⚠ stay, x7 at the smallest panel the one bid is 28 px so the printing chips are whole
   const X_MAX = 7;
   function setX(x) { const w = wrapEl; if (!w) return; for (let k = 1; k <= X_MAX; k++) w.classList.toggle("x" + k, k <= x); }
   function fitLevel() {
@@ -855,6 +855,7 @@
       while (natural() > ROOM + 2 && l < top) setLvl(++l);
       w.classList.remove("core");
       for (let x = 0; x < X_MAX && natural() > ROOM + 2;) setX(++x);
+      { const pi = w.querySelector("#phonebar>.pi"); if (pi) w.style.setProperty("--py", Math.round(pi.offsetTop + pi.offsetHeight / 2 - 11) + "px"); }
     }
     if (LVL !== l0) w.scrollTop = 0;
     fitBids(w);
@@ -868,9 +869,11 @@
     if (!fitCss) { fitCss = document.createElement("style"); document.head.appendChild(fitCss); }
     if (fitCss.textContent) fitCss.textContent = "";
     const out = [];
-    w.classList.remove("nof");   // "72% of $74.53" wider than a tile: "72% $74.53" on every tile, never "$7…"
-    if ([...w.querySelectorAll("#phonebar .pb small")].some((x) => x.clientWidth > 0 && textW(x) > x.parentNode.clientWidth - 4)) w.classList.add("nof");
-    { let f = 99; for (const x of w.querySelectorAll("#phonebar .pb small")) { const box = x.parentNode.clientWidth - 4, need = textW(x); if (box > 0 && need > box) f = Math.min(f, Math.max(7.5, Math.floor((parseFloat(getComputedStyle(x).fontSize) || 10) * box / need * 4) / 4)); }
+    w.classList.remove("nof", "emt");   // "DMG +38%" wider than a one-row tile: smaller text on all of them
+    if ([...w.querySelectorAll("#phonebar .pb em")].some((x) => x.clientWidth > 0 && textW(x) > x.parentNode.clientWidth - 4)) w.classList.add("emt");
+     // "72% of $74.53" wider than a tile: "72% $74.53" on every tile, never "$7…"
+    if ([...w.querySelectorAll("#phonebar .pb small")].some((x) => x.clientWidth > 0 && textW(x) > x.parentNode.clientWidth - 5)) w.classList.add("nof");
+    { let f = 99; for (const x of w.querySelectorAll("#phonebar .pb small")) { const box = x.parentNode.clientWidth - 5, need = textW(x); if (box > 0 && need > box) f = Math.min(f, Math.max(7.5, Math.floor((parseFloat(getComputedStyle(x).fontSize) || 10) * box / need * 4) / 4)); }
       if (f < 99) out.push(`#phonebar .pb small{font-size:${f}px!important}`); }
     for (const b of w.querySelectorAll("#phonebar .pb b")) {
       const box = b.parentNode.clientWidth - 2, c = b.parentNode.dataset.c; if (box <= 0 || !c || b.scrollWidth <= box) continue;
@@ -997,10 +1000,11 @@
     "#phonebar .pc>.prow{flex:1;min-width:0;margin-top:0;display:grid;grid-template-rows:repeat(2,var(--pr,56px));grid-auto-flow:column;grid-auto-columns:calc((100% - 5px) / 2);gap:3px 5px;padding-bottom:0}" +
     "#phonebar .pc>.prow .pb{height:var(--pr,56px);flex:none}#phonebar .pc>.prow .pb small{line-height:1.05}" +
     "#phonebar .pc>.prow.zp{grid-auto-columns:100%}" +
+    "#phonebar .pc>.prow:has(.pb[data-c=SEALED]){grid-auto-columns:100%}#phonecard:not(.s4) #phonebar .pc>.prow .pb[data-c=SEALED]{grid-row:1/-1;height:100%}" +   // sealed: its one bid takes the room of all four
     // docked (wide and low): the lot mirrored above. The prices stay in two rows and the picture grows with the width
     // (Derek, 2026-12-16: "bigger overlay has smaller image, the image needs to get bigger"; docked used to shrink it to 56 px)
     "#phonemir{display:none}body.ph-dock.ph-card #phonemir:not(:empty){display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 0 1px}" +
-    "body.ph-dock.ph-card.ph-lots #phonemir{display:block;min-height:17px;padding:2px 0 1px}#phonemir b{color:var(--gold);font-size:14px}#phonemir .me{color:var(--green);font-style:normal;font-weight:700}#phonemir i{font-style:normal}" +
+    "body.ph-dock.ph-card.ph-lots #phonemir{display:block;height:20px;box-sizing:border-box;line-height:17px;padding:2px 0 1px}#phonemir b{color:var(--gold);font-size:14px}#phonemir .me{color:var(--green);font-style:normal;font-weight:700}#phonemir i{font-style:normal}" +
     "#phonebar .prow::-webkit-scrollbar{display:none}" +
     "#phonebar .pb{flex:0 0 70px;min-width:0;overflow:hidden;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;height:66px;border:1.5px solid var(--gold);border-radius:9px;background:rgba(245,179,1,.10);line-height:1.1;cursor:pointer;padding:0 2px;box-sizing:border-box}" +
     "#phonebar .pb em{font-style:normal;font-size:11px;font-weight:800}#phonebar .pb em sup{font-size:8px;color:var(--gold);margin-left:2px;vertical-align:2px}" +
@@ -1039,7 +1043,7 @@
     "#phonegoal .gb.w b{color:#ff6b6b}#phonegoal .gb.w i{background:#e66767}#phonegoal.won .gp i{box-shadow:0 0 6px #5fd6a0;background:#5fd6a0}" +
     "#phonecard.s1 #phonegoal{display:none!important}" +
     "#phonebar .pt .pcomp{display:block;font-size:11.5px;color:#f0c674;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}#phonecard.s2 #phonebar .pt .pcomp:not(.over){display:none}#phonebar .pt .pcomp.over{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}#phonecard.s2 #phonebar .pt .pcomp.over{display:block;white-space:nowrap}#phonecard.s3 #phonebar .pt .pcomp:not(.over),#phonecard.s6 #phonebar .pt .pcomp.over{display:none}" +
-    "#phonecard.nw #phonebar .pimg{width:64px;height:90px}#phonecard.nof #phonebar .pb small i.pof{font-size:0;margin:0 1.5px}#phonecard.nw.s4:not(.s6) #phonebar .pb{padding:0}#phonecard.nw.s4:not(.s6) #phonebar .pb em{font-size:8.5px;letter-spacing:-.3px}#phonecard.nw.s4:not(.s6) #phonebar .pb em .pnm{font-size:7.5px;letter-spacing:-.4px}#phonecard.nw #phonebar .pb small i{margin-right:2px}" +
+    "#phonebar .pb em{white-space:nowrap}#phonecard.nw #phonebar .pb em sup{display:none}#phonecard.nw #phonebar .pimg{width:64px;height:90px}#phonecard.nof #phonebar .pb small i.pof{font-size:0;margin:0 1.5px}#phonecard.emt.s4:not(.s6) #phonebar .pb{padding:0}#phonecard.emt.s4:not(.s6) #phonebar .pb em{font-size:8.5px;letter-spacing:-.3px}#phonecard.emt.s4:not(.s6) #phonebar .pb em .pnm{font-size:7.5px;letter-spacing:-.4px}#phonecard.nw #phonebar .pb small i{margin-right:2px}" +
     "#phonecard.nw #phonebar .pb b{font-size:16px}#phonecard.nw #phonebar .pb b.l{font-size:13px}#phonecard.nw #phonebar .pb b.xl{font-size:11px}#phonecard.nw #phonebar .pb small{font-size:9px}#phonecard.nw #phonebar .pb em{font-size:10px}" +
     // shrink by rank (fitLevel): each step hides the next least important part; s1..s6 are cumulative
     "#phonebar .pps{display:none;font-style:normal;font-size:9.5px;font-weight:800;color:#000;background:var(--dim);border-radius:4px;padding:1px 4px;margin-right:5px;vertical-align:2px;letter-spacing:.2px}" +
@@ -1056,7 +1060,7 @@
     "#phonecard.s4 #phonebar .pimg{display:none}#phonecard.s4 #phonebar .pps{display:inline-block}#phonecard.s4 #phonebar .pt{display:flex;align-items:center;flex-wrap:wrap}#phonecard.s4 #phonebar .pt b{flex:1;min-width:0}#phonecard.s4 #phonebar .pt span{flex:1 1 100%}#phonecard.s4 #phonebar .pmiss{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     "#phonecard.s4 #phonebar .pc>.prow{grid-template-rows:36px;grid-auto-columns:calc((100% - 15px) / 4)}#phonecard.s4 #phonebar .pc>.prow.zp{grid-auto-columns:calc((100% - 5px) / 2)}" +
     "#phonecard.s4 #phonebar .pb em{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}#phonecard.s4 #phonebar .pb b{font-size:15px}#phonecard.s4 #phonebar .pb b.l{font-size:13px}#phonecard.s4 #phonebar .pb b.xl{font-size:11px}" +
-    "#phonecard.s5 #phonealert,#phonecard.s5 #phonebar .pmiss{display:none!important}" +
+    "#phonecard.s5 #phonealert:not(:has(.pwarn)),#phonecard.s6 #phonealert,#phonecard.s5 #phonebar .pmiss{display:none!important}" +
     "#phonecard.s6 #phonebar{display:flex;align-items:center;gap:6px}#phonecard.s6 #phonebar>*{display:none}#phonecard.s6 #phonebar>.pi{display:flex;order:1;flex:1;min-width:0;margin-top:0}#phonecard.s6 #phonebar>.pc{display:block;order:2;flex:none;padding:0}" +
     "#phonecard.s6 #phonebar .pc>.prow{display:flex;margin:0}#phonecard.s6 #phonebar .pb:not(.pri){display:none}" +
     "#phonecard.s6 #phonebar .pb.pri{flex-direction:row;gap:5px;height:34px;padding:0 8px;width:auto}#phonecard.s6 #phonebar .pb.pri b{font-size:18px}#phonecard.s6 #phonebar .pb.pri em{font-size:11px}" +
@@ -1067,13 +1071,16 @@
     "#phonecard.sc-done{animation:scDone 1.3s ease-out 1}@keyframes scDone{0%,40%{box-shadow:inset 0 0 0 3px #5fd6a0,inset 0 0 14px rgba(95,214,160,.5)}100%{box-shadow:inset 0 0 0 2px rgba(95,214,160,0)}}" +
     "#phonecard.sc-again{box-shadow:inset 0 0 0 2px #ff6b6b;animation:scAgain .45s 2}@keyframes scAgain{50%{box-shadow:inset 0 0 0 3px #ff6b6b,inset 0 0 14px rgba(255,107,107,.55)}}" +
     // late lines at a dragged size (fitLevel): measured without them first (.core), then dropped by rank, the bids untouched
-    "#phonecard.core #phonestat,#phonecard.core #phonealert:not(:has(.pwarn)),#phonecard.core #phonebar .pt .pcomp{display:none!important}" +
+    "#phonecard.core #phonestat,#phonecard.core #phonealert,#phonecard.core #phonebar .pt .pcomp{display:none!important}" +
     "#phonecard.x1 #phonestat{display:none!important}#phonecard.x2 #phonebar .pt .pcomp:not(.over){display:none!important}#phonecard.x2 #phonebar .pt .pcomp.over{display:block;white-space:nowrap}" +
     "#phonecard.x3 #phonebar .pt:has(.pcomp.over)>span:not(.pcomp){display:none}#phonecard.x3:not(.x4) #phonebar .pi:has(.pcomp.over)>.lg,#phonecard.x3:not(.x4) #phonebar .pi:has(.pcomp.over)>.st{display:none}#phonecard.x4 #phonebar .pt:has(.pcomp.over)>span:not(.pcomp){display:block}#phonecard.x4.s2 #phonebar .pt:has(.pcomp.over)>span:not(.pcomp){display:none}" +
     "#phonecard.x4 #phonebar .pt .pcomp.over{display:none!important}#phonebar .pt .pov{display:none;font-style:normal;color:#f0c674;margin-right:3px}#phonecard.x4 #phonebar .pt .pov,#phonecard.s6 #phonebar .pt .pov{display:inline}" +
-    "#phonecard.x5 #phonebar .pi .lg,#phonecard.x5 #phonebar .pi .st,#phonecard.x5:not(.s6) #phonebar .pt span{display:none!important}#phonecard.x5 #phonebar .pi{margin-top:3px}#phonecard.x5 #phonealert:not(:has(.pwarn)){flex-wrap:nowrap;white-space:nowrap;overflow:hidden;height:17px;padding:0}#phonecard.x5 #phonealert .palt{border:none;margin:0;padding:0}#phonecard.x5 #phonealert button{padding:0 8px;font-size:11px;line-height:16px}" +
-    "#phonecard.x6:not(.s4):has(#phonealert:not(:empty)) #phonebar .pi{display:none}#phonecard.x6.s4 #phonealert:not(:has(.pwarn)){display:none!important}" +
-    "#phonecard.x7.s6 #phonebar .pc>.prow .pb.pri{height:28px}#phonecard.x7.s6 #phonebar{row-gap:1px}#phonecard.x7.s6 #phonebar .pq{height:17px}" +
+    "#phonecard.x5 #phonebar .pi .lg,#phonecard.x5 #phonebar .pi .st,#phonecard.x5:not(.s6) #phonebar .pt span{display:none!important}#phonecard.x5 #phonebar .pi{margin-top:3px}" +
+    // one line: the button first and whole (a cut "bid $17" could not be tapped, QA on PR 223), the words give way
+    "#phonecard.x5 #phonealert{flex-wrap:nowrap;gap:0 6px;white-space:nowrap;overflow:hidden;height:22px;padding:0;margin:0}#phonecard.x5 #phonealert:not(:has(button,.pwarn)){height:17px}#phonecard.x5 #phonealert>span{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}#phonecard.x5 #phonealert>.na{flex-shrink:4;order:1}" +
+    "#phonecard.x5 #phonealert .palt{border:none;margin:0;padding:0;flex:1 1 0}#phonecard.x5 #phonealert button{flex:none;order:-1;padding:0 9px;font-size:12px;line-height:20px;height:22px;box-sizing:border-box}#phonecard.x5 #phonealert .pwarn{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:20px;padding:0 6px;margin:0;border-radius:5px}" +
+    "#phonecard{position:relative}#phonecard.x6:not(.s6):has(#phonealert:not(:empty)) #phonebar .pt{max-width:34%}#phonecard.x6:not(.s6) #phonealert{position:absolute;right:3px;top:var(--py,0);width:64%;height:22px;align-items:center;background:var(--bg,#0b0d10);z-index:2}" +
+    "#phonecard.x7.s6 #phonebar .pc>.prow .pb.pri{height:28px}#phonecard.x7.s6 #phonebar{row-gap:1px}#phonecard.x7.s6 #phonebar .pq{height:17px}#phonecard.x7.s6 #phonebar .pp{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px}" +
     "#phonecard.shake{animation:phsh .3s 2}@keyframes phsh{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}" +
     "#phonecard.reading:not(.partial) #phonebar{opacity:.35;filter:grayscale(.6)}#phonecard.reading:not(.partial) #phonealert{opacity:.4}" +
     "#phonestat{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0 2px;cursor:pointer}#phonestat:empty{display:none}#phonestat a{color:var(--blue)}#phonestat .bad{color:var(--red)}";
@@ -1090,7 +1097,8 @@
     "body.phone:not(.ph-det) .detail .maxbid,body.phone:not(.ph-det) .condgrid .cdet:not(.warn){display:none!important}" +
     // the full view, bids first like the desktop (2026-12-22): the small card's bids and chips are not repeated above the open
     // card's own, no empty rows, and the five max bids come before "your bid" and the profit steps
-    "body.ph-list #phonebar .pc,body.ph-list #phonebar .pp,body.ph-list #phonegoal,body.ph-list #phonemir,body.ph-list #phonestat{display:none!important}body.ph-list #sug:empty{display:none}body.ph-list #autoline{height:auto!important;min-height:0!important}" +
+    "body.ph-list #phonebar:not(:has(.pb[data-c=SEALED])) .pc,body.ph-list #phonebar .pp,body.ph-list #phonegoal,body.ph-list #phonemir,body.ph-list #phonestat{display:none!important}body.ph-list #sug:empty{display:none}body.ph-list #autoline{height:auto!important;min-height:0!important}" +
+    "body.phone .condgrid .bd.cpy.lot:not([data-fl]){background:var(--gold);border-color:var(--gold);color:#14181d!important}" +   // the lot's condition stays the solid one here too
     "body.phone .detail .dh{display:flex;flex-direction:column}body.phone .detail .dh .condgrid{order:1}body.phone .detail .dh .livenote{order:2}body.phone .detail .dh .ovr{order:3;margin-top:12px!important}body.phone .detail .dh .ovrgo{order:4}body.phone .detail .dh .tcglink,body.phone .detail .dh .phdet{order:5;align-self:flex-start}body.phone .detail .dh .zhrow{order:6}" +
     ".phdet{display:inline-block;margin:8px 0 2px;padding:6px 2px;font-size:12px;color:var(--dim);cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}";
   document.head.appendChild(css);

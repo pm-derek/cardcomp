@@ -243,7 +243,8 @@ Display only, no bid changed; the phone looks as before. `node scripts/desk-chec
 Phone pass (same request, 2026-12-22, bridge 0.16.35, no APK): with the panel dragged shorter than the card, a last-sold line or an
 alert that landed late raised the shrink level and moved or shrank the bids (measured: 26 of 104 cases). `fitLevel` now picks the
 level from the card alone (`.core` hides the late lines), then `.x1`..`.x7` fit those lines into the room left, never touching the
-bids; a hidden "market over its sales" leaves a ⚠ before the name, and the "Custom fill is OFF" warning still counts as the card.
+bids; a hidden "market over its sales" leaves a ⚠ before the name, and
+an alert becomes one line beside the name (its button first and whole; red warnings too, so they do not move the bids either).
 `fitBids` also fits the market line, chips and badges (nothing ends in "…"); b/e from $100 is whole dollars rounded down. The 48 px
 panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids first, the small card's copy hidden. phone-check 20a.
 

@@ -1161,27 +1161,33 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
 
   console.log("20a. at a dragged size, nothing that lands late moves or resizes a bid (Derek, 2026-12-22: \"something else loads ... it causes the buttons to shift\")");
   {
-    const vp = page.viewportSize(), moved = [], lost = []; let n = 0;
+    const vp = page.viewportSize(), moved = [], lost = [], under = []; let n = 0;
     const LATE = { thin: "NM listed $69.99 (3) · sold $45.00 Dec 3 · $52.50 Nov 20 · $48.00 Nov 2", over: "⚠ 5 sold ~$159 · listed $158 (42) · TCG $192 · sold $120 Dec 15 · $131 Dec 1" };
     await page.evaluate(() => { window.__cl20 = window.compLine; window.__ls20 = [document.querySelector("#lotstrip").style.display, document.querySelector("#lotstrip").innerHTML]; });
     const spots = () => page.evaluate(() => { window.__phone.sizeNow(); return [...document.querySelectorAll("#phonebar .pb")].filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(); return [b.dataset.c, r.left, r.top, r.width, r.height].map((v) => (typeof v === "number" ? Math.round(v) : v)).join(" "); }).join("|"); });
-    const paint = (c, a, room) => page.evaluate(([c, a, room]) => { window.compLine = () => c; const l = document.querySelector("#lotstrip"); l.style.display = a ? "block" : "none"; l.innerHTML = a ? "<span>" + a + "</span>" : ""; window.__phone.room(room + 0.01); window.__phone.room(room); }, [c, a, room]);
+    const paint = (c, a, room, btn) => page.evaluate(([c, a, room, btn]) => { window.compLine = () => c; const l = document.querySelector("#lotstrip"); l.style.display = a ? "block" : "none"; l.innerHTML = a ? "<span>" + a + "</span>" + (btn ? '<button class="lotnudge">' + btn + "</button>" : "") : ""; window.__phone.room(room + 0.01); window.__phone.room(room); }, [c, a, room, btn || ""]);
     for (const w of [250, 205]) {
       await page.setViewportSize({ width: w, height: 600 });
       await page.evaluate(() => { window.__phone.setMode("card"); window.__phone.room(0); document.querySelector("#q").value = "charizard base set"; run("charizard base set"); }); await page.waitForTimeout(700);
       for (const room of [227, 205, 185, 165, 140, 120, 95, 70, 48]) {
         await page.setViewportSize({ width: w, height: room }); await paint("", "", room); await page.waitForTimeout(90);
         const a = await spots();
-        for (const [k, c, al] of [["thin", LATE.thin, ""], ["over its sales", LATE.over, ""], ["alert", "", "over your $25"], ["both", LATE.over, "over your $25"]]) {
-          await paint(c, al, room); await page.waitForTimeout(90); const b = await spots(); n++;
+        for (const [k, c, al, btn] of [["thin", LATE.thin, ""], ["over its sales", LATE.over, ""], ["alert", "", "over your $25"], ["both", LATE.over, "over your $25"], ["priced out", LATE.over, "priced out: next bid $1,170", "bid $1,170"]]) {
+          await paint(c, al, room, btn); await page.waitForTimeout(90); const b = await spots(); n++;
           if (!a || a !== b) moved.push(`${w}x${room} ${k}`);
           const chips = await page.evaluate(() => [...document.querySelectorAll("#phonebar .pq")].every((x) => { const r = x.getBoundingClientRect(); return r.height > 10 && r.bottom <= innerHeight + 1; }));
+          // the "bid $N" button is whole and tappable, and "market over its sales" keeps at least its ⚠ (QA on PR 223)
+          const u = await page.evaluate(() => { const vis = (e) => !!e && e.getClientRects().length > 0, b = document.querySelector("#phonealert button"), r = b && b.getBoundingClientRect();
+            return { lvl: window.__phone.level(), btn: vis(b) && r.right <= innerWidth && r.bottom <= innerHeight + 1 && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), warn: vis(document.querySelector("#phonebar .pcomp.over")) || vis(document.querySelector("#phonebar .pov")) }; });
+          if (btn && u.lvl < 5 && !u.btn) under.push(`${w}x${room} button`);
+          if (c === LATE.over && !u.warn) under.push(`${w}x${room} ${k} ⚠`);
           if (!chips) lost.push(`${w}x${room} ${k}`);
         }
       }
     }
-    ok(n === 72 && !moved.length, `${n} late lines over 9 panel heights at 250 and 205 px: every bid stays where it was` + (moved.length ? "; moved: " + moved.join(", ") : ""));
+    ok(n === 90 && !moved.length, `${n} late lines over 9 panel heights at 250 and 205 px: every bid stays where it was` + (moved.length ? "; moved: " + moved.join(", ") : ""));
     ok(!lost.length, "and the printing chips stay whole and in sight" + (lost.length ? ": " + lost.join(", ") : ""));
+    ok(!under.length, "a priced-out \"bid $1,170\" button can always be tapped, and the over-its-sales ⚠ never hides behind an alert" + (under.length ? ": " + under.join(", ") : ""));
     await page.evaluate(() => { window.compLine = window.__cl20; const l = document.querySelector("#lotstrip"); l.style.display = window.__ls20[0]; l.innerHTML = window.__ls20[1]; window.__phone.room(0); });
     await page.setViewportSize({ width: 250, height: 600 }); await page.waitForTimeout(300);
     const cut = [];
