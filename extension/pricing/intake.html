@@ -53,8 +53,9 @@
 <body>
 <main>
   <h1>Intake</h1>
-  <p class="sub">Checks a Scan &amp; Identify batch and puts it in your Pull Sheet's Batch Import tab, bins sorted. It only reads
-    TCGplayer until step 6: fixes still happen in Scan &amp; Identify, and you push the batch to Staged yourself.</p>
+  <p class="sub">Checks a Scan &amp; Identify batch and puts it in your Pull Sheet's Batch Import tab, bins sorted. Fixes still
+    happen in Scan &amp; Identify. Step 3 pushes the batch to Staged for you, and nothing goes Live until you press Send in
+    step 6.</p>
 
   <div id="setup" class="step" hidden>
     <p>Connect your Pull Sheet first, on the <a href="update.html">Price update</a> page (same web app and key).</p>
@@ -99,22 +100,29 @@
     </li>
 
     <li class="step" id="s3" hidden>
-      <div class="sh"><span class="num">3</span><b>Put it in Batch Import</b>
+      <div class="sh"><span class="num">3</span><b>Push to Staged and file</b>
         <button class="q" data-help="h3" title="What this step does">?</button></div>
       <div class="help" id="h3" hidden>
-        <p>Writes the batch into your Pull Sheet's Batch Import tab with your bin choices, replacing what's there. What it held
-          is copied to the hidden "Batch Import backup" tab first.</p>
-        <p>Next: push the batch to Staged in Scan &amp; Identify (that click stays yours), then step 4.</p>
+        <p>One button for what were four clicks: saves the batch to Batch Import (what it held is backed up first), pushes the
+          kept cards to Staged, checks Staged copy for copy (step 4) and files the batch in your Pull Sheet (step 5). It stops
+          to ask you the batch number and anything else the sheet asks.</p>
+        <ul>
+          <li>Staged is not Live: a push lists nothing. Going Live is still your click on Send in step 6.</li>
+          <li>It pushes only when Staged is empty, and only the batch exactly as you reviewed it. If a card changed since, it
+            stops and asks you to Read again.</li>
+          <li>If Staged already holds exactly this batch (you pushed it yourself), it skips the push and carries on.</li>
+          <li><b>Only save</b> is the old way: it saves Batch Import and leaves the push to you.</li>
+        </ul>
       </div>
       <p class="note" id="savesum"></p>
-      <div class="bar"><button id="save" class="main">Save to Batch Import</button><span id="sst"></span></div>
+      <div class="bar"><button id="go" class="main">Push to Staged and file</button><button id="save" class="sm">Only save to Batch Import</button><span id="sst"></span></div>
     </li>
 
     <li class="step" id="s4">
       <div class="sh"><span class="num">4</span><b>Get Staged</b> <span class="dim bname"></span>
         <button class="q" data-help="h4" title="What this step does">?</button></div>
       <div class="help" id="h4" hidden>
-        <p>After you push the batch to Staged in Scan &amp; Identify: reads Staged and puts it in Calculate! for you (what Clear
+        <p>Runs by itself after step 3. The button is for doing it again, or after you pushed the batch yourself: reads Staged and puts it in Calculate! for you (what Clear
           Calculate! inputs and the paste at A1 did). Writes nothing to TCGplayer.</p>
         <ul>
           <li>Staged must add exactly the copies Batch Import keeps (bins 1 and 2), and nothing else, or it stops and says
@@ -122,7 +130,7 @@
           <li>Then step 5 files the batch for you (what New batch ② did in the Pull Sheet).</li>
         </ul>
       </div>
-      <div class="bar"><button id="getst" class="main">Get Staged</button><span id="gst" class="dim"></span></div>
+      <div class="bar"><button id="getst">Get Staged</button><span id="gst" class="dim"></span></div>
       <div class="tiles" id="sttiles" hidden></div>
       <div class="wrap"><table id="stdiff" hidden><thead><tr><th>TCGplayer ID</th><th class="n">Batch keeps</th><th class="n">Staged adds</th></tr></thead><tbody></tbody></table></div>
     </li>
@@ -131,7 +139,7 @@
       <div class="sh"><span class="num">5</span><b>File the batch</b> <span class="dim bname"></span>
         <button class="q" data-help="h4b" title="What this step does">?</button></div>
       <div class="help" id="h4b" hidden>
-        <p>Runs New batch ② in your Pull Sheet for you: adds the cards to Locations and Batches, matches costs and builds the
+        <p>Runs by itself after step 4 (the button is for doing it again). Runs New batch ② in your Pull Sheet for you: adds the cards to Locations and Batches, matches costs and builds the
           priced upload. Nothing goes to TCGplayer in this step.</p>
         <ul>
           <li>It asks the same questions the sheet asked, here: the batch number (blank = a new batch), and where to file the
@@ -140,7 +148,7 @@
           <li>Locations is backed up first, and one Staged export is only ever filed once.</li>
         </ul>
       </div>
-      <div class="bar"><button id="file" class="main">File this batch</button><span id="fst" class="dim"></span></div>
+      <div class="bar"><button id="file">File this batch</button><span id="fst" class="dim"></span></div>
       <div class="callout" id="ask" hidden></div>
       <div id="fixw" hidden>
         <h3>Cards that don't match Staged <span class="dim" id="fixn"></span></h3>
@@ -154,7 +162,8 @@
       <div class="sh"><span class="num">6</span><b>Send to TCGplayer</b>
         <button class="q" data-help="h5" title="What this step does">?</button></div>
       <div class="help" id="h5" hidden>
-        <p>After step 5 built the upload: reads it from your sheet and shows what goes Live. <b>Send</b> does what you did by
+        <p>After step 5 built the upload, this reads it from your sheet by itself and shows what goes Live ("read the upload
+          again" is only for after a reload, or when you filed from the sheet's menu). <b>Send</b> does what you did by
           hand: Clear Staged, upload the priced file, Move to Live. It runs only on your click, after a 5 second countdown (tap
           again to cancel).</p>
         <ul>
@@ -167,7 +176,7 @@
           <li><b>Check only</b> runs every check and changes nothing.</li>
         </ul>
       </div>
-      <div class="bar"><button id="rdup">Read the upload</button><span id="ust" class="dim"></span></div>
+      <div class="bar"><span id="ust" class="dim"></span><button id="rdup" class="sm">read the upload again</button></div>
       <div class="callout stop" id="mvw" hidden>
         <b>A Send of this batch started and never reported back.</b>
         <div>Don't push the batch again. From 10 minutes after that Send, this page can read Staged and Live and tell you whether

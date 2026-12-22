@@ -36,6 +36,10 @@ const INTAKE_CSV = "Card Name,Card #,Condition,Printing,Language,Rarity,Listing 
   "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,5,Bin2,Set B,1003\r\n" +
   "\"Epsilon, the \"\"big\"\" one\",100/108,Damaged,Holofoil,English,Ultra Rare,35.90,1,6,Bin2,Set C,1006\r\n";
 let QL = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
+// one button (section 11): Scan & Identify's own list of the batch's scans, and its push to Staged
+let QLP = {};
+const scanItems = () => INTAKE_CSV.trim().split("\r\n").slice(1).map((l) => { const m = l.match(/,1,(\d+),Bin\d,[^,]+,(\d+)$/); const seq = Number(m[1]);
+  return { batchItemId: 9000 + seq, sequenceId: seq, productConditionId: QLP.changed === seq ? 4242 : Number(m[2]), isPushed: !!QLP.pushed, pushStatus: null, batchPushedAt: null, bin: "Bin2" }; });
 function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
@@ -61,6 +65,7 @@ async function portal(route) {
   if (req.method() === "GET") {
     if (p === "/admin/pricing/downloadmyexportcsv" && M.lagMove && M.lag-- <= 0) { M.lagMove(); M.lagMove = null; }
     if (p === "/admin/pricing/downloadmyexportcsv") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: toCSV(M.live) });
+    if (p === "/admin/pricing/downloadstagedinventoryexportcsv" && QLP.land && QLP.lag-- <= 0) { QLP.land(); QLP.land = null; }
     if (p === "/admin/pricing/downloadstagedinventoryexportcsv") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: toCSV(M.staged) });
     if (p === "/admin/pricing") return route.fulfill({ status: 200, contentType: "text/html", body: PAGE });
     if (p === "/mock/jquery.js") return route.fulfill({ status: 200, contentType: "text/javascript", body: JQ });
@@ -165,7 +170,8 @@ async function main() {
     if (b.op === "intakeupload" && M.noPrint) return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
     if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
     if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows, print: "4.40.test", batch: "82" });
-    if (b.op === "batchsave") return sj({ ok: true, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
+    if (b.op === "batchsave" && b.push && M.pushWhy) return sj({ ok: false, why: M.pushWhy });
+    if (b.op === "batchsave") return sj({ ok: true, pushOk: b.push === true && !M.oldScript ? true : undefined, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
   });
   await ctx.route("https://sellerportal.tcgplayer.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scan & Identify</title>" }));
@@ -180,6 +186,22 @@ async function main() {
     if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }].concat(QL_TWO ? [{ id: 81002, name: "PKM-OTHER", createdAt: "2026-12-21T06:32:34Z", totalItemCount: 6, unidentifiedItemsCount: 0, totalPrice: 61.5 }] : []) });
     if (u.pathname === "/batch/81001" || u.pathname === "/batch/81002") return js({ id: Number(u.pathname.slice(7)), unidentifiedCount: u.pathname === "/batch/81002" ? 0 : QL_UNID, identifiedCount: 6 });
     if (u.pathname === "/search/batch/81001/matched-items/export" || u.pathname === "/search/batch/81002/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: INTAKE_CSV });
+    if (u.pathname === "/search/batch/81001/matched-items") { const b = JSON.parse(req.postData()), all = scanItems(), per = QLP.per || 100;
+      return js({ page: b.page, results: all.slice((b.page - 1) * per, b.page * per), totalResults: all.length }); }
+    if (u.pathname === "/batch/81001/push/presale-summary") return js({ totalBatchItems: 6, presaleEnabled: false, presaleBatchItems: QLP.presale || 0 });
+    if (u.pathname === "/batch/81001/push/staged") {
+      const b = JSON.parse(req.postData()); (QLP.pushes = QLP.pushes || []).push(b);
+      if (QLP.fail) return route.fulfill({ status: 500, headers: cors, body: "" });
+      // Staged gets the pushed scans: copies per TCGplayer Id at the scan's listing price
+      const by = {}; scanItems().filter((x) => b.batchItemIds.indexOf(x.batchItemId) >= 0 && !(QLP.drop === x.sequenceId)).forEach((x) => { by[x.productConditionId] = (by[x.productConditionId] || 0) + 1; });
+      const land = () => { M.staged = M.staged.concat(Object.keys(by).map((id) => { const r = card(id, "Card " + id, 1.5, 0); r[13] = String(by[id]); return r; })); };
+      if (QLP.lag) QLP.land = land; else land();
+      QLP.polls = 0; if (QLP.lost) return route.abort();
+      return js({ batchPushId: 777 });
+    }
+    if (u.pathname === "/batch/81001/push/777") { const n = (QLP.pushes[0].batchItemIds || []).length; QLP.polls++;
+      if (QLP.polls < 2) return js({ pushComplete: false, liveCount: 0, stagedCount: 0, itemsMissingPrices: [], itemsWithErrors: [] });
+      return js({ pushComplete: true, liveCount: QLP.live || 0, stagedCount: QLP.drop ? n - 1 : n, itemsMissingPrices: [], itemsWithErrors: QLP.drop ? [{ batchItemId: 9000 + QLP.drop }] : [] }); }
     return route.fulfill({ status: 404, headers: cors, body: "" });
   });
   await ctx.route(ORIGIN + "/**", (route) => {
@@ -191,7 +213,7 @@ async function main() {
   await ctx.exposeFunction("__hasTab", async (id) => !!tabs[id]);
   await ctx.exposeFunction("__exec", async (id, src, args) => tabs[id].evaluate("(" + src + ").apply(null, " + JSON.stringify(args) + ")"));
   await ctx.addInitScript(CHROME);
-  await ctx.addInitScript("window.__puLiveWait = [100, 1, 200];");
+  await ctx.addInitScript("window.__puLiveWait = [100, 1, 200]; window.__inPushGap = 60;");
   const page = await ctx.newPage();
   page.on("pageerror", (e) => { console.error("page error:", e.message); process.exitCode = 1; });
 
@@ -391,6 +413,8 @@ async function main() {
   const IN = require(path.join(EXT, "intake-core.js"));
   for (const [m, u, want] of [["POST", "https://ql-api.tcgplayer.com/search/batch/summaries", true], ["GET", "https://ql-api.tcgplayer.com/batch/81001", true],
     ["POST", "https://ql-api.tcgplayer.com/search/batch/81001/matched-items/export", true], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged", false],
+    ["POST", "https://ql-api.tcgplayer.com/search/batch/81001/matched-items", true], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/presale-summary", true],
+    ["GET", "https://ql-api.tcgplayer.com/batch/81001/push/777", true], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/777", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/live", false],
     ["POST", "https://ql-api.tcgplayer.com/batch/81001/update-items-with-version", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/delete-items", false],
     ["GET", "https://ql-api.tcgplayer.com/batch/81001?x=1", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001", false],
     ["POST", "https://evil.test/search/batch/summaries", false], ["POST", "https://ql-api.tcgplayer.com.evil.test/search/batch/summaries", false]]) assert.strictEqual(IN.inAllowed(m, u), want, m + " " + u);
@@ -424,6 +448,10 @@ async function main() {
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
   assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items\/export)$/.test(x)), QL.join(" | "));
   ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export");
+  for (const [m, u, want] of [["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged", true], ["GET", "https://ql-api.tcgplayer.com/batch/81001/push/staged", false],
+    ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/live", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged?x=1", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged/x", false],
+    ["POST", "https://evil.test/batch/81001/push/staged", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/delete-items", false]]) assert.strictEqual(IN.inPushAllowed(m, u), want, m + " " + u);
+  ok("the one push allowed is to Staged, on TCGplayer, nothing else");
 
   console.log("9. Intake page: Staged -> Calculate!, then Clear Staged, upload with copies, Move to Live after review");
   // the batch as pushed: kept copies 1001 x1, 1003 x2 (Gamma, two scans), 1004 x1, 1006 x1; Live already holds one Gamma
@@ -591,12 +619,96 @@ async function main() {
   assert.strictEqual(runs().pop().answers.prompts["Intake batch"], "");   // the batch answer goes along with the pairings
   if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3, fullPage: true });
   ok("a card that doesn't match Staged is paired on the page (text only), then filed");
+
+  console.log("11. One button: save, push to Staged (only when empty), Get Staged, File");
+  {
+    const cards = IN.inParse(INTAKE_CSV).cards, bins = { 1: "2", 2: "out" }, items = () => { QLP = {}; return scanItems(); };
+    let pl = IN.inPushPlan(cards, bins, items());
+    assert.deepStrictEqual(pl.ids.slice().sort(), [9001, 9003, 9004, 9005, 9006]); assert.strictEqual(pl.copies, 5);
+    assert(/bin choice/.test(IN.inPushPlan(cards, { 1: "2" }, items()).why)); assert(/lists 5 scans/.test(IN.inPushPlan(cards, bins, items().slice(1)).why));
+    let it = items(); it[2].productConditionId = 4242; assert(/scan #3 .*changed since/.test(IN.inPushPlan(cards, bins, it).why));
+    it = items(); it[1].sequenceId = 1; assert(/listed twice/.test(IN.inPushPlan(cards, bins, it).why));
+    it = items(); it[5].isPushed = true; pl = IN.inPushPlan(cards, bins, it); assert(pl.pushed && !pl.ids && /already pushed/.test(pl.why));
+    it = items(); it[0].batchItemId = "x1"; assert(/usable id/.test(IN.inPushPlan(cards, bins, it).why));
+    const c2 = cards.map((c) => Object.assign({}, c)); c2[2].qty = 2; assert(/quantity 2/.test(IN.inPushPlan(c2, bins, items()).why));
+    ok("only the kept scans are pushed, each the card that was reviewed; a changed, missing, repeated or already pushed scan stops it");
+    const D = (o) => Object.assign({ pushComplete: true, liveCount: 0, stagedCount: 5, itemsMissingPrices: [], itemsWithErrors: [] }, o);
+    assert.strictEqual(IN.inPushDone(D({}), 5), ""); assert(/didn't finish/.test(IN.inPushDone(D({ pushComplete: false }), 5))); assert(/LIVE/.test(IN.inPushDone(D({ liveCount: 1 }), 5)));
+    assert(/refused 1/.test(IN.inPushDone(D({ itemsWithErrors: [{}] }), 5))); assert(/no price/.test(IN.inPushDone(D({ itemsMissingPrices: [1] }), 5))); assert(/staged 4 of 5/.test(IN.inPushDone(D({ stagedCount: 4 }), 5)));
+    assert(/didn't finish/.test(IN.inPushDone(null, 5)));
+    ok("a push counts only when its own report says all in Staged, none Live, none refused");
+  }
+  const sTxt = () => page.$eval("#sst", (e) => e.textContent);
+  const pick11 = async () => {
+    await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_UNID = 0;
+    await page.click("#list"); await page.waitForSelector("#batches:not([hidden]) tbody tr");
+    await page.click("#batches tbody tr"); await page.waitForFunction(() => /Read /.test(document.getElementById("rst").textContent), null, { timeout: 20000 });
+    await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
+  };
+  const go11 = async (rx) => { await page.evaluate(() => { document.getElementById("sst").textContent = ""; }); await page.click("#go"); await page.waitForFunction((r) => new RegExp(r).test(document.getElementById("sst").textContent), rx, { timeout: 30000 }); return sTxt(); };
+  const pushes = () => (QLP.pushes || []).length;
+  fresh9(); M.staged = []; QLP = {}; M.run = () => FILED; await pick11();
+  assert(await page.$eval("#go", (e) => !e.disabled && e.classList.contains("main"))); assert(/pushes them to Staged \(only if Staged is empty\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
+  // the happy path, Staged's export trailing the push by two reads
+  QL = []; QLP = { lag: 2, per: 4 }; M.sheetCalls = []; M.upRows = priced([stg(1001, "Card 1001", 1.5, 1), stg(1003, "Card 1003", 1.5, 2), stg(1004, "Card 1004", 1.5, 1), stg(1006, "Card 1006", 1.5, 1)], PRICES);
+  let t11 = await go11("checked and filed|Stopped|needs you");
+  assert(/Saved, pushed to Staged, checked and filed/.test(t11), t11);
+  assert.strictEqual(pushes(), 1); assert.deepStrictEqual(QLP.pushes[0], { batchItemIds: QLP.pushes[0].batchItemIds, overwritePrices: false, pricingOption: "listingPrice" });
+  assert.deepStrictEqual(QLP.pushes[0].batchItemIds.slice().sort(), [9001, 9003, 9004, 9005, 9006]);
+  assert.deepStrictEqual(M.sheetCalls.map((b) => b.op).filter((o) => o !== "batchcheck"), ["batchsave", "stagedsave", "intakerun", "intakeupload"]);
+  assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").push, true); assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").sid, "81001");
+  assert(/Calculate! holds Staged/.test(await stTxt())); assert(/Filed as batch 82/.test(await fTxt()));
+  await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
+  assert.strictEqual(QL.filter((x) => /\/matched-items$/.test(x)).length, 2, "paged"); assert(!M.calls.some((c) => /clearstaged|movetolive|uploadexport/i.test(c.path || c)), "nothing on the Pricing page");
+  assert(await page.$eval("#upgo", (e) => !e.disabled || !!document.getElementById("looked")));
+  if (process.env.SHOT4) await page.screenshot({ path: process.env.SHOT4, fullPage: true });
+  ok("one click: saved, pushed the 5 kept scans to Staged at their listing price, waited for Staged, filled Calculate!, filed, read the upload; nothing sent toward Live");
+  // pressing it again with the batch sitting in Staged never pushes twice
+  QLP.pushes = []; QLP.pushed = true; t11 = await go11("checked and filed|Stopped");
+  assert(/already in Staged/.test(t11) && pushes() === 0, t11); ok("pressed again with exactly this batch in Staged: no second push, it carries on");
+  // Staged holds something else
+  M.staged = [stg(7777, "Someone else's card", 3, 1)]; QLP = {}; M.sheetCalls = []; t11 = await go11("Stopped");
+  assert(/Staged isn't empty/.test(t11) && /Nothing was saved or pushed/.test(t11) && pushes() === 0 && !M.sheetCalls.some((b) => b.op === "batchsave"), t11);
+  ok("Staged not empty and not this batch: nothing saved, nothing pushed");
+  // already pushed once and Staged is empty: it may be Live
+  M.staged = []; QLP = { pushed: true }; t11 = await go11("Stopped");
+  assert(/already pushed once and Staged is empty, so the batch may already be Live/.test(t11) && pushes() === 0, t11); ok("a batch pushed before with Staged empty is never pushed again");
+  // the sheet knows this scan batch went Live
+  QLP = {}; M.pushWhy = "this Scan & Identify batch already went to Live on Dec 21, 3:05 PM (batch 82). Nothing was changed or pushed."; t11 = await go11("Stopped");
+  assert(/already went to Live/.test(t11) && pushes() === 0, t11); M.pushWhy = ""; ok("the sheet refuses a scan batch that went Live before anything is pushed");
+  M.oldScript = true; t11 = await go11("Stopped"); assert(/older than this page/.test(t11) && pushes() === 0, t11); M.oldScript = false; ok("a Pull Sheet script that can't make that check: no push");
+  // a card fixed in Scan & Identify after the review
+  QLP = { changed: 3 }; t11 = await go11("Stopped"); assert(/scan #3 .*changed since you reviewed/.test(t11) && pushes() === 0, t11); ok("a scan changed since the review: no push, Read again");
+  QLP = { presale: 1 }; t11 = await go11("Stopped"); assert(/presale/.test(t11) && pushes() === 0, t11); ok("presale cards: left to Scan & Identify");
+  await page.evaluate(() => localStorage.setItem("puPend", JSON.stringify({ at: 1 }))); QLP = {}; t11 = await go11("Stopped");
+  assert(/price update is still waiting/.test(t11) && pushes() === 0, t11); await page.evaluate(() => localStorage.removeItem("puPend")); ok("a price update waiting to be logged: no push");
+  // TCGplayer refuses one card of the push
+  M.staged = []; QLP = { drop: 4 }; M.sheetCalls = []; t11 = await go11("Stopped");
+  assert(/refused 1 card/.test(t11) && /DON'T push again/.test(t11) && pushes() === 1 && !M.sheetCalls.some((b) => b.op === "stagedsave" || b.op === "intakerun"), t11);
+  ok("TCGplayer refuses a card of the push: stops, nothing filed, says not to push again");
+  await page.click("#getst"); await page.waitForFunction(() => /adds 4 copies and the batch keeps 5/.test(document.getElementById("gst").textContent)); ok("...and Get Staged then names what Staged holds");
+  M.staged = []; QLP = { live: 1 }; t11 = await go11("Stopped"); assert(/straight to LIVE/.test(t11), t11); ok("a push report with a Live count is shouted");
+  M.staged = []; QLP = { fail: true }; t11 = await go11("Stopped"); assert(/HTTP 500/.test(t11) && /DON'T push again/.test(t11), t11); ok("TCGplayer errors on the push: treated as maybe pushed");
+  // the answer to the push is lost but it landed: the next press finds the batch in Staged and carries on without pushing
+  M.staged = []; QLP = { lost: true }; t11 = await go11("Stopped"); assert(/DON'T push again/.test(t11) && M.staged.length === 4, t11);
+  QLP.pushes = []; t11 = await go11("checked and filed|Stopped"); assert(/already in Staged/.test(t11) && pushes() === 0, t11); ok("a push whose answer was lost: the next press sees the batch in Staged and does not push again");
+  // the batch needs an answer: the chain stops at step 5 and waits
+  M.staged = []; QLP = {}; M.run = (b) => ("Intake batch" in ((b.answers || {}).prompts || {})) ? FILED : { ok: true, state: "ask", ask: ASK1 };
+  t11 = await go11("needs you|Stopped|checked and filed"); assert(/Step 5 needs you/.test(t11), t11); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
+  await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent)); ok("the sheet's question still comes to you, then it files");
+  // two clicks in one tick push once
+  M.staged = []; QLP = {}; M.run = () => FILED; await page.evaluate(() => { document.getElementById("sst").textContent = ""; const b = document.getElementById("go"); b.click(); b.click(); });
+  await page.waitForFunction(() => /checked and filed|Stopped/.test(document.getElementById("sst").textContent), null, { timeout: 30000 }); assert.strictEqual(pushes(), 1); ok("a double click pushes once");
+  QLP = {};
   await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_401 = true;
   await page.click("#list"); await page.waitForFunction(() => /sign in to the Seller Portal/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
   QL_401 = false; ok("TCGplayer refusing says to sign in");
   const ij = fs.readFileSync(path.join(EXT, "intake.js"), "utf8");
   assert(!/onMessage|addEventListener\("message"/.test(ij)); assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(ij));
   assert.strictEqual((ij.match(/executeScript/g) || []).length, 2); assert(/inAllowed\(method, url\)/.test(ij));
+  assert.strictEqual((ij.match(/qlPush\(/g) || []).length, 2, "qlPush: defined once, called once"); assert(/inPushAllowed\("POST", url\)/.test(ij));
+  assert.strictEqual((ij.match(/portalFetch\(/g) || []).length, 3, "the tab's fetch is reached only through ql and qlPush");
+  assert(!/update-items|delete-items|push\/live/.test(ij + fs.readFileSync(path.join(EXT, "intake-core.js"), "utf8")));
   assert.deepStrictEqual([...new Set([...ij.matchAll(/inPage\(tabId, (\w+)/g)].map((m) => m[1]))].filter((x) => x !== "func").sort(), ["inTcgClear", "inTcgRollback", "puTcgConvert", "puTcgMove", "puTcgUpload"]);
   ok("intake.js: no message listener, text only; injects the checked Scan & Identify read and only the five Pricing page functions");
 
