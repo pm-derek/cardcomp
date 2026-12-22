@@ -360,7 +360,7 @@
     try {
       $("mvw").hidden = true; $("mvchk").checked = false; $("mvgo").disabled = true; S.mvPrint = "";
       const r = await sheet({ op: "intakeupload" });
-      if (!r.ok && r.moving && r.print) { S.mvPrint = String(r.print); $("mvw").hidden = false; }
+      if (!r.ok && r.moving && r.print) { S.mvPrint = String(r.print); S.mvIds = Array.isArray(r.ids) ? r.ids.map(String) : []; $("mvw").hidden = false; }
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
       if (!r.print) throw new Error("your Pull Sheet's script is older than this page: paste the newest script and deploy a New version.");
       const st = await readStaged();
@@ -440,8 +440,12 @@
       localStorage.setItem("inStagedBak", JSON.stringify({ at: new Date().toISOString(), tab: U.tab, text: raw })); paintUp();
       ulog("Saved what Staged holds (Download what Staged held). Clearing Staged…");
       const cl = await inPage(tabId, inTcgClear, {});
+      if (!cl.ok) {   // TCGplayer said no: Staged is most likely as it was. Look before putting anything back.
+        let same = false; try { same = inStagedSame(await readStaged(), U.staged); } catch (_) { same = false; }
+        if (same) { ulog("Stopped: " + cl.why + ". Staged still holds the batch as you pushed it and nothing was sent. Press Read the upload, then Send again.", "err"); return; }
+        cleared = true; return fail(cl.why + ".");
+      }
       cleared = true;
-      if (!cl.ok) return fail(cl.why + ".");
       let left = U.staged;
       for (let i = 0; i < 4 && left.length; i++) { if (i) await new Promise((r) => setTimeout(r, 2000)); left = await readStaged(); }
       if (left.length) return fail("Staged still holds " + nf(left.length) + " card(s) after Clear Staged. Nothing was uploaded.");
@@ -463,22 +467,22 @@
       if (mm.length) return fail("Staged doesn't match the upload, so it was NOT moved to Live: " + mm.join("; ") + ".");
       // The sheet notes "moving" before the move and "live" after: a batch it has noted is never handed over again, so
       // the same cards can't go to Live twice (a second push, a second click, a page that closed mid-move).
-      const mk = await sheet({ op: "intakesent", print: U.print, state: "moving" });
+      // It also keeps what Live held before and what this Send adds, so "did it go Live?" is answered by Live, not by memory.
+      const mk = await sheet({ op: "intakesent", print: U.print, state: "moving", live: Object.keys(U.expect).map((id) => [id, before[id] || 0, U.expect[id].q]) });
       if (!mk.ok) return fail("your Pull Sheet couldn't note this Send (" + mk.why + "), so it was NOT moved to Live.");
       ulog("Moving to Live…");
       const mv = await inPage(tabId, puTcgMove, { id: up.id });
+      // From here that Staged file must never be imported again: the upload is in Staged or on its way to Live.
+      try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }
       if (!mv.ok) {
-        // TCGplayer answered with an error and Staged still holds the whole upload: it did not move. Anything less clear stays "moving".
-        let still = false;
-        try { still = mv.status >= 400 && !inStagedExact(await readStaged(), U.expect).length; } catch (_) { still = false; }
-        if (still && (await sheet({ op: "intakesent", print: U.print, state: "notlive" })).ok) return fail(mv.why + ". TCGplayer refused the move and Staged still holds the whole batch, so nothing went Live.");
-        moved = true;   // unknown: say so, and leave the sheet's mark in place
-        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Look at a few of these cards on the Pricing page before doing anything else. Don't push the batch again. Read the upload will ask you what you saw.", "err");
+        // Whatever TCGplayer answered (an error page can come back while the move still runs), only Live can say whether
+        // the copies arrived. The sheet's mark stays; "Read the upload" checks Live itself after 15 minutes.
+        moved = true; S.up = null; paintUp();
+        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait 15 minutes, press Read the upload, and this page will check Live and tell you.", "err");
         return;
       }
       moved = true; S.up = null;
       const lv = await sheet({ op: "intakesent", print: U.print, state: "live" });
-      try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }   // the batch is Live: that file must not be imported again
       if (!lv.ok) ulog("Your Pull Sheet couldn't note that this batch is Live (" + lv.why + "). It will ask you to confirm before this batch can be sent again.", "warn");
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       ulog("Checking Live… (TCGplayer can take a few minutes)");
@@ -517,10 +521,19 @@
   $("mvchk").onchange = () => { $("mvgo").disabled = !$("mvchk").checked || S.busy; };
   $("mvgo").onclick = async () => {
     if (S.busy || !$("mvchk").checked || !S.mvPrint) return;
-    $("mvgo").disabled = true;
-    const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive" });
-    if (!r.ok) { $("ust").className = "err"; $("ust").textContent = "the Pull Sheet: " + r.why; return; }
-    $("mvw").hidden = true; $("ust").className = "dim"; $("ust").textContent = "Noted. Press Read the upload.";
+    $("mvgo").disabled = true; S.busy = true;
+    const say = (t, c) => { $("ust").className = c; $("ust").textContent = t; };
+    try {
+      // Live answers, not memory: the sheet compares these copies with what Live held before the Send.
+      say("Reading Live…", "dim");
+      const want = {}; (S.mvIds || []).forEach((id) => { want[id] = 1; });
+      const now = (await readPx(LIVE_URL, "the Live export")).filter((r) => want[r.id]).map((r) => [r.id, r.total]);
+      const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive", now });
+      if (r.ok) { $("mvw").hidden = true; say("Live shows none of the new copies, so that Send did not go through. Press Read the upload.", "dim"); }
+      else if (r.went) { $("mvw").hidden = true; say(r.why, "ok"); }
+      else say("the Pull Sheet: " + r.why, "err");
+    } catch (x) { say("Couldn't check Live: " + x.message, "err"); }
+    S.busy = false; $("mvgo").disabled = !$("mvchk").checked;
   };
   $("bakdl").onclick = () => {
     const b = bakGet(); if (!b) return;
