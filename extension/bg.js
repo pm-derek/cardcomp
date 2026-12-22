@@ -10,6 +10,7 @@ importScripts("tcgfast.js");   // fast TCGplayer read (no page)
 try { importScripts("recog/recog-bg.js"); } catch (_) {}   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js
 importScripts("feedback/feedback-bg.js");   // FEEDBACK: thank-you replies to TCGplayer feedback (drafts + order-page send)
 importScripts("payments/payments-bg.js");   // PAYMENTS: TCGplayer payout schedule -> payments.json (Sales Tracker cash forecast)
+importScripts("pricing/auto-bg.js");   // PRICECHECK: opens the Price update page once a day when its switch is on; files each round's record (private repo)
 importScripts("pricing/pricing-bg.js");   // PRICECHECK: daily Live pricing export -> cards whose market moved since priced
 importScripts("pricing/review-bg.js");   // PRICECHECK: TCGplayer facts for the hard cards of a price review -> the private repo (no judging here)
 importScripts("scout/scout-bg.js");   // SCOUT: live shows read off open Whatnot pages -> CardComp's "Live now" list
