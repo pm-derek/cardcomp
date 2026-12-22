@@ -1232,6 +1232,9 @@ how long ago (Derek: "i might not be able to remember all the cards that have be
 turns that approval down for good (localStorage `puApprNo`; Sheet only once it went Live). List unreadable and no copy: Apply waits ("Go on without them" waives it). "My
 price" now also works on cards the sheet leaves alone. How the prices are worked out is not in this repo. Apply is locked while a new price
 update runs. priceupdate-check 5d. Extension 0.9.63.
+Look (Derek, 2026-12-22: "feeling a bit heavy and busy, hard to follow"): one summary line instead of six tiles; tabs only for Held back / AI reviewed / All
+changes, every other filter in "More filters" (`#flt`); five columns, New is always what Apply would leave on TCGplayer (a held card shows today's price
+until you decide); per card one choice bar (Keep / Sheet / My price) and one small line; "not sent" folds. Amber only for what needs you.
 
 ## Intake, Part 1 (extension/pricing/intake.*)
 

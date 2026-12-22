@@ -376,12 +376,14 @@ async function main() {
   await review(AP());
   assert.deepStrictEqual(M.gh, ["GET https://api.github.com/repos/pm-derek/cardcomp-data/contents/price-review/approved.json?ref=main Bearer ghp_test"]);
   let nd = await page.$eval("#reviewed", (e) => e.textContent);
-  assert(/3 prices you approved in a review are filled in; 1 far from market needs your yes first/.test(nd) && /1 already Live/.test(nd) && /1 changed price since the review/.test(nd), nd);
+  assert(/3 reviewed prices filled in, 1 far from market: tick yes to send it/.test(nd) && /1 changed price since the review/.test(nd), nd);
   p5 = await aplan(); assert(/^Apply sends 3 price changes/.test(p5) && /1 as your sheet priced them/.test(p5) && /2 at your price \(2 from your review\)/.test(p5) && /3 from a review/.test(p5), p5);
   ok("two go at the reviewed price (one the sheet left alone); far from market waits for a yes; moved and already Live keep today's price");
   await page.click("#chips button[data-f=review]");
   assert.deepStrictEqual((await radios()).sort(), [["Far off", "mine"], ["Live already", "keep"], ["Moved since", "keep"], ["Sheet raises", "mine"], ["Sheet same", "mine"]]); ok("the Reviewed view lists them all with what each is set to");
-  if (process.env.SHOT_REVIEW) await page.screenshot({ path: process.env.SHOT_REVIEW, fullPage: true });
+  if (process.env.SHOT_REVIEW) await page.setViewportSize({ width: 1100, height: 900 }), await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT_REVIEW, fullPage: true });
+  await page.click("#rows .msg input[type=checkbox]"); assert(await page.$$eval("#rows tr", (r) => r.some((x) => /Far off/.test(x.textContent) && /-\$8\.00/.test(x.cells[2].textContent)))); nd = await aplan(); assert(/^Can't apply.*8%/.test(nd) && /3 at your price/.test(nd), nd);
+  await page.click("#rows .msg input[type=checkbox]"); ok("ticking yes moves New and the send list together (here the bigger cut also trips the 8% breaker)");
   await page.click('#rows input[name=pk5302][value=keep]'); await page.reload(); await page.waitForSelector("#apply:not([hidden])");
   p5 = await aplan(); assert(/1 at your price \(1 from your review\)/.test(p5) && /4 from a review/.test(p5), p5); ok("set one to Keep: a reload doesn't fill it in again, and the sheet's price doesn't go either");
   await press("#go"); await waitLog(/new prices are Live|Stopped/, 60000);
@@ -425,7 +427,7 @@ async function main() {
   const ago = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), d3 = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
   await review({ v: 1, rows: [["5302", 9.75, 12, ago], ["5301", 12, 13, d3]] }); assert(/1 reviewed over 30 days ago: your sheet prices it again/.test(await page.$eval("#reviewed", (e) => e.textContent)));
   assert(/6 as your|5 as your|4 as your/.test(await aplan()) && !/from a review/.test(await aplan())); await page.click("#chips button[data-f=review]");
-  nd = await page.$eval("#rows", (e) => e.textContent); assert(/AI reviewed \w+ \d+, \d+ days ago: \$9\.75, over 30 days/.test(nd) && /AI reviewed \w+ \d+, [23] days ago: \$12\.00, Live now/.test(nd), nd); ok("the AI reviewed view keeps every reviewed card with how long ago: old ones say the sheet prices them again, settled ones stay listed");
+  nd = await page.$eval("#rows", (e) => e.textContent); assert(/AI reviewed \w+ \d+, \d+ days ago: \$9\.75, over 30 days/.test(nd) && /AI reviewed \w+ \d+, [23] days ago, Live now/.test(nd), nd); ok("the AI reviewed view keeps every reviewed card with how long ago: old ones say the sheet prices them again, settled ones stay listed");
   await review({ v: 1, rows: [] }); assert.strictEqual(await page.$("#reviewed"), null); ok("an empty list: the page looks as before");
   await review(null); assert(/GitHub can't find the list.*none are filled in/.test(await page.$eval("#reviewed", (e) => e.textContent))); ok("no list found: says so instead of taking it for no reviews");
   await page.evaluate(() => { window.name = ""; });
@@ -453,7 +455,7 @@ async function main() {
   console.log("6b. one run at a time, stale review, big files, Staged surprises");
   await open();
   await page.click("#go"); await page.waitForTimeout(800);
-  await page.click("#chips button[data-f=big]");                       // a repaint during the countdown (Big moves filter)
+  await page.selectOption("#flt", "big");                       // a repaint during the countdown (Big moves filter)
   assert(await page.$eval("#dry", (e) => e.disabled)); assert(await page.$eval("#run", (e) => e.disabled));
   await page.waitForFunction(() => /Done|Stopped/.test(document.getElementById("alog").textContent), null, { timeout: 60000 });
   assert.deepStrictEqual(M.calls.filter((c) => c === "initializeexportcsv"), ["initializeexportcsv"]); ok("countdown locks the page: a repaint doesn't re-enable Check only, one upload");
