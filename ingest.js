@@ -533,6 +533,20 @@ function coverageProblems(kept){
 
   // ---- loud-fail guard: never publish a catalog that silently lost a chunk of cards
   const problems = coverageProblems(kept);
+  // DIAG (branch only): what the $3+ cards that left look like today
+  try {
+    const prevC = JSON.parse(fs.readFileSync("data.json","utf8")).cards||[];
+    const nowIds = new Set(kept.map(c=>c.id)), allById = new Map(all.map(c=>[c.id,c]));
+    const pidsNow = new Set(all.filter(c=>c.px).map(c=>c.pid).filter(Boolean));
+    const lostD = prevC.filter(c=>bestPrice(c.px||{})>=3 && !nowIds.has(c.id));
+    const kind = c => { const a = allById.get(c.id); if (!a) return (c.pid&&pidsNow.has(c.pid)) ? "new id, same product" : "gone from catalog"; if (!a.px) return "no price row today"; return "under floor today"; };
+    const b = {}; for (const c of lostD){ const k = kind(c)+" | "+((c.game||"pkmn")+"/"+(c.lang||"en")+(c.sealed?" sealed":"")) + (c.ps?" | was carried":""); b[k]=(b[k]||0)+1; }
+    console.log("DIAG lost breakdown:"); for (const k of Object.keys(b).sort((x,y)=>b[y]-b[x])) console.log("   "+b[k]+"  "+k);
+    const sets={}; for (const c of lostD){ sets[c.s]=(sets[c.s]||0)+1; }
+    console.log("DIAG top sets: "+Object.entries(sets).sort((a,b)=>b[1]-a[1]).slice(0,25).map(([k,v])=>k+" "+v).join("; "));
+    const top = lostD.sort((a,b)=>bestPrice(b.px)-bestPrice(a.px)).slice(0,30);
+    for (const c of top) { const a=allById.get(c.id); console.log("   DIAG "+c.id+" "+c.n+" | "+c.s+" | $"+bestPrice(c.px).toFixed(2)+" -> "+(a&&a.px?"$"+bestPrice(a.px).toFixed(2):kind(c))+(c.ps?" carried since "+c.ps:"")); }
+  } catch(e){ console.log("DIAG failed "+e.message); }
   if (problems.length){
     console.log(`\n${FORCE ? "FORCED past" : "REFUSING to write data.json:"} ${problems.length} coverage problem(s)`);
     for (const p of problems) console.log("   x " + p);
