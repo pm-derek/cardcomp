@@ -1913,7 +1913,17 @@ function pSnap(p, S){
 function normCtx(ctx){ if(Array.isArray(ctx)) return {tiers:ctx, sealed:true}; return ctx||{}; }
 function saleCtx(card, cond, extra){
   card=card||{}; const sealed=!!card.sealed || cond==="sealed";
-  return Object.assign({ cond:sealed?"sealed":(cond||"NM"), y:card.y, s:card.s, lang:card.lang||"en", game:card.game||"pkmn", sealed }, extra||{});
+  return Object.assign({ cond:sealed?"sealed":(cond||"NM"), y:card.y, s:card.s, lang:card.lang||"en", game:card.game||"pkmn", sealed, crowd:sealed?null:crowdOf(card, cond||"NM") }, extra||{});
+}
+// Where 3+ sellers sit under the market (crowdCut), a copy cannot be listed over them: the usual markup on the crowd's $59.97
+// would assume a $66.99 sale. condPrices keeps, per printing and condition, the price it gave and the crowd's price; a sale
+// built on that price lists at the crowd at most. A price from anywhere else is untouched.
+const CROWD_AT=new Map();   // "pid|printing|cond" -> {m: condition price, at: crowd price}
+function crowdOf(card, cond){
+  if(!CROWD_AT.size) return null;
+  const c=card.px ? card : (typeof BY_ID!=="undefined" && card.id && BY_ID.get(card.id)) || {}, out=[];
+  for(const k in c.px||{}){ const x=CROWD_AT.get((c.px[k].p||c.pid)+"|"+k+"|"+cond); if(x) out.push(x); }
+  return out.length ? out : null;
 }
 function sheetList(m, ctx){   // what the Pull Sheet would list this card at (its condition's market m)
   const C=normCtx(ctx), S=PRICING, st=S.setting;
@@ -1952,7 +1962,9 @@ function saleOf(m, ctx){   // -> {list, net, ch, reg, dir}: the sale a bid is bu
   // what the sale is assumed to be (Derek, 2026-11-21, live: "Fossil holo Raichu mkt 31 and it told me to bid 31"): the sheet's
   // list price is an ask (x1.20 markup x1.10 WOTC = $40.92), not what the card reliably sells for, so bidding off it reached
   // 100% of market. Default back to market +4% (the old assumption) with the new channel fees; the sheet price is a setting.
-  const C=normCtx(ctx), list=listBasis()==="sheet" ? sheetList(m, C) : (m>0 ? Math.round(m*LIST_UP*100)/100 : 0);
+  const C=normCtx(ctx), cr=C.crowd && C.crowd.find(x=>Math.abs(x.m-m)<0.006);
+  let list=listBasis()==="sheet" ? sheetList(m, C) : (m>0 ? Math.round(m*LIST_UP*100)/100 : 0);
+  if(cr && list>cr.at) list=Math.round(cr.at*100)/100;
   let best=saleAt(list, C);
   if(!C.tiers && !C.sealed) for(const c of SALE_CLIFFS) if(list>c){ const o=saleAt(c, C); if(o.net>best.net+1e-9) best=o; }   // sealed keeps its weight-tier postage
   return best;
@@ -2107,7 +2119,7 @@ function compInfo(url, cond){
   const all=(typeof pidIndex==="function" && pidIndex()[pid])||[], hit=all.find(x=>tcgPrint(x.key)===pr)||all[0];
   const lv=liveFor(pid, cond, 1, hit&&hit.key); if(!lv) return null;
   const ss=(lv.ss||[]).filter(x=>x && x[0]>0), vi=volInfo(url, cond);
-  const stale=!ss.length || Date.now()-ss[0][1]>30*864e5, over=overSales(lv, lv.m);   // over: market 15%+ above its falling sales
+  const stale=!ss.length || Date.now()-ss[0][1]>30*864e5, over=overAny(lv, lv.m);   // over: market 15%+ above its falling sales
   if(!(stale || over || (vi && vi.t<=2))) return null;
   const d=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
   return {lo:lv.lo>0?lv.lo:null, lc:lv.lc, sold:ss.slice(0,3).map(([p,at])=>({p, at, d:d(at)})), cond, over};
@@ -2117,6 +2129,8 @@ function compLine(url, cond){
   const m=v=>"$"+(v>=100?Math.round(v):v.toFixed(2));
   const L=c.lo ? `${c.cond} listed ${m(c.lo)}${c.lc>1?` (${c.lc})`:""}` : `${c.cond} none listed`;
   const S=c.sold.length ? "sold "+c.sold.map(x=>`${m(x.p)} ${x.d}`).join(" · ") : "no recent sale seen";
+  if(c.over && c.over.by==="crowd"){ const o=c.over; return `⚠ 3+ sellers by ${m(o.l3)} · TCG ${m(o.read)} · ${S}`; }
+  if(c.over && c.over.by==="rising"){ const o=c.over; return `↑ ${o.n} sold ~${m(o.med)} · TCG ${m(o.read)} · listed ${m(o.lo)} · ${S}`; }
   if(c.over){ const o=c.over;   // the price bids use first (the sales median), then TCG's market, then the sales
     return `⚠ ${o.n} sold ~${m(o.med)} · listed ${m(o.lo)}${c.lc>1?` (${c.lc})`:""} · TCG ${m(o.read)} · ${S}`; }
   return `${L} · ${S}`;
@@ -5242,7 +5256,7 @@ function liveFor(pid, cond, nm, k){   // -> {price, days, src, m, nm} or null; s
   const lk=liveKey(pid, k, cond), e=LIVE[lk]||LIVE_STORE[lk]; if(!e || !(e.at>0)) return null;
   const days=(Date.now()-e.at)/86400000; if(days>LIVE_MAX_DAYS) return null;
   const price=(nm>0 && e.r>0) ? nm*e.r : e.m; if(!(price>0)) return null;
-  return {price, days, src:e.src, m:e.m, nm:e.nm, ls:e.ls, lc:e.lc, lo:e.lo, n:e.n, sv:e.sv, ss:e.ss};
+  return {price, days, src:e.src, m:e.m, nm:e.nm, ls:e.ls, lc:e.lc, lo:e.lo, l3:e.l3, n:e.n, sv:e.sv, ss:e.ss};
 }
 function liveAge(days){ return days<1 ? "today" : Math.round(days)+"d"; }
 const liveAgo=(days)=>days<1 ? "today" : Math.round(days)+"d ago";
@@ -5281,7 +5295,7 @@ function applyLive(d){
   else if(FAST_AT[key] && Date.now()-FAST_AT[key]<120000) return;   // the page caught up after the fast read: keep the fast one
   if(!d.fast) liveNote(d.market>0 ? `${d.cond} verified on TCGplayer: $${price.toFixed(2)} market` : `${d.cond}: no market price on TCGplayer, lowest listing $${price.toFixed(2)}. The bid uses the lower of that and the estimate`);
   const rec={r: nm>0 ? +(price/nm).toFixed(4) : 0, m:price, nm, src:d.market>0?"market":"low", at:Date.now()};
-  if(d.fast){ const s0=d.sales&&d.sales[0]; if(s0) rec.ls={p:s0.p, at:s0.at}; if(d.salesN) rec.n=d.salesN; if(d.listed!=null) rec.lc=d.listed; if(d.low>0) rec.lo=d.low; if(d.salesSeen>0) rec.sv=d.salesSeen; if(d.sales&&d.sales.length) rec.ss=d.sales.slice(0,5).map(x=>[+(+x.p).toFixed(2), x.at]); }   // last sale, its condition's sales seen, listed, cheapest listing, all sales seen
+  if(d.fast){ const s0=d.sales&&d.sales[0]; if(s0) rec.ls={p:s0.p, at:s0.at}; if(d.salesN) rec.n=d.salesN; if(d.listed!=null) rec.lc=d.listed; if(d.low>0) rec.lo=d.low; if(d.low3>0) rec.l3=d.low3; if(d.salesSeen>0) rec.sv=d.salesSeen; if(d.sales&&d.sales.length) rec.ss=d.sales.slice(0,5).map(x=>[+(+x.p).toFixed(2), x.at]); }   // last sale, its condition's sales seen, listed, cheapest listing, all sales seen
   LIVE[key]=rec;
   const msg={type:"cardcomp-live-save", key, rec};   // the extension writes it to the live branch (desktop only; silent without a token)
   extPost(msg);
@@ -5318,6 +5332,35 @@ function overSales(lv, read){
   const s=ss.slice(0,5).map(x=>x[0]), o=s.slice().sort((a,b)=>a-b), med=o.length%2 ? o[(o.length-1)/2] : (o[o.length/2-1]+o[o.length/2])/2;
   return {price:med, med, n:s.length, last:s[0], lo:lv.lo, lc:lv.lc, read, by:"sold"};
 }
+// Crowded under the market (Derek, 2026-12-21, "can we apply this methodology to how we comp cards from scanning": Pikachu EX
+// XY174, TCG NM market $89.88, 5 copies at ~$60, last two sold $62 and $69.95, but the third-newest was $260, so overSales
+// kept the market; picked "Build it, lower bids only"). On a $25+ condition, when 3 different sellers (l3: the 3rd cheapest
+// seller's price with shipping) AND the newest 2 sales (60 days) are all 15%+ under the market, it is priced at the lower of
+// that 3rd price and the average of those 2 sales. Only a read of the last 7 days counts. It never raises a price.
+const CROWD_MIN=25, CROWD_DAYS=60, READ_DAYS=7;
+function crowdCut(lv, read){
+  if(!lv || lv.src==="low" || !(read>=CROWD_MIN) || !(lv.l3>0) || !(lv.days<=READ_DAYS)) return null;
+  const now=Date.now(), s=(lv.ss||[]).filter(x=>x && x[0]>0 && x[1]>0 && now-x[1]<=CROWD_DAYS*864e5).slice(0,2).map(x=>x[0]), lim=read/OVER_X;
+  if(s.length<2 || !s.every(p=>p<=lim) || !(lv.l3<=lim)) return null;
+  return {price:Math.min(lv.l3, (s[0]+s[1])/2), n:2, last:s[0], prev:s[1], lo:lv.lo, l3:lv.l3, lc:lv.lc, read, by:"crowd"};
+}
+// Market behind rising sales (Derek, 2026-12-21: "some cards the market hasnt caught up to prices, where higher bidding is
+// required"). The mirror of overSales: $10+, 3+ sales in 30 days on 2+ days, the newest 3 sales AND the cheapest listing all
+// 15%+ over the market, in a read of the last 7 days. Priced at the median of the newest 5 sales, never over the cheapest
+// listing and never more than 25% (RISE_MAX) over the market, so a few odd sales cannot push a bid far. Listings alone never
+// raise a price, and the conditions below do not move with it.
+const RISE_MAX=1.25;
+function riseSales(lv, read){
+  if(!lv || lv.src==="low" || !(read>=OVER_MIN) || !(lv.lo>0) || !(lv.days<=READ_DAYS)) return null;
+  const now=Date.now(), ss=(lv.ss||[]).filter(x=>x && x[0]>0 && x[1]>0 && now-x[1]<=OVER_DAYS*864e5), lim=read*OVER_X;
+  const rec=ss.filter(x=>now-x[1]<=OVER_RECENT*864e5);
+  if(rec.length<3 || new Set(rec.map(x=>new Date(x[1]).toDateString())).size<2) return null;
+  if(!ss.slice(0,3).every(x=>x[0]>=lim) || !(lv.lo>=lim)) return null;
+  const s=ss.slice(0,5).map(x=>x[0]), o=s.slice().sort((a,b)=>a-b), med=o.length%2 ? o[(o.length-1)/2] : (o[o.length/2-1]+o[o.length/2])/2;
+  const price=Math.min(med, lv.lo, read*RISE_MAX); if(!(price>read)) return null;
+  return {price, med, n:s.length, last:s[0], lo:lv.lo, lc:lv.lc, read, by:"rising", held:price<med-0.005};
+}
+function overAny(lv, read){ return overSales(lv, read)||crowdCut(lv, read)||riseSales(lv, read); }
 function thinWhy(t, short){   // how thinNM reached the NM price
   const P=v=>"$"+v.toFixed(2), lp=t.lpN ? `LP sold ${t.lpN>1?P(t.lpLo)+"-"+P(t.lpHi):P(t.lpLo)}` : "";
   const how=t.capped ? `= cheapest NM listed` : t.lpN && t.fromLP>=t.floor ? `est. = LP sales ÷ ${THIN_LP}` : `est. = top ${t.floorC} sale`;
@@ -5333,6 +5376,11 @@ function condDetail(o){
   const {cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low, thin, vi, over}=o, P=v=>"$"+v.toFixed(2), sh=base>0?Math.round(tierP/base*100)+"%":"";
   const two=(warn, long, short)=>`<span class="cdet${warn?" warn":""}" title="${escH(long.replace(/<[^>]+>/g,""))}"><span class="cl">${long}</span><span class="cs">${short}</span></span>`;
   if(thin) return two(true, `⚠ no TCG NM market · ${thinWhy(thin, true)}`, `⚠ no NM market · ${thinWhy(thin, true)}`);
+  const vb=vi?` · <b class="vd v${vi.t}" title="${escH(vi.tip)}">${vi.t?vi.num+" sold/mo":vi.txt}</b>`:"", capd=atc<pre-0.005?`, capped at ${aboveC}`:"";
+  if(over && over.by==="crowd") return two(true, `⚠ TCG ${P(over.read)}, but 3+ sellers at ${P(over.l3)} or less shipped · last 2 sold ${P(over.last)}, ${P(over.prev)}${vb} · est. = ${over.price<over.l3-0.005?"those 2 sales":"3rd cheapest seller"}${capd}`,
+    `⚠ 3+ sellers by ${P(over.l3)} · sold ${P(over.last)}, ${P(over.prev)} · TCG ${P(over.read)}`);
+  if(over && over.by==="rising") return two(true, `↑ TCG ${P(over.read)} behind rising sales · sold median ${P(over.med)} (${over.n}) · newest ${P(over.last)} · listed ${P(over.lo)}${vb} · est. = ${over.held?"held to 25% over TCG or the cheapest listed":"sales median"}${capd}`,
+    `↑ last ${over.n} sold ~${P(over.med)} · listed ${P(over.lo)} · TCG ${P(over.read)}`);
   if(over) return two(true, `⚠ TCG ${P(over.read)} over sales · sold median ${P(over.med)} (${over.n}) · newest ${P(over.last)}${over.lo>0?` · listed ${P(over.lo)}${over.lc>1?` (${over.lc})`:""}`:""}${vi?` · <b class="vd v${vi.t}" title="${escH(vi.tip)}">${vi.t?vi.num+" sold/mo":vi.txt}</b>`:""} · est. = sales median${atc<pre-0.005?`, capped at ${aboveC}`:""}`,
     `⚠ last ${over.n} sold ~${P(over.med)} · newest ${P(over.last)}${over.lo>0?` · listed ${P(over.lo)}`:""} · TCG ${P(over.read)}`);
   const tm=lv&&lv.src!=="low" ? lv.m : (cond==="NM" && !lv ? base : 0);
@@ -5394,7 +5442,7 @@ function thinNM(base, key, pid, nmLv){
   return {price, floor, floorC:top?top.c:"", fromLP, lpN:lp.length, lpLo:lp[0]||0, lpHi:lp[lp.length-1]||0, ask, capped};
 }
 function condPrices(base, key, year, pid){
-  let anchor=null, prevP=Infinity, prevC="";
+  let anchor=null, prevP=Infinity, prevC="", crowd=0;
   return CONDS.map(cond=>{
     const lv=liveFor(pid, cond, base, key), tierP=base*condMult(cond, year, base);
     let atc, dv=null, cap=null, stale=null, thin=null, over=null;
@@ -5403,7 +5451,7 @@ function condPrices(base, key, year, pid){
     if(cond==="NM" && (thin=thinNM(base, key, pid, lv))){ atc=thin.price; if(tierP>0) anchor={cond, k:atc/tierP, pct:1, usual:1}; }
     else if(lv && lv.src==="low"){ const est=anchor&&tierP>0 ? tierP*anchor.k : tierP; atc=est>0 ? Math.min(est, lv.price) : lv.price; if(anchor && est<lv.price) dv=anchor; }
     else if(lv && (stale=staleMarket(lv, anchor&&tierP>0 ? tierP*anchor.k : tierP))){ atc=stale.price; }
-    else if(lv && (over=overSales(lv, lv.price))){ atc=over.price; if(tierP>0) anchor={cond, k:atc/tierP, pct:base>0?atc/base:0, usual:base>0?tierP/base:0}; }   // market over its own sales and listings
+    else if(lv && (over=overSales(lv, lv.price)||(lv.price<prevP-0.005 ? crowdCut(lv, lv.price)||riseSales(lv, lv.price) : null))){ atc=over.price; const ap=Math.min(atc, lv.price); if(tierP>0) anchor={cond, k:ap/tierP, pct:base>0?ap/base:0, usual:base>0?tierP/base:0}; }   // market over its own sales and listings
     else if(lv && lv.price>=prevP-0.005){   // inverted: this condition's market at or above the one above it
       const est=anchor&&tierP>0 ? tierP*anchor.k : tierP, s=lv.ls, sold=s && s.p>0 && s.p<prevP-0.005 && Date.now()-s.at<=INV_SALE_DAYS*86400000 ? s.p : 0;
       atc=sold || est; cap={cond:prevC, read:lv.price, sold, est};
@@ -5414,6 +5462,8 @@ function condPrices(base, key, year, pid){
     const pre=atc, aboveC=prevC;
     if(atc>prevP) atc=prevP;
     prevP=atc; prevC=cond;
+    if(over && over.by==="crowd") crowd=over.price;   // no lower condition lists over it either
+    const ck=pid+"|"+key+"|"+cond; if(crowd) CROWD_AT.set(ck, {m:atc, at:crowd}); else CROWD_AT.delete(ck);
     return {cond, lv, tierP, atc, dv, cap, stale, pre, aboveC, thin, over};
   });
 }
@@ -5436,7 +5486,7 @@ function condGridHTML(prices, key, mf, year, pid, card){
     const col=COND_COLORS[cond], ncol=net>0?"var(--green)":"var(--red)";
     const cu=tcgProductUrl(pid, key, cond);
     const clab=cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="see ${cond} listings for this printing on TCGplayer" style="color:${col}">${cond} <span class="carr">\u2197</span></a>`:cond;
-    return `<span class="c" style="color:${col}">${clab}</span><span class="mk">${cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="${thin?escH(thinWhy(thin)):over?`${cond} market on TCGplayer is $${over.read.toFixed(2)}, 15%+ over the median of its last ${over.n} sales ($${over.med.toFixed(2)}), with 3+ sales in 30 days, the newest 3 and the cheapest listed ($${over.lo.toFixed(2)}) all 15%+ under it, so it is priced at that median${atc<pre-0.005?`, capped at ${aboveC}`:""}`:stale?`${cond} market $${lv.m.toFixed(2)} has no ${cond} sale behind it ${stale.why}, so it is priced from NM: ${cond} usually sells at ${base>0?Math.round(stale.est/base*100):"?"}% of NM = $${stale.est.toFixed(2)}${stale.capped?`, capped at the cheapest ${cond} listed ($${lv.lo.toFixed(2)})`:""}${lv.lc!=null?`. ${lv.lc} listed`:""}`:cap?`${cond} market on TCGplayer is $${lv.m.toFixed(2)}, at or above ${cap.cond} (thin ${cond} market), so it is not used: ${cap.sold?`priced at the last ${cond} sale, $${cap.sold.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:`${cond} usually sells at ${base>0?Math.round(tierP/base*100):"?"}% of NM${dv?` (x${dv.k.toFixed(2)} from ${dv.cond})`:""}`}${atc<pre-0.005?`, capped at ${aboveC}`:""}. Verified ${liveAgo(lv.days)}`:lv&&lv.src==="low"?`no ${cond} market price on TCGplayer ${liveAgo(lv.days)}, lowest listing $${lv.m.toFixed(2)}: the price here is the lower of that and the estimate`:lv?`verified on TCGplayer ${liveAgo(lv.days)}: ${cond} $${lv.m.toFixed(2)} market when NM was $${(lv.nm||0).toFixed(2)}; applied to today's NM${lv.ls?`. Last ${cond} sale $${lv.ls.p.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:""}${lv.lc!=null?`. ${lv.lc} listed${lv.lo?` from $${lv.lo.toFixed(2)}`:""}`:""}`:dv?`scaled from your verified ${dv.cond}: it sells at ${Math.round(dv.pct*100)}% of NM vs the usual ${Math.round(dv.usual*100)}%, so ${cond} moves by the same factor (x${dv.k.toFixed(2)}). Tap to see ${cond} listings on TCGplayer`:`see ${cond} listings on TCGplayer`}" style="color:${lv&&lv.src!=="low"&&!cap&&!stale&&!over&&lv.days<=7?'var(--gold)':'inherit'}">${dv||stale||cap||over?"≈":""}$${atc.toFixed(2)}${over?`<sup style="color:var(--faint);font-size:8px"> ${over.by}</sup>`:stale?`<sup style="color:var(--faint);font-size:8px"> ${stale.capped?"listed":"NM"}</sup>`:cap?`<sup style="color:var(--faint);font-size:8px"> ${cap.sold?"sold":dv?dv.cond:"NM"}</sup>`:lv&&lv.src==="low"?`<sup style="color:var(--faint);font-size:8px"> listed $${lv.price.toFixed(0)}</sup>`:lv?`<sup class="vf" style="color:${lv.days<=7?'var(--gold)':'var(--faint)'};font-size:8px"> ✓${liveAge(lv.days)}</sup>`:dv?`<sup style="color:var(--faint);font-size:8px"> ${dv.cond}</sup>`:''}</a>`:`${dv?"≈":""}$${atc.toFixed(2)}`}</span><span class="bd cpy" data-bid="${wb>=1?wb:bid.toFixed(2)}" data-exact="${bid.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="sends $${wb>=1?wb:bid.toFixed(2)}: exact max $${bid.toFixed(2)}, ${wb>bid?"rounded up (keeps 75%+ of the profit)":"rounded down"}" style="color:${col}">${wb>=1?`$${wb}<small style="font-size:11px;font-weight:500;opacity:.55;margin-left:6px">${bid.toFixed(2)}</small>`:`$${bid.toFixed(2)}`}</span>${(v=>`<span class="be cpy" data-bid="${v.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="${td===0?"break-even: the most you can pay before losing money":`nets $${td} profit`} · tap to send">$${v.toFixed(2)}</span>`)(bidForProfit(atc, td, sc))}<span class="pc">${pctMkt(wb>=1?wb:bid,atc)}</span><span class="mg" style="color:${ncol}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}${(o=>o?`<small title="net % of the bid, after fees and shipping">${nmTxt(o)}<span class="mgm">${o.pm}% mkt</span></small>`:"")(bidRead(wb>=1?wb:bid, atc, np))}</span><button class="cadd" data-cond="${cond}" title="add ${cond} to cart">+ add</button>${condDetail({cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low:pr&&pr.low, thin, over, vi:cu?volInfo(cu, cond):null})}`;
+    return `<span class="c" style="color:${col}">${clab}</span><span class="mk">${cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="${thin?escH(thinWhy(thin)):over&&over.by==="crowd"?`${cond} market on TCGplayer is $${over.read.toFixed(2)}, but 3 or more sellers ask $${over.l3.toFixed(2)} or less with shipping and the last 2 sold at $${over.last.toFixed(2)} and $${over.prev.toFixed(2)}, all 15%+ under it, so it is priced at $${over.price.toFixed(2)}${atc<pre-0.005?`, capped at ${aboveC}`:""}`:over&&over.by==="rising"?`${cond} market on TCGplayer is $${over.read.toFixed(2)}, but the newest 3 sales and the cheapest listed ($${over.lo.toFixed(2)}) are all 15%+ over it, so it is priced from its sales: $${over.price.toFixed(2)}, never over the cheapest listed or 25% over that market${atc<pre-0.005?`, capped at ${aboveC}`:""}`:over?`${cond} market on TCGplayer is $${over.read.toFixed(2)}, 15%+ over the median of its last ${over.n} sales ($${over.med.toFixed(2)}), with 3+ sales in 30 days, the newest 3 and the cheapest listed ($${over.lo.toFixed(2)}) all 15%+ under it, so it is priced at that median${atc<pre-0.005?`, capped at ${aboveC}`:""}`:stale?`${cond} market $${lv.m.toFixed(2)} has no ${cond} sale behind it ${stale.why}, so it is priced from NM: ${cond} usually sells at ${base>0?Math.round(stale.est/base*100):"?"}% of NM = $${stale.est.toFixed(2)}${stale.capped?`, capped at the cheapest ${cond} listed ($${lv.lo.toFixed(2)})`:""}${lv.lc!=null?`. ${lv.lc} listed`:""}`:cap?`${cond} market on TCGplayer is $${lv.m.toFixed(2)}, at or above ${cap.cond} (thin ${cond} market), so it is not used: ${cap.sold?`priced at the last ${cond} sale, $${cap.sold.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:`${cond} usually sells at ${base>0?Math.round(tierP/base*100):"?"}% of NM${dv?` (x${dv.k.toFixed(2)} from ${dv.cond})`:""}`}${atc<pre-0.005?`, capped at ${aboveC}`:""}. Verified ${liveAgo(lv.days)}`:lv&&lv.src==="low"?`no ${cond} market price on TCGplayer ${liveAgo(lv.days)}, lowest listing $${lv.m.toFixed(2)}: the price here is the lower of that and the estimate`:lv?`verified on TCGplayer ${liveAgo(lv.days)}: ${cond} $${lv.m.toFixed(2)} market when NM was $${(lv.nm||0).toFixed(2)}; applied to today's NM${lv.ls?`. Last ${cond} sale $${lv.ls.p.toFixed(2)} on ${new Date(lv.ls.at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}`:""}${lv.lc!=null?`. ${lv.lc} listed${lv.lo?` from $${lv.lo.toFixed(2)}`:""}`:""}`:dv?`scaled from your verified ${dv.cond}: it sells at ${Math.round(dv.pct*100)}% of NM vs the usual ${Math.round(dv.usual*100)}%, so ${cond} moves by the same factor (x${dv.k.toFixed(2)}). Tap to see ${cond} listings on TCGplayer`:`see ${cond} listings on TCGplayer`}" style="color:${lv&&lv.src!=="low"&&!cap&&!stale&&!over&&lv.days<=7?'var(--gold)':'inherit'}">${dv||stale||cap||over?"≈":""}$${atc.toFixed(2)}${over?`<sup style="color:var(--faint);font-size:8px"> ${over.by}</sup>`:stale?`<sup style="color:var(--faint);font-size:8px"> ${stale.capped?"listed":"NM"}</sup>`:cap?`<sup style="color:var(--faint);font-size:8px"> ${cap.sold?"sold":dv?dv.cond:"NM"}</sup>`:lv&&lv.src==="low"?`<sup style="color:var(--faint);font-size:8px"> listed $${lv.price.toFixed(0)}</sup>`:lv?`<sup class="vf" style="color:${lv.days<=7?'var(--gold)':'var(--faint)'};font-size:8px"> ✓${liveAge(lv.days)}</sup>`:dv?`<sup style="color:var(--faint);font-size:8px"> ${dv.cond}</sup>`:''}</a>`:`${dv?"≈":""}$${atc.toFixed(2)}`}</span><span class="bd cpy" data-bid="${wb>=1?wb:bid.toFixed(2)}" data-exact="${bid.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="sends $${wb>=1?wb:bid.toFixed(2)}: exact max $${bid.toFixed(2)}, ${wb>bid?"rounded up (keeps 75%+ of the profit)":"rounded down"}" style="color:${col}">${wb>=1?`$${wb}<small style="font-size:11px;font-weight:500;opacity:.55;margin-left:6px">${bid.toFixed(2)}</small>`:`$${bid.toFixed(2)}`}</span>${(v=>`<span class="be cpy" data-bid="${v.toFixed(2)}" data-cond="${cond}" data-mkt="${atc.toFixed(2)}" title="${td===0?"break-even: the most you can pay before losing money":`nets $${td} profit`} · tap to send">$${v.toFixed(2)}</span>`)(bidForProfit(atc, td, sc))}<span class="pc">${pctMkt(wb>=1?wb:bid,atc)}</span><span class="mg" style="color:${ncol}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}${(o=>o?`<small title="net % of the bid, after fees and shipping">${nmTxt(o)}<span class="mgm">${o.pm}% mkt</span></small>`:"")(bidRead(wb>=1?wb:bid, atc, np))}</span><button class="cadd" data-cond="${cond}" title="add ${cond} to cart">+ add</button>${condDetail({cond, lv, atc, pre, aboveC, base, tierP, stale, cap, dv, low:pr&&pr.low, thin, over, vi:cu?volInfo(cu, cond):null})}`;
   }).join("");
   const ph=document.body.classList.contains("phone");   // the phone keeps its own labels
   return `<span class="c h">cond</span><span class="mk h" title="the price bids use: TCGplayer's market when it holds up, else our estimate (the line under each row says which)">${ph?"est.":"price"}</span><span class="bd h">max bid</span><span class="be h">${td===0?"break-even":"+$"+td+" profit"}</span><span class="pc h">% mkt</span><span class="mg h">${ph?"net":"you keep"}</span><span class="h hadd"></span>${rows}`;

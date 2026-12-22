@@ -66,7 +66,7 @@ async function tcgFast(q) {
     step("sales", () => sales(null)),
   ]);
   if (out.lang != null) {   // a Japanese (or other one-language) product: the English listings and sales were the wrong ones
-    for (const c in out.conds) { const o = out.conds[c]; delete o.listed; delete o.low; delete o.sales; delete o.salesN; }
+    for (const c in out.conds) { const o = out.conds[c]; delete o.listed; delete o.low; delete o.low3; delete o.sales; delete o.salesN; }
     await Promise.all([step("listings", () => listings(out.lang)), step("sales", () => sales(out.lang))]);
   }
   Object.assign(out, out.conds[q.cond] || {});   // the tapped condition, at the top level
@@ -82,10 +82,15 @@ async function tcgFast(q) {
       const l = await tcgJson(`https://mp-search-api.tcgplayer.com/v1/product/${pid}/listings`, { filters: { term, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } },
         from: 0, size: 50, sort: { field: "price+shipping", order: "asc" }, context: { shippingCountry: "US", cart: {} }, aggregations: ["listingType"] });
       const rows = tcgList(l).filter((x) => tcgPrintOK(x.printing || x.variant, printing) && langOK(x.language));
+      const by = {};   // condition -> seller -> their cheapest copy, shipped
       for (const x of rows) {
         const c = codeOf(x.condition), v = +x.price; if (!c || !(v > 0)) continue;
         const o = slot(c); o.listed = (o.listed || 0) + 1; if (!(o.low > 0) || v < o.low) o.low = v;
+        const s = x.sellerKey || x.sellerId || x.sellerName, d = v + (+x.shippingPrice || 0); if (!s) continue;
+        const m = by[c] = by[c] || {}; if (!(m[s] <= d)) m[s] = d;
       }
+      // the 3rd cheapest seller's price: 3 sellers are at or under it (index.html crowdCut). No seller named: left out.
+      for (const c in by) { const p = Object.values(by[c]).sort((a, b) => a - b)[2]; if (p > 0) slot(c).low3 = Math.round(p * 100) / 100; }
       out.listMore = rows.length >= 50;   // counts are "50+" style when the page is full
   }
   // 3. recent sales of this printing, newest first, per condition

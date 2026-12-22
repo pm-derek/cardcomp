@@ -87,7 +87,20 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
       ss: [[30, now - 1 * d], [36, now - 3 * d], [28, now - 6 * d], [30, now - 9 * d], [29, now - 12 * d]] },
     "9|NM": { r: 1, m: 40, nm: 40, src: "market", at: now, n: 5, lc: 12, lo: 30, sv: 20,
       ss: [[28, now - 3 * d], [30, now - 6 * d], [29, now - 45 * d], [30, now - 60 * d], [31, now - 80 * d]] } } };
-  vm.createContext(cx); vm.runInContext(g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices;", cx);
+  // 11-19: crowded under the market (7c), base Pikachu EX XY174; 21-27: rising sales (7d), base Mew XY192 MP
+  const pk = (o) => Object.assign({ r: 1, m: 89.88, nm: 89.88, src: "market", at: now, n: 10, lc: 24, lo: 43.01, l3: 59.97, sv: 100,
+    ss: [[62, now - 13 * d], [69.95, now - 24 * d], [259.99, now - 30 * d], [259.99, now - 30 * d], [104.5, now - 36 * d]] }, o);
+  const mw = (o) => Object.assign({ r: 1, m: 47.45, nm: 47.45, src: "market", at: now, n: 8, lc: 5, lo: 95, sv: 40,
+    ss: [[64.99, now - 11 * d], [58.64, now - 13 * d], [55, now - 18 * d], [54.51, now - 18 * d], [49.95, now - 18 * d]] }, o);
+  Object.assign(cx.LIVE_STORE, { "11|NM": pk(), "12|NM": pk({ l3: undefined }), "13|NM": pk({ l3: 85 }),
+    "14|NM": pk({ ss: [[88, now - 2 * d], [62, now - 13 * d], [60, now - 20 * d]] }), "15|NM": pk({ ss: [[62, now - 13 * d]] }),
+    "16|NM": pk({ m: 20, nm: 20, lo: 12, l3: 13, ss: [[13, now - 2 * d], [14, now - 5 * d], [21, now - 9 * d]] }),
+    "17|NM": pk({ at: now - 10 * d }), "18|NM": pk({ ss: [[50, now - 13 * d], [52, now - 24 * d], [260, now - 30 * d]] }),
+    "19|NM": pk({ ss: [[62, now - 70 * d], [69.95, now - 80 * d]] }),
+    "21|NM": mw(), "22|NM": mw({ lo: 50 }), "23|NM": mw({ ss: [[50, now - 1 * d], [58, now - 2 * d], [60, now - 3 * d], [61, now - 4 * d]] }),
+    "24|NM": mw({ ss: [[60, now - 5 * d], [60, now - 5 * d], [60, now - 5 * d]] }), "25|NM": mw({ ss: [[150, now - 5 * d], [160, now - 6 * d], [155, now - 7 * d]] }),
+    "26|NM": mw({ ss: [[60, now - 5 * d], [61, now - 45 * d], [62, now - 50 * d]] }), "27|NM": mw({ at: now - 10 * d }) });
+  vm.createContext(cx); vm.runInContext("const CROWD_AT=new Map();" + g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices; this.CROWD=CROWD_AT;", cx);
   const p1 = cx.CP(26.38, "Holofoil", 2023, 1), p2 = cx.CP(20, "Holofoil", 2023, 2), p3 = cx.CP(20, "Holofoil", 2023, 3);
   ok(Math.abs(p1[0].atc - 27.3) < 0.01 && p1[1].atc === 24 && p1[1].cap && Math.abs(p2[1].atc - 17) < 0.01 && Math.abs(p3[1].atc - 19) < 0.01 && !p3[1].cap,
     `played market over the condition above is not used: Gholdengo LP $${p1[1].atc.toFixed(2)} (last sale, NM $${p1[0].atc.toFixed(2)}); old sale -> NM x 85% $${p2[1].atc.toFixed(2)}; an LP read under NM kept ($${p3[1].atc.toFixed(2)})`);
@@ -105,6 +118,21 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
   ok(Math.abs(p8[0].atc - 40) < 0.01 && !p8[0].over, "newest sale $38 near the $40 market: market kept");
   ok(Math.abs(p10[0].atc - 40) < 0.01 && !p10[0].over, "one of the newest 3 sales ($36) near market: market kept");
   ok(Math.abs(p9[0].atc - 40) < 0.01 && !p9[0].over, "only 2 of 5 sales in the last 30 days: market kept");
+  // 7c. crowded under the market (Derek, 2026-12-21): 3 sellers and the newest 2 sales all 15%+ under a $25+ market
+  const Q = (k, m) => P(m, k)[0], near = (r, v) => Math.abs(r.atc - v) < 0.01, order = (r) => r.every((x, i) => !i || x.atc <= r[i - 1].atc + 1e-9);
+  ok(near(Q(11, 89.88), 59.97) && Q(11, 89.88).over.by === "crowd" && order(P(89.88, 11)), "crowded: Pikachu EX NM $89.88 -> $59.97 (3rd cheapest seller), the conditions below stay under it");
+  ok(near(Q(18, 89.88), 51), "crowded, sales under the listings: the 2 sales' average ($51), not the listing");
+  for (const [k, m, why] of [[12, 89.88, "no 3rd seller read"], [13, 89.88, "3rd seller near market"], [14, 89.88, "newest sale near market"], [15, 89.88, "one sale only"],
+    [16, 20, "a $20 card"], [17, 89.88, "a read 10 days old"], [19, 89.88, "both sales over 60 days old"]]) ok(near(Q(k, m), m) && !Q(k, m).over, `not crowded, market kept: ${why}`);
+  const cr = cx.CROWD.get("11|Holofoil|NM"), plain = so(59.97, "NM"), held = so(59.97, "NM", { crowd: [cr] });
+  ok(cr && Math.abs(cr.at - 59.97) < 0.01 && held.list <= 59.97 && held.net < plain.net && so(80, "NM", { crowd: [cr] }).list === so(80, "NM").list,
+    `crowded: the sale is assumed at the crowd's price at most ($${held.list}, else $${plain.list}); another price is untouched`);
+  // 7d. market behind rising sales (Derek, 2026-12-21): the mirror, held to 25% over the market
+  const up = P(47.45, 21), flat = P(47.45, 26);
+  ok(near(up[0], 55) && up[0].over.by === "rising" && Math.abs(up[1].atc - flat[1].atc) < 0.01 && order(up), "rising: Mew XY192 $47.45 -> $55 (sales median), the conditions below do not rise with it");
+  ok(near(Q(25, 47.45), 47.45 * 1.25), "rising: three $150+ sales on a $47 market raise it 25% at most");
+  for (const [k, why] of [[22, "cheapest listing near market"], [23, "newest sale near market"], [24, "all sales on one day"], [26, "one sale in 30 days"], [27, "a read 10 days old"]])
+    ok(near(Q(k, 47.45), 47.45) && !Q(k, 47.45).over, `not rising, market kept: ${why}`);
 }
 
 // 8. Following another seller's Direct Low lists exactly 1 cent under it, never snapped further down (Pikachu, 2026-12:

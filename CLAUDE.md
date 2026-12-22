@@ -1375,6 +1375,18 @@ inside the statement the bar still runs over the whole statement (spent before t
 balance does not send it to $0; the room left is unchanged. Red (`G.low`, desktop and phone): under $250, or under half of
 what an even pace leaves for the days to go. goals-check. Bridge 0.16.34.
 
+Crowded and rising markets (Derek, 2026-12-21: "can we apply this methodology to how we comp cards from scanning", card
+"Build it, lower bids only"; then "some cards the market hasnt caught up to prices, where higher bidding is requried, do we mop
+up those instances?"). `crowdCut`: a $25+ condition where 3 different sellers (`l3`, the 3rd cheapest seller's price with
+shipping, tcgfast.js `low3`) AND the newest 2 sales (60 days) are all 15%+ under TCG's market is priced at the lower of that 3rd
+price and the average of those sales; the sale it assumes lists at the crowd at most (`CROWD_AT`, `crowdOf`; the phone's usual
+markup would have assumed $66.99 beside five copies at $60). Pikachu EX XY174 NM $89.88: price $59.98, phone bid $73 -> $42.
+`riseSales`, the mirror of `overSales`: $10+, 3+ sales in 30 days on 2+ days, newest 3 sales AND cheapest listing all 15%+ over
+the market: priced at the median of the newest 5 sales, never over the cheapest listing or 25% over the market, and the
+conditions below do not rise with it (Mew XY192 MP $47.45 -> $55). A listing alone never raises a price. Both need a read of the
+last 7 days and leave a condition alone when its market is at or above the one over it. Checks: pricing-check 7c / 7d,
+recog-check 4c. Extension 0.9.62 (desktop needs it for the crowd check; the phone takes tcgfast.js from the site).
+
 ## Velocity-tiered margin (speedOf in index.html)
 
 Margin by sales volume (Derek, 2026-12-16, after "the target % on mobile seems to be +20% plus, we should target 10%+ for most
