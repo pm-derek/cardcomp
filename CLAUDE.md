@@ -1252,6 +1252,22 @@ Look (Derek, 2026-12-22: "feeling a bit heavy and busy, hard to follow"): one su
 changes, every other filter in "More filters" (`#flt`); five columns, New is always what Apply would leave on TCGplayer (a held card shows today's price
 until you decide); per card one choice bar (Keep / Sheet / My price) and one small line; "not sent" folds. Amber only for what needs you.
 
+Failed log (Derek, 2026-12-22: 4,003 prices Live, then "The Pull Sheet didn't log these ... press the button again"; "Does this mean I should click Apply
+again?"). `logTaken` dropped the pending rows even when the sheet refused, so nothing could be resent and Price History / Price Holds got nothing. Now a
+record the sheet didn't take stays in `puPend.tolog` (with its holds and run counts), the line says "Your prices are Live and correct: do NOT press Apply
+again", and `#recheck` reads "Log this round in the Pull Sheet (N prices)" and sends only the record. `sheet()` times the call: a page from Google after
+240 s+ is its run limit, a sign-in page is named as one. priceupdate-check 12.
+
+A round by itself (Derek, 2026-12-22: "autonomously make that update without my intervention but if there's any risk tag me in"). Off until he turns on
+"Run by itself once a day" on the Price update page (`puAuto {on, hour}`). `pricing/auto-bg.js`: a 30-minute alarm, once a day after the hour, writes a
+3-minute ticket (`puAutoGo`) and opens `update.html#auto` in a background tab; it has no message listener and calls nothing on TCGplayer. The page
+(`autoRound`) needs the switch and a fresh ticket, prices Live through the Pull Sheet as a click does, and sends only what `puAutoPlan` (update-core.js)
+lets through: never a held card, a reviewed card, a typed price, an in-stock cut of 15%+ and $1+, or a cut of $0.50+ to under 90% of market; it stops
+whole on any Apply block, on 4% off listed value or 20% of cards down (`PU_AUTO`, half the manual breaker), when the last round is not logged, or when
+the approved list cannot be read. Every Apply check (Staged empty, converter, Staged equals the update, Live re-read) runs as on a click. Each round, by
+hand or not, is saved as `price-rounds/<time>[-auto].json` + `latest.json` in the PRIVATE cardcomp-data repo (`paClean`: digits-only ids, prices, capped
+text; one odd row refuses the record): what went, what waits and why. Extension 0.9.64; priceupdate-check 12.
+
 ## Intake, Part 1 (extension/pricing/intake.*)
 
 Derek, 2026-12-20: batch intake is 14 hand steps ("it's starting to get on my nerves how manual it is"); plan approved: Part 1
