@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- in-app update: installs the next build over this one (Android asks to confirm) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- brings the invisible start screen back when Android holds the capture dialog's answer (ConsentActivity.nudge) -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
 
     <application
         android:label="@string/app_name"
@@ -33,6 +35,18 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- one-tap start from the home screen (Derek, 2026-12-22): straight to the capture dialog, or the panel if running -->
+        <activity-alias
+            android:name=".StartOverlay"
+            android:targetActivity=".ConsentActivity"
+            android:exported="true"
+            android:label="@string/start_name"
+            android:icon="@drawable/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- screen capture + the floating CardComp windows -->
         <service

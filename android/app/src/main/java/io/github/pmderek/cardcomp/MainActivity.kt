@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var keyNote: TextView
     private lateinit var updNote: TextView
     private lateinit var updBtn: Button
+    private lateinit var launchNote: TextView
     private lateinit var dumpNote: TextView
     private var updChecked = 0L
 
@@ -66,6 +67,13 @@ class MainActivity : Activity() {
         button("Stop overlay") {
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)); status.postDelayed({ refresh() }, 300)
         }
+        launchNote = text("", 11f)
+        button("Copy start log") {
+            (getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(android.content.ClipData.newPlainText("CardComp start log", LaunchLog.text(this)))
+            toast("start log copied: paste it to Claude")
+        }
+        text("Quickest start: the \"CardComp ▶\" icon in your app list (hold it, drag it to your home screen). One tap opens the capture " +
+            "dialog; pick \"A single app\", then Whatnot. If the overlay is already running it just shows the panel.", 12f)
         text("In the capture dialog pick \"A single app\" and choose Whatnot. READ on the panel's top bar reads the card. " +
             "Drag the panel by its top bar (READ too: a press that moves drags), size it with ⤢, double-tap ⠿ to swap your two " +
             "layouts. – minimizes it to a small READ pill; ✕ on the pill hides everything, Show in the notification brings it back. " +
@@ -148,6 +156,7 @@ class MainActivity : Activity() {
         val notes = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         status.text = "display over apps ${mark(overlay)} · notifications ${mark(notes)} · API key ${mark(prefs.anthropicKey.isNotEmpty())} · " +
             "screen reader ${mark(WhatnotReader.connected())}\noverlay ${if (OverlayService.running) "running" else "stopped"}"
+        launchNote.text = LaunchLog.text(this).trim().lines().takeLast(6).joinToString("\n").ifEmpty { "no starts logged yet" }
         val n = File(filesDir, "dumps").listFiles()?.size ?: 0
         val up = WhatnotReader.lastUpload
         dumpNote.text = "$n layouts saved on the phone" + when {
@@ -196,27 +205,12 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** one path for every start: the same invisible screen the home icon "CardComp ▶" opens (ConsentActivity) */
     private fun start() {
         if (!Settings.canDrawOverlays(this)) { toast("allow display over other apps first (Setup 1)"); return }
         if (prefs.anthropicKey.isEmpty()) toast("no API key yet: reads will fail until you add one")
-        @Suppress("DEPRECATION")
-        startActivityForResult(ConsentActivity.captureIntent(this), 7)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 7) return
-        if (resultCode == RESULT_OK && data != null) {
-            val i = Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START)
-                .putExtra(OverlayService.EXTRA_CODE, resultCode).putExtra(OverlayService.EXTRA_DATA, data)
-            startForegroundService(i)
-            toast("overlay started: open Whatnot")
-            moveTaskToBack(true)   // out of the way: the overlay shows once this screen is gone
-        } else {
-            toast("screen capture not allowed: the read button cannot work")
-        }
-        refresh()
+        startActivity(Intent(this, ConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        moveTaskToBack(true)   // out of the way: the overlay shows once this screen is gone
     }
 
     // ---------------------------------------------------------------- in-app update (no browser download)

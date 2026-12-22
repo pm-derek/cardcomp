@@ -491,6 +491,16 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   reports means "fit the card": a shrunk height would spring back. Small card only (not the search, pickers lose only s1).
   Under 236 px wide (`.nw`) the picture and bid text get smaller, and a bid still wider than its tile is fitted (`fitBids`, its own style element). Bridge 0.16.20, no APK; phone-check section 20. Printing chips never drop (Derek, 2026-12-17, Ditto 63: shrunk, normal vs reverse holo was hidden and he nearly bid the wrong printing's price: "prioritize showing that selector every single time"): from s1 they flatten to one line (22 px, label only when 3+ chips), 20 px from s3, their own row under the one-line s6 card (smallest card 60 px); the goal line is 11 px. Bridge 0.16.25.
 - Bigger panel, bigger picture (Derek, 2026-12-16, docked full width: "bigger overlay has smaller image. That's silly, the image needs to get bigger"): docked no longer puts the four prices in one row with a 56 px picture. `sizeArt` (bridge.js, from `fitLevel` and on resize) sets the picture to 27% of the card's width, 82 to 130 px (100 x 140 at a phone's full width), and the two rows of price tiles grow to its height (`--pw` / `--ph` / `--pr`); narrow (`.nw`) and the shrink levels still win. Docked keeps the lot line. Bridge 0.16.22; phone-check section 12.
+- One-tap start (Derek, 2026-12-22: "home screen shortcut, start overlay, then select whatnot, and 10-20% of the time the
+  overlay doesn't fire"): a second app-list icon "CardComp ▶" (`activity-alias` `.StartOverlay` -> `ConsentActivity`) goes
+  straight to the capture dialog; with the overlay already running and a capture alive it only shows the panel
+  (`hasCapture`, ACTION_SHOW). The app's Start overlay takes the same path. Likely cause of the misses (no device log yet):
+  after "A single app" Android brings Whatnot to the front, and the requester only gets the dialog's answer when it is in
+  front again, so the overlay waited for the app to be reopened. `ConsentActivity.pendingSince` marks an answer still out;
+  when the screen reader sees Whatnot as the active window 1.2 s+ later, `nudge` moves the invisible screen's task to the
+  front once (REORDER_TASKS) so the answer lands. `LaunchLog` (files/launch.log, 80 lines) records each step: asked, answer
+  and wait, nudge, capture started / lost, overlay stopped; the app shows the last 6 lines and "Copy start log". Needs the
+  new APK.
 - A scan keeps the card Derek chose (Derek, 2026-12-11: "if I scan when I have a card selected, don't deselect it: I might
   have scanned by accident and already found the right card; sometimes the scan is better"). `keepAtScan` at scan start: the
   card on the small card is kept (`KEEP`) when Derek acted on it after the last scan's answer landed (`OWN`: a real tap on

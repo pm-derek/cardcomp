@@ -49,6 +49,9 @@ class WhatnotReader : AccessibilityService() {
         val p = event?.packageName?.toString() ?: return
         if (p.isEmpty() || p == packageName || p == "com.android.systemui") return
         lastPackage = p
+        // a start whose answer is stuck: only once Whatnot is the window in front (not while the dialog is still up)
+        if (p == WHATNOT && ConsentActivity.pendingSince != 0L &&
+            (try { rootInActiveWindow?.packageName?.toString() == WHATNOT } catch (_: Exception) { false })) ConsentActivity.nudge(this)
         bg.removeCallbacks(check); bg.postDelayed(check, 1500)   // settle: Whatnot re-renders in bursts
         // the lot reader: at most ~3 snapshots a second, the last change always sent
         if (!bg.hasCallbacks(push)) bg.postDelayed(push, maxOf(0L, 350L - (System.currentTimeMillis() - lastPush)))
