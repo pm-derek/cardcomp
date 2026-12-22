@@ -90,7 +90,10 @@
           el("td", "n", String(b.totalItemCount || 0)), el("td", "n" + (b.unidentifiedItemsCount ? " warn" : ""), String(b.unidentifiedItemsCount || 0)),
           el("td", "n", usd(b.totalPrice)));
         tr.onclick = () => {
-          if (S.busy || CD) return;   // never switch batches under a running step or a countdown
+          if (S.busy || CD) {   // never switch batches under a running step or a countdown, and say so (Derek, 2026-12-21: a tap during "Checking Live" did nothing and the old batch's messages stayed)
+            $("lst").textContent = ""; $("lst").append(el("span", "warn", "Still working on batch " + (S.batch ? S.batch.name : "") + " (see the step below): wait for it to finish, then tap the batch again."));
+            return; }
+          $("lst").textContent = "Batch " + String(b.name || b.id) + ".";
           [...tb.rows].forEach((x) => x.classList.remove("on")); tr.classList.add("on"); pick({ id: Number(b.id), name: String(b.name || b.id) }); };
         tb.append(tr);
       }
@@ -103,6 +106,7 @@
   // Steps 4-6 belong to one batch: picking another one forgets what they read (the sheet checks the batch again too).
   function resetLater() {
     S.staged = null; S.up = null; ANS = { prompts: {}, asks: {} }; KEPT = null; FIXED = false;
+    $("sst").textContent = ""; $("sst").className = ""; $("s3").hidden = true;
     ["gst", "fst", "ust"].forEach((id) => { $(id).textContent = ""; $(id).className = "dim"; });
     ["sttiles", "stdiff", "ask", "fixw", "uptiles", "upflagw", "mvw"].forEach((id) => { $(id).hidden = true; });
     $("flog").replaceChildren(); $("ulog").replaceChildren(); $("looked").checked = false; paintUp();
@@ -110,6 +114,7 @@
   function pick(b) {
     if (S.batch && S.batch.id !== b.id) resetLater();
     S.batch = b;
+    document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
     $("fix").href = PORTAL + "/batch/" + b.id;
     read();
