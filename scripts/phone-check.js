@@ -20,7 +20,7 @@ function serve(dir) {
     const u = decodeURIComponent(req.url.split("?")[0]);
     const p = path.join(dir, u.replace(/^\/+/, "") || "index.html");
     if (!p.startsWith(dir) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
-    const ct = p.endsWith(".json") ? "application/json" : p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8";
+    const ct = p.endsWith(".json") ? "application/json" : /\.m?js$/.test(p) ? "text/javascript" : p.endsWith(".wasm") ? "application/wasm" : /\.(onnx|bin)$/.test(p) ? "application/octet-stream" : "text/html; charset=utf-8";
     res.writeHead(200, { "content-type": ct }); fs.createReadStream(p).pipe(res);
   });
   return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, base: "http://127.0.0.1:" + srv.address().port })));
@@ -46,6 +46,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   });
   // the Android side: records every call
   await page.addInitScript(() => {
+    try { if (!localStorage.getItem("cardcomp_picmodel")) localStorage.setItem("cardcomp_picmodel", "off"); } catch (_) {}   // section 23 turns the fingerprints on; the rest tests the scan without them
     const calls = [];
     const rec = (n, a) => { calls.push({ n, a: Array.from(a).map((x) => (typeof x === "string" && x.length > 80 ? x.slice(0, 40) + "…" : x)) }); };
     window.__calls = calls;
@@ -1425,6 +1426,54 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   c = (await calls()).slice(b5);
   ok(c.some((x) => x.n === "open" && /tcgplayer\.com\/product\/42/.test(x.a[0])), "TCGplayer link -> Android.open");
   ok(page.url().startsWith(base), "page did not navigate");
+
+  console.log("23. picture fingerprints (Derek, 2026-12-22: 95% under 2 seconds): one read, the model picks the printing, no second read");
+  {
+    const scan = async (name) => {
+      await page.evaluate((name) => {
+        window.__reads = 0;
+        window.recogRead = (img, mk, key, onPartial) => { window.__reads++; return Promise.resolve({ read: { card_visible: true, name, number: "", total: "", language: "en", rarity: "", finish: "", set: "", confidence: 0.9, box: [300, 300, 700, 600] }, ms: 900, model: "claude-sonnet-5-5", cost: 0 }); };
+      }, name);
+      const l0 = (await calls()).length;
+      await page.evaluate(() => window.__phone.readNow("bar")); await page.waitForTimeout(100);
+      await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 720; cv.height = 1560; const g = cv.getContext("2d"); const gr = g.createLinearGradient(0, 0, 720, 1560); gr.addColorStop(0, "#c33"); gr.addColorStop(1, "#36c"); g.fillStyle = gr; g.fillRect(0, 0, 720, 1560); g.fillStyle = "#ee3"; g.fillRect(200, 400, 300, 420);
+        window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560); });
+      await page.waitForTimeout(2500);
+      return { reads: await page.evaluate(() => window.__reads), logs: (await calls()).slice(l0).filter((x) => x.n === "log").map((x) => String(x.a[0])) };
+    };
+    // a name with several printings, all with a photo id
+    const nm = await page.evaluate(() => { const by = {}; for (const c of CARDS) if ((c.game || "pkmn") === "pkmn" && !c.sealed && (c.lang || "en") === "en" && c.pid && /^[A-Z][a-z]+$/.test(c.n)) (by[c.n] = by[c.n] || []).push(c); return Object.keys(by).filter((n) => by[n].length >= 4 && by[n].length <= 30).sort()[0]; });
+    const off = await scan(nm);
+    ok(off.reads === 2 && !off.logs.some((l) => /"by":"fp"/.test(l)), `fast pick off: the scan runs as before, with the second read (${nm}: ${off.reads} reads)`);
+    await page.evaluate(() => { localStorage.setItem("cardcomp_picmodel", "on"); return window.__phone.pmLoad(); });
+    await page.waitForFunction(() => window.__phone.pm().on || window.__phone.pm().err, null, { timeout: 60000 });
+    const pm = await page.evaluate(() => Object.assign(window.__phone.pm(), { n: PM.n, ms: PM.loadMs }));
+    ok(pm.on && pm.n > 20000, `the model and ${pm.n} fingerprints load from recog/pic/ (${pm.ms} ms)` + (pm.err ? ": " + pm.err : ""));
+    const on = await scan(nm);
+    ok(on.reads === 1, "fast pick on: one read, no second read (" + on.reads + ")");
+    ok(on.logs.some((l) => /"by":"fp"/.test(l)), "the picture pick came from the fingerprints: " + (on.logs.find((l) => /"by"/.test(l)) || on.logs.slice(-2).join(" | ")));
+    const shown = await page.evaluate(() => ({ q: document.querySelector("#q").value, first: (document.querySelector("#results [data-id]") || { dataset: {} }).dataset.id || "" }));
+    const pick = (/"pic":"([^"]+)"/.exec(on.logs.find((l) => /"by":"fp"/.test(l)) || "") || [])[1];
+    ok(shown.first && shown.first === pick, `the fingerprints' pick is the first result: ${shown.first} (search "${shown.q}")`);
+    const un = await page.evaluate(async () => { const cv = document.createElement("canvas"); cv.width = 200; cv.height = 280; cv.getContext("2d").fillRect(0, 0, 200, 280); const bmp = await createImageBitmap(cv);
+      const a = await PM.rank(bmp, [100, 100, 900, 900], [{ id: "x", pid: 1 }]), b = await PM.rank(bmp, null, [{ id: "y", pid: PM.pidOf({ u: "https://tcgplayer-cdn.tcgplayer.com/product/" + CARDS.find((c) => c.pid && PM.has(c.pid)).pid + "_200w.jpg" }) }]);
+      await PM.learn("1", cv); const c = await PM.rank(bmp, [100, 100, 900, 900], [{ id: "x", pid: 1 }]);
+      return { a, b, c: c && c.v.top, kept: /"1"/.test(localStorage.getItem("cardcomp_fp_extra") || "") }; });
+    ok(un.a === null && un.b === null, "a card with no fingerprint, or a read with no box: no answer (the old matcher takes the scan)");
+    ok(un.c === "x" && un.kept, "a new card's fingerprint is learned from its photo and kept");
+    await page.evaluate(() => { const r = JSON.parse(localStorage.getItem("cardcomp_fp_extra")); delete r.fp["1"]; localStorage.setItem("cardcomp_fp_extra", JSON.stringify(r)); window.__phone.setMode && 0; });
+    // the switch, on the full view's status line
+    await page.evaluate(() => { const st = document.querySelector("#phonestat"); if (st) st.click(); }); await page.waitForTimeout(400);
+    await scan(nm);
+    await page.evaluate(() => { const st = document.querySelector("#phonestat"); if (st) st.click(); }); await page.waitForTimeout(500);
+    const sw = await page.evaluate(() => { const a = document.querySelector("#phonestat a.pmsw"); return a ? a.textContent : ""; });
+    if (sw) { await page.evaluate(() => document.querySelector("#phonestat a.pmsw").click()); await page.waitForTimeout(200); }
+    const sw2 = await page.evaluate(() => ({ t: (document.querySelector("#phonestat a.pmsw") || {}).textContent || "", ls: localStorage.getItem("cardcomp_picmodel"), on: window.__phone.pm().on }));
+    ok(/fast pick: on/.test(sw) && /fast pick: off/.test(sw2.t) && sw2.ls === "off" && !sw2.on, `"fast pick" on the full view's status line turns it off: "${sw}" -> "${sw2.t}"`);
+    const off2 = await scan(nm);
+    ok(off2.reads === 2, "off again: the second read is back (" + off2.reads + ")");
+    await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; });
+  }
 
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await browser.close(); srv.close();

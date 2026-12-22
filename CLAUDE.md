@@ -696,6 +696,25 @@ prints ◇ / ★, which `norm` drops); `byName` now matches them to the marked c
 Rules: a strong suggestion is never the wrong card; no closest-by-name fallback; never open a card or bid.
 Any new hook line in an existing file gets the `RECOG` tag.
 
+Picture fingerprints on the phone, a trial (Derek, 2026-12-22: "Go for 95% accuracy below 2 seconds", then "Merge"). `recog/pic/`:
+`picmodel.js` (`PM`), `card.onnx` (a small picture model, 7 MB, trained on 30,019 TCGplayer photos made to look like stream
+frames plus ~600 of Derek's saved scan pictures), `fp.bin` / `fp.json` (one 256-number fingerprint per product photo, 7.7 MB,
+and the products with no photo), and onnxruntime-web 1.31.1 (wasm, 15 MB, MIT). About 30 MB, fetched once by the phone 2.5 s
+after the page loads and cached; a pick takes 0.02-0.14 s. What changes in a scan: still one Claude read for the name and
+number; when the read has no number or is unsure, the old enlarged second read is skipped (`pmCovers`: the name's printings
+have fingerprints) and `picRank` in bridge.js ranks the printings with `PM.rank` (the card box of the first read, one view)
+in place of the cells matcher. An exact number match still wins, a sure picture still picks, a disagreement is still only
+named ("picture looks like X"), nothing swaps by itself: `onPic` is unchanged. Sure = `PM.opt` (top 0.45, 0.15 over the next
+different picture, same art 0.86): held-out scans 72 sure of 90, none wrong. Measured on 299 labeled scans (a bid tap or a
+picked card, name agreeing with the read): right picture 91% -> 94%, on the newest 90 96% -> 98% (exact card 94% -> 97%),
+first answer median 1.8 s, 74% under 2 s, since the second read (42% of scans, +2 s) is gone. Falls back to the old path
+(second read, cells matcher) when the model is not loaded, the read has no box, the name is not in the catalog, a sealed or
+Chinese / Korean read, or more than 12 of the name's printings are newer than the fingerprint file; up to 12 new ones are
+fingerprinted on the phone from their photo (`PM.learn`, localStorage `cardcomp_fp_extra`). Off switch: the full view's status
+line "fast pick: on" (tap = off, localStorage `cardcomp_picmodel`). The scan journal keeps `fast`, `pic.by:"fp"` and the old
+matcher's verdict on the same frame (`pic.old`, worked out after the answer) so the two can be scored from real streams.
+Phone only; desktop scans are unchanged. Rebuild `fp.bin` / `card.onnx` together (scripts and weights: project files
+scan-speed/). Bridge 0.16.37, no APK; phone-check 23.
 <!-- RECOG-END -->
 Scan speed, full frames for two weeks (Derek, 2026-12-21: other tools scan cards on screen "10x faster"; they
 match the card's picture against a stored fingerprint per card, no language model; he wants about 1 second at 95% and chose
