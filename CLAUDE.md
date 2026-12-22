@@ -817,7 +817,7 @@ Sheet's Fill In tab (never used). Desktop review only; phone wins and phone scan
 - Phantom wins stopped at the source (Derek, 2026-12-15: "Merge and fix"): bridge.js marks a lot never seen running before
   its end screen (`lot.live`) with `seenSold` on the lot end; `finishLot` keeps `me` for such a lot only with a sign Derek
   bid (a lead, `placedMax`, "me" in `hist`, a bid tapped here), else logs it sold, `me:false`, `wonUnseen:true`. In the log
-  64 of 92 phone wins first seen sold had no such sign. A lot renamed onto its sold screen (title unreadable while it ran)
+  64 of 92 phone wins first seen sold had no such sign. Since 2026-12-22 (a fake $670 Giratina, pokedexboyz_tcg: on screen 2 s, one running frame, then "You won") the rule covers any lot, not only one first seen sold; and a lot under 2 s with no bid history that repeats the last logged lot's seller, title and price within 3 min is not logged (`lotRepeat`; Kyogre-EX $120 was logged twice). phone-check section 6. A lot renamed onto its sold screen (title unreadable while it ran)
   still counts as seen running. Bridge 0.16.16 (reaches the phone through the site); phone-check section 6.
 - Scan pictures (Derek, 2026-12-15: "i want to see the image of what was scanned, the text doesnt help because im not sure
   the text is correct"): `extension/scanpics.js` `scanPics(wins)` (`cardcomp-scan-pics`, relays echo `-ack`) returns, per win,
