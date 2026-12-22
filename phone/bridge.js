@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.36";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.37";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -231,6 +231,56 @@
   }
   P.cropSave = cropSave; P.crops = () => CROPS.length;   // tests
 
+  // Picture fingerprints (recog/pic/picmodel.js, Derek 2026-12-22: "95% accuracy below 2 seconds"): a small model picks the
+  // printing among the cards the reading named, so the second, enlarged read is not needed. Off: localStorage
+  // cardcomp_picmodel = "off" ("fast pick" on the full view's status line). Not loaded, no box, or a card with no
+  // fingerprint yet: the scan runs as before (imgmatch.js, with the second read).
+  const pmWanted = () => { try { return localStorage.getItem("cardcomp_picmodel") !== "off"; } catch (_) { return true; } };
+  const pmOn = () => pmWanted() && typeof PM !== "undefined" && PM.ready;
+  let pmStarted = null, pmDone = false; const PM_NEW = 12;
+  function pmLoad() {
+    if (pmStarted || !pmWanted()) return pmStarted;
+    pmStarted = new Promise((res) => {
+      const go = () => PM.load("recog/pic/").then((ok) => { log(ok ? { picmodel: "ready", cards: PM.n, ms: PM.loadMs } : "picture fingerprints: " + PM.err); pmDone = true; res(ok); pmPaint(); });
+      if (typeof PM !== "undefined") return go();
+      const sc = document.createElement("script"); sc.src = "recog/pic/picmodel.js";
+      sc.onload = go; sc.onerror = () => { log("picture fingerprints: picmodel.js did not load"); pmDone = true; res(false); pmPaint(); };
+      document.head.appendChild(sc);
+    });
+    return pmStarted;
+  }
+  // the switch: one line under the results in the full view (below everything, so nothing moves when it changes)
+  const pmFailed = () => pmWanted() && pmDone && !pmOn();
+  function pmPaint() {
+    const r = document.getElementById("results"); if (!r) return;
+    let el = document.getElementById("phonepm");
+    if (!el) {
+      el = document.createElement("div"); el.id = "phonepm";
+      el.style.cssText = "margin:14px 10px 18px;font-size:12px;color:var(--dim)";
+      el.onclick = (e) => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); e.stopPropagation();
+        if (pmFailed()) { pmStarted = null; pmDone = false; if (typeof PM !== "undefined") { PM.loading = null; PM.err = ""; } }   // try the download again
+        else { try { localStorage.setItem("cardcomp_picmodel", pmWanted() ? "off" : "on"); } catch (_) {} }
+        pmLoad(); pmPaint(); };
+      r.insertAdjacentElement("afterend", el);
+    }
+    const show = MODE === "list" ? "" : "none"; if (el.style.display !== show) el.style.display = show;
+    const st = !pmWanted() ? "off" : pmOn() ? "on" : pmFailed() ? "did not load" : "loading";
+    const html = `scan fast pick: <a class="pmsw" href="#" style="color:var(--blue);padding:8px 4px">${st}</a> <span>${st === "on" ? "one read, the picture picks the printing · tap to turn off" : st === "off" ? "scans read twice, as before · tap to turn on" : st === "loading" ? "scans read twice until it is ready" : "scans read twice, as before · tap to try again"}</span>`;
+    if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+  }
+  P.pm = () => ({ wanted: pmWanted(), on: pmOn(), err: typeof PM !== "undefined" ? PM.err : "" }); P.pmLoad = pmLoad;   // tests
+  // the reading has candidates the fingerprints can choose from: then the enlarged second read adds nothing (299 saved
+  // scans, 2026-12-22: 94% right with one read + fingerprints, 91% as before). A name the catalog does not have still gets it.
+  function pmCovers(r, short, model) {
+    if (!pmOn() || typeof window.autoMatch !== "function") return false;
+    try {
+      const m = window.autoMatch(r, { short: short || 0, model: model || "" });
+      if (!m || m.kind === "none" || m.kind === "foreign" || m.kind === "sealed") return false;
+      const pool = (m.pool || m.cards || []).slice(0, 80);
+      return pool.some((c) => c.pid && PM.has(c.pid)) && pool.every((c) => c.pid) && pool.filter((c) => !PM.known(c.pid)).length <= PM_NEW;   // a few cards newer than the fingerprint file are learned from their photos
+    } catch (_) { return false; }
+  }
+
   async function runRead(img, w, h, p) {
     journalStart(p, img);
     const je = JOURNAL; je.fkey = String(p.src === "auto" && lot ? lot.startedAt : p.at);
@@ -261,13 +311,11 @@
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
     if (res.read && res.read.name && res.read.card_visible !== false && mine()) cropKeep(img, res.read.box, p.at);   // a picture for the win, if this lot becomes one
     if (je) Object.assign(je, { read: res.read || null, err: res.error || "", model: res.model || modelKey, ms: res.ms || 0, hedged: res.hedged || "", short, tap2reply: Date.now() - p.at });
-    const r = res.read, zoomIt = r && r.card_visible !== false && r.name && r.item !== "sealed" && (!r.number || (r.confidence || 0) < 0.7) && Array.isArray(r.box) && r.box.length === 4;
+    const r = res.read, zoomWas = r && r.card_visible !== false && r.name && r.item !== "sealed" && (!r.number || (r.confidence || 0) < 0.7) && Array.isArray(r.box) && r.box.length === 4;
+    const fast = !!(zoomWas && pmCovers(r, short, res.model || modelKey)), zoomIt = zoomWas && !fast;   // fingerprints pick the printing: no second read
+    if (je && fast) je.fast = true;
     checkOn("grace", 700);   // the app asks for the picture match and the prices right after the reply
-    if (zoomIt) checkOn("zoom", 15000);
-    SCAN.post = true; readState(false);
-    if (!auto || MODE === "card") setMode("card", true);   // the compact card shows the best guess (an automatic read never closes the full view)
-    // no number read, or unsure: read the enlarged card from the same frame (CardComp keeps it only if it ranks higher)
-    if (zoomIt) {
+    const zoomRead = async () => {
       let zc = null; try { zc = await zoom(img, r.box); } catch (e) { log("zoom: " + e.message); }
       if (zc && mine()) {
         const zr = await recogRead(zc.img, modelKey, apiKey, null, gameNow());
@@ -275,7 +323,13 @@
         if (je) je.zoom = { z: zc.z, read: zr.read || null, err: zr.error || "" };
       }
       if (mine()) checkOff("zoom");
-    }
+    };
+    if (zoomIt) checkOn("zoom", 15000);
+    if (fast) fr0.zoomLater = () => { if (!mine()) return; if (je) je.fast = "fell back"; checkOn("zoom", 15000); zoomRead(); };   // the fingerprints gave no answer after all: the second read runs
+    SCAN.post = true; readState(false);
+    if (!auto || MODE === "card") setMode("card", true);   // the compact card shows the best guess (an automatic read never closes the full view)
+    // no number read, or unsure: read the enlarged card from the same frame (CardComp keeps it only if it ranks higher)
+    if (zoomIt) await zoomRead();
   }
   // the card box (thousandths) plus a 12% margin, enlarged to ~1400 px (at most 3x)
   function zoom(src, box) {
@@ -587,6 +641,27 @@
     const t0 = Date.now();
     if (!f.px) f.px = await (f.pxP || IM.load(f.img));
     const cands = (msg.cands || []).slice(0, 80).filter((c) => c && c.id && /^https:\/\/(tcgplayer-cdn\.tcgplayer\.com|images\.pokemontcg\.io)\//.test(c.u || ""));
+    const je = JOURNAL && String(msg.key) === JOURNAL.fkey ? JOURNAL : null;
+    if (pmOn() && f.box && cands.length) {
+      let fp = null;
+      try {
+        const fresh = cands.filter((c) => !PM.known(PM.pidOf(c)));   // newer than the fingerprint file: one model run each on its photo, kept
+        if (fresh.length <= PM_NEW) {
+          await Promise.all(fresh.map(async (c) => { const d = await photo(c.u); await PM.learn(PM.pidOf(c), d ? await createImageBitmap(await (await fetch(d)).blob()) : null); }));
+          if (!f.bmp) f.bmp = await createImageBitmap(await (await fetch(f.img)).blob());
+          fp = await PM.rank(f.bmp, f.box, cands);
+        }
+      } catch (e) { log("picture fingerprints: " + e.message); }
+      if (fp) {
+        const ms = Date.now() - t0;
+        log({ by: "fp", pic: fp.v.top, s: fp.v.s, sure: fp.v.sure, pics: fp.pics, ms });
+        if (je) je.pic = { by: "fp", top: fp.v.top, s: fp.v.s, sure: fp.v.sure, pics: fp.pics, ms, ranked: fp.ranked.slice(0, 5).map((x) => [x.id, +(+x.s || 0).toFixed(3)]) };
+        // the older pixel match still runs behind it, for the journal only: where the two disagree is what the next tuning reads
+        if (je && typeof IM !== "undefined") picOld(f, cands).then((o) => { if (o && je.pic && je.pic.by === "fp") je.pic.old = o; }, () => {});
+        return { ok: true, ranked: fp.ranked.slice(0, 40), v: fp.v, box: true, cands: cands.length, pics: fp.pics, ms, dl: 0, by: "fp" };
+      }
+    }
+    if (f.zoomLater) { const z = f.zoomLater; f.zoomLater = null; z(); }
     const got = [];
     for (let i = 0; i < cands.length; i += 8) got.push(...await Promise.all(cands.slice(i, i + 8).map(async (c) => ({ id: c.id, t: await cells(c.u) }))));
     const temps = got.filter((x) => x.t), dl = Date.now() - t0;
@@ -595,8 +670,18 @@
     if (!usable.length) return { ok: false, why: "no pictures", cands: cands.length };
     const ranked = IM.match(f.px, f.box, usable), v = IM.verdict(ranked, usable);
     log({ pic: v.top, s: v.s, sure: v.sure, pics: usable.length, ms: Date.now() - t0 });
-    if (JOURNAL && String(msg.key) === JOURNAL.fkey) JOURNAL.pic = { top: v.top, s: v.s, sure: v.sure, pics: usable.length, ms: Date.now() - t0, ranked: ranked.slice(0, 5).map((x) => [x.id, +(+x.s || 0).toFixed(3)]) };
+    if (je) je.pic = { top: v.top, s: v.s, sure: v.sure, pics: usable.length, ms: Date.now() - t0, ranked: ranked.slice(0, 5).map((x) => [x.id, +(+x.s || 0).toFixed(3)]) };
     return { ok: true, ranked: ranked.slice(0, 40), v, box: !!f.box, cands: cands.length, pics: usable.length, ms: Date.now() - t0, dl };
+  }
+  async function picOld(f, cands) {
+    if (!f.px) f.px = await (f.pxP || IM.load(f.img));
+    const got = [];
+    for (let i = 0; i < cands.length; i += 8) got.push(...await Promise.all(cands.slice(i, i + 8).map(async (c) => ({ id: c.id, t: await cells(c.u) }))));
+    const temps = got.filter((x) => x.t);
+    for (const x of temps) x.same = temps.filter((y) => y === x || IM.sim(x.t, y.t) > 0.995).length;
+    const usable = temps.filter((x) => x.same < 3); if (!usable.length) return null;
+    const v = IM.verdict(IM.match(f.px, f.box, usable), usable);
+    return { top: v.top, s: v.s, sure: v.sure };
   }
 
   // ---------------------------------------------------------------- the page's own clipboard and shortcuts, phone versions
@@ -757,7 +842,7 @@
   function setMode(m, show) {
     if (P.peekHide) P.peekHide();   // the large picture never outlives the view it was opened from
     if (m !== "card" && m !== "list" && m !== "typing") return;
-    const changed = m !== MODE; MODE = m;
+    const changed = m !== MODE; MODE = m; setTimeout(pmPaint, 0);
     document.body.classList.remove("ph-card", "ph-list", "ph-typing"); document.body.classList.add("ph-" + m);
     if (changed || show) { try { A.layout(m === "card" && show ? "card-show" : m); } catch (_) {} }   // "card" alone never unfolds a folded panel
     if (m === "card") window.scrollTo(0, 0);
@@ -1854,6 +1939,7 @@
     if (MODE === "card" && !/^(reading|no card)/i.test(t) && !(b00 && b00.textContent.trim() === (am.textContent || "").trim())) t = "";
     const b0 = am && am.querySelector(".bad"), bad = b0 && b0.textContent.trim() === am.textContent.trim();   // red only when the whole line is an error
     let html = t ? (bad ? `<span class="bad">${esc(t)}</span>` : esc(t)) + (P.lastFrame ? ' · <a class="fr" href="#">frame</a>' : "") : "";
+    pmPaint();
     if (NOTE && NOTE.until > Date.now()) html = NOTE.ok ? `<span class="okn">${esc(NOTE.txt)}</span>` : `<span class="bad">${esc(NOTE.txt)}</span>`;
     if (st.innerHTML !== html) st.innerHTML = html;   // only on change: this runs from a body observer
   }
@@ -1912,6 +1998,7 @@
   // CardComp needs its catalog before results can render; the handshake itself can go at once
   if (document.readyState === "complete") hello(); else window.addEventListener("load", hello);
   loadReader();
+  setTimeout(pmLoad, 2500);   // the fingerprint model (about 30 MB once, then cached): after the page has settled
   P.ver = VER;
   log("bridge " + VER + " up");
 })();
