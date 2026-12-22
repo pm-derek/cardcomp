@@ -157,6 +157,17 @@
   .condgrid .mgm{display:none;color:var(--dim)}
   .condgrid .cdet{grid-column:1/-1;margin:-6px 0 3px;font-size:10.5px;line-height:1.35;color:var(--faint)}
   .condgrid .cdet.warn{color:#e8a33d}
+  /* The open card never moves its bid buttons (Derek, 2026-12-22: "I tap on results ... something else loads, I think it's the
+     volume row, and it causes the buttons to shift"; 32 px, measured): everything the TCGplayer read fills in after the card
+     opens has its room from the first paint, and the columns keep their width. phone-check 13. */
+  @media (min-width:600px){
+    body:not(.phone) .volrow{min-height:26px}
+    body:not(.phone) .ovrgo{display:flex!important;flex-wrap:nowrap!important;overflow:hidden;min-height:37px}
+    body:not(.phone) .ovrgo>*{flex:none}
+    body:not(.phone) .mbsub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* one line: the warning comes first, the flat bid last */
+    body:not(.phone) .condgrid{grid-template-columns:52px minmax(136px,auto) minmax(92px,1fr) 36px 72px 48px}
+    body:not(.phone) .condgrid .cdet{min-height:28.4px}
+  }
   @media (max-width:440px){ .card img,.card.open > .row img,#results.grid .card.open img{width:44px;height:62px} }   /* phone: names keep their width; tap the picture for full size */
   @media (max-width:440px){   /* phone: drop the % column so the bid button keeps its width */
     .condgrid{grid-template-columns:auto auto minmax(80px,1fr) auto auto;gap:7px 7px}
@@ -4493,38 +4504,63 @@ window.addEventListener("message", e=>{
 setInterval(()=>{ GOAL_ASKED=0; goalAsk(); }, 30*60e3);
 const goalYmd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 function goalDay(s){ const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||""); return m?new Date(+m[1], m[2]-1, +m[3]):null; }
+const daysIn=d=>new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
+// The Amex statement we are in (Derek, 2026-12-22: "it says I've spent 13 of 11K ... I thought this bar would reset"). The
+// target is per statement, never per calendar month. Once the close in budget.json has passed, the statement rolls to the
+// next one by itself, without waiting for a new cash read: its target = the plan's daily Whatnot budget after the close x its
+// days, no "safe extra" (that was room before the old close). Daily budget: planMonth holds the days to the close at the
+// rate planToClose shows and the rest at the later rate. {start, close, cap (null = as the Sales Tracker says), rolled}
+function goalCycle(B, n){
+  const as=goalDay(B.asOf), c0=goalDay(B.close); if(!as || !c0) return null;
+  const nth=k=>{ const f=new Date(c0.getFullYear(), c0.getMonth()+k, 1); return new Date(f.getFullYear(), f.getMonth(), Math.min(c0.getDate(), daysIn(f))); };
+  const next=d=>new Date(d.getFullYear(), d.getMonth(), d.getDate()+1), day=(a,b)=>Math.round((b-a)/864e5);
+  // assumes the later rate starts at the close (the Cash tab's "...until" date, the 20th as shipped)
+  let k=0; while(next(nth(k))<=n && k<24) k++;
+  const close=nth(k), start=next(nth(k-1));
+  if(!k) return {as, close, start:as<start?as:start, cap:null, rolled:false};
+  const m=goalDay(B.month+"-01"), dim=daysIn(m), toC=c0<m?0:c0.getMonth()===m.getMonth()&&c0.getFullYear()===m.getFullYear()?c0.getDate():dim;
+  const now=day(as,c0)>0?(+B.planToClose||0)/day(as,c0):0, later=toC<dim?((+B.planMonth||0)-now*toC)/(dim-toC):(+B.planMonth||0)/dim;
+  return {as, close, start, cap:Math.max(0,Math.round(later*day(start,next(close)))), rolled:true};
+}
 // pure (goals-check): rows = lot rows, B = budget.json, now = Date. null when there is no budget for this month.
 function goalCalc(rows, B, now, goalDflt){
   const n=now||new Date(), m0=new Date(n.getFullYear(), n.getMonth(), 1).getTime(), mon=goalYmd(new Date(m0)).slice(0,7);
   const H=haul(rows.filter(r=>r.at>=m0 && r.at<=n.getTime()));
   const goal=(B && B.goal>0)?B.goal:(goalDflt||4000), out={mon, spent:H.spent, profit:H.net, n:H.n, unl:H.unl, goal, budget:null, room:null, close:null};
-  const dim=new Date(n.getFullYear(), n.getMonth()+1, 0).getDate(); out.pace=n.getDate()/dim;
+  const dim=daysIn(n); out.pace=n.getDate()/dim;
   if(!B || B.month!==mon) return out;
   out.budget=Math.max(0,(+B.planMonth||0)+Math.max(0,+B.safe||0));
-  const as=goalDay(B.asOf), cl=goalDay(B.close);
-  if(as && cl && cl.getTime()+864e5>n.getTime()){
-    const from=as.getTime(), since=winSplit(rows.filter(r=>r.at>=from && r.at<=n.getTime())).wins.reduce((a,r)=>a+costOf(r),0);
-    const cap=Math.max(0,+B.safe||0)+(+B.planToClose||0);
-    out.room=cap-since; out.roomCap=cap; out.close=cl; out.asOf=as;
+  const cy=goalCycle(B, n);
+  if(cy){
     // counts from the START of the cash read day (Derek, 2026-12-17: "$0/4.8k" all evening, his wins after he typed the
     // Amex balance were missed): a win that day may already be in the balance typed, so this errs toward less room, never more
-    // this statement's target and progress (Derek, 2026-12-18: "the spend line should render target and progress"): what the
-    // Sales Tracker allows from the cash read to the Amex close (plan + safe extra) vs wins logged since; pace = share of those days gone
-    out.cycSpent=since; out.cycPace=Math.max(0,Math.min(1,(n.getTime()-from)/Math.max(864e5, cl.getTime()+864e5-from)));
+    // The bar runs over the whole statement: what was spent before the cash read is on both sides, so typing a new balance
+    // does not send it back to $0, and the room left is the Sales Tracker's (plan + safe extra) minus wins since the read.
+    const T=x=>x.getTime(), paid=(a,b)=>winSplit(rows.filter(r=>r.at>=a && r.at<b)).wins.reduce((s,r)=>s+costOf(r),0);
+    const since=paid(T(cy.start), T(n)+1), before=cy.rolled?0:paid(T(cy.start), T(cy.as)), end=new Date(cy.close.getFullYear(), cy.close.getMonth(), cy.close.getDate()+1);
+    const cap=cy.rolled?cy.cap:before+Math.max(0,+B.safe||0)+(+B.planToClose||0);
+    out.room=cap-since; out.roomCap=cap; out.close=cy.close; out.start=cy.start; out.asOf=cy.as; out.rolled=cy.rolled;
+    out.cycSpent=since; out.cycPace=Math.max(0,Math.min(1,(T(n)-T(cy.start))/Math.max(864e5, T(end)-T(cy.start))));
+    // low: under $250, or under half of what an even pace would leave for the days to go
+    out.low=out.room<Math.max(250, 0.5*cap*(1-out.cycPace));
+    out.stale=cy.rolled || T(n)-T(cy.as)>9*864e5;   // the Cash tab is typed weekly
   }
   return out;
 }
 function goalNow(){ if(GOAL_C && Date.now()-GOAL_C.t<20e3) return GOAL_C.v; let v=null; try{ v=goalCalc(viewLots(), GOAL_B, new Date()); }catch(_){ } GOAL_C={t:Date.now(), v}; return v; }
 window.goalNow=goalNow;
 const goalK=v=>{ const a=Math.abs(v); return (v<0?"−":"")+"$"+(a>=10000?Math.round(a/1000)+"k":a>=1000?(a/1000).toFixed(1)+"k":Math.round(a)); };
-// room low = under a quarter of what the cycle allowed, or under $250
-function goalWarn(G){ return G && G.room!=null && (G.room<0 || G.room<Math.max(250, 0.25*(G.roomCap||0))); }
+function goalWarn(G){ return !!(G && G.low); }
 function goalTitle(G){
   if(!G) return "";
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"long"}), L=[`${mn}: profit made ${goalK(G.profit)} of your ${goalK(G.goal)} goal (wins at market after fees and shipping), ${Math.round(G.pace*100)}% of the month gone`];
-  if(G.budget!=null) L.push(`spent ${goalK(G.spent)} of ${goalK(G.budget)} (planned Whatnot buys this month + safe extra, Sales Tracker)`); else L.push(`spent ${goalK(G.spent)} · no budget yet from the Sales Tracker`);
-  if(G.room!=null && G.roomCap>0 && G.cycSpent!=null) L.push(`target to the Amex close: spent ${goalK(G.cycSpent)} of ${goalK(G.roomCap)} since the cash read (planned Whatnot buys + safe extra), ${Math.round(G.cycPace*100)}% of those days gone`);
-  if(G.room!=null) L.push(`${G.room<0?"over by "+goalK(-G.room):goalK(G.room)+" left"} before the Amex closes ${G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"})} (cash read ${G.asOf.toLocaleDateString("en-US",{month:"short",day:"numeric"})}, keeps your cushion)`);
+  const D=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  L.push(`spent in ${mn}: ${goalK(G.spent)}${G.budget==null?" · no budget yet from the Sales Tracker":" (no target of its own: the target is per Amex statement)"}`);
+  if(G.room!=null){
+    L.push(`this Amex statement, ${D(G.start)} to ${D(G.close)}: spent ${goalK(G.cycSpent)} of ${goalK(G.roomCap)}, ${G.room<0?"over by "+goalK(-G.room):goalK(G.room)+" left"}, ${Math.round(G.cycPace*100)}% of its days gone`);
+    L.push(G.rolled ? `target = your weekly Whatnot budget x this statement's days. Cash tab last updated ${D(G.asOf)}, before this statement began: update it to include what the bank can really cover`
+      : `target = planned Whatnot buys + safe extra from the Cash tab (updated ${D(G.asOf)}${G.stale?", over a week ago":""})`);
+  }
   if(G.unl) L.push(`${G.unl} win${G.unl===1?"":"s"} with no card: in spent, not in profit`);
   return L.join("\n");
 }
@@ -4538,7 +4574,7 @@ function paintGoal(){
   const cd=cyc?G.close.toLocaleDateString("en-US",{month:"short",day:"numeric"}):"";
   const mn=new Date(G.mon+"-01T12:00").toLocaleString("en-US",{month:"short"});
   el.innerHTML=`<span>${mn} made</span><b>${goalK(G.profit)}<small>/${goalK(G.goal)}</small></b>${bar(pf,"var(--green)")}`+
-    (cyc ? `<span>${goalK(G.spent)===goalK(G.cycSpent)?"":`<em class="gm">${mn} ${goalK(G.spent)} · </em>`}to ${cd}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
+    (cyc ? `<span>${G.stale?`<em class="gm" style="color:#e8a33d">cash tab ${G.asOf.toLocaleDateString("en-US",{month:"short",day:"numeric"})} · </em>`:goalK(G.spent)===goalK(G.cycSpent)?"":`<em class="gm">${mn} ${goalK(G.spent)} · </em>`}${G.stale?`<em style="color:#e8a33d">⚠ to ${cd}</em>`:`to ${cd}`}</span><b style="${warn?"color:var(--red)":""}">${goalK(G.cycSpent)}<small>/${goalK(G.roomCap)}</small></b>${bar2(G.cycSpent/G.roomCap, warn?"var(--red)":"var(--gold)", G.cycPace)}`
       : `<span>${G.room!=null?"room":G.budget==null?"spent · no target":"spent"}</span><b style="${warn?"color:var(--red)":""}">${G.room!=null?(G.room<0?"over "+goalK(-G.room):goalK(G.room)):goalK(G.spent)}</b>${bf==null?"<i></i>":bar(bf, bf>1||warn?"var(--red)":"var(--gold)")}`);
   el.title=goalTitle(G);
   try{ fitHdr(); }catch(_){ }
@@ -5385,10 +5421,12 @@ function renderPrices(host, data, prices, src){
     const sig=cond+"|"+mkt.toFixed(2)+"|"+opts.map(o=>o.b).join(",");
     if(goEl.dataset.sig!==sig){   // rebuild only when the prices change, so a tapped button keeps its "Whatnot $X" flash
       goEl.dataset.sig=sig;
-      goEl.innerHTML=opts.length?`<span style="color:var(--faint);font-size:10px">${cond} profit</span>`+opts.map(o=>`<button class="ovrgob" data-b="${o.b}" data-bid="${o.b}" data-cond="${cond}" data-mkt="${mkt.toFixed(2)}" title="send $${o.b}: nets $${o.p.toFixed(2)} if you list ${cond} at market ($${mkt.toFixed(2)})" style="background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);cursor:pointer;font:inherit;font-size:12.5px;padding:8px 10px;min-height:36px">+$${o.p.toFixed(2)} → $${o.b}</button>`).join(""):"";
+      goEl.innerHTML=opts.length?`<span style="color:var(--faint);font-size:10px">${cond} profit</span>`+opts.map(o=>`<button class="ovrgob" data-b="${o.b}" data-bid="${o.b}" data-cond="${cond}" data-mkt="${mkt.toFixed(2)}" title="send $${o.b}: nets $${o.p.toFixed(2)} if you list ${cond} at market ($${mkt.toFixed(2)})" style="background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);cursor:pointer;font:inherit;font-size:12.5px;padding:8px 10px;min-height:36px">+$${o.p>=100?Math.round(o.p):o.p.toFixed(2)} → $${o.b}</button>`).join(""):"";
       goEl.querySelectorAll(".ovrgob").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); ovrIn.dataset.cond=b.dataset.cond; copyAmt(b.dataset.b, b); });
     }
     goEl.style.display=opts.length?"flex":"none";
+    // one line on desktop: a button that would be cut goes (a cut "→ $1492" read as "→ $14"); the smallest profits are last
+    if(innerWidth>=600 && !document.body.classList.contains("phone")){ const R=goEl.getBoundingClientRect().right; if(R>0) goEl.querySelectorAll(".ovrgob").forEach(b=>{ b.style.visibility=b.getBoundingClientRect().right>R+0.5?"hidden":""; }); }
     goEl.querySelectorAll(".ovrgob").forEach(b=>{ const on=+b.dataset.b===v; b.style.borderColor=on?"var(--green)":(+b.dataset.b>Math.floor(rec)?"rgba(245,179,1,.55)":"var(--line)"); b.style.background=on?"rgba(51,168,118,.18)":"var(--panel2)"; });   // gold edge: above the recommended max
   };
   const step=(dir)=>{ const cur=parseInt(ovrIn.value,10)||0, st=stepOf(dir>0?cur:Math.max(1,cur-1)); ovrIn.value=String(Math.max(1, cur+dir*st)); mine(); };
@@ -5413,7 +5451,9 @@ function renderPrices(host, data, prices, src){
     const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
     const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
-    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>NM ${Math.round(sp.margin*100)}%${spdTxt}${flatTxt}${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>`+invLine(card);
+    const sub=[`NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
+    if(!document.body.classList.contains("phone")) sub.splice(1, 4, sub[4], sub[2], sub[3], sub[1]);   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,
     // otherwise the header keeps quoting 1st Edition while the detail is showing Unlimited

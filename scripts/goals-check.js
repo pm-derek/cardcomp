@@ -52,7 +52,7 @@ async function appChecks(browser, base) {
   const rows = [
     win(t(1, 9), 20, 30, 26, {}),             // on the cash read day: counted since the read too (safe side: the balance may have been typed before it)
     win(Math.min(Date.now() - 60000, t(d, 1)), 50, 70, 61, {}),   // today
-    win(m0 - 86400000, 100, 150, 130, {}),     // last month: left out
+    win(m0 - 40 * 86400000, 100, 150, 130, {}),     // before this month and this statement: left out
     win(t(1, 10), 40, 60, 52, { me: false, w: "other" }),   // someone else's
     win(Math.min(Date.now() - 30000, t(d, 1) + 1000), 15, 0, null, { lab: "", n: "", m: 0 }),   // no card: spent only
   ];
@@ -75,13 +75,13 @@ async function appChecks(browser, base) {
   ok(G1.budget === 1300, `budget = planned month buys + safe extra (${G1.budget})`);
   ok(G1.cap === 500 && Math.abs(G1.room - (500 - 85)) < 0.01, `room before the close = safe + planned to it - spent from the cash read day (${G1.room} of ${G1.cap})`);
   const chip1 = await page.evaluate(() => { paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, title: el.title, red: /color:var\(--red\)/.test(el.innerHTML) }; });
-  ok(!/Dec \$85 ·/.test(chip1.txt) && /to Dec/.test(chip1.txt) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent since the cash read of the target to the Amex close, not red (${chip1.txt})`);
-  ok(/target to the Amex close: spent \$85 of \$500/.test(chip1.title), "hover names the target and progress");
-  ok(/before the Amex closes/.test(chip1.title) && /goal/.test(chip1.title) && /no card/.test(chip1.title), "hover says what each number is");
+  ok(!/Dec \$85 ·/.test(chip1.txt) && /to Dec/.test(chip1.txt) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent of the target to the Amex close, not red (${chip1.txt})`);
+  ok(/this Amex statement, .*: spent \$85 of \$500/.test(chip1.title), "hover names the target and progress");
+  ok(/planned Whatnot buys \+ safe extra from the Cash tab/.test(chip1.title) && /goal/.test(chip1.title) && /no card/.test(chip1.title), "hover says what each number is");
   // QA (PR 200): at 660 with a busy timer the chip ran into the title; it now drops the month total (hover keeps it)
   await page.setViewportSize({ width: 660, height: 860 });
   const hdr = await page.evaluate(() => { const st = document.querySelector("#srctimer"); if (st) { st.style.display = ""; st.innerHTML = '<span>today</span><b>1h 36m</b><span>+$170/hr</span><span>week</span><b>10h 55m</b><span>+$145/hr</span>'; }
-    const keep = goalNow; window.__gk = keep; goalNow = () => Object.assign({}, keep(), { spent: 15567 }); GOAL_C = null;
+    const keep = goalNow; window.__gk = keep; goalNow = () => Object.assign({}, keep(), { spent: 15567, stale: false }); GOAL_C = null;
     paintGoal(); const shown = /Dec \$16k · to/.test(document.querySelector("#goalchip").textContent); window.__shown = shown; fitHdr(); const t = document.querySelector("h1"), rg = document.createRange(); rg.selectNodeContents(t);
     return { gap: document.querySelector("#hdrR").getBoundingClientRect().left - rg.getBoundingClientRect().right, gm: !!document.querySelector("#goalchip .gm") && getComputedStyle(document.querySelector("#goalchip .gm")).display !== "none", shown }; });
   await page.evaluate(() => { goalNow = window.__gk; GOAL_C = null; paintGoal(); });
@@ -92,6 +92,24 @@ async function appChecks(browser, base) {
   ok(/\$85\/\$50/.test(low.txt) && low.red, `spent past the target: red (${low.txt})`);
   const thin = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { safe: 0, planToClose: 300 }); GOAL_C = null; paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, red: /color:var\(--red\)/.test(el.innerHTML) }; }, B);
   ok(/\$85\/\$300/.test(thin.txt) && thin.red, `room under $250: red before it runs out (${thin.txt})`);
+  // the statement rolls over by itself (Derek, 2026-12-22: "it says I've spent 13 of 11K ... I thought this bar would reset")
+  const roll = await page.evaluate(() => {
+    const at = (m, d, h) => new Date(2030, m - 1, d, h || 12).getTime();
+    const w = (t, f) => ({ s: "a", at: t, st: t - 6e4, f, b: 1, w: "me", me: true, n: "C", c: "NM", lab: "tap", m: f * 1.4, np: f * 1.2, id: "x", pr: "", k: "a|" + t });
+    const rows = [w(at(2, 25), 300), w(at(3, 8), 400), w(at(3, 16), 50), w(at(3, 20, 22), 60), w(at(3, 21, 9), 70), w(at(3, 22, 9), 30)];
+    // $10 a day to the close on Mar 20, $100 a day after; cash read Mar 15, $500 safe extra
+    const B = { v: 1, month: "2030-03", asOf: "2030-03-15", close: "2030-03-20", safe: 500, planToClose: 50, planMonth: 20 * 10 + 11 * 100, goal: 3000 };
+    const g = (m, d, o) => { const G = goalCalc(rows, Object.assign({}, B, o || {}), new Date(2030, m - 1, d, 20)); return { sp: G.cycSpent, cap: G.roomCap, room: G.room, close: goalYmd(G.close), start: goalYmd(G.start), stale: G.stale, low: G.low, pace: G.cycPace }; };
+    return { mid: g(3, 17), last: g(3, 20), next: g(3, 22), apr: g(4, 2, { month: "2030-04", planMonth: 3000 }), read: g(3, 24, { asOf: "2030-03-22", close: "2030-04-20", safe: 200, planToClose: 2900 }) };
+  });
+  ok(roll.mid.sp === 750 && roll.mid.cap === 700 + 550 && roll.mid.room === 500 && roll.mid.start === "2030-02-21" && !roll.mid.stale, "before the close: the whole statement, spent before the cash read on both sides (" + JSON.stringify(roll.mid) + ")");
+  ok(roll.last.close === "2030-03-20" && roll.last.sp === 750, "the close day itself still counts to that statement");
+  ok(roll.next.close === "2030-04-20" && roll.next.start === "2030-03-21" && roll.next.sp === 100 && roll.next.cap === 3100 && !roll.next.low && roll.next.stale, "the day after: starts over at the new statement, target = the later daily budget x its 31 days, marked as an old cash read (" + JSON.stringify(roll.next) + ")");
+  ok(roll.apr.close === "2030-04-20" && roll.apr.cap === 3100 && roll.apr.sp === 100, "a new month with the same old cash read: same statement, same target");
+  ok(roll.read.sp === 100 && roll.read.cap === 70 + 3100 && !roll.read.stale, "a new cash read does not send the bar back to $0 (" + JSON.stringify(roll.read) + ")");
+  const tag = await page.evaluate(() => { const n = new Date(), y = (d) => goalYmd(new Date(n.getFullYear(), n.getMonth(), n.getDate() + d));
+    GOAL_B = { v: 1, month: y(0).slice(0, 7), asOf: y(-4), close: y(-1), safe: 100, planToClose: 30, planMonth: 3000, goal: 3000, buffer: 0 }; GOAL_C = null; paintGoal(); document.querySelector("#hdrR").classList.add("tight2"); const el = document.querySelector("#goalchip"), t = el.innerText; document.querySelector("#hdrR").classList.remove("tight2"); return el.textContent + " // " + el.title + " // " + t.replace(/\s+/g, " "); });
+  ok(/cash tab [A-Z][a-z]{2} \d+ · ⚠ to /.test(tag) && /update it/.test(tag) && /⚠ to [A-Z][a-z]{2} \d+/.test(tag.split(" // ")[2]), "an old cash read says so on the chip (" + tag.split(" // ")[0] + ")");
   const old = await page.evaluate((B) => { GOAL_B = Object.assign({}, B, { month: "1999-01" }); GOAL_C = null; const G = goalNow(); return G.budget; }, B);
   ok(old === null, "last month's budget file is not used");
   // A stream whose seller name never read is named by its Whatnot address, so its wins still make one stream.

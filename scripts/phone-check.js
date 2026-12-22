@@ -882,10 +882,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     let f = await fast();
     ok(f.length === 1 && /^\d+$/.test(f[0].pid) && f[0].cond === "" && f[0].auto, "opening a card asks TCGplayer for every condition (" + JSON.stringify(f[0] || null) + ")");
     const card = await dp.evaluate((id) => { const c = CARDS.find((x) => x.id === id); return { pid: String(c.pid), keys: Object.keys(c.px) }; }, id);
+    // the bid buttons stay where they are when TCGplayer answers (Derek, 2026-12-22: "it loads, and then it causes the buttons to shift")
+    const spots = () => dp.evaluate(() => { const o = document.querySelector(".card.open"), t = o.getBoundingClientRect(); return [...o.querySelectorAll(".condgrid .bd[data-cond]")].map((b) => { const r = b.getBoundingClientRect(); return [b.dataset.cond, Math.round(r.left - t.left), Math.round(r.top - t.top), Math.round(r.width), Math.round(r.height)].join(" "); }); });
+    const before = await spots();
     await dp.evaluate((q) => window.postMessage({ type: "cardcomp-tcg-fast-ack", req: q.req, ok: true, ms: 480, salesSeen: 25,
       conds: { NM: { market: 512.34 }, LP: { market: 333.33, low: 320, listed: 2 }, MP: { market: 201.01 } },
       vol: { n: 12, seen: 25, lim: 25, oldest: Date.now() - 20 * 864e5 } }, location.origin), f[0]);
     await dp.waitForTimeout(500);
+    const after = await spots();
+    ok(before.length === 5 && before.join("|") === after.join("|"), "no bid button moves or changes size when the TCGplayer read lands (" + (before.join("|") === after.join("|") ? before[0] : before.join("|") + " -> " + after.join("|")) + ")");
     {   // sales volume (Derek, 2026-12-11: "a visual or a single statistic, highlight a very low-volume card")
       const v = await dp.evaluate(() => { const o = document.querySelector(".card.open"), c = o.querySelector(".volrow .vol"), m = o.querySelector(".maxbid");
         return { txt: c ? c.textContent : "", cls: c ? c.className : "", bars: c ? c.querySelectorAll(".vb i.on").length : -1, sent: /sell|nets \$/.test(m.textContent), tip: (m.querySelector(".mbsub[title]") || {}).title || "" }; });
@@ -900,6 +905,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       await dp.evaluate((q) => { delete VOL[q.pid + "|" + (q.printing || "")]; LIVE_REDRAW(); }, f[0]);
       ok(await dp.evaluate(() => !document.querySelector(".card.open .volrow .vol")), "no read yet: no chip");
     }
+    const cut = await dp.evaluate(() => { const g = document.querySelector(".card.open .ovrgo"), R = g.getBoundingClientRect().right, b = [...g.querySelectorAll(".ovrgob")];
+      return { n: b.length, bad: b.filter((x) => x.style.visibility !== "hidden" && x.getBoundingClientRect().right > R + 0.5).map((x) => x.textContent) }; });
+    ok(cut.n > 1 && !cut.bad.length, "no profit button shows a cut-off bid (" + cut.n + " buttons" + (cut.bad.length ? ", cut: " + cut.bad.join(", ") : "") + ")");
     const st = await dp.evaluate(() => ({ note: (document.querySelector(".card.open .livenote") || {}).textContent || "", grid: (document.querySelector(".card.open .condgrid") || {}).textContent || "" }));
     ok(/TCGplayer 0\.5s: NM \$512\.34 · LP \$333\.33/.test(st.note) && /333\.33/.test(st.grid), "the reply prices the grid and says so (" + st.note.slice(0, 80) + ")");
     await dp.waitForTimeout(600);
