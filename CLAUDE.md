@@ -200,6 +200,10 @@ The toggle relabels per game (Full Art / Enchanted+ / Chase).
 - `4/102`: the number must match exactly and the set's printed size (`sz`) must include 102; sets with no recorded size are kept, and a zero result relaxes to closest by name.
 - Chips above the box on phones (Derek, 2026-10-23: Chrome's autofill bar, key / card / pin over the keyboard, hid the chips): under 600 px wide `#sug` takes CSS `order:1` and the input row `#qrow` `order:2` inside the sticky search column, so the chips show between the lot strip and the box. Side panel (660) and desktop keep them below. Phone-side fixes told to Derek: turn off Chrome's save-and-fill for passwords / payment / addresses, Gboard number row off and shorter height.
 - Steady layout (Derek, 2026-11-09: "as results show, buttons move for a split second and I misclick"): nothing above the results changes height while they are up. Measured in headless Chromium (layout-shift entries, a bid chip held 160 ms): the chips row (`#sug`) appeared / vanished as you typed (43 px), and hid 120 ms after the search box lost focus, i.e. on the press on a result, so a held bid chip moved 42-50 px and the click landed on nothing; the match count (`#status`) grew from 0 to 15 px; the lot strip's first line wrapped as names / notes changed, and the won flash, priced-out button, late tap and debug notes each added a line; the read line grew from "reading X" to the full reading and the picture match. Now: `.sug` keeps its row (`visibility`, `min-height:35px`); `#status` is one fixed line; the strip is four fixed lines (`.lsA` live + haul, 2 lines, 3 on phones, clipped past that, the flash and the priced-out button (small, inline, after "over your $X") inside it; `.lsL` title or debug; `.lsL` logging, the late note first), here-tags last; the read line (`#autoline`) keeps two lines of room and never shrinks while the same results are up (`holdLine`, a MutationObserver before paint; released on typing or a fill), on phones fixed at 3 lines with a tap on the line for the rest. Desktop still lets a long reading (the wrong-printing warning) grow it once, on purpose. Checked: typing 5 searches x list / grid x 660 / 380, layout shift 0 (was 0.04-0.08 each); the held bid tap lands in all 4 cases (lost at 660 before); the strip through live / long name / tap / priced out / lead / won / late / no title keeps 92 px (660) and 112 px (380).
+- The open card is steady too (Derek, 2026-12-22: "something else loads ... it causes the buttons to shift"): the sales chip
+  (`.volrow`) went from empty to a row when the TCGplayer read landed and pushed every bid button down 32 px. On desktop
+  everything that read fills in has its room from the first paint, and the grid's columns keep their width. Anything new that
+  loads late goes below the bid buttons or gets its room up front. phone-check 13 ("no bid button moves").
 - Suggestion chips, keyboard (Derek's choice): Tab moves a gold highlight right, Shift+Tab left (Down/Up also work), Enter or Space takes the highlighted chip. With nothing highlighted, Enter searches what was typed (phone "Go" unchanged) and Space types a space. Esc hides until the next keystroke. Tap works as before.
 - Set chips (Derek, 2026-10-21: "tap a pill to fill the set, like names"): `sugSets` offers sets whose words start with what is being typed, joined with up to two words before it ("pris", "prismatic ev", "sv9 ba"); after a known Pokemon name only sets holding it, counted by its cards there ("umbreon pris" -> Prismatic Evolutions 3); a multi-word set match drops the unrelated name chips. Blue text, dashed border. "ere" / "e-r" offer "e-Reader sets" (inserts `ereader`). Picking one replaces those words with the full set name and pins it (`SET_PINS`, words -> set, per game + language): `parse` applies the pin before anything else, because typed set names misread for 12 of 209 EN and 258 of 441 JP sets ("electric", "ex", "Mega", "delta" and codes inside the name). Editing the words drops the pin. Checked: every EN set and 440/441 JP sets read exactly as the picked set (JP "Gym Challenge" maps to the JP Gym group as before); the 260-search regression is unchanged.
 - Type words (fire, lightning/electric, colorless...) filter by Pokémon type, except when the word plus the next word is part of a real card name (`nameBigrams`): "double colorless energy", "lightning energy", "metal saucer" stay name searches. Energy aliases in `NICK`: electric/yellow -> lightning, dark/black -> darkness, steel/silver -> metal, red/blue/green/purple -> fire/water/grass/psychic ("electric energy" is Lightning Energy on TCGplayer).
@@ -214,6 +218,35 @@ The toggle relabels per game (Full Art / Enchanted+ / Chase).
 - Printing selector: `first`/`1st`/`shadowless`/`unlimited` filter to that printing and auto-select it in the detail (`PRINT_HINT`). `1st` + `shadowless` together (any order) mean the Shadowless 1st Edition printing.
 - Tiles (Derek, 2026-10: he bids straight from results on streams where he knows the card): in collapsed tiles the margin bid (`.bm b.rounded`) is a gold chip ~40-46 x 33-36 px and b/e (`.bp b`) a smaller outlined chip; tapping copies / sends without opening the card. The chip flashes short text ("✓ $3", "need $4", "sold") so it never outgrows a 4-column tile. List view's bid column is untouched (widening it once squeezed card names to nothing). Rendered at 660px (3 and 4 columns) and 380px.
 - Condition grid: the `NM ↗` label and the market price both open TCGplayer listings for that printing and condition; the bid copies. Layout (Derek, 2026-10: "things are so small"): the max bid is a wide bordered button in a `minmax(92px,1fr)` middle column, 17px, ~41px tall; links get 10px vertical padding; cart `+ add` is a fixed 48x40 button. Under 440px wide the `% mkt` column is hidden so nothing overflows. Checked by rendering the real app in headless Chromium at 660px (side panel) and 380px (phone). Price column is "est." (what bids use); under each row a full-width line (`condDetail`, Derek 2026-10-23: "show market, lowest listed, and our estimate in case of wild fluctuations or spreads"): TCG market (age), cheapest listed (count), last sale or "no LP sale in last 25", and how the est. was reached ("est. = TCG", "est. NM×60%", "×0.57 (MP)", "capped at LP", "under listing", "= cheapest listed"). Before any read: NM shows the catalog market and lowest listing (any condition), other rows their tier. Amber with ⚠ when the est. is 25%+ from TCG's market or listings are 2x+ away from it. Rendered at 660 / 380.
+
+## Desktop layout (body.desk / body.wide in index.html)
+
+Derek, 2026-12-22: "let's get 5x better in how readable and useful the entire UI is ... start with browser" (the buttons had
+jumped when the sales chip loaded). Desktop only, from 600 px and never `body.phone`; `layoutMode()` sets the classes and moves
+`#filterbar`, `#status`, `#read`, `#sug` into `#toolrow` (and back under 600 px). Rules the layout follows:
+- The five max bids are the page: straight under the picture, all in sight in a 900 px window at 660 px wide. The live lot's
+  condition (seller's line) is the filled button (`markLotCond`, class `lot`).
+- Nothing that loads late moves them: fixed columns and row heights; what grows sits below the grid.
+- One number per question: price, max bid, break-even (`.be.cpy`, `npOf` at the row's price, sends on a tap), what you keep.
+  The rest is one grey line a row (`condDetail`: `.cs` short on desktop, `.cl` long on the phone and in the hover). No jargon
+  tags: "estimated at 60% of NM", "estimated from the MP price".
+- Wide window (1,120 px+, stats closed): results stay on the left, the open card is a pane on the right (`.card.open.w`, one
+  at a time); stats open = back in place under its result.
+- `.detail` holds `.ohd` (picture, name `.onm`, set line `.otg`, ✕) and `.dh` (the detail itself); `.ohd` never uses `.nm` /
+  `.tags`, which the phone bridge and the checks read as result rows.
+- Warnings are never cut: the margin line always has two lines of room, a row's reason comes first on its grey line, a tile's set
+  name gives way before a ⚠ or the 30d move, and tile names get two lines ("GameStop Exclusive" vs "EBGames Exclusive").
+- Pick mode ("change" on a win): its row of conditions sits above the bid buttons, which still send bids.
+- QA caught (PR 221): that row had slid under the bids, and the desktop picture size leaked into the phone's full view.
+Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
+
+Phone pass (same request, 2026-12-22, bridge 0.16.35, no APK): with the panel dragged shorter than the card, a last-sold line or an
+alert that landed late raised the shrink level and moved or shrank the bids (measured: 26 of 104 cases). `fitLevel` now picks the
+level from the card alone (`.core` hides the late lines), then `.x1`..`.x7` fit those lines into the room left, never touching the
+bids; a hidden "market over its sales" leaves a ⚠ before the name, and
+an alert becomes one line beside the name (its button first and whole; red warnings too, so they do not move the bids either).
+`fitBids` also fits the market line, chips and badges (nothing ends in "…"); b/e from $100 is whole dollars rounded down. The 48 px
+panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids first, the small card's copy hidden. phone-check 20a.
 
 ## Bid into Whatnot (extension/)
 
@@ -1345,6 +1378,15 @@ grid price "≈$158.97 sold", its line amber "⚠ TCG $192.33 over sales · sold
 $157.99 (42) · est. = sales median"; phone small card (compLine, the thin-card line; two lines, `.pcomp.over`, one line at s2,
 gone at s3) leads with the price bids use: "⚠ 5 sold ~$159 · listed $158 (42) · TCG $192 · sold $120 Dec 15 ...". pricing-check 7b,
 phone-check 22b.
+
+Statement rollover (Derek, 2026-12-22: "it says I've spent 13 of 11K for this month ... I thought this bar would reset"): the
+target is per Amex statement (closes the 20th), never per calendar month. The day after budget.json's close the chip used to
+fall back to December's spend over planMonth + safe, which was no target at all. `goalCycle` now rolls to the next statement by
+itself: target = the plan's daily Whatnot budget after the close (worked out from planMonth / planToClose) x the statement's
+days, spent from its first day; an old cash read shows an amber "⚠ to <close>" and, with room, "cash tab <date>" in place of the month total. With a cash read
+inside the statement the bar still runs over the whole statement (spent before the read on both sides), so typing a new
+balance does not send it to $0; the room left is unchanged. Red (`G.low`, desktop and phone): under $250, or under half of
+what an even pace leaves for the days to go. goals-check. Bridge 0.16.34.
 
 ## Velocity-tiered margin (speedOf in index.html)
 

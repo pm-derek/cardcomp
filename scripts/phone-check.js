@@ -737,6 +737,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
 
   console.log("7. getting back to the small card");
   await page.evaluate(() => { window.__phone.setMode("list"); });
+  // the desktop's 120 x 168 picture once leaked in here and pushed the bids 92 px down (QA on PR 221)
+  const fullPic = await page.evaluate(() => { if (!document.querySelector("#results .card.open")) document.querySelector("#results .card .row .nm").click(); window.__phone.setMode("list"); const i = document.querySelector("#results .card.open > .row img"); return i ? i.offsetWidth : 0; });
+  ok(fullPic > 0 && fullPic <= 60, `full view: the open card keeps its small picture (${fullPic} px)`);
   await page.evaluate(() => { const r = document.querySelectorAll("#results .card .row")[1]; r.querySelector(".nm").click(); });
   await page.waitForTimeout(300);
   const back = await page.evaluate(() => ({ mode: window.__phone.mode(), name: document.querySelector("#phonebar .pn b").textContent, second: (document.querySelectorAll("#results .card .nm")[1] || {}).textContent }));
@@ -882,10 +885,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     let f = await fast();
     ok(f.length === 1 && /^\d+$/.test(f[0].pid) && f[0].cond === "" && f[0].auto, "opening a card asks TCGplayer for every condition (" + JSON.stringify(f[0] || null) + ")");
     const card = await dp.evaluate((id) => { const c = CARDS.find((x) => x.id === id); return { pid: String(c.pid), keys: Object.keys(c.px) }; }, id);
+    // the bid buttons stay where they are when TCGplayer answers (Derek, 2026-12-22: "it loads, and then it causes the buttons to shift")
+    const spots = () => dp.evaluate(() => { const o = document.querySelector(".card.open"), t = o.getBoundingClientRect(); return [...o.querySelectorAll(".condgrid .bd[data-cond]")].map((b) => { const r = b.getBoundingClientRect(); return [b.dataset.cond, Math.round(r.left - t.left), Math.round(r.top - t.top), Math.round(r.width), Math.round(r.height)].join(" "); }); });
+    const before = await spots();
     await dp.evaluate((q) => window.postMessage({ type: "cardcomp-tcg-fast-ack", req: q.req, ok: true, ms: 480, salesSeen: 25,
       conds: { NM: { market: 512.34 }, LP: { market: 333.33, low: 320, listed: 2 }, MP: { market: 201.01 } },
       vol: { n: 12, seen: 25, lim: 25, oldest: Date.now() - 20 * 864e5 } }, location.origin), f[0]);
     await dp.waitForTimeout(500);
+    const after = await spots();
+    ok(before.length === 5 && before.join("|") === after.join("|"), "no bid button moves or changes size when the TCGplayer read lands (" + (before.join("|") === after.join("|") ? before[0] : before.join("|") + " -> " + after.join("|")) + ")");
     {   // sales volume (Derek, 2026-12-11: "a visual or a single statistic, highlight a very low-volume card")
       const v = await dp.evaluate(() => { const o = document.querySelector(".card.open"), c = o.querySelector(".volrow .vol"), m = o.querySelector(".maxbid");
         return { txt: c ? c.textContent : "", cls: c ? c.className : "", bars: c ? c.querySelectorAll(".vb i.on").length : -1, sent: /sell|nets \$/.test(m.textContent), tip: (m.querySelector(".mbsub[title]") || {}).title || "" }; });
@@ -900,6 +908,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       await dp.evaluate((q) => { delete VOL[q.pid + "|" + (q.printing || "")]; LIVE_REDRAW(); }, f[0]);
       ok(await dp.evaluate(() => !document.querySelector(".card.open .volrow .vol")), "no read yet: no chip");
     }
+    const cut = await dp.evaluate(() => { const g = document.querySelector(".card.open .ovrgo"), R = g.getBoundingClientRect().right, b = [...g.querySelectorAll(".ovrgob")];
+      return { n: b.length, bad: b.filter((x) => x.style.visibility !== "hidden" && x.getBoundingClientRect().right > R + 0.5).map((x) => x.textContent) }; });
+    ok(cut.n > 1 && !cut.bad.length, "no profit button shows a cut-off bid (" + cut.n + " buttons" + (cut.bad.length ? ", cut: " + cut.bad.join(", ") : "") + ")");
     const st = await dp.evaluate(() => ({ note: (document.querySelector(".card.open .livenote") || {}).textContent || "", grid: (document.querySelector(".card.open .condgrid") || {}).textContent || "" }));
     ok(/TCGplayer 0\.5s: NM \$512\.34 · LP \$333\.33/.test(st.note) && /333\.33/.test(st.grid), "the reply prices the grid and says so (" + st.note.slice(0, 80) + ")");
     await dp.waitForTimeout(600);
@@ -1148,12 +1159,56 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("20a. at a dragged size, nothing that lands late moves or resizes a bid (Derek, 2026-12-22: \"something else loads ... it causes the buttons to shift\")");
+  {
+    const vp = page.viewportSize(), moved = [], lost = [], under = []; let n = 0;
+    const LATE = { thin: "NM listed $69.99 (3) · sold $45.00 Dec 3 · $52.50 Nov 20 · $48.00 Nov 2", over: "⚠ 5 sold ~$159 · listed $158 (42) · TCG $192 · sold $120 Dec 15 · $131 Dec 1" };
+    await page.evaluate(() => { window.__cl20 = window.compLine; window.__ls20 = [document.querySelector("#lotstrip").style.display, document.querySelector("#lotstrip").innerHTML]; });
+    const spots = () => page.evaluate(() => { window.__phone.sizeNow(); return [...document.querySelectorAll("#phonebar .pb")].filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(); return [b.dataset.c, r.left, r.top, r.width, r.height].map((v) => (typeof v === "number" ? Math.round(v) : v)).join(" "); }).join("|"); });
+    const paint = (c, a, room, btn) => page.evaluate(([c, a, room, btn]) => { window.compLine = () => c; const l = document.querySelector("#lotstrip"); l.style.display = a ? "block" : "none"; l.innerHTML = a ? "<span>" + a + "</span>" + (btn ? '<button class="lotnudge">' + btn + "</button>" : "") : ""; window.__phone.room(room + 0.01); window.__phone.room(room); }, [c, a, room, btn || ""]);
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 });
+      await page.evaluate(() => { window.__phone.setMode("card"); window.__phone.room(0); document.querySelector("#q").value = "charizard base set"; run("charizard base set"); }); await page.waitForTimeout(700);
+      for (const room of [227, 205, 185, 165, 140, 120, 95, 70, 48]) {
+        await page.setViewportSize({ width: w, height: room }); await paint("", "", room); await page.waitForTimeout(90);
+        const a = await spots();
+        for (const [k, c, al, btn] of [["thin", LATE.thin, ""], ["over its sales", LATE.over, ""], ["alert", "", "over your $25"], ["both", LATE.over, "over your $25"], ["priced out", LATE.over, "priced out: next bid $1,170", "bid $1,170"]]) {
+          await paint(c, al, room, btn); await page.waitForTimeout(90); const b = await spots(); n++;
+          if (!a || a !== b) moved.push(`${w}x${room} ${k}`);
+          const chips = await page.evaluate(() => [...document.querySelectorAll("#phonebar .pq")].every((x) => { const r = x.getBoundingClientRect(); return r.height > 10 && r.bottom <= innerHeight + 1; }));
+          // the "bid $N" button is whole and tappable, and "market over its sales" keeps at least its ⚠ (QA on PR 223)
+          const u = await page.evaluate(() => { const vis = (e) => !!e && e.getClientRects().length > 0, b = document.querySelector("#phonealert button"), r = b && b.getBoundingClientRect();
+            return { lvl: window.__phone.level(), btn: vis(b) && r.right <= innerWidth && r.bottom <= innerHeight + 1 && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), warn: vis(document.querySelector("#phonebar .pcomp.over")) || vis(document.querySelector("#phonebar .pov")) }; });
+          if (btn && u.lvl < 5 && !u.btn) under.push(`${w}x${room} button`);
+          if (c === LATE.over && !u.warn) under.push(`${w}x${room} ${k} ⚠`);
+          if (!chips) lost.push(`${w}x${room} ${k}`);
+        }
+      }
+    }
+    ok(n === 90 && !moved.length, `${n} late lines over 9 panel heights at 250 and 205 px: every bid stays where it was` + (moved.length ? "; moved: " + moved.join(", ") : ""));
+    ok(!lost.length, "and the printing chips stay whole and in sight" + (lost.length ? ": " + lost.join(", ") : ""));
+    ok(!under.length, "a priced-out \"bid $1,170\" button can always be tapped, and the over-its-sales ⚠ never hides behind an alert" + (under.length ? ": " + under.join(", ") : ""));
+    await page.evaluate(() => { window.compLine = window.__cl20; const l = document.querySelector("#lotstrip"); l.style.display = window.__ls20[0]; l.innerHTML = window.__ls20[1]; window.__phone.room(0); });
+    await page.setViewportSize({ width: 250, height: 600 }); await page.waitForTimeout(300);
+    const cut = [];
+    for (const [w, q] of [[250, "ditto delta species 63"], [250, "charizard base set"], [205, "ditto delta species 63"], [205, "charizard base set"]]) {
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate((qq) => { document.querySelector("#q").value = qq; run(qq); }, q); await page.waitForTimeout(600);
+      cut.push(...await page.evaluate(() => { window.__phone.sizeNow(); return [...document.querySelectorAll("#phonebar .pb small,#phonebar .pbadge,#phonebar .pq b")].filter((x) => { const g = document.createRange(); g.selectNodeContents(x); const r = g.getBoundingClientRect(), p = (x.closest(".pb") || x).getBoundingClientRect(); return r.right > p.right + 0.5 || r.bottom > p.bottom + 1; }).map((x) => { const g = document.createRange(); g.selectNodeContents(x); const r = g.getBoundingClientRect(), p = (x.closest(".pb") || x).getBoundingClientRect(); return innerWidth + " " + x.textContent + " (" + [r.right - p.right, r.bottom - p.bottom].map((v) => v.toFixed(1)).join(", ") + ")"; }); }));
+    }
+    ok(!cut.length, "no market, break-even or printing name is cut off at 250 or 205 px" + (cut.length ? ": " + cut.join(", ") : ""));
+    // the full view: the five bids first, not under the small card's copy of them and the profit steps
+    await page.setViewportSize({ width: 360, height: 720 }); await page.evaluate(() => window.__phone.setMode("list")); await page.waitForTimeout(400);
+    const fv = await page.evaluate(() => { scrollTo(0, 0); const y = (s) => { const e = document.querySelector("#results .card.open " + s); return e ? Math.round(e.getBoundingClientRect().bottom) : -1; }; return { nm: y('.bd[data-cond="NM"]'), dmg: y('.bd[data-cond="DMG"]'), own: y(".ovrin") }; });
+    ok(fv.nm > 0 && fv.nm <= 720 && fv.own > fv.dmg, "full view: NM's bid in sight without scrolling (a lot on screen), all five above \"your bid\" " + JSON.stringify(fv));
+    await page.evaluate(() => window.__phone.setMode("card")); await page.setViewportSize(vp); await page.waitForTimeout(300);
+  }
+
   console.log("20b. every printing chip stays readable at the smallest overlay sizes (Derek, 2026-12-17, Ditto 63 Delta Species: normal vs reverse holo hidden when shrunk, nearly bid the wrong printing)");
   {
     // KNOWN_CHIP_GAPS (found by this check on 2026-12-17, PR "CardComp checks and QA review"): at the smallest panel the app
     // allows (top bar + 48 dp, so 48 px of card) the chips are gone, and at 205 px wide a long label is cut ("Shado…").
     // Printed as FLAG until the overlay is fixed; then set it to false so any miss fails.
-    const KNOWN_CHIP_GAPS = true, known = (w, room, r) => room < 60 || w < 236 || (r.seen === r.want && r.on === 1 && r.cut.length > 0); // a long label ("Shadowless Unlimited Holofoil") cut at any width: font-dependent, CI's font cuts it at 250 too
+    const KNOWN_CHIP_GAPS = false, known = (w, room, r) => room < 60 || w < 236 || (r.seen === r.want && r.on === 1 && r.cut.length > 0); // a long label ("Shadowless Unlimited Holofoil") cut at any width: font-dependent, CI's font cuts it at 250 too
     const e0 = errors.length, vp = page.viewportSize(), bad20 = [], gap20 = [];
     for (const q of ["ditto delta species 63", "charizard base set"]) {
       await page.setViewportSize({ width: 250, height: 600 });

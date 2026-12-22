@@ -49,7 +49,7 @@
     const sel = `<select id="automodel" title="model that reads the card">${Object.keys(MODELS).map((k) => `<option value="${k}"${k === STATE.model ? " selected" : ""}>${MODELS[k]}</option>`).join("")}</select>`;
     let msg = MSG;
     if (!STATE.on) msg = "reads the card on stream (experiment): manual = only when you press read, auto = every lot";
-    else if (STATE.mode === "manual" && !msg) msg = "press read (or right-click) for each card";
+    else if (STATE.mode === "manual" && !msg) msg = document.body.classList.contains("phone") ? "tap READ for each card" : "press read (or right-click) for each card";
     else if (!STATE.hasKey) msg = '<span class="bad">add your API key on the extension\'s Options page</span>';
     else if (!msg) msg = "waiting for the next lot";
     const w = STATE.mode === "auto" && WATCH && Date.now() - WATCH.at < 30000 ? ` <span class="wt" title="what auto is doing between lots (picture change ${WATCH.mean} / ${WATCH.peak})">&middot; ${esc(WATCH.why)}</span>` : "";
