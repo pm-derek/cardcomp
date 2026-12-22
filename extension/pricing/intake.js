@@ -468,7 +468,7 @@
       // The sheet notes "moving" before the move and "live" after: a batch it has noted is never handed over again, so
       // the same cards can't go to Live twice (a second push, a second click, a page that closed mid-move).
       // It also keeps what Live held before and what this Send adds, so "did it go Live?" is answered by Live, not by memory.
-      const mk = await sheet({ op: "intakesent", print: U.print, state: "moving", live: Object.keys(U.expect).map((id) => [id, before[id] || 0, U.expect[id].q]) });
+      const mk = await sheet({ op: "intakesent", print: U.print, state: "moving", live: Object.keys(U.expect).map((id) => [id, before[id] || 0, U.expect[id].q, Math.round(U.expect[id].p * 100)]) });
       if (!mk.ok) return fail("your Pull Sheet couldn't note this Send (" + mk.why + "), so it was NOT moved to Live.");
       ulog("Moving to Live…");
       // From here that Staged file must never be imported again, and nothing may say "nothing went Live": the upload is
@@ -489,7 +489,7 @@
         // Whatever TCGplayer answered (an error page can come back while the move still runs), only Live can say whether
         // the copies arrived. The sheet's mark stays; "Read the upload" checks Live itself after 15 minutes.
         moved = true; S.up = null; paintUp();
-        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait a few minutes, press Read the upload, and this page will check Staged and Live and tell you.", "err");
+        ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait 10 minutes, press Read the upload, and this page will check Staged and Live and tell you.", "err");
         return;
       }
       moved = true; S.up = null;
@@ -540,7 +540,7 @@
       const want = {}; (S.mvIds || []).forEach((id) => { want[id] = 1; });
       const now = (await readPx(LIVE_URL, "the Live export")).filter((r) => want[r.id]).map((r) => [r.id, r.total]);
       say("Reading Staged…", "dim");
-      const staged = (await readStaged()).map((r) => [r.id, r.add]);
+      const staged = (await readStaged()).map((r) => [r.id, r.add, Math.round(r.price * 100)]);   // prices too: the batch pushed again holds scan prices, not the upload's
       const r = await sheet({ op: "intakesent", print: S.mvPrint, state: "notlive", now, staged });
       if (r.ok) { $("mvw").hidden = true; say("Live shows none of the new copies and the upload is still waiting, so that Send did not go through. Press Read the upload.", "dim"); }
       else if (r.went) { $("mvw").hidden = true; say(r.why, "ok"); }

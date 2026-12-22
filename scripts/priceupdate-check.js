@@ -148,12 +148,12 @@ async function main() {
       (M.seq = M.seq || []).push("sheet:" + b.state);
       if (M.failMark || b.print !== "4.40.test") return sj({ ok: false, why: "busy" });
       if (b.state === "moving") { if (M.sent === "live") return sj({ ok: false, why: "this batch already went to Live" });
-        assert(Array.isArray(b.live) && b.live.length && b.live.every((r) => r.length === 3 && Number.isInteger(r[1]) && Number.isInteger(r[2])), "moving carries Live before + copies"); M.mvLive = b.live; M.sent = "moving"; }
+        assert(Array.isArray(b.live) && b.live.length && b.live.every((r) => r.length === 4 && Number.isInteger(r[1]) && Number.isInteger(r[2]) && Number.isInteger(r[3]) && r[3] > 0), "moving carries Live before + copies"); M.mvLive = b.live; M.sent = "moving"; }
       else if (M.sent !== "moving") return sj({ ok: false, why: "no Send was started for this batch" });
       else if (b.state === "notlive") {
         if (M.early) return sj({ ok: false, waitMin: 7, why: "too early to tell: Live can take minutes to show a move. Try again in 7 minutes." });
         const cur = {}; (b.now || []).forEach((r) => { cur[r[0]] = r[1]; });
-        if (!Array.isArray(b.now) || !b.now.every((r) => r.length === 2 && M.mvLive.some((m) => m[0] === r[0])) || !Array.isArray(b.staged) || !b.staged.every((r) => r.length === 2 && Number.isInteger(r[1]))) return sj({ ok: false, why: "the page didn't say what Live and Staged hold now" });
+        if (!Array.isArray(b.now) || !b.now.every((r) => r.length === 2 && M.mvLive.some((m) => m[0] === r[0])) || !Array.isArray(b.staged) || !b.staged.every((r) => r.length === 3 && Number.isInteger(r[1]) && Number.isInteger(r[2]))) return sj({ ok: false, why: "the page didn't say what Live and Staged hold now" });
         M.nlStaged = b.staged;
         if (M.mvLive.some((r) => (cur[r[0]] || 0) > r[1])) { M.sent = "live"; return sj({ ok: false, went: true, why: "Live shows more copies than before the Send, so the batch DID go Live. It is marked as Live and will not be sent again." }); }
         M.sent = "notlive";
