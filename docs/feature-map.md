@@ -43,16 +43,16 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 
 | ID | Feature | How Derek gets there | Must show |
 |---|---|---|---|
-| D1 | Search | Box at the top (side panel or tab) | Results as you type, set chips, EN / JP button. Nothing above the results moves while they are up |
-| D2 | Result tiles / list | Under the search | Margin bid (gold chip), b/e, fast / slow tag, 30d move at 15%+. A tap on the bid sends it |
+| D1 | Search | Box at the top (side panel or tab); one tool row under it | Results as you type; the set / name chips cover the tool row while typing. Tool row: Filters, match count, "read as", "● linked" (red text when not), game, columns, list / tiles. No result says so in the page. Nothing above the results moves while they are up |
+| D2 | Result tiles / list | Under the search | Margin bid (gold chip), b/e, card number, 30d move at 15%+; the fast / slow tag sits on the picture in tiles. A tap on the bid sends it, also on $1,000+ cards (one line, never cut) |
 | D3 | Read now | Read button, right-click, mouse back button, ` key | The card read, best guess marked; CardSight first, "⚠ Claude reads X" when they disagree |
-| D4 | Open card: bid table | Tap a result | Margin / round down / round up / b/e with % of market and net % |
-| D5 | Printing chips | Open card, above the bid table | Every printing with its price; the selected one drives every bid |
-| D6 | Condition grid | Open card | NM to DMG, the bid buttons never move or change size when TCGplayer's prices arrive: est. price, max bid button, % mkt, net, + add. Detail line (TCG market, cheapest listed, last sale). A $10+ market whose newest 3 sales and cheapest listing are all 15%+ under it (3+ sales in 30 days) is priced at its sales median ("≈$158.97 sold"), its line amber naming all three |
-| D7 | Your bid / profit buttons | Open card, under the bid table | −/+ steps, send, "+$N → $bid" buttons |
+| D4 | Open card: top | Tap a result. Side panel: in place of its tile. Wide window (1,120 px+, stats closed): a pane on the right, the results stay put | Large picture (tap: full size), name, set, number, rarity, printing chips, margin, warnings, lowest listed, sales a month, ✕. Sealed keeps margin / round down / round up / b/e as buttons |
+| D5 | Printing chips | Open card, beside the picture | Every printing with its price; the selected one drives every bid |
+| D6 | Condition rows | Open card, straight under the picture | NM to DMG, all five in sight without scrolling in a 900 px window: price (✓ age when read), max bid button, break-even (tap sends it), what you keep ($, net %, % mkt), cart. The live lot's condition is the filled gold button. Buttons never move or change size when TCGplayer's prices arrive. One grey line a row: last sale, cheapest listed, sold a month, or where an estimate comes from (all of it on hover); amber when to double check. A $10+ market whose newest 3 sales and cheapest listing are all 15%+ under it (3+ sales in 30 days) is priced at its sales median ("≈$158.97 sold"), its line amber naming all three |
+| D7 | Your bid / profit buttons | Open card, under the condition rows | −/+ steps, send, "+$N → $bid" buttons |
 | D8 | EN / JP / 中 / 한 | Open card, language row | The twin card, or the Chinese / Korean copy price with its sales and listings |
 | D9 | Bid into Whatnot | Any bid tap with the extension | Chip says "Whatnot $X"; "under next $N" in red when priced out; never presses Place bid |
-| D10 | Lot strip | Sticky row above the results during a stream | Live lot, your max, leader, "logging: <card>", haul for this stream |
+| D10 | Lot strip | Sticky row above the results during a stream | Live lot, your max, leader, haul for this stream; under it the title on the left, "logging: <card>" and clear on the right |
 | D11 | Header chips | Top right | Goal chip (profit this month; spent of the target for this Amex statement, rolling over by itself after the close), sourcing timer (today / week, $/hr), stats, dashboard, ◉ live N |
 | D12 | Stats sheet | "stats" | Verdict (soft / even / hot), tiles, dot strip, lot table, leaderboard |
 | D13 | Dashboard | "dashboard" or cardcomp/#dash | Spent, net, charts, best / worst buys, streamers, export purchases, confirm wins N |

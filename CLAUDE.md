@@ -219,6 +219,23 @@ The toggle relabels per game (Full Art / Enchanted+ / Chase).
 - Tiles (Derek, 2026-10: he bids straight from results on streams where he knows the card): in collapsed tiles the margin bid (`.bm b.rounded`) is a gold chip ~40-46 x 33-36 px and b/e (`.bp b`) a smaller outlined chip; tapping copies / sends without opening the card. The chip flashes short text ("✓ $3", "need $4", "sold") so it never outgrows a 4-column tile. List view's bid column is untouched (widening it once squeezed card names to nothing). Rendered at 660px (3 and 4 columns) and 380px.
 - Condition grid: the `NM ↗` label and the market price both open TCGplayer listings for that printing and condition; the bid copies. Layout (Derek, 2026-10: "things are so small"): the max bid is a wide bordered button in a `minmax(92px,1fr)` middle column, 17px, ~41px tall; links get 10px vertical padding; cart `+ add` is a fixed 48x40 button. Under 440px wide the `% mkt` column is hidden so nothing overflows. Checked by rendering the real app in headless Chromium at 660px (side panel) and 380px (phone). Price column is "est." (what bids use); under each row a full-width line (`condDetail`, Derek 2026-10-23: "show market, lowest listed, and our estimate in case of wild fluctuations or spreads"): TCG market (age), cheapest listed (count), last sale or "no LP sale in last 25", and how the est. was reached ("est. = TCG", "est. NM×60%", "×0.57 (MP)", "capped at LP", "under listing", "= cheapest listed"). Before any read: NM shows the catalog market and lowest listing (any condition), other rows their tier. Amber with ⚠ when the est. is 25%+ from TCG's market or listings are 2x+ away from it. Rendered at 660 / 380.
 
+## Desktop layout (body.desk / body.wide in index.html)
+
+Derek, 2026-12-22: "let's get 5x better in how readable and useful the entire UI is ... start with browser" (the buttons had
+jumped when the sales chip loaded). Desktop only, from 600 px and never `body.phone`; `layoutMode()` sets the classes and moves
+`#filterbar`, `#status`, `#read`, `#sug` into `#toolrow` (and back under 600 px). Rules the layout follows:
+- The five max bids are the page: straight under the picture, all in sight in a 900 px window at 660 px wide. The live lot's
+  condition (seller's line) is the filled button (`markLotCond`, class `lot`).
+- Nothing that loads late moves them: fixed columns and row heights; what grows sits below the grid.
+- One number per question: price, max bid, break-even (`.be.cpy`, `npOf` at the row's price, sends on a tap), what you keep.
+  The rest is one grey line a row (`condDetail`: `.cs` short on desktop, `.cl` long on the phone and in the hover). No jargon
+  tags: "estimated at 60% of NM", "estimated from the MP price".
+- Wide window (1,120 px+, stats closed): results stay on the left, the open card is a pane on the right (`.card.open.w`, one
+  at a time); stats open = back in place under its result.
+- `.detail` holds `.ohd` (picture, name `.onm`, set line `.otg`, ✕) and `.dh` (the detail itself); `.ohd` never uses `.nm` /
+  `.tags`, which the phone bridge and the checks read as result rows.
+Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
+
 ## Bid into Whatnot (extension/)
 
 Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its README) that puts the tapped bid into Whatnot's Custom bid box. It never presses Place bid.
