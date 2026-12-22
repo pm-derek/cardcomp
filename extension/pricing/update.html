@@ -9,8 +9,7 @@
 <body class="cc">
 <main>
   <h1>Price update</h1>
-  <p class="sub">Prices your Live listings with your Pull Sheet, lets you look it over, then puts the new prices on TCGplayer.
-    Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.</p>
+  <p class="sub">Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.</p>
 
   <section id="setup" class="card" hidden>
     <h3 style="margin-top:0">Connect your Pull Sheet (once)</h3>
@@ -26,14 +25,15 @@
       <div class="help" id="h1" hidden>
         <p>Downloads a fresh copy of your Live listings from TCGplayer (the same file as Export From Live) and sends it to your
           Pull Sheet, which works out every new price with the same rules as Build upload.</p>
+        <p>Your Pull Sheet then holds this export in Calculate!, so Build upload there gives the same prices.</p>
         <p>Nothing changes on TCGplayer. It takes 1 to 5 minutes; keep this tab open. Apply only uses a result under 2 hours old,
           so run this again first if you come back later.</p>
       </div>
       <div class="bar">
         <button id="run" class="main">Read Live and price it</button>
         <span id="status" class="dim"></span>
+        <p class="note" id="note"></p>
       </div>
-      <p class="note" id="note"></p>
     </li>
 
     <li class="step">
@@ -49,14 +49,16 @@
         <p>Only cards you have in stock are held. A sold-out card can't sell at a wrong price, so it goes as your sheet priced it.</p>
         <p>For each held card pick <b>Keep</b> (stays at today's price, the default), <b>Sheet</b> (use the sheet's new price) or
           <b>My price</b> (type your own). Any other card can also get your price with "my price" under its reason.</p>
+        <p><b>AI reviewed</b> cards are the ones you went over with Claude. The price you approved is filled in as My price, and for 30
+          days the sheet won't move that card unless you pick <b>Sheet</b>. Each one shows how long ago it was reviewed. If the card's price changed since the review, nothing is filled in. The upload file you can download holds the sheet's prices only, not these.</p>
         <p>Photo listings (Chinese, Korean, special condition) and custom listings ("C-" Ids) are never sent: change those by hand.</p>
       </div>
       <div id="stop" class="box stop" hidden></div>
-      <div class="tiles" id="tiles"></div>
-      <div class="callout" id="needs" hidden></div>
+      <div class="facts" id="tiles"></div>
+      <div class="needs" id="needs" hidden></div>
       <div class="bar chips" id="chips"></div>
       <div class="wrap"><table>
-        <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New</th><th class="n">Change</th><th class="n">Market</th><th class="n">Direct Low</th><th>Why / your call</th></tr></thead>
+        <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th>Your call</th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
       <p class="note" id="more"></p>
@@ -87,9 +89,9 @@
     </li>
 
     <li class="secondary">
-      <button id="csv" disabled title="Your sheet's prices for every card, held ones included, like the Upload tab. Your choices here are not in it.">Download upload file</button>
-      for a hand upload (your sheet's prices for every card, like the Upload tab; your choices on this page are not in it) ·
-      <a href="#" id="reconnect">Change the Pull Sheet connection</a>
+      <button id="csv" class="sm" disabled title="For a hand upload: your sheet's prices for every card, held ones included, like the Upload tab. Your choices here are not in it.">Download upload file</button>
+      sheet's prices only, your choices are not in it ·
+      <a href="#" id="reconnect">Pull Sheet connection</a>
     </li>
   </ol>
 </main>

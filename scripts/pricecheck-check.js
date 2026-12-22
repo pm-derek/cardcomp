@@ -219,14 +219,31 @@ async function main() {
   // the page's own requests are reads (the Live / Staged exports) and the Pull Sheet POST; writes to TCGplayer happen only inside the
   // Pricing page through update-tcg.js (scripts/priceupdate-check.js), never from here
   const page = fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "update.js"), "utf8");
-  assert.strictEqual((page.match(/fetch\(/g) || []).length, 3); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
+  assert.strictEqual((page.match(/fetch\(/g) || []).length, 4); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
   assert(/fetch\(url, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert.deepStrictEqual([...page.matchAll(/readText\((\w+),/g)].map((m) => m[1]).filter((x) => x !== "url").sort(), ["EXPORT_URL", "STAGED_URL", "STAGED_URL"]);
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: reads only (Live and Staged exports, GET), the Pull Sheet POST, text only");
+  assert(/const APPROVED_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-review\/approved\.json\?ref=main";/.test(page));
+  assert(/fetch\(APPROVED_URL, \{ headers: \{ Authorization: "Bearer " \+ tok, Accept: "application\/vnd\.github\.raw" \}, cache: "no-store", signal: ac\.signal \}\)/.test(page)); ok("reviewed prices: one read of one private file, never written from here");
+  // reviewed prices
+  const T0 = Date.parse("2026-12-22T20:00:00Z"), ap = (rows, v) => PU.puApproved({ v: v === undefined ? 1 : v, rows }, T0);
+  assert.deepStrictEqual(ap([["11", 44.93, 73.87, "2026-12-22"], ["12", 5, 6, "2026-11-01"]]), { 11: { p: 44.93, was: 73.87, day: "2026-12-22" }, 12: { p: 5, was: 6, day: "2026-11-01", old: true } });
+  for (const bad of [["1x", 5, 6, "2026-12-22"], ["11", 0, 6, "2026-12-22"], ["11", -5, 6, "2026-12-22"], ["11", "5", 6, "2026-12-22"], ["11", 5.001, 6, "2026-12-22"], ["11", 1e9, 6, "2026-12-22"], ["11", 5, null, "2026-12-22"], ["11", 5, 6, "soon"], ["11", 5, 6, "2027-06-01"], ["11", 5, 6, "2026-13-45"], "11"])
+    assert.strictEqual(ap([["9", 1, 2, "2026-12-22"], bad]), null, JSON.stringify(bad));
+  assert.strictEqual(ap([["11", 5, 6, "2026-12-22"], ["11", 4, 6, "2026-12-22"]]), null); assert.strictEqual(ap([], 2), null); assert.strictEqual(PU.puApproved(null, T0), null);
+  assert.strictEqual(ap(Array.from({ length: 101 }, (_, i) => [String(i), 5, 6, "2026-12-22"])), null);
+  ok("reviewed prices: a bad, doubled or oversized list is refused whole; rows over 30 days old are marked old");
+  const rit = (sku, cur, o) => Object.assign({ sku, cur, qty: 1, dir: "up", nw: cur + 1 }, o || {}), A = { 1: { p: 5, was: 8, day: "d" }, 2: { p: 5, was: 8, day: "d" }, 3: { p: 5, was: 8, day: "d" }, 4: { p: 5, was: 8, day: "d" }, 6: { p: 5, was: 8, day: "d", old: true }, 5: { p: 5, was: 8, day: "d" } };
+  const rv = PU.puReviewed([rit("1", 8), rit("2", 5), rit("3", 7.5), rit("4", 8, { qty: 0 }), rit("5", 8, { photo: true }), rit("6", 8)], A);
+  assert.deepStrictEqual(Object.keys(rv).map((k) => [k, rv[k].state]), [["1", "fill"], ["2", "live"], ["3", "moved"], ["4", "fill"], ["6", "old"]]); ok("reviewed prices: fill (sold out too), already Live, moved since; photo listings left out");
   // apply plan (phase 2)
   const it = (sku, dir, o) => Object.assign({ sku, dir, cur: 5, nw: dir === "up" ? 6 : 4, name: sku, usd: 1 }, o || {});
   const pl = PU.puPlan([it("1", "up"), it("2", "down", { hold: "big move" }), it("C-9", "up"), it("3", "same"), it("4", "up", { nw: 0 }), it("5", "up", { photo: true, hold: "big move" })], { 5: 1 });
   assert.deepStrictEqual([pl.send, pl.held, pl.custom, pl.blocked, pl.photo].map((a) => a.map((x) => x.sku)), [["1"], ["2"], ["C-9"], ["4"], ["5"]]);
   assert.deepStrictEqual(PU.puPlan([it("2", "down", { hold: "big move" })], { 2: 1 }).send.map((x) => x.sku), ["2"]);
+  const it2 = (sku, dir, o) => it(sku, dir, Object.assign({ nw: dir === "same" ? 5 : dir === "up" ? 6 : 4 }, o || {}));
+  const p2 = PU.puPlan([it2("1", "same"), it2("2", "same"), it2("C-3", "same"), it2("4", "same", { photo: true }), it2("5", "same", { mismatch: true }), it2("6", "up"), it2("7", "up"), it2("8", "same")], { 7: 1 }, { 1: 4.5, "C-3": 4, 4: 4, 5: 4, 8: 5 }, { 6: {}, 7: {} });
+  assert.deepStrictEqual([p2.send, p2.custom, p2.photo, p2.blocked, p2.kept].map((a) => a.map((x) => x.sku)), [["1", "7"], ["C-3"], ["4"], ["5"], ["6"]]); assert.strictEqual(p2.send[0].dir, "down"); assert.strictEqual(p2.send[0].nw, 4.5);
+  ok("apply plan: a card the sheet leaves alone goes only at your price; a reviewed card never goes at the sheet's price unless you pick it");
   ok("apply plan: held rows only when ticked, custom and photo listings left out (even ticked), a $0 price blocks");
   // puJoin: which rows hold (a 16-column export row: low at 11, qty 12, price 14, photo 15)
   const xr = (sku, price, low, photo) => [sku, "Pokemon", "S", "N", "", "1", "R", "Near Mint", "10.00", "", "", low, "1", "", price, photo || ""];

@@ -16,7 +16,7 @@
   const sgn = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const usd0 = (v) => (v < 0 ? "-$" : "$") + Math.round(Math.abs(v)).toLocaleString("en-US");
   const when = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  let S = { filter: "changes", last: null, tick: {}, mine: {}, open: {}, busy: false };
+  let S = { filter: "changes", last: null, tick: {}, mine: {}, open: {}, appr: null, noRev: false, busy: false };
   // your calls on held cards and your prices, kept with the price update they belong to (lost on the next Read Live)
   const pickSave = () => { try { if (S.last) localStorage.setItem("puPick", JSON.stringify({ at: S.last.at, tick: S.tick, mine: S.mine })); } catch (_) { /* shown until the tab closes */ } };
   const pickLoad = () => {
@@ -31,6 +31,69 @@
       const c = puMineCheck(it, m.t); if (c.p != null && (!c.far || m.sure)) out[sku] = c.p;
     }
     return out;
+  }
+
+  // Prices you approved in a review with Claude: read from your private repo (read only, the log's GitHub key) and filled in as
+  // "my price", so they pass the same checks and go only with your Apply. No answer: the last copy read here, and it says so.
+  const APPROVED_URL = "https://api.github.com/repos/pm-derek/cardcomp-data/contents/price-review/approved.json?ref=main";
+  const apprKey = (a) => a.day + " " + a.p + " " + a.was;
+  // cards you decided otherwise (Keep, the sheet's price, a price you typed, or put back): that approval is not filled in again
+  const noGet = () => { try { return JSON.parse(localStorage.getItem("puApprNo") || "null") || {}; } catch (_) { return {}; } };
+  function noSet(sku, how) {
+    const a = S.appr && S.appr.list && S.appr.list[sku]; if (!a) return;
+    const no = noGet(); if (how) no[sku] = { k: apprKey(a), how }; else delete no[sku];
+    try { localStorage.setItem("puApprNo", JSON.stringify(no)); } catch (_) { /* kept for this round only, in puPick */ }
+  }
+  /** -> {list: {sku: {p, was, day}} | null, why, sig}. Changes nothing on the page: the caller sets S.appr and paints in one go. */
+  async function readApproved() {
+    const out = (list, why) => ({ list, why: why || "", sig: JSON.stringify(list) });
+    let copy = null; try { copy = puApproved(JSON.parse(localStorage.getItem("puAppr") || "null"), Date.now()); } catch (_) { /* no copy */ }
+    const tok = (await get(["ghToken"])).ghToken;
+    // no key, or GitHub can't find the list (its answer for a key without access too): never taken for "no reviews"
+    if (!tok) return out(copy || {}, "no GitHub key saved on the Home page");
+    const ac = new AbortController(), stop = setTimeout(() => ac.abort(), 10000);
+    try {
+      const r = await fetch(APPROVED_URL, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw" }, cache: "no-store", signal: ac.signal });
+      if (r.status === 404) return out(copy || {}, "GitHub can't find the list: check the key on the Home page");
+      if (!r.ok) return out(copy, "GitHub answered " + r.status);
+      const j = await r.json(), a = puApproved(j, Date.now());
+      if (!a) return out(null, "the list has a row that can't be right");   // the copy may hold prices this list replaced
+      try { localStorage.setItem("puAppr", JSON.stringify(j)); } catch (_) { /* no copy kept */ }
+      return out(a);
+    } catch (e) { return out(copy, e.name === "AbortError" ? "no answer in 10 s" : e.message); }
+    finally { clearTimeout(stop); }
+  }
+  /** Every reviewed card and where it stands; "sheet" = you sent it at the sheet's price since, so it is the sheet's again. */
+  function reviewedAll(items) {
+    if (!S.appr || !S.appr.list) return {};
+    const no = noGet(), rv = puReviewed(items, S.appr.list);
+    for (const sku of Object.keys(rv)) if (no[sku] && no[sku].how === "sheet" && no[sku].k === apprKey(rv[sku]) && !S.tick[sku]) rv[sku].state = "sheet";
+    return rv;
+  }
+  /** The approvals in force: the sheet's price can't replace these. */
+  function reviewed(items) {
+    const rv = reviewedAll(items);
+    for (const sku of Object.keys(rv)) if (rv[sku].state === "old" || rv[sku].state === "sheet") delete rv[sku];
+    return rv;
+  }
+  const dayText = (d) => { const n = Math.max(0, Math.round((Date.parse(new Date().toLocaleDateString("en-CA") + "T12:00:00Z") - Date.parse(d + "T12:00:00Z")) / 864e5));
+    return new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + ", " + (n === 0 ? "today" : n === 1 ? "yesterday" : n + " days ago"); };
+  /**
+   * Fills each approved price in as "my price", unless you decided otherwise on that approval. A price filled in here and not
+   * touched since goes away when its approval changed or was withdrawn.
+   */
+  function fillApproved() {
+    if (!S.last) return;
+    const ex = puExport(S.last.text); if (ex.why) return;
+    const rv = reviewed(puJoin(ex.rows, S.last.resp)), no = noGet();
+    for (const sku of Object.keys(S.mine)) {
+      const m = S.mine[sku]; if (m && m.rv && !(rv[sku] && rv[sku].state === "fill" && apprKey(rv[sku]) === m.rv)) delete S.mine[sku];
+    }
+    for (const sku of Object.keys(rv)) {
+      const k = apprKey(rv[sku]);
+      if (rv[sku].state === "fill" && !(no[sku] && no[sku].k === k) && !S.mine[sku] && !S.tick[sku]) S.mine[sku] = { t: rv[sku].p.toFixed(2), sure: false, rv: k };
+    }
+    pickSave();
   }
 
   // "?" buttons: a tap (or Enter) opens the explanation under the step's title; the hover title says what it is
@@ -74,8 +137,9 @@
   $("reconnect").onclick = (e) => { e.preventDefault(); showSetup(); };
 
   $("run").onclick = async () => {
+    if (S.busy) return;
+    lockUI(true);   // Apply too: what is on screen is about to be replaced
     const cfg = await get(["puUrl", "puKey"]);
-    $("run").disabled = true; $("csv").disabled = true;
     const say = (t) => { $("status").textContent = t; };
     try {
       say("Reading your Live export…");
@@ -95,12 +159,15 @@
       // the age check runs on this computer's clock, never on a time the sheet's answer carries
       // where the time went (shown under the tiles): reading Live, the whole Pull Sheet call, and the sheet's own count of it
       const took = { read: Math.round((t0 - tRead) / 1000), sheet: Math.round((Date.now() - t0) / 1000), own: Number(resp.secs) || 0 };
+      const appr = await readApproved();   // before the new prices replace the ones on screen: from here to paint() nothing waits
+      S.appr = appr; S.noRev = false;
       S.last = { at: new Date().toISOString(), text, resp, took }; S.tick = {}; S.mine = {}; S.open = {}; S.filter = "";
+      fillApproved();
       try { localStorage.setItem("puLast", JSON.stringify(S.last)); } catch (_) { /* too big to keep: shown until the tab closes */ }
       pickSave();
       say("Done in " + Math.round((Date.now() - t0) / 1000) + " s.");
       paint();
-    } finally { $("run").disabled = false; }
+    } finally { lockUI(false); if (S.last) paint(); }
   };
 
   $("csv").onclick = () => {
@@ -119,44 +186,45 @@
    * to undo it). Your price is checked as you type: far from market (over 2x or under half) needs a tick before it counts.
    */
   function pickRow(it, held) {
-    const box = el("div", "pick"), name = "pk" + it.sku, m = S.mine[it.sku];
+    const box = el("div", "call"), seg = el("div", "seg"), name = "pk" + it.sku, m = S.mine[it.sku]; box.append(seg);
     const cur = m ? "mine" : S.tick[it.sku] ? "sheet" : held ? "keep" : "sheet";
     const opt = (v, text) => {
       const lab = el("label", v === cur ? "on" : ""), r = el("input"); r.type = "radio"; r.name = name; r.value = v; r.checked = v === cur;
       r.onchange = () => {
         delete S.tick[it.sku];
+        noSet(it.sku, v === "mine" ? null : "keep");   // "sheet" is marked only once it really went Live (applyLocked)
         if (v === "sheet") { if (held) S.tick[it.sku] = 1; delete S.mine[it.sku]; delete S.open[it.sku]; }
         else if (v === "keep") delete S.mine[it.sku];
-        else if (!S.mine[it.sku]) S.mine[it.sku] = { t: "" };
+        else if (!S.mine[it.sku]) { fillApproved(); if (!S.mine[it.sku]) S.mine[it.sku] = { t: "" }; }
         pickSave(); paint();
         if (v === "mine") { const inp = document.querySelector('input.mine[data-sku="' + CSS.escape(it.sku) + '"]'); if (inp) inp.focus(); }
       };
-      lab.append(r, document.createTextNode(text)); box.append(lab);
+      lab.append(r, el("span", null, text)); seg.append(lab);
     };
     if (held) opt("keep", "Keep " + usd(it.cur));
-    opt("sheet", (held ? "Sheet " : "Sheet's price ") + usd(it.nw));
+    if (it.dir !== "same") opt("sheet", "Sheet " + usd(it.nw));
     opt("mine", "My price");
     if (m) {
       const inp = el("input", "mine"); inp.type = "text"; inp.inputMode = "decimal"; inp.placeholder = "$"; inp.value = m.t || ""; inp.dataset.sku = it.sku;
       inp.setAttribute("aria-label", "Your price for " + it.name);
       const msg = el("span", "msg");
       const show = () => {
-        msg.replaceChildren();
+        msg.replaceChildren(); inp.title = "";
         const ck = puMineCheck(it, inp.value);
-        if (!String(inp.value).trim()) { msg.append(el("span", "dim", held ? "not set: keeps " + usd(it.cur) : "not set: sheet's price")); return; }
+        if (!String(inp.value).trim()) { msg.append(el("span", "dim", held || it.dir === "same" ? "not set: keeps " + usd(it.cur) : "not set: sheet's price")); return; }
         if (ck.why) { msg.append(el("span", "err", ck.why)); return; }
         if (Math.abs(ck.p - it.cur) < 0.005) { msg.append(el("span", "dim", "same as now: kept")); return; }
         if (ck.far) {
           const lab = el("label", "warn"), cb = el("input"); cb.type = "checkbox"; cb.checked = !!S.mine[it.sku].sure;
-          cb.onchange = () => { S.mine[it.sku].sure = cb.checked; pickSave(); paintApply(); tr0(); };
+          cb.onchange = () => { S.mine[it.sku].sure = cb.checked; pickSave(); paint(); };
           lab.append(cb, document.createTextNode(" " + Math.round(ck.p / ck.ref * 100) + "% of " + (ck.refIs === "market" ? "market " : "today's price ") + usd(ck.ref) + ": yes, " + usd(ck.p)));
           msg.append(lab);
-        } else msg.append(el("span", "dim", Math.round(ck.p / (ck.ref || ck.p) * 100) + "% of " + (ck.refIs === "market" ? "market" : "now")));
+        } else inp.title = Math.round(ck.p / (ck.ref || ck.p) * 100) + "% of " + (ck.refIs === "market" ? "market" : "today's price");
       };
       const tr0 = () => { const tr = box.closest("tr"); if (tr) tr.className = Object.prototype.hasOwnProperty.call(mineMap([it]), it.sku) ? "decided" : ""; };
-      inp.oninput = () => { S.mine[it.sku] = { t: inp.value, sure: false }; pickSave(); show(); paintApply(); tr0(); };
+      inp.oninput = () => { noSet(it.sku, "mine"); S.mine[it.sku] = { t: inp.value, sure: false }; pickSave(); show(); paintApply(); tr0(); };
       inp.onchange = () => paint();   // on leaving the box: New / Change columns follow
-      show(); box.append(inp, msg);
+      show(); seg.append(inp); box.append(msg);
     }
     return box;
   }
@@ -168,13 +236,12 @@
     const ex = puExport(L.text);
     if (ex.why) { $("note").textContent = "The saved export can't be read: " + ex.why + ". Run it again."; return; }
     const items = puJoin(ex.rows, L.resp), s = puSummary(items), block = puBlock(L.resp, items);
-    const tile = (k, v, sub, cls) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v " + (cls || ""), v)); if (sub) t.append(el("div", "s", sub)); tiles.append(t); };
-    tile("Going up", String(s.up), sgn(s.upUsd) + " across copies", "up");
-    tile("Going down", String(s.down), sgn(s.downUsd) + " across copies", "down");
-    tile("Unchanged", String(s.same));
-    tile("Listed value", usd0(s.after), "now " + usd0(s.before));
-    tile("Changes with a Direct Low", String(s.direct));
-    tile("Big moves", String(s.big), "25%+ and $1+, or $5+");
+    // one line instead of tiles: what moves, and what the shelf is worth before and after
+    const fact = (v, k, cls) => { const f = el("span", "fact"); f.append(el("b", cls || "", v), document.createTextNode(" " + k)); tiles.append(f); };
+    tiles.append(el("span", null, "Your sheet:"));
+    fact(s.up.toLocaleString("en-US"), "up" + (s.up ? " (" + sgn(s.upUsd) + ")" : ""), "up");
+    fact(s.down.toLocaleString("en-US"), "down" + (s.down ? " (" + sgn(s.downUsd) + ")" : ""), "down");
+    fact(usd0(s.before) + " → " + usd0(s.after), "listed value");
     if (L.resp.stop) {
       const b = $("stop"); b.hidden = false; b.replaceChildren(el("b", null, "The Pull Sheet would not build this upload. "), el("span", null, (L.resp.stop.lines || []).join(" ")));
       const ul = el("ul"); (L.resp.stop.list || []).slice(0, 12).forEach((x) => ul.append(el("li", "dim", x)));
@@ -183,56 +250,83 @@
     } else if (block) { const b = $("stop"); b.hidden = false; b.replaceChildren(el("b", null, "No upload file: "), el("span", null, block + ".")); }
     $("csv").disabled = !!block;
     const age = Date.now() - new Date(L.at).getTime();
-    const bits = ["Priced " + when(L.at) + " by " + (L.resp.sheet || "your Pull Sheet") + ", " + s.cards.toLocaleString("en-US") + " cards in the export (" + s.listed.toLocaleString("en-US") + " in stock)."];
+    const bits = ["Priced " + when(L.at) + ", " + s.cards.toLocaleString("en-US") + " cards (" + s.listed.toLocaleString("en-US") + " in stock)."];
     if (L.took) bits.push("Took " + (L.took.read + L.took.sheet) + " s: " + L.took.read + " s reading Live, " + L.took.sheet + " s in the Pull Sheet" + (L.took.own ? " (" + L.took.own + " s of it pricing)" : "") + ".");
-    if (age > STALE_MS) bits.push("This is " + Math.round(age / 3600e3) + " h old: prices and Direct Lows move, so run it again before uploading.");
-    if ((L.resp.bigDrops || []).length) bits.push((L.resp.bigDrops.length) + " price(s) drop by more than half: look at them before uploading (Big moves).");
-    bits.push("Your Pull Sheet now holds this export in Calculate!: Build upload there gives these same prices and writes the Price Log.");
+    if (age > STALE_MS) bits.push("This is " + Math.round(age / 3600e3) + " h old: prices move, so run it again before sending.");
+    if ((L.resp.bigDrops || []).length) bits.push(L.resp.bigDrops.length + " price(s) drop by more than half: look at them first (filter: Big moves).");
+    $("run").textContent = "Price again";
     $("note").textContent = bits.join(" ");
     $("note").className = "note" + (age > STALE_MS ? " warn" : "");
-    const heldAll = puFilter(items, "held"), mm = mineMap(items);
-    const decided = (it) => !!S.tick[it.sku] || Object.prototype.hasOwnProperty.call(mm, it.sku);
+    const heldAll = puFilter(items, "held"), mm = mineMap(items), rv = reviewed(items), rvAll = reviewedAll(items);
+    const decided = (it) => !!S.tick[it.sku] || Object.prototype.hasOwnProperty.call(mm, it.sku) || !!(rv[it.sku] && rv[it.sku].state === "live");
     const open = heldAll.filter((i) => !decided(i)).length;
-    if (!S.filter) S.filter = heldAll.length ? "held" : "changes";
     const needs = $("needs"); needs.replaceChildren(); needs.hidden = !heldAll.length || !!block;
-    if (heldAll.length) {
-      needs.append(el("span", null, open ? (open < heldAll.length ? open + " of " + heldAll.length : String(heldAll.length)) + " held back for you to decide. Until you do, they keep today's price; everything else goes as your sheet priced it."
-        : "All " + heldAll.length + " held back cards decided."));
-      if (S.filter !== "held") { const b = el("button", null, "Show held back"); b.onclick = () => { S.filter = "held"; paint(); }; needs.append(b); }
+    if (heldAll.length) needs.append(el("div", open ? "ask" : "", open ? (open < heldAll.length ? open + " of " + heldAll.length : String(heldAll.length)) + " held back for you to decide. " + (open > 1 ? "They keep" : "It keeps") + " today's price until you do."
+      : "All " + heldAll.length + " held back cards decided."));
+    // reviewed cards worth a look: filled in, moved since, or Live at your price while the sheet wants another
+    const rvList = puFilter(items, "all").filter((i) => rv[i.sku] && (rv[i.sku].state !== "live" || i.dir !== "same"));
+    const rvWhy = S.appr ? S.appr.why : "", rvNone = !!(S.appr && !S.appr.list);
+    const rvShow = puFilter(items, "all").filter((i) => rvAll[i.sku]), nOld = rvShow.filter((i) => rvAll[i.sku].state === "old").length;
+    const nMoved = rvList.filter((i) => rv[i.sku].state === "moved" && !decided(i)).length;
+    const nYes = rvList.filter((i) => { const m = S.mine[i.sku], c = m && m.rv && puMineCheck(i, m.t); return c && c.far && !m.sure; }).length;
+    if (!S.filter) S.filter = heldAll.length ? "held" : nYes || nMoved ? "review" : "changes";
+    if (!block && (rvList.length || nOld || rvWhy)) {
+      const nFill = rvList.filter((i) => S.mine[i.sku] && S.mine[i.sku].rv).length;
+      const t = [];
+      if (nFill) t.push(nFill + " reviewed price" + (nFill > 1 ? "s" : "") + " filled in" + (nYes ? ", " + nYes + " far from market: tick yes to send " + (nYes > 1 ? "them" : "it") : "") + ".");
+      if (nMoved) t.push(nMoved + " changed price since the review and stay" + (nMoved > 1 ? "" : "s") + " as " + (nMoved > 1 ? "they are" : "it is") + " unless you choose.");
+      if (nOld) t.push(nOld + " reviewed over 30 days ago: your sheet prices " + (nOld > 1 ? "them" : "it") + " again until the next review.");
+      if (rvWhy) t.push("Couldn't read your reviewed prices (" + rvWhy + ")" + (rvNone ? ": Apply waits until they are read, so a reviewed card can't go at the sheet's price." : rvShow.length ? ": using the last copy read on this computer." : ": none are filled in."));
+      if (t.length) { needs.hidden = false; const d = el("div", rvWhy ? "warn" : nYes || nMoved ? "ask" : "", t.join(" ")); d.id = "reviewed"; needs.append(d); }
+      if (rvWhy) { const b = el("button", null, "Try again"); b.id = "rvagain"; b.onclick = async () => { if (S.busy) return; lockUI(true); b.disabled = true; try { S.appr = await readApproved(); S.noRev = false; fillApproved(); } finally { lockUI(false); paint(); } }; needs.append(b); }
+      if (rvNone && !S.noRev) { const b = el("button", null, "Go on without them"); b.id = "rvskip"; b.onclick = () => { S.noRev = true; paint(); }; needs.append(b); }
     }
     const nMine = Object.keys(mm).length;
-    const chips = [["held", "Held back", heldAll.length, "Changes the page won't send unless you say so"], ["changes", "All changes", s.up + s.down + s.missing, "Every card whose price changes"],
-      ["up", "Up", s.up], ["down", "Down", s.down], ["big", "Big moves", s.big, "25%+ and $1+, or $5+ a copy"], ["direct", "Has Direct Low", s.direct, "Changed cards that have a TCG Direct Low"],
-      ["mine", "Your prices", nMine, "Cards you typed a price for"], ["all", "All cards", s.cards]];
-    chips.forEach(([f, label, n, tip]) => {
-      if ((f === "held" || f === "mine") && !n) return;
-      const b = el("button", f === S.filter ? "on" : "", label + " " + n.toLocaleString("en-US")); b.dataset.f = f; if (tip) b.title = tip;
+    // the three views you work in are tabs; the rest sit in one quiet menu
+    const tabs = [["held", "Held back", heldAll.length, "Changes the page won't send unless you say so", open], ["review", "AI reviewed", rvShow.length, "Every card whose price you approved in a review, and when", nYes || nMoved],
+      ["changes", "All changes", s.up + s.down + s.missing, "Every card whose price changes", 0]];
+    const menu = [["up", "Going up", s.up], ["down", "Going down", s.down], ["big", "Big moves", s.big], ["direct", "Has a Direct Low", s.direct], ["mine", "Your prices", nMine], ["all", "Every card", s.cards]];
+    tabs.forEach(([f, label, n, tip, todo]) => {
+      if (f !== "changes" && !n) return;
+      const b = el("button", f === S.filter ? "on" : "", label); b.append(el("span", "ct" + (todo ? " todo" : ""), n.toLocaleString("en-US"))); b.dataset.f = f; b.title = tip;
       b.onclick = () => { S.filter = f; paint(); }; $("chips").append(b);
     });
-    const list = S.filter === "mine" ? puFilter(items, "changes").filter((i) => S.mine[i.sku]) : puFilter(items, S.filter);
-    if (!list.length) { const tr = el("tr"); const td = el("td", "dim", "Nothing here."); td.colSpan = 9; tr.append(td); tb.append(tr); }
+    const sel = el("select", menu.some((m) => m[0] === S.filter) ? "on" : ""); sel.id = "flt"; sel.setAttribute("aria-label", "Other filters");
+    const o0 = el("option", null, "More filters"); o0.value = ""; sel.append(o0);
+    menu.forEach(([f, label, n]) => { const o = el("option", null, label + " (" + n.toLocaleString("en-US") + ")"); o.value = f; o.disabled = !n; sel.append(o); });
+    sel.value = menu.some((m) => m[0] === S.filter) ? S.filter : ""; sel.onchange = () => { S.filter = sel.value || "changes"; paint(); $("flt").focus(); };
+    $("chips").append(sel);
+    const list = S.filter === "mine" ? puFilter(items, "all").filter((i) => S.mine[i.sku]) : S.filter === "review" ? rvShow : puFilter(items, S.filter);
+    if (!list.length) { const tr = el("tr"); const td = el("td", "dim", "Nothing here."); td.colSpan = 5; tr.append(td); tb.append(tr); }
     list.slice(0, ROWS_SHOWN).forEach((it) => {
       const tr = el("tr", decided(it) ? "decided" : ""), c = el("td");
-      c.append(el("div", null, it.name)); c.append(el("div", "dim", [it.set, it.num ? "#" + it.num : "", it.rarity].filter(Boolean).join(" · ")));
-      const mp = mm[it.sku];
-      tr.append(c, el("td", null, it.cond), el("td", "n", String(it.qty)), el("td", "n", usd(it.cur)));
-      const nwTd = el("td", "n", usd(mp != null ? mp : it.nw));
-      if (mp != null) nwTd.append(el("div", "dim", "sheet " + usd(it.nw)));
-      const d = mp != null ? Math.round((mp - it.cur) * 100) / 100 : it.diff;
-      const ch = el("td", "n " + (d > 0 ? "up" : d < 0 ? "down" : ""), d == null ? "–" : sgn(d));
-      if (d != null && it.cur > 0 && Math.abs(d) >= 0.005) ch.append(el("div", "dim", (d > 0 ? "+" : "") + Math.round(d / it.cur * 100) + "%"));
-      tr.append(nwTd, ch, el("td", "n", usd(it.market)), el("td", "n", usd(it.dl)));
-      const w = el("td", null, it.why || it.route || "");
-      const movable = (it.dir === "up" || it.dir === "down") && !/^C-/i.test(it.sku) && !it.photo && !it.missing && !it.mismatch;
-      if (it.photo && it.dir !== "same") w.append(el("span", "tag warn", "photo listing: never sent"));
-      else if (/^C-/i.test(it.sku) && it.dir !== "same") w.append(el("span", "tag warn", "custom listing: change by hand"));
-      else if (it.hold && movable) { w.append(el("span", "tag warn", "held: " + it.hold)); w.append(pickRow(it, true)); }
-      else if (movable) {
-        if (S.open[it.sku] || S.mine[it.sku]) w.append(pickRow(it, false));
-        else { const a = el("a", "mylink", "my price"); a.href = "#"; a.onclick = (e) => { e.preventDefault(); S.open[it.sku] = 1; S.mine[it.sku] = { t: "" }; paint(); }; w.append(a); }
+      c.append(el("div", "nm", it.name)); c.append(el("div", "dim", [it.cond, it.qty > 1 ? it.qty + " copies" : it.qty ? "" : "none in stock"].filter(Boolean).join(" · ")));
+      c.append(el("div", "dim", [it.set, it.num ? "#" + it.num : ""].filter(Boolean).join(" ")));
+      const mp = mm[it.sku], hand = it.photo ? "photo listing: never sent" : /^C-/i.test(it.sku) ? "custom listing: change by hand" : "";
+      const stay = mp == null && !S.tick[it.sku] && (rv[it.sku] || it.hold || hand);   // New is what Apply would leave on TCGplayer
+      const nw = mp != null ? mp : stay ? it.cur : it.nw, d = nw == null || it.cur == null ? null : Math.round((nw - it.cur) * 100) / 100;
+      const nwTd = el("td", "n"); nwTd.append(el("div", "nw", usd(nw)));
+      if (d == null || Math.abs(d) < 0.005) nwTd.append(el("div", "dim", d == null ? "" : "no change"));
+      else nwTd.append(el("div", "ch " + (d > 0 ? "up" : "down"), sgn(d) + (it.cur > 0 ? " (" + (d > 0 ? "+" : "") + Math.round(d / it.cur * 100) + "%)" : "")));
+      const mk = el("td", "n", usd(it.market)); if (it.dl != null) mk.append(el("div", "dim", "Direct " + usd(it.dl)));
+      tr.append(c, el("td", "n", usd(it.cur)), nwTd, mk);
+      // your call: the choice first, then one small line that says why
+      const w = el("td"), line = el("div", "whyl"), R = rvAll[it.sku], say = (t, warn) => { if (t) line.append(el("span", warn ? "warn" : "", t)); };
+      const movable = (it.dir === "up" || it.dir === "down" || it.dir === "same") && !/^C-/i.test(it.sku) && !it.photo && !it.missing && !it.mismatch;
+      if (!(hand && it.dir !== "same") && movable) {
+        if (rv[it.sku] || it.hold) w.append(pickRow(it, true));
+        else if (S.open[it.sku] || S.mine[it.sku]) w.append(pickRow(it, false));
       }
-      if (it.missing) w.append(el("span", "tag warn", "no price"));
-      if (it.mismatch) w.append(el("span", "tag warn", "sheet saw another price"));
+      if (R) say("AI reviewed " + dayText(R.day) + (R.state === "fill" && S.mine[it.sku] && Number(S.mine[it.sku].t) === R.p || R.state === "live" ? "" : ": " + usd(R.p)) +
+        ({ moved: ", but it was " + usd(R.was) + " then", live: ", Live now", old: ", over 30 days: the sheet prices it again", sheet: ", you chose the sheet's price since" }[R.state] || ""), R.state === "moved" || R.state === "old");
+      if (!R || R.state === "old" || R.state === "sheet" || /^check/i.test(it.why || "")) say(it.why || it.route || "", !!R && /^check/i.test(it.why || ""));
+      if (hand && it.dir !== "same") say(hand + " (sheet " + usd(it.nw) + ")", true);
+      else if (it.hold && movable && !rv[it.sku]) say("held: " + it.hold + (it.cur > 0 && it.nw != null ? " (" + (it.nw > it.cur ? "+" : "") + Math.round((it.nw - it.cur) / it.cur * 100) + "%)" : ""), true);
+      else if (movable && !rv[it.sku] && !S.open[it.sku] && !S.mine[it.sku]) { const a = el("a", "mylink", "my price"); a.href = "#"; a.onclick = (e) => { e.preventDefault(); S.open[it.sku] = 1; S.mine[it.sku] = { t: "" }; paint(); }; line.append(a); }
+      if (it.missing) say("no price", true);
+      if (it.mismatch) say("sheet saw another price", true);
+      if (R && (it.why || it.route)) line.title = "Sheet: " + (it.why || it.route);
+      w.append(line);
       tr.append(w); tb.append(tr);
     });
     if (list.length > ROWS_SHOWN) $("more").textContent = "Showing the " + ROWS_SHOWN + " biggest of " + list.length.toLocaleString("en-US") + ". Apply and the upload file include every card.";
@@ -283,8 +377,8 @@
   function job() {
     const L = S.last; if (!L) return null;
     const ex = puExport(L.text); if (ex.why) return null;
-    const items = puJoin(ex.rows, L.resp), plan = puPlan(items, S.tick, mineMap(items));
-    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) };
+    const items = puJoin(ex.rows, L.resp), plan = puPlan(items, S.tick, mineMap(items), reviewed(items));
+    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) || (S.appr && !S.appr.list && !S.noRev ? "your reviewed prices couldn't be read (" + S.appr.why + ")" : "") };
   }
 
   function paintApply() {
@@ -298,18 +392,22 @@
     $("aplan").replaceChildren();
     if (J.block) $("aplan").append(el("b", "err", "Can't apply: "), el("span", "err", J.block + "."));
     else $("aplan").append(document.createTextNode("Apply sends "), el("b", null, nf(J.plan.send.length) + " price changes"),
-      document.createTextNode(": " + nf(up.length) + " up (" + sgn(Math.round(sum(up) * 100) / 100) + "), " + nf(dn.length) + " down (" + sgn(Math.round(sum(dn) * 100) / 100) + ") across the copies in stock."));
+      document.createTextNode(": " + nf(up.length) + " up (" + sgn(Math.round(sum(up) * 100) / 100) + "), " + nf(dn.length) + " down (" + sgn(Math.round(sum(dn) * 100) / 100) + ")."));
     const ul = $("asend"); ul.replaceChildren();
-    const li = (t, cls) => ul.append(el("li", cls || "", t));
+    const no = el("details"), noUl = el("ul"), noN = keepN + J.plan.photo.length;
+    const li = (t, cls) => (cls === "dim" ? noUl : ul).append(el("li", cls || "", t));
     if (!J.block || J.plan.send.length) {
       if (sheetN) li(nf(sheetN) + " as your sheet priced them");
+      const rvN = J.plan.send.filter((i) => i.mine && S.mine[i.sku] && S.mine[i.sku].rv).length;
       if (yesN) li(nf(yesN) + " held back that you chose to send at the sheet's price");
-      if (mineN) li(nf(mineN) + " at your price");
+      if (mineN) li(nf(mineN) + " at your price" + (rvN ? " (" + nf(rvN) + " from your review)" : ""));
     }
-    if (keepN) li("Not sent: " + nf(keepN) + " keep today's price (" + (J.plan.held.length ? nf(J.plan.held.length) + " held back you haven't decided or kept" : "") + (J.plan.held.length && J.plan.kept.length ? ", " : "") + (J.plan.kept.length ? nf(J.plan.kept.length) + " where your price equals today's" : "") + ")", "dim");
+    const rvK = J.plan.kept.filter((i) => i.reviewed).length, eqN = J.plan.kept.length - rvK;
+    if (keepN) li("Not sent: " + nf(keepN) + " keep today's price (" + (J.plan.held.length ? nf(J.plan.held.length) + " held back you haven't decided or kept" : "") + (J.plan.held.length && eqN ? ", " : "") + (eqN ? nf(eqN) + " where your price equals today's" : "") + (rvK && (J.plan.held.length || eqN) ? ", " : "") + (rvK ? nf(rvK) + " from a review" : "") + ")", "dim");
     if (J.plan.photo.length) li("Not sent: " + nf(J.plan.photo.length) + " photo listing(s), never sent", "dim");
     if (J.plan.custom.length) li("Not sent: " + nf(J.plan.custom.length) + " custom listing(s), TCGplayer's import skips them, so change those by hand (" +
-      J.plan.custom.slice(0, 3).map((i) => i.name + " " + usd(i.nw)).join(", ") + (J.plan.custom.length > 3 ? ", …" : "") + ")", "dim");
+      J.plan.custom.slice(0, 3).map((i) => i.name + " " + usd(i.nw)).join(", ") + (J.plan.custom.length > 3 ? ", …" : "") + ")", "warn");
+    if (noN) { no.open = !!S.noOpen; no.ontoggle = () => { S.noOpen = no.open; }; no.append(el("summary", null, nf(noN) + " not sent"), noUl); const x = el("li", "more"); x.append(no); ul.append(x); }
     if (!S.busy) { $("dry").disabled = !!J.block; $("go").disabled = !!J.block; $("run").disabled = false; }
     paintUndo(); paintRecheck();
   }
@@ -438,6 +536,8 @@
       const mv = await inPage(tabId, puTcgMove, { id: up.id });
       if (!mv.ok) return fail(mv.why + ".");
       moved = true;
+      if (undo) rc.keep.forEach((i) => { if (S.appr && S.appr.list && S.appr.list[i.sku] && Math.abs(S.appr.list[i.sku].p - i.cur) < 0.005) { noSet(i.sku, "keep"); } });   // put back: not filled in again
+      else rc.keep.forEach((i) => { if (!i.mine && expect[i.sku] != null) noSet(i.sku, "sheet"); });   // reviewed, but you sent the sheet's price
       if (pending) { undoSet(pending); log("Old prices saved (Put back / Download undo file)."); }
       log("Moved to Live: " + mv.res.update.toLocaleString("en-US") + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + (mv.res.warning.length ? ", warnings: " + mv.res.warning.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       // what to log once it shows on Live: kept in this page's storage, so "Check Live again" can finish it later
@@ -468,8 +568,18 @@
 
   $("dry").onclick = () => { const J = job(); if (!J || J.block || S.busy) return; applyRun(J.plan.send, J.rows, true, false); };
   const UNDO_OK = (r) => Array.isArray(r) && typeof r[0] === "string" && r[1] > 0 && r[1] <= PU_APPLY.maxPrice && r[2] > 0;
-  $("go").onclick = () => {
+  $("go").onclick = async () => {
     const J = job(); if (!CD && (!J || J.block || S.busy)) return;
+    if (!CD) {   // prices approved (or withdrawn) since this page read them: show them first, never send past them
+      lockUI(true);
+      let a; try { a = await readApproved(); } finally { lockUI(false); }
+      const newWhy = a.why && a.why !== (S.appr || {}).why;
+      if ((a.sig !== (S.appr || {}).sig || newWhy) && !(S.noRev && !a.list)) {
+        S.appr = a; S.noRev = false; fillApproved(); S.filter = "review"; paint(); $("alog").replaceChildren();
+        log(a.why ? "Stopped: couldn't check your reviewed prices again (" + a.why + "). See the note above the list; press Apply again to go on. Nothing was sent." : "Stopped: your reviewed prices changed since this page read them. Look the list over, then press Apply again. Nothing was sent.", "warn"); return;
+      }
+      paintApply();
+    }
     countdown($("go"), "Apply to TCGplayer", () => { const K = job(); if (!K || K.block) { lockUI(false); log("Stopped: " + (K ? K.block : "no review") + ".", "err"); paintApply(); return; } applyRun(K.plan.send, K.rows, false, false, K.plan); });
   };
   $("undo").onclick = async () => {
@@ -502,6 +612,7 @@
     $("setup").hidden = true; $("review").hidden = false;
     try { S.last = JSON.parse(localStorage.getItem("puLast") || "null"); } catch (_) { S.last = null; }
     pickLoad(); S.filter = "";
+    S.appr = await readApproved(); fillApproved();
     // a round applied with 0.9.51-0.9.52 that Live didn't show in time was never logged: its undo record (no v) lists it
     const u = undoGet();
     if (u && !u.v && !pendGet() && Date.now() - Date.parse(u.at) < 3 * 864e5 && Array.isArray(u.rows)) {

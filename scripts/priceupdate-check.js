@@ -138,6 +138,7 @@ const CHROME = `(() => {
   window.__store = store;
 })();`;
 
+let APPR = null;   // approved.json as the private repo would answer it
 async function main() {
   const browser = await chromium.launch();
   const ctx = await browser.newContext(process.env.SHOT ? { deviceScaleFactor: 2, viewport: { width: 1100, height: 900 } } : {});   // SHOT=<file>: a picture of the Intake page after a send
@@ -146,6 +147,7 @@ async function main() {
   await ctx.route("https://script.google.com/**", (route) => {   // the Pull Sheet web app: logs what went live
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
+    if (b.op === "propose" && M.propose) return sj(M.propose);
     if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
     if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj(M.stWhy ? { ok: false, why: M.stWhy } : { ok: true, rows: rs.length, copies: 5, idsOff: 0, batch: b.batch || "", note: M.stNote || "" }); }
     // the sheet's send marks, as inSent_ / stUpload_ keep them: moving before the move, live after, never handed over twice
@@ -173,6 +175,14 @@ async function main() {
     if (b.op === "batchsave" && b.push && M.pushWhy) return sj({ ok: false, why: M.pushWhy });
     if (b.op === "batchsave") return sj({ ok: true, pushOk: b.push === true && !M.oldScript ? true : undefined, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
+  });
+  await ctx.route("https://api.github.com/**", async (route) => {   // the reviewed prices (private repo)
+    const rq = route.request(), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (rq.method() === "OPTIONS") return route.fulfill({ status: 200, headers: h, body: "" });
+    if (APPR && APPR.hold) await APPR.hold;
+    M.gh = (M.gh || []).concat(rq.method() + " " + rq.url() + " " + (rq.headers().authorization || ""));
+    if (!APPR || APPR.fail) return route.fulfill({ status: APPR ? 500 : 404, headers: h, body: "{}" });
+    return route.fulfill({ status: 200, contentType: "application/json", headers: h, body: JSON.stringify(APPR) });
   });
   await ctx.route("https://sellerportal.tcgplayer.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scan & Identify</title>" }));
   await ctx.route("https://ql-api.tcgplayer.com/**", (route) => {
@@ -356,6 +366,71 @@ async function main() {
   assert.deepStrictEqual(c5.holds.map((h) => [h[0], h[2], h[4]]), [["5101", 52, "held"], ["5102", 21, "your price"]], JSON.stringify(c5.holds));
   assert.strictEqual(c5.run.mine, 2);
   ok("sent at your prices; the Pull Sheet is told which prices were yours (\"y\") and the hold's decision \"your price\"");
+  console.log("5d. reviewed prices: filled in as yours, on cards the sheet leaves alone too; never replaced by the sheet's");
+  const day = new Date().toISOString().slice(0, 10), radios = () => page.$$eval("#rows tr", (r) => r.map((x) => [x.cells[0].firstChild.textContent, (x.querySelector("input[type=radio]:checked") || {}).value || ""]));
+  const L5 = () => [card(5301, "Sheet same", 12), card(5302, "Sheet raises", 12), card(5303, "Moved since", 11), card(5304, "Live already", 9), card(5305, "Far off", 12), card(5306, "Plain", 10)];
+  const S5 = [["5301", 12, 12, "priced", "market"], ["5302", 12.5, 12, "priced", "market"], ["5303", 11.5, 11, "priced", "market"], ["5304", 9.4, 9, "priced", "market"], ["5305", 12.4, 12, "priced", "market"], ["5306", 10.2, 10, "priced", "market"]];
+  const AP = () => ({ v: 1, rows: [["5301", 9.5, 12, day], ["5302", 9.75, 12, day], ["5303", 9, 12, day], ["5304", 9, 12, day], ["5305", 4, 12, day], ["7777", 3, 4, day]] });
+  const review = async (a, o, s) => { await open(o || { live: L5() }, s || S5); APPR = a; await page.evaluate(() => { localStorage.removeItem("puAppr"); localStorage.removeItem("puApprNo"); localStorage.removeItem("puPick"); window.name = "k"; }); await page.reload(); await page.waitForSelector("#apply:not([hidden])"); };
+  await ctx.addInitScript(() => { if (window.name === "k" && window.__store) window.__store.ghToken = "ghp_test"; });
+  await review(AP());
+  assert.deepStrictEqual(M.gh, ["GET https://api.github.com/repos/pm-derek/cardcomp-data/contents/price-review/approved.json?ref=main Bearer ghp_test"]);
+  let nd = await page.$eval("#reviewed", (e) => e.textContent);
+  assert(/3 reviewed prices filled in, 1 far from market: tick yes to send it/.test(nd) && /1 changed price since the review/.test(nd), nd);
+  p5 = await aplan(); assert(/^Apply sends 3 price changes/.test(p5) && /1 as your sheet priced them/.test(p5) && /2 at your price \(2 from your review\)/.test(p5) && /3 from a review/.test(p5), p5);
+  ok("two go at the reviewed price (one the sheet left alone); far from market waits for a yes; moved and already Live keep today's price");
+  await page.click("#chips button[data-f=review]");
+  assert.deepStrictEqual((await radios()).sort(), [["Far off", "mine"], ["Live already", "keep"], ["Moved since", "keep"], ["Sheet raises", "mine"], ["Sheet same", "mine"]]); ok("the Reviewed view lists them all with what each is set to");
+  if (process.env.SHOT_REVIEW) await page.setViewportSize({ width: 1100, height: 900 }), await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT_REVIEW, fullPage: true });
+  await page.click("#rows .msg input[type=checkbox]"); assert(await page.$$eval("#rows tr", (r) => r.some((x) => /Far off/.test(x.textContent) && /-\$8\.00/.test(x.cells[2].textContent)))); nd = await aplan(); assert(/^Can't apply.*8%/.test(nd) && /3 at your price/.test(nd), nd);
+  await page.click("#rows .msg input[type=checkbox]"); ok("ticking yes moves New and the send list together (here the bigger cut also trips the 8% breaker)");
+  await page.click('#rows input[name=pk5302][value=keep]'); await page.reload(); await page.waitForSelector("#apply:not([hidden])");
+  p5 = await aplan(); assert(/1 at your price \(1 from your review\)/.test(p5) && /4 from a review/.test(p5), p5); ok("set one to Keep: a reload doesn't fill it in again, and the sheet's price doesn't go either");
+  await press("#go"); await waitLog(/new prices are Live|Stopped/, 60000);
+  assert.deepStrictEqual(["5301", "5302", "5303", "5304", "5305", "5306"].map(price), [9.5, 12, 11, 9, 12, 10.2], await logText());
+  await waitLog(/Pull Sheet: Logged/, 10000);
+  assert.deepStrictEqual(M.sheetCalls[0].done.slice().sort(), [["5301", 12, 9.5, "y"], ["5306", 10, 10.2]]); ok("sent, and logged to the Pull Sheet as your price");
+  await review(AP()); APPR = { fail: true }; await page.reload(); await page.waitForSelector("#apply:not([hidden])");
+  nd = await page.$eval("#reviewed", (e) => e.textContent); assert(/Couldn't read your reviewed prices \(GitHub answered 500\): using the last copy/.test(nd), nd); assert(/2 from your review/.test(await aplan())); ok("GitHub down: the last copy is used and the page says so");
+  await review({ v: 1, rows: [["5301", 9.5, 12, day], ["5302", -1, 12, day]] });
+  nd = await page.$eval("#reviewed", (e) => e.textContent); assert(/can't be right/.test(nd) && /Apply waits until they are read/.test(nd), nd);
+  assert(/Can't apply: your reviewed prices couldn't be read/.test(await aplan())); assert(await page.$eval("#go", (e) => e.disabled)); await page.click("#rvskip"); assert(!(await page.$eval("#go", (e) => e.disabled))); 
+  await page.click("#chips button[data-f=changes]"); await page.click("#rows tr:has(input[name=pk5306], a.mylink):last-child a.mylink"); const ty = await page.$eval("input.mine", (e) => e.dataset.sku);
+  await typ("input.mine", "10.70"); assert(/1 at your price/.test(await aplan()), await aplan()); await page.click('#rows input[name=pk' + ty + '][value=sheet]'); assert(!/at your price/.test(await aplan())); ok("going on without the list: my price and undoing it still work");
+  ok("a list with a bad row: nothing filled in, Apply blocked until read or waved through");
+  await review(AP()); APPR = null; await page.reload(); await page.waitForSelector("#apply:not([hidden])");
+  assert(/GitHub can't find the list: check the key on the Home page\): using the last copy/.test(await page.$eval("#reviewed", (e) => e.textContent))); ok("GitHub says not found after a list was read (a key without access looks like that): the copy stays and it says so");
+  await review(AP());
+  APPR = { v: 1, rows: [["5301", 11, 12, day]] }; await press("#go"); await waitLog(/reviewed prices changed since this page read them/);
+  assert.deepStrictEqual(writes(), []); assert.strictEqual(await page.$eval("input.mine[data-sku='5301']", (e) => e.value), "11.00"); p5 = await aplan();
+  assert(/1 at your price \(1 from your review\)/.test(p5), p5); ok("approvals changed after the page read them: Apply stops, the new price replaces the old one, a withdrawn one is gone");
+  await page.click("#chips button[data-f=review]"); await typ("input.mine[data-sku='5301']", "10.50"); APPR = { v: 1, rows: [["5301", 11, 12, day]] };
+  await page.reload(); await page.waitForSelector("#apply:not([hidden])"); await page.click("#chips button[data-f=review]");
+  assert.strictEqual(await page.$eval("input.mine[data-sku='5301']", (e) => e.value), "10.50"); ok("a price you typed over the reviewed one stays yours");
+  await page.click('#rows input[name=pk5301][value=keep]'); await page.evaluate(() => localStorage.removeItem("puPick")); await page.reload(); await page.waitForSelector("#apply:not([hidden])");
+  assert(!/at your price/.test(await aplan())); ok("a reviewed price you turned down isn't filled in again next round");
+  await review(AP()); await page.click("#chips button[data-f=review]"); await page.click('#rows input[name=pk5302][value=sheet]'); assert(/2 as your sheet priced them/.test(await aplan()));
+  await page.evaluate(() => localStorage.removeItem("puPick")); await page.reload(); await page.waitForSelector("#apply:not([hidden])"); p5 = await aplan(); assert(/1 as your sheet priced them/.test(p5) && /1 at your price/.test(p5), p5); ok("Sheet picked but never sent: next round the reviewed card stays at today's price");
+  await page.click("#chips button[data-f=review]"); await page.click('#rows input[name=pk5302][value=sheet]'); await press("#go"); await waitLog(/Pull Sheet: Logged/, 60000); assert.strictEqual(price("5302"), 12.5);
+  await page.evaluate(() => localStorage.removeItem("puPick")); await page.reload(); await page.waitForSelector("#apply:not([hidden])"); await page.click("#chips button[data-f=review]"); assert(/you chose the sheet's price since/.test(await page.$eval("#rows", (e) => e.textContent))); ok("Sheet picked and sent: the card is the sheet's again, and says so");
+  await review(AP()); APPR = { fail: true }; await press("#go"); await waitLog(/couldn't check your reviewed prices again/); assert.deepStrictEqual(writes(), []); ok("the list can't be read again at Apply: stops once and says so");
+  await review(AP()); let go; APPR = Object.assign(AP(), { hold: new Promise((r) => { go = r; }) });
+  M.propose = { ok: true, sheet: "Pull Sheet", rows: S5.map((r) => r[0] === "5306" ? ["5306", 9.8, 10, "priced", "market"] : r) };
+  await page.click("#run"); await page.waitForTimeout(1500);
+  assert.deepStrictEqual(await page.$$eval("#go, #dry, #run", (b) => b.map((x) => x.disabled)), [true, true, true]); assert(!/9\.80/.test(await page.$eval("#rows", (e) => e.textContent)));
+  go(); await page.waitForFunction(() => /^Done in/.test(document.getElementById("status").textContent)); assert(!(await page.$eval("#go", (e) => e.disabled))); await page.click("#chips button[data-f=changes]");
+  assert(/9\.80/.test(await page.$eval("#rows", (e) => e.textContent))); assert(/2 from your review/.test(await aplan())); ok("Apply is locked while a new price update runs, until its prices are on screen");
+  M.propose = null;
+  await review(AP()); await press("#go"); await waitLog(/Pull Sheet: Logged/, 60000); APPR = AP();
+  await page.waitForSelector("#undo:not([hidden])", { timeout: 5000 }); await press("#undo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("5301"), 12, await logText());
+  await page.evaluate(() => localStorage.removeItem("puPick")); await page.reload(); await page.waitForSelector("#apply:not([hidden])"); assert(!/from your review/.test(await aplan())); ok("Put back: the reviewed prices you undid aren't filled in again");
+  const ago = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), d3 = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+  await review({ v: 1, rows: [["5302", 9.75, 12, ago], ["5301", 12, 13, d3]] }); assert(/1 reviewed over 30 days ago: your sheet prices it again/.test(await page.$eval("#reviewed", (e) => e.textContent)));
+  assert(/6 as your|5 as your|4 as your/.test(await aplan()) && !/from a review/.test(await aplan())); await page.click("#chips button[data-f=review]");
+  nd = await page.$eval("#rows", (e) => e.textContent); assert(/AI reviewed \w+ \d+, \d+ days ago: \$9\.75, over 30 days/.test(nd) && /AI reviewed \w+ \d+, [23] days ago, Live now/.test(nd), nd); ok("the AI reviewed view keeps every reviewed card with how long ago: old ones say the sheet prices them again, settled ones stay listed");
+  await review({ v: 1, rows: [] }); assert.strictEqual(await page.$("#reviewed"), null); ok("an empty list: the page looks as before");
+  await review(null); assert(/GitHub can't find the list.*none are filled in/.test(await page.$eval("#reviewed", (e) => e.textContent))); ok("no list found: says so instead of taking it for no reviews");
+  await page.evaluate(() => { window.name = ""; });
   const many = [], drop = [];
   for (let i = 0; i < 300; i++) { const sku = String(80000 + i); many.push(card(sku, "Card " + i, 10)); drop.push([sku, 9, 10, "priced", "market"]); }
   await open({ live: many }, drop);
@@ -380,7 +455,7 @@ async function main() {
   console.log("6b. one run at a time, stale review, big files, Staged surprises");
   await open();
   await page.click("#go"); await page.waitForTimeout(800);
-  await page.click("#chips button[data-f=big]");                       // a repaint during the countdown (Big moves filter)
+  await page.selectOption("#flt", "big");                       // a repaint during the countdown (Big moves filter)
   assert(await page.$eval("#dry", (e) => e.disabled)); assert(await page.$eval("#run", (e) => e.disabled));
   await page.waitForFunction(() => /Done|Stopped/.test(document.getElementById("alog").textContent), null, { timeout: 60000 });
   assert.deepStrictEqual(M.calls.filter((c) => c === "initializeexportcsv"), ["initializeexportcsv"]); ok("countdown locks the page: a repaint doesn't re-enable Check only, one upload");
