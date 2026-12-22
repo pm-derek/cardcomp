@@ -151,6 +151,7 @@ async function main() {
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "propose" && M.propose) return sj(M.propose);
+    if (b.op === "applied" && M.busyApplied) { M.busyApplied--; return sj({ ok: false, why: "the Pull Sheet is still busy after 2.5 minutes (another run is going). Nothing was changed: wait a minute, then press the button again" }); }
     if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
     if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj(M.stWhy ? { ok: false, why: M.stWhy } : { ok: true, rows: rs.length, copies: 5, idsOff: 0, batch: b.batch || "", note: M.stNote || "" }); }
     // the sheet's send marks, as inSent_ / stUpload_ keep them: moving before the move, live after, never handed over twice
@@ -877,8 +878,18 @@ async function main() {
   await auto({ failMove: true }, ON); await lastRes(/^stopped/); rd = await stored("puRound"); assert(rd.stop && rd.sent.length === 0, JSON.stringify(rd)); assert.strictEqual(price("5001"), 10);
   ok("Move to Live fails: recorded as a stop, nothing claimed as sent");
 
+  // the sheet is busy when a round is logged (Derek's round of 2026-12-22): the record is kept and sent again, never the prices
+  await open({ busyApplied: 1 }); await press("#go"); await waitLog(/do NOT press Apply again/, 60000);
+  let lg = await logText(); assert(/Your prices are Live and correct/.test(lg) && /press "Log this round in the Pull Sheet"/.test(lg) && !/press the button again/.test(lg), lg);
+  await page.waitForSelector("#recheck:not([hidden])"); assert(/^Log this round in the Pull Sheet \(5 prices\)$/.test(await page.$eval("#recheck", (e) => e.textContent)));
+  const w0 = writes().length; await page.reload(); await page.waitForSelector("#recheck:not([hidden])"); await press("#recheck"); await waitLog(/Pull Sheet: Logged/);
+  const ap2 = M.sheetCalls.filter((c) => c.op === "applied"); assert.strictEqual(ap2.length, 2); assert.deepStrictEqual(ap2[1].done, ap2[0].done); assert.deepStrictEqual(ap2[1].holds, ap2[0].holds, "holds go with the record that lands");
+  assert.strictEqual(writes().length, w0, "nothing more is sent to TCGplayer"); assert.strictEqual(await page.$eval("#recheck", (e) => e.hidden), true);
+  ok("sheet busy at the log: says the prices are Live and not to press Apply, keeps the record over a reload, one button sends it again with its holds");
+
   // the switch
-  await auto({}, {}); await page.waitForSelector("#apply:not([hidden])"); assert.strictEqual(await page.$eval("#autoon", (e) => e.checked), false); assert(/^Off: prices change only when you press Apply/.test(await page.$eval("#autolast", (e) => e.textContent)));
+  await open(); await page.evaluate(() => { const c = JSON.parse(sessionStorage.getItem("__cs") || "{}"); delete c.puAuto; delete c.puAutoLast; sessionStorage.setItem("__cs", JSON.stringify(c)); }); await page.reload(); await page.waitForSelector("#apply:not([hidden])");
+  assert.strictEqual(await page.$eval("#autoon", (e) => e.checked), false); assert(/^Off: prices change only when you press Apply/.test(await page.$eval("#autolast", (e) => e.textContent)));
   await page.check("#autoon"); await page.waitForFunction(() => /^On: one round a day/.test(document.getElementById("autolast").textContent));
   assert.deepStrictEqual(await stored("puAuto"), { on: true, hour: 6 }); await page.selectOption("#autohr", "8"); await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("__cs")).puAuto || {}).hour === 8);
   await page.uncheck("#autoon"); await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("__cs")).puAuto || {}).on === false);
@@ -892,14 +903,17 @@ async function main() {
   assert.strictEqual(AB.paClean({ v: 1, at: "2026-12-23T14:00:00.000Z", sent: [["12", 1, 2], ["x; rm", 1, 2]], held: [] }), null, "a bad sku refuses the record");
   assert.strictEqual(AB.paClean({ v: 1, at: "nope", sent: [], held: [] }), null); assert.strictEqual(AB.paClean({ v: 1, at: "2026-12-23T14:00:00.000Z", sent: [["12", 1, 99999999]], held: [] }), null);
   const cl = AB.paClean({ v: 1, at: "2026-12-23T14:00:00.000Z", auto: 1, stop: "x".repeat(900), sent: [["12", 1, 2]], held: [["13", 4, 3, "<b>big</b>".repeat(40)]], extra: "dropped" });
-  assert(cl && cl.stop.length <= 300 && cl.held[0][3].length <= 80 && !("extra" in cl) && cl.auto === true);
+  assert(cl && cl.stop.length <= 300 && cl.held[0][3].length <= 80 && !("extra" in cl) && cl.auto === false && !/[<>]/.test(cl.held[0][3]));
   const abs = fs.readFileSync(path.join(EXT, "auto-bg.js"), "utf8");
-  assert(!/onMessage|tcgplayer\.com|scripting|fetch\((?!"https:\/\/api\.github\.com)/.test(abs.replace(/^\s*\/\/.*$/gm, "")), "auto-bg.js: no message listener, no TCGplayer call, GitHub only");
+  const absCode = abs.replace(/^\s*\/\/.*$/gm, "");
+  assert(!/onMessage|tcgplayer\.com|scripting|XMLHttpRequest/.test(absCode), "auto-bg.js: no message listener, no TCGplayer call");
+  assert.strictEqual((absCode.match(/fetch\(/g) || []).length, 2); assert(/const api = `https:\/\/api\.github\.com\/repos\/\$\{PA_REPO\.owner\}\/\$\{PA_REPO\.repo\}\/contents\/\$\{PA_REPO\.dir\}\//.test(absCode), "both fetches go to the private repo's price-rounds folder");
+  assert.strictEqual((absCode.match(/tabs\.create/g) || []).length, 1); assert(/getURL\("pricing\/update\.html#auto"\)/.test(absCode), "the only tab it opens is the Price update page");
   ok("worker: due once a day after the hour with the switch on; a record with anything odd in it is refused; it only opens the page and writes to the private repo");
   // puAutoPlan
   const mk = (sku, cur, nw, o) => Object.assign({ sku: String(sku), name: "n", cur, nw, qty: 1, market: cur, dir: nw > cur ? "up" : nw < cur ? "down" : "same", diff: nw - cur, usd: nw - cur, pct: (nw - cur) / cur }, o);
   const LL = { at: new Date().toISOString(), resp: { ok: true, rows: [] } };
-  let ap = PU.puAutoPlan(LL, [mk(1, 10, 10.5), mk(2, 10, 8.4), mk(3, 10, 9.2), mk(4, 0.9, 0.5), mk(5, 10, 8.4, { qty: 0 }), mk(6, 20, 21, { hold: "the sheet says check" })], {}, Date.now());
+  let ap = PU.puAutoPlan(LL, [mk(1, 10, 10.5), mk(2, 10, 8.4), mk(3, 10, 9.2), mk(4, 0.9, 0.5), mk(5, 10, 8.4, { qty: 0 }), mk(6, 20, 21, { hold: "the sheet says check" }), mk(7, 500, 500)], {}, Date.now()); assert.strictEqual(ap.stop, "", ap.stop);
   assert.deepStrictEqual(ap.send.map((i) => i.sku), ["1", "3", "4", "5"], JSON.stringify(ap.send.map((i) => i.sku))); assert.deepStrictEqual(ap.wait.map((w) => w[0].sku).sort(), ["2", "6"]);
   ok("puAutoPlan: a 16% cut on a card in stock waits, an 8% cut and a small-money cut go, a sold-out card goes, the sheet's holds wait");
 

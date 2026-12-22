@@ -103,14 +103,17 @@
   });
 
   async function sheet(cfg, body) {
-    let r;
+    let r; const t0 = Date.now();
     try {
       r = await fetch(cfg.puUrl, { method: "POST", credentials: "include", redirect: "follow", cache: "no-store",
         headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key: cfg.puKey }, body)) });
     } catch (e) { return { ok: false, why: "couldn't reach the Pull Sheet (" + e.message + ")" }; }
     const t = await r.text();
     try { return JSON.parse(t); } catch (_) {
-      return { ok: false, why: "Google answered with a page, not the Pull Sheet (HTTP " + r.status + "). Usually: signed out of Google in this Chrome, " +
+      const secs = Math.round((Date.now() - t0) / 1000), signin = /accounts\.google\.com|ServiceLogin|Sign in/i.test(t.slice(0, 4000));
+      // a page after minutes is Google's time limit on the sheet's run, not a sign-in problem (2026-12-22: the two looked the same)
+      if (secs >= 240 && !signin) return { ok: false, why: "Google stopped the Pull Sheet after " + secs + " s (its limit is about 6 minutes). Nothing is wrong on your side: wait 2 minutes and try once more" };
+      return { ok: false, why: "Google answered with a " + (signin ? "sign-in " : "") + "page after " + secs + " s, not the Pull Sheet (HTTP " + r.status + "). Usually: signed out of Google in this Chrome, " +
         "signed in with several Google accounts (sign out of the others, or use a Chrome profile with only this one), or the web app isn't deployed as \"Only myself\" yet." };
     }
   }
@@ -454,27 +457,30 @@
   // after Move to Live: cards waiting to show on Live, logged to the Pull Sheet as they do
   const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first read after 8 s, then up to 10 more, 30 s apart
   const pendGet = () => { try { return JSON.parse(localStorage.getItem("puPend") || "null"); } catch (_) { return null; } };
-  const pendSet = (p) => { if (p && p.rows.length) localStorage.setItem("puPend", JSON.stringify(p)); else localStorage.removeItem("puPend"); paintRecheck(); };
+  const pendSet = (p) => { if (p && (p.rows.length || (p.tolog || []).length)) localStorage.setItem("puPend", JSON.stringify(p)); else localStorage.removeItem("puPend"); paintRecheck(); };
   function paintRecheck() {
     const p = pendGet();
     $("recheck").hidden = !p || S.busy;
-    if (p) $("recheck").textContent = "Check Live again (" + p.rows.length.toLocaleString("en-US") + " not shown yet)";
+    // tolog: prices that are Live but that the Pull Sheet hasn't recorded yet (it was busy); the same button sends the record again
+    if (p) $("recheck").textContent = p.rows.length ? "Check Live again (" + p.rows.length.toLocaleString("en-US") + " not shown yet)" : "Log this round in the Pull Sheet (" + (p.tolog || []).length.toLocaleString("en-US") + " prices)";
   }
   /** Reads which waiting cards Live now shows, logs those to the Pull Sheet (holds and run counts with the first log), keeps the rest. */
   async function logTaken(liveRows) {
     const p = pendGet(); if (!p) return { took: 0, all: 0, left: 0 };
     const exp = {}; p.rows.forEach(([sku, , nw]) => { exp[sku] = nw; });
     const v = puVerifyLive(liveRows, exp), off = {}; v.off.forEach((o) => { off[o.sku] = 1; });
-    const done = p.rows.filter((r) => !off[r[0]]), left = p.rows.filter((r) => off[r[0]]);
+    const done = (p.tolog || []).concat(p.rows.filter((r) => !off[r[0]])), left = p.rows.filter((r) => off[r[0]]);
     const all = (p.all || p.rows.length);
     if (!left.length) { log("Done: all " + all.toLocaleString("en-US") + " new prices are Live.", "ok"); if (p.undo) undoSet(null); }
     if (done.length) {
       const first = !p.logged, run = first ? Object.assign({}, p.run, { notTaken: left.length }) : {};
-      try {
-        const r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!p.undo, holds: first ? p.holds : [], run });
-        log(r.ok ? "Pull Sheet: " + r.logged : "The Pull Sheet didn't log these: " + r.why + " (prices are Live; nothing else is wrong).", r.ok ? "" : "warn");
-      } catch (e) { log("The Pull Sheet didn't log these: " + e.message + " (prices are Live; nothing else is wrong).", "warn"); }
-      pendSet(Object.assign({}, p, { rows: left, logged: true, all }));
+      // a record the sheet didn't take is kept and sent again by the same button (2026-12-22: the sheet was busy, the list was
+      // dropped, and "press the button again" read as "press Apply again")
+      let r; try { r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!p.undo, holds: first ? p.holds : [], run }); } catch (e) { r = { ok: false, why: e.message }; }
+      if (r.ok) log("Pull Sheet: " + r.logged);
+      else log("Your prices are Live and correct: do NOT press Apply again. Only the Pull Sheet's record is missing (" + String(r.why || "no answer").replace(/\s*Nothing was changed:.*$/, "") +
+        "). In a minute, press \"Log this round in the Pull Sheet\".", "warn");
+      pendSet(Object.assign({}, p, { rows: left, tolog: r.ok ? [] : done, logged: r.ok ? true : !!p.logged, all }));
     }
     if (left.length && !done.length && p.all == null) pendSet(Object.assign({}, p, { all }));
     return { took: all - left.length, all, left: left.length, off: v.off };
