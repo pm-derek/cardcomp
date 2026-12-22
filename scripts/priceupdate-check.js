@@ -205,8 +205,10 @@ async function main() {
     return route.fulfill({ status: 404, headers: cors, body: "" });
   });
   await ctx.route(ORIGIN + "/**", (route) => {
-    const f = path.join(EXT, path.basename(new URL(route.request().url()).pathname));
-    return fs.existsSync(f) ? route.fulfill({ status: 200, contentType: f.endsWith(".html") ? "text/html" : "text/javascript", body: fs.readFileSync(f) }) : route.fulfill({ status: 404, body: "" });
+    const pn = new URL(route.request().url()).pathname;
+    const f = path.join(/^\/ui\//.test(pn) ? path.join(EXT, "..", "ui") : EXT, path.basename(pn));   // /ui/ = the shared look (extension/ui)
+    const type = f.endsWith(".html") ? "text/html" : f.endsWith(".css") ? "text/css" : f.endsWith(".woff2") ? "font/woff2" : "text/javascript";
+    return fs.existsSync(f) ? route.fulfill({ status: 200, contentType: type, body: fs.readFileSync(f) }) : route.fulfill({ status: 404, body: "" });
   });
   await ctx.exposeFunction("__openTab", async (url) => { const pg = await ctx.newPage(); await pg.goto(url); const id = ++tabN; tabs[id] = pg; return id; });
   await ctx.exposeFunction("__closeTab", async (id) => { if (tabs[id]) { await tabs[id].close(); delete tabs[id]; } });
@@ -268,7 +270,7 @@ async function main() {
   assert(/Done: all 3 new prices are Live/.test(L4), L4);
   assert.deepStrictEqual([price("5001"), price("5002"), price("5003"), price("5004"), price("5005"), price("C-77"), price("5007"), price("5008")], [11, 4.25, 2.2, 40, 8.5, 20, 3, 5]);
   assert.deepStrictEqual(M.calls, ["initializeexportcsv", "uploadexportcsv", "finalizeexportcsv", "movetolive"]);
-  if (process.env.PU_SHOT) { await page.setViewportSize({ width: 1100, height: 900 }); await page.$eval("#apply", (e) => e.scrollIntoView()); await page.screenshot({ path: process.env.PU_SHOT, fullPage: true }); }
+  if (process.env.PU_SHOT) { await page.setViewportSize({ width: 1100, height: 900 }); await page.evaluate(() => scrollTo(0, 0)); await page.screenshot({ path: process.env.PU_SHOT, fullPage: true }); }
   assert.strictEqual(price("5009"), 30);
   ok("applied 3: skipped the card changed by hand, held the big move, left the custom and photo listings, the refused card stays; one upload, Move to Live once");
   await waitLog(/Pull Sheet: Logged/, 10000);
@@ -501,7 +503,7 @@ async function main() {
   const sq = M.seq.filter((x) => /^sheet:|movetolive/.test(x));
   assert.deepStrictEqual(sq, ["sheet:moving", "movetolive", "sheet:live"], sq.join()); assert.strictEqual(M.sent, "live");
   ok("the sheet is told \"moving\" before Move to Live and \"live\" after it");
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+  if (process.env.SHOT) await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT, fullPage: true });
   await page.click("#rdup"); await page.waitForFunction(() => /already went to Live/.test(document.getElementById("ust").textContent));
   assert(await page.$eval("#upgo", (e) => e.disabled)); ok("after a send, the same upload can't go again");
   // the batch pushed to Staged a second time after it went Live (the double listing Derek named, 2026-12-21)
@@ -617,7 +619,7 @@ async function main() {
   await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent));
   assert.deepStrictEqual(runs().pop().fixes, [{ seq: "3", action: "Use staged row", staged: "r4 · C 3/102 · Lightly Played Holofoil" }]);
   assert.strictEqual(runs().pop().answers.prompts["Intake batch"], "");   // the batch answer goes along with the pairings
-  if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3, fullPage: true });
+  if (process.env.SHOT3) await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT3, fullPage: true });
   ok("a card that doesn't match Staged is paired on the page (text only), then filed");
 
   console.log("11. One button: save, push to Staged (only when empty), Get Staged, File");
@@ -662,7 +664,7 @@ async function main() {
   await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
   assert.strictEqual(QL.filter((x) => /\/matched-items$/.test(x)).length, 2, "paged"); assert(!M.calls.some((c) => /clearstaged|movetolive|uploadexport/i.test(c.path || c)), "nothing on the Pricing page");
   assert(await page.$eval("#upgo", (e) => !e.disabled || !!document.getElementById("looked")));
-  if (process.env.SHOT4) await page.screenshot({ path: process.env.SHOT4, fullPage: true });
+  if (process.env.SHOT4) await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT4, fullPage: true });
   ok("one click: saved, pushed the 5 kept scans to Staged at their listing price, waited for Staged, filled Calculate!, filed, read the upload; nothing sent toward Live");
   // pressing it again with the batch sitting in Staged never pushes twice
   QLP.pushes = []; QLP.pushed = true; t11 = await go11("checked and filed|Stopped");

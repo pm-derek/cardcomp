@@ -4,65 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CardComp · Intake</title>
-<style>
-  :root { --bg: #ffffff; --panel: #f6f7f9; --line: #e3e5e8; --ink: #1d2125; --ink2: #5c636b; --up: #1a7f37; --down: #b3261e; --warn: #9a6700; --acc: #1f6feb; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #14181d; --panel: #1b2027; --line: #2b313a; --ink: #e8eaed; --ink2: #9aa3ad; --up: #3fb950; --down: #ff7b72; --warn: #d29922; --acc: #6cb6ff; } }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }
-  h1 { font-size: 24px; margin: 0 0 4px; font-weight: 600; }
-  .sub { color: var(--ink2); margin: 0 0 16px; max-width: 760px; }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-  button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
-  button.main { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; }
-  button.sm { padding: 3px 10px; font-size: 12px; }
-  button:disabled { opacity: .5; cursor: default; }
-  .steps { list-style: none; margin: 0; padding: 0; }
-  .step { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 8px; margin: 0 0 16px; }
-  .step[hidden], [hidden] { display: none !important; }
-  .sh { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-  .sh .num { flex: none; width: 24px; height: 24px; border-radius: 12px; background: var(--acc); color: #fff; font-weight: 600; font-size: 13px; display: grid; place-items: center; }
-  .sh b { font-size: 16px; }
-  button.q { flex: none; width: 22px; height: 22px; padding: 0; border-radius: 11px; font-size: 12px; font-weight: 600; color: var(--ink2); line-height: 20px; }
-  button.q[aria-expanded="true"] { border-color: var(--acc); color: var(--acc); }
-  .help { background: var(--panel); border-left: 3px solid var(--acc); border-radius: 4px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px; max-width: 820px; }
-  .help p { margin: 4px 0; } .help ul { margin: 4px 0; padding-left: 18px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 12px; }
-  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
-  .tile .k { font-size: 12px; color: var(--ink2); } .tile .v { font-size: 22px; font-variant-numeric: tabular-nums; }
-  .callout { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; }
-  .callout.stop { border-color: var(--down); }
-  .note { color: var(--ink2); font-size: 13px; margin: 6px 0 12px; }
-  .err { color: var(--down); } .ok { color: var(--up); } .warn { color: var(--warn); } .dim { color: var(--ink2); }
-  input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
-  label { display: block; margin: 8px 0; color: var(--ink2); }
-  input.w { width: 100%; box-sizing: border-box; }
-  .wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
-  th { text-align: left; font-weight: 600; color: var(--ink2); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  tr.pickme { cursor: pointer; } tr.pickme:hover td { background: var(--panel); } tr.on td { background: var(--panel); font-weight: 600; }
-  .pick { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-  .pick label { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; font-size: 12px; color: var(--ink); cursor: pointer; white-space: nowrap; }
-  .pick label.on { border-color: var(--acc); color: var(--acc); font-weight: 600; }
-  .pick input { margin: 0; }
-  h3 { font-size: 14px; margin: 14px 0 6px; }
-  a { color: var(--acc); }
-</style>
+<link rel="stylesheet" href="../ui/ui.css">
 </head>
-<body>
+<body class="cc">
 <main>
   <h1>Intake</h1>
-  <p class="sub">Checks a Scan &amp; Identify batch and puts it in your Pull Sheet's Batch Import tab, bins sorted. Fixes still
-    happen in Scan &amp; Identify. Step 3 pushes the batch to Staged for you, and nothing goes Live until you press Send in
-    step 6.</p>
+  <p class="sub">Check a scanned batch, stage it, file it in your Pull Sheet and list it. Two clicks after the review, and
+    <b>nothing goes Live until you press Send</b> in step 6.</p>
 
-  <div id="setup" class="step" hidden>
+  <div id="setup" class="card" hidden>
     <p>Connect your Pull Sheet first, on the <a href="update.html">Price update</a> page (same web app and key).</p>
   </div>
 
   <ol class="steps" id="flow" hidden>
-    <li class="step">
+    <li class="step" data-status="lst" data-done="#batches tr.on">
       <div class="sh"><span class="num">1</span><b>Pick the batch</b>
         <button class="q" data-help="h1" title="What this step does">?</button></div>
       <div class="help" id="h1" hidden>
@@ -73,7 +28,7 @@
       <div class="wrap"><table id="batches" hidden><thead><tr><th>Batch</th><th>Scanned</th><th class="n">Cards</th><th class="n">Not identified</th><th class="n">Value</th></tr></thead><tbody></tbody></table></div>
     </li>
 
-    <li class="step" id="s2" hidden>
+    <li class="step" id="s2" data-status="rst" hidden>
       <div class="sh"><span class="num">2</span><b>Check it</b>
         <button class="q" data-help="h2" title="What this step does">?</button></div>
       <div class="help" id="h2" hidden>
@@ -99,7 +54,7 @@
       <div class="wrap"><table id="flags"><thead><tr><th class="n">Price</th><th>Bin</th><th class="n"># from front</th><th class="n">Scan #</th><th>Card</th><th>Set · #</th><th>Printing</th><th>Condition</th><th>Why</th></tr></thead><tbody></tbody></table></div>
     </li>
 
-    <li class="step" id="s3" hidden>
+    <li class="step" id="s3" data-status="sst" data-ok="fst" hidden>
       <div class="sh"><span class="num">3</span><b>Push to Staged and file</b>
         <button class="q" data-help="h3" title="What this step does">?</button></div>
       <div class="help" id="h3" hidden>
@@ -118,8 +73,8 @@
       <div class="bar"><button id="go" class="main">Push to Staged and file</button><button id="save" class="sm">Only save to Batch Import</button><span id="sst"></span></div>
     </li>
 
-    <li class="step" id="s4">
-      <div class="sh"><span class="num">4</span><b>Get Staged</b> <span class="dim bname"></span>
+    <li class="step auto" id="s4" data-status="gst">
+      <div class="sh"><span class="num">4</span><b>Get Staged</b> <span class="autotag">runs by itself</span> <span class="dim bname"></span>
         <button class="q" data-help="h4" title="What this step does">?</button></div>
       <div class="help" id="h4" hidden>
         <p>Runs by itself after step 3. The button is for doing it again, or after you pushed the batch yourself: reads Staged and puts it in Calculate! for you (what Clear
@@ -135,8 +90,8 @@
       <div class="wrap"><table id="stdiff" hidden><thead><tr><th>TCGplayer ID</th><th class="n">Batch keeps</th><th class="n">Staged adds</th></tr></thead><tbody></tbody></table></div>
     </li>
 
-    <li class="step" id="s4b">
-      <div class="sh"><span class="num">5</span><b>File the batch</b> <span class="dim bname"></span>
+    <li class="step auto" id="s4b" data-status="fst">
+      <div class="sh"><span class="num">5</span><b>File the batch</b> <span class="autotag">runs by itself</span> <span class="dim bname"></span>
         <button class="q" data-help="h4b" title="What this step does">?</button></div>
       <div class="help" id="h4b" hidden>
         <p>Runs by itself after step 4 (the button is for doing it again). Runs New batch ② in your Pull Sheet for you: adds the cards to Locations and Batches, matches costs and builds the
@@ -158,7 +113,7 @@
       <ul id="flog" class="note"></ul>
     </li>
 
-    <li class="step" id="s5">
+    <li class="step last" id="s5">
       <div class="sh"><span class="num">6</span><b>Send to TCGplayer</b>
         <button class="q" data-help="h5" title="What this step does">?</button></div>
       <div class="help" id="h5" hidden>
@@ -198,6 +153,7 @@
     </li>
   </ol>
 </main>
+<script src="../ui/ui.js"></script>
 <script src="update-core.js"></script>
 <script src="update-tcg.js"></script>
 <script src="intake-tcg.js"></script>
