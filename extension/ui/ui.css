@@ -1,0 +1,182 @@
+/* CardComp extension pages: one look for Home (Options), Intake, Price update and Price check.
+   Same palette and type as the CardComp app (index.html): near-black, gold accent, Bricolage Grotesque headings,
+   JetBrains Mono numbers. Body text is the system sans, since these pages are read, not glanced at.
+   Layout idea: a top bar that ties the tools together, then a numbered rail of steps; a step's node shows its state.
+   Fonts are bundled (SIL Open Font License), so the pages load nothing from outside the extension.
+   Display only: no rule here hides or shows anything a script decides, except empty boxes. */
+@import url(nav.css);
+
+:root {
+  --bg: #0b0d10; --panel: #14181d; --panel2: #1b2026; --well: #0e1115; --line: #2a313a; --line2: #3a434f;
+  --ink: #e8edf2; --dim: #9aa5b3; --faint: #677282;
+  --gold: #f5b301; --green: #5fd6a0; --blue: #6db5ff; --red: #ff7a7a; --amber: #ff9f43;
+  --display: "Bricolage Grotesque", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  /* names the pages' scripts and older rules already use */
+  --ink2: var(--dim); --acc: var(--gold); --up: var(--green); --down: var(--red); --warn: var(--amber);
+  color-scheme: dark;
+}
+
+/* ---- page ---- */
+body.cc { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
+body.cc *, body.cc *::before, body.cc *::after { box-sizing: border-box; }
+body.cc main { max-width: 1080px; margin: 0 auto; padding: 32px 24px 96px; }
+body.cc [hidden] { display: none !important; }
+body.cc h1 { font: 800 32px/1.1 var(--display); letter-spacing: -.8px; margin: 0 0 8px; text-wrap: balance; }
+body.cc h2 { font: 700 13px/1.2 var(--body); letter-spacing: .09em; text-transform: uppercase; color: var(--faint); margin: 36px 0 12px; }
+body.cc h3 { font: 700 15px/1.3 var(--display); margin: 20px 0 8px; }
+body.cc h3 .dim { font: 500 13px var(--mono); }
+body.cc .sub { color: var(--dim); font-size: 15.5px; margin: 0 0 28px; max-width: 68ch; }
+body.cc .sub b { color: var(--ink); font-weight: 600; }
+body.cc a { color: var(--blue); text-decoration: none; }
+body.cc a:hover { text-decoration: underline; }
+body.cc .dim { color: var(--dim); } body.cc .ok { color: var(--green); } body.cc .err { color: var(--red); } body.cc .warn { color: var(--amber); }
+body.cc .up { color: var(--green); } body.cc .down { color: var(--red); }
+body.cc .note { color: var(--dim); font-size: 13.5px; margin: 6px 0 14px; max-width: 78ch; }
+body.cc p.note:empty { display: none; }
+body.cc code { font: 12.5px var(--mono); color: var(--gold); background: var(--panel2); padding: 1px 6px; border-radius: 6px; }
+
+/* ---- controls ---- */
+body.cc button { font: 600 14px/1 var(--body); height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel2); color: var(--ink); cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s, filter .12s; }
+body.cc button:hover:not(:disabled) { border-color: var(--faint); background: #222932; }
+body.cc button.main { background: var(--gold); border-color: var(--gold); color: #16130a; font-weight: 700; }
+body.cc button.main:hover:not(:disabled) { background: var(--gold); border-color: var(--gold); filter: brightness(1.08); }
+/* a finished step's main button steps back, so gold always marks the next click */
+body.cc .step[data-state=ok] button.main { background: var(--panel2); border-color: var(--line2); color: var(--ink); font-weight: 600; filter: none; }
+body.cc button.sm { height: 28px; padding: 0 10px; font-size: 12.5px; font-weight: 500; border-radius: 8px; color: var(--dim); background: transparent; }
+body.cc button.sm:hover:not(:disabled) { color: var(--ink); }
+body.cc button:disabled { opacity: .38; cursor: default; }
+body.cc button.main:disabled { background: var(--panel2); border-color: var(--line2); color: var(--dim); font-weight: 600; opacity: .55; }
+body.cc button:focus-visible, body.cc input:focus-visible, body.cc select:focus-visible, body.cc a:focus-visible, body.cc summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+body.cc input, body.cc select { font: 14px var(--body); height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--well); color: var(--ink); }
+body.cc input::placeholder { color: var(--faint); }
+body.cc input:focus, body.cc select:focus { border-color: var(--gold); outline: none; }
+body.cc input[type=checkbox], body.cc input[type=radio] { height: auto; width: auto; padding: 0; accent-color: var(--gold); }
+body.cc input[type=file] { height: auto; padding: 7px 10px; }
+body.cc input.w { width: 100%; }
+body.cc label { display: block; margin: 8px 0; color: var(--dim); }
+body.cc label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 8px; color: var(--ink); cursor: pointer; }
+body.cc .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 14px; }
+/* status lines beside a button: short ones sit inline, a stop gets the full width and a box so it can't be missed */
+body.cc .bar > span[id]:empty { display: none; }
+body.cc .bar > span[id] { font-size: 13.5px; min-width: 0; flex: 1 1 280px; }
+body.cc .bar > span[id].err { flex-basis: 100%; background: rgba(255, 122, 122, .08); border: 1px solid rgba(255, 122, 122, .38); border-radius: 12px; padding: 10px 14px; color: #ffc2c2; line-height: 1.5; }
+body.cc .bar > span[id][data-s=busy]::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; border: 2px solid var(--gold); border-right-color: transparent; vertical-align: -1px; animation: ccspin .8s linear infinite; }
+@keyframes ccspin { to { transform: rotate(360deg); } }
+@keyframes ccpulse { 50% { box-shadow: 0 0 0 6px rgba(245, 179, 1, 0); } }
+@media (prefers-reduced-motion: reduce) { body.cc * { animation: none !important; transition: none !important; } }
+
+/* ---- steps: a numbered rail, the node carries the step's state ---- */
+body.cc .steps { list-style: none; margin: 0; padding: 0; }
+body.cc .step { position: relative; padding: 0 0 30px 56px; margin: 0; border: 0; }
+body.cc .step::before { content: ""; position: absolute; left: 15px; top: 40px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--line); }
+body.cc .steps > .step:last-of-type::before, body.cc .steps > .step.last::before { display: none; }
+body.cc .sh { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 0 0 12px; }
+body.cc .sh > b { font: 700 20px/1.2 var(--display); letter-spacing: -.3px; }
+body.cc .sh .num { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font: 600 13px var(--mono); color: var(--dim); background: var(--panel2); border: 1.5px solid var(--line2); }
+body.cc .step[data-state=ok] .num { background: rgba(95, 214, 160, .14); border-color: var(--green); color: transparent; }
+body.cc .step[data-state=ok] .num::after { content: "✓"; position: absolute; color: var(--green); font: 700 15px var(--body); }
+body.cc .step[data-state=ok]::before { background: rgba(95, 214, 160, .45); }
+body.cc .step[data-state=err] .num { background: rgba(255, 122, 122, .14); border-color: var(--red); color: var(--red); }
+body.cc .step[data-state=warn] .num { background: rgba(255, 159, 67, .14); border-color: var(--amber); color: var(--amber); }
+body.cc .bar > span.warn { flex-basis: 100%; padding: 10px 14px; border: 1px solid rgba(255, 159, 67, .45); background: rgba(255, 159, 67, .08); border-radius: 10px; color: var(--amber); }
+body.cc .step[data-state=busy] .num { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 0 0 rgba(245, 179, 1, .5); animation: ccpulse 1.4s ease-out infinite; }
+/* steps that run by themselves: quieter, so the eye lands on the ones that need a click */
+body.cc .step.auto .sh > b { font-size: 16px; color: var(--dim); }
+body.cc .step.auto .num { width: 24px; height: 24px; left: 4px; top: 4px; font-size: 11px; }
+body.cc .step.auto::before { top: 34px; }
+body.cc .autotag { font: 500 11px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; }
+body.cc .sh .bname:empty { display: none; }
+body.cc .sh .bname { font: 500 13px var(--mono); }
+body.cc button.q { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; font: 600 12px var(--body); color: var(--faint); background: transparent; border-color: var(--line); }
+body.cc button.q[aria-expanded=true] { border-color: var(--gold); color: var(--gold); }
+body.cc .help { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin: 0 0 14px; font-size: 13.5px; color: var(--dim); max-width: 78ch; }
+body.cc .help b { color: var(--ink); font-weight: 600; }
+body.cc .help p { margin: 4px 0; } body.cc .help ul { margin: 6px 0; padding-left: 18px; } body.cc .help li { margin: 3px 0; }
+body.cc .secondary { list-style: none; margin: 4px 0 0 56px; padding: 16px 0 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+
+/* ---- numbers ---- */
+body.cc .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 10px; margin: 0 0 14px; }
+body.cc .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 11px; min-width: 0; }
+body.cc .tile .k { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+body.cc .tile .v { font: 600 24px/1.25 var(--mono); letter-spacing: -.5px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+body.cc .tile .s { font: 12px var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* ---- tables ---- */
+body.cc .wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; margin: 0 0 12px; }
+body.cc .wrap:has(> table[hidden]) { display: none; }
+body.cc table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 0; }
+body.cc th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--panel2); }
+body.cc td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+body.cc td:last-child:not(.n) { white-space: normal; min-width: 170px; }
+body.cc tbody tr:last-child td { border-bottom: 0; }
+body.cc td.n, body.cc th.n { text-align: right; white-space: nowrap; }
+body.cc td.n { font: 13px var(--mono); font-variant-numeric: tabular-nums; }
+body.cc tbody tr:hover td { background: rgba(255, 255, 255, .018); }
+body.cc tr.pickme { cursor: pointer; }
+body.cc tr.pickme:hover td { background: rgba(245, 179, 1, .05); }
+body.cc tr.on td { background: rgba(245, 179, 1, .09); font-weight: 600; }
+body.cc tr.on td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
+body.cc tr.decided td { background: rgba(109, 181, 255, .05); }
+body.cc .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-left: 4px; white-space: nowrap;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 10%, transparent); }
+
+/* ---- choices: Bin 1 / Bin 2 / Leave out, Keep / Sheet / My price ---- */
+body.cc .pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+body.cc .pick label { display: inline-flex; align-items: center; gap: 6px; margin: 0; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--line2); border-radius: 999px; font-size: 12.5px; color: var(--ink); cursor: pointer; white-space: nowrap; }
+body.cc .pick label:hover { border-color: var(--faint); }
+body.cc .pick label.on { border-color: var(--gold); background: rgba(245, 179, 1, .12); color: var(--gold); font-weight: 600; }
+body.cc .pick input { margin: 0; }
+body.cc .pick input.mine { width: 84px; height: 28px; padding: 0 8px; font: 12.5px var(--mono); }
+body.cc .pick .msg { font-size: 12px; } body.cc .pick .msg label { border: 0; padding: 0; height: auto; background: none; }
+body.cc .pick .msg label.warn { color: var(--amber); font-weight: 600; }
+body.cc a.mylink { font-size: 12px; margin-left: 6px; }
+body.cc .chips button { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--dim); background: transparent; }
+body.cc .chips button.on { border-color: var(--gold); background: rgba(245, 179, 1, .12); color: var(--gold); font-weight: 600; }
+
+/* ---- things that need a look, and things that stop ---- */
+body.cc .callout, body.cc .box { background: rgba(255, 159, 67, .07); border: 1px solid rgba(255, 159, 67, .42); border-radius: 14px; padding: 12px 16px; margin: 0 0 14px; }
+body.cc .callout.stop, body.cc .box.stop { background: rgba(255, 122, 122, .07); border-color: rgba(255, 122, 122, .45); }
+body.cc .callout .bar:last-child { margin-bottom: 0; }
+body.cc ul.note, body.cc ul.alog { list-style: none; margin: 0 0 14px; padding: 10px 14px; background: var(--well); border: 1px solid var(--line); border-radius: 12px; font: 12.5px/1.6 var(--mono); color: var(--dim); max-width: none; }
+body.cc ul.note:empty, body.cc ul.alog:empty { display: none; }
+body.cc ul.note li, body.cc ul.alog li { margin: 1px 0; padding-left: 16px; position: relative; }
+body.cc ul.note li::before, body.cc ul.alog li::before { content: "·"; position: absolute; left: 4px; color: var(--faint); }
+body.cc ul.alog .ok, body.cc ul.note .ok { color: var(--green); }
+body.cc .sendsum { font-size: 15px; margin: 0 0 8px; } body.cc .sendsum b { font-variant-numeric: tabular-nums; }
+body.cc .sendlist { margin: 0 0 14px; padding-left: 18px; font-size: 13.5px; color: var(--dim); } body.cc .sendlist li { margin: 3px 0; }
+
+/* ---- cards (Home, and one-off panels like "connect your sheet") ---- */
+body.cc .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+body.cc .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+body.cc a.tool { display: flex; flex-direction: column; gap: 6px; min-height: 132px; color: var(--ink); transition: border-color .12s, transform .12s; }
+body.cc a.tool:hover { text-decoration: none; border-color: var(--gold); transform: translateY(-1px); }
+body.cc a.tool .t { font: 700 19px/1.2 var(--display); letter-spacing: -.3px; display: flex; justify-content: space-between; align-items: baseline; }
+body.cc a.tool .t span { color: var(--faint); font: 400 16px var(--body); transition: color .12s, transform .12s; }
+body.cc a.tool:hover .t span { color: var(--gold); transform: translateX(2px); }
+body.cc a.tool .d { color: var(--dim); font-size: 13.5px; }
+body.cc a.tool .w { margin-top: auto; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+body.cc a.tool .w.write { color: var(--gold); }
+body.cc .sets { display: grid; gap: 12px; }
+body.cc .set { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 8px 28px; align-items: start; }
+@media (max-width: 760px) { body.cc .set { grid-template-columns: 1fr; } }
+body.cc .set .t { font: 700 17px/1.25 var(--display); letter-spacing: -.2px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 4px; }
+body.cc .set .d { color: var(--dim); font-size: 13.5px; margin: 0; }
+body.cc .set .f { display: grid; gap: 8px; }
+body.cc .set .f label { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); display: grid; gap: 5px; }
+body.cc .set .f input:not([type=checkbox]) { width: 100%; }
+body.cc .set .f .bar { margin: 0; gap: 8px; }
+body.cc .set .stat { font-size: 13px; color: var(--dim); }
+body.cc .set .stat:empty { display: none; }
+body.cc input[type=file]::file-selector-button { font: 600 12.5px var(--body); height: 24px; margin-right: 10px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); background: var(--panel2); color: var(--ink); cursor: pointer; }
+body.cc .chip { font: 600 11px var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; color: var(--faint); border: 1px solid var(--line2); }
+body.cc .chip.on { color: var(--green); border-color: rgba(95, 214, 160, .5); background: rgba(95, 214, 160, .1); }
+body.cc .chip.on::before { content: "● "; font-size: 9px; vertical-align: 1px; }
+body.cc details.how { margin-top: 8px; font-size: 13px; color: var(--dim); }
+body.cc details.how summary { cursor: pointer; color: var(--blue); width: fit-content; border-radius: 6px; }
+body.cc details.how ol { margin: 8px 0 0; padding-left: 18px; } body.cc details.how li { margin: 3px 0; }
+body.cc #setup.card { max-width: 680px; margin: 0 0 28px; }
+body.cc #setup label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin: 12px 0; }
+body.cc #setup input { width: 100%; }

@@ -1,48 +1,152 @@
-<!doctype html><html><head><meta charset="utf-8"><title>CardComp to Whatnot</title>
-<style>body{font:14px/1.5 system-ui,sans-serif;background:#0b0d10;color:#e8edf2;max-width:560px;margin:32px auto;padding:0 16px}
-input{width:100%;box-sizing:border-box;background:#1b2026;border:1px solid #2a313a;border-radius:7px;color:#e8edf2;font:inherit;padding:8px 10px}
-button{background:rgba(245,179,1,.12);border:1px solid #f5b301;border-radius:7px;color:#e8edf2;font:inherit;padding:8px 14px;cursor:pointer;margin-top:10px}
-code{color:#f5b301}.dim{color:#8b97a5;font-size:13px}#st{margin-top:10px;min-height:1.5em}</style></head><body>
-<h2>Live price store</h2>
-<p class="dim">Verified LP / MP / HP / DMG prices you click out to on desktop are saved to the <code>live</code> branch of pm-derek/cardcomp, so the phone sees them too. Needs a GitHub token with <b>Contents: read and write</b> on that one repo.</p>
-<ol class="dim"><li>github.com &gt; Settings &gt; Developer settings &gt; Personal access tokens &gt; Fine-grained &gt; Generate</li><li>Repository access: only <code>pm-derek/cardcomp</code>. Permissions: Contents, read and write. Expiry: 1 year.</li><li>Paste it here.</li></ol>
-<label>GitHub token<br><input id="tok" type="password" placeholder="github_pat_..."></label>
-<button id="save">Save</button> <button id="test">Test</button>
-<div id="st"></div>
-<h2 style="margin-top:28px">Your Whatnot username</h2>
-<p class="dim">So a lot you win is logged as yours. Exactly as it shows on stream, without the @.</p>
-<label>Whatnot username<br><input id="wn" type="text" placeholder="e.g. derekcards"></label>
-<button id="savewn">Save</button>
-<div id="stwn"></div>
-<h2 style="margin-top:28px">Anthropic API key</h2>
-<p class="dim">Used for the thank-you replies on the Seller Portal Feedback tab (a draft per worded feedback, you press Send). The key stays in this browser and is sent only to api.anthropic.com. Billing: your Console API credits.</p>
-<label>Anthropic API key<br><input id="rkey" type="password" placeholder="sk-ant-..."></label>
-<button id="rsave">Save</button> <button id="rtest">Test</button> <button id="rclear">Remove</button>
-<div id="rst" style="margin-top:10px;min-height:1.5em"></div>
-<h2 style="margin-top:28px">Return address</h2>
-<p class="dim">Used by the issue replies on a message thread when a buyer returns cards. Stays in this browser only.</p>
-<label>Return address, one line<br><input id="fbaddr" type="text" placeholder="123 Street, City, ST 00000"></label>
-<button id="fbaddrsave">Save</button>
-<div id="fbaddrst" style="margin-top:10px;min-height:1.5em"></div>
-<h2 style="margin-top:28px">Order history (repeat buyers)</h2>
-<p class="dim">Seller Portal &gt; Orders &gt; Export Orders gives a CSV of every order. Import it once and the Orders list, order pages, message threads and the thank-you inbox show "3 orders" beside buyers who have ordered before (hover: since when, total spent). Orders you open afterwards are added as you browse, so a re-import is only a tidy-up. Stays in this browser.</p>
-<input id="fbcsv" type="file" accept=".csv,text/csv">
-<button id="fbcsvgo">Import</button>
-<div id="fbcsvst" style="margin-top:10px;min-height:1.5em"></div>
-<p><a href="pricing/intake.html" target="_blank">Intake ↗</a> <span class="dim">checks a Scan &amp; Identify batch (Check Misreads, bin 3 choices) and puts it in your Pull Sheet's Batch Import tab. Reads TCGplayer only.</span></p>
-<p><a href="pricing/update.html" target="_blank">Price update ↗</a> <span class="dim">reads your Live listings, prices them in your Pull Sheet and shows what would change, with the upload file. Applies it on TCGplayer (Staged, then Live) only when you press Apply there.</span></p>
-<p><a href="pricing/drift.html" target="_blank">Price check ↗</a> <span class="dim">cards in your Live inventory whose market moved 15%+ since you priced them, or that sit under market. Read from your Live pricing export once a day.</span></p>
-<p><a href="feedback/customers.html" target="_blank">Customers page ↗</a> <span class="dim">top buyers by lifetime spend, repeat rate, who went quiet, the feedback they left you.</span></p>
-<!-- RECOG-BEGIN: auto-recognition experiment, removed by scripts/strip-recog.js -->
-<h2 style="margin-top:28px">Auto-recognition (experiment)</h2>
-<p class="dim">Reads the card on stream at each lot with Claude (the key above) and fills CardComp's search. Switch it on and pick the model in the CardComp panel ("auto off" under the lot strip).</p>
-<h3 style="margin-top:22px">CardSight, side by side</h3>
-<p class="dim">With a CardSight key (cardsight.ai, API Keys page), read-nows and lot-start reads also go to CardSight. CardSight's answer fills CardComp first (it is faster); Claude checks it: when Claude reads another card the line says so, and CardSight's pick is marked sure only when Claude agrees. Both are recorded in the log. Calls are spread over the month so you never run out early. The key stays in this browser and is sent only to api.cardsight.ai.</p>
-<label>CardSight API key<br><input id="cskey" type="password" placeholder="paste the key from cardsight.ai"></label>
-<label style="display:block;margin-top:8px">Calls a month on your plan<br><input id="csmonth" type="number" min="1" placeholder="750 (Free)"></label>
-<button id="cssave">Save</button> <button id="cstest">Test</button> <button id="csclear">Remove</button>
-<div id="csst" style="margin-top:10px;min-height:1.5em"></div>
-<p class="dim">Results, frames and costs: <a href="recog/debug.html" target="_blank" style="color:#f5b301">the recognition test page</a>. Read now from the Whatnot tab: Ctrl+Shift+Y (Cmd+Shift+Y on a Mac) on a stream.</p>
-<script src="recog/options-recog.js"></script>
-<!-- RECOG-END -->
-<script src="options.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp</title>
+<link rel="stylesheet" href="ui/ui.css">
+</head>
+<body class="cc">
+<main>
+  <h1>Your store tools</h1>
+  <p class="sub">Everything the CardComp extension does outside a stream. Nothing here changes TCGplayer until you press
+    the button that says so.</p>
+
+  <div class="grid">
+    <a class="card tool" href="pricing/intake.html">
+      <div class="t">Intake <span>→</span></div>
+      <div class="d">Check a scanned batch, stage it, file it in your Pull Sheet and list it.</div>
+      <div class="w write">Lists cards on your click</div>
+    </a>
+    <a class="card tool" href="pricing/update.html">
+      <div class="t">Price update <span>→</span></div>
+      <div class="d">Price your Live listings with your Pull Sheet, look them over, then apply.</div>
+      <div class="w write">Changes prices on your click</div>
+    </a>
+    <a class="card tool" href="pricing/drift.html">
+      <div class="t">Price check <span>→</span></div>
+      <div class="d">Cards whose market moved since you priced them, or that sit under market.</div>
+      <div class="w">Read only</div>
+    </a>
+    <a class="card tool" href="feedback/customers.html">
+      <div class="t">Customers <span>→</span></div>
+      <div class="d">Top buyers, repeat rate, who went quiet, and the feedback they left you.</div>
+      <div class="w">Read only</div>
+    </a>
+    <!-- RECOG-BEGIN: auto-recognition experiment, removed by scripts/strip-recog.js -->
+    <a class="card tool" href="recog/debug.html">
+      <div class="t">Scan results <span>→</span></div>
+      <div class="d">What each card scan read, the frames and what they cost.</div>
+      <div class="w">Read only</div>
+    </a>
+    <!-- RECOG-END -->
+  </div>
+
+  <h2>Connections</h2>
+  <div class="sets">
+    <section class="card set">
+      <div>
+        <div class="t">Pull Sheet <span class="chip" id="c-sheet">Not set</span></div>
+        <p class="d">Intake and Price update price and file through your Pull Sheet's web app.</p>
+      </div>
+      <div class="f"><div class="stat"><a href="pricing/update.html">Connect or change it on the Price update page →</a></div></div>
+    </section>
+
+    <section class="card set">
+      <div>
+        <div class="t">GitHub token <span class="chip" id="c-tok">Not set</span></div>
+        <p class="d">Saves the LP / MP / HP / DMG prices you verify on desktop, so your phone sees them too.</p>
+        <details class="how"><summary>How to get one</summary>
+          <ol><li>github.com &gt; Settings &gt; Developer settings &gt; Personal access tokens &gt; Fine-grained &gt; Generate</li>
+            <li>Repository access: only <code>pm-derek/cardcomp</code>. Permissions: Contents, read and write. Expiry: 1 year.</li>
+            <li>Paste it here.</li></ol></details>
+      </div>
+      <div class="f">
+        <label>GitHub token<input id="tok" type="password" placeholder="github_pat_..." autocomplete="off"></label>
+        <div class="bar"><button id="save">Save</button><button id="test">Test</button></div>
+        <div id="st" class="stat"></div>
+      </div>
+    </section>
+
+    <section class="card set">
+      <div>
+        <div class="t">Anthropic API key <span class="chip" id="c-key">Not set</span></div>
+        <p class="d">Drafts the thank-you and issue replies in the Seller Portal. You press Send. The key stays in this
+          browser and goes only to api.anthropic.com, billed to your Console credits.</p>
+      </div>
+      <div class="f">
+        <label>Anthropic API key<input id="rkey" type="password" placeholder="sk-ant-..." autocomplete="off"></label>
+        <div class="bar"><button id="rsave">Save</button><button id="rtest">Test</button><button id="rclear" class="sm">Remove</button></div>
+        <div id="rst" class="stat"></div>
+      </div>
+    </section>
+
+    <!-- RECOG-BEGIN: auto-recognition experiment, removed by scripts/strip-recog.js -->
+    <section class="card set">
+      <div>
+        <div class="t">CardSight key <span class="chip" id="c-cs">Not set</span></div>
+        <p class="d">Card scans go to CardSight first (it is faster) and Claude checks the answer; a pick is marked sure only
+          when both agree. Calls are spread over the month. The key stays in this browser and goes only to api.cardsight.ai.</p>
+        <details class="how"><summary>About card scans</summary>
+          <ol><li>Scans read the card on stream with Claude (the Anthropic key above) and fill CardComp's search.</li>
+            <li>Switch them on and pick the model in the CardComp panel ("auto off" under the lot strip).</li>
+            <li>Read now from the Whatnot tab: Ctrl+Shift+Y on a stream.</li></ol></details>
+      </div>
+      <div class="f">
+        <label>CardSight API key<input id="cskey" type="password" placeholder="paste the key from cardsight.ai" autocomplete="off"></label>
+        <label>Calls a month on your plan<input id="csmonth" type="number" min="1" placeholder="750 (Free)"></label>
+        <div class="bar"><button id="cssave">Save</button><button id="cstest">Test</button><button id="csclear" class="sm">Remove</button></div>
+        <div id="csst" class="stat"></div>
+      </div>
+    </section>
+    <script src="recog/options-recog.js"></script>
+    <!-- RECOG-END -->
+  </div>
+
+  <h2>About you</h2>
+  <div class="sets">
+    <section class="card set">
+      <div>
+        <div class="t">Whatnot username <span class="chip" id="c-wn">Not set</span></div>
+        <p class="d">So a lot you win is logged as yours. Exactly as it shows on stream, without the @.</p>
+      </div>
+      <div class="f">
+        <label>Whatnot username<input id="wn" type="text" placeholder="e.g. derekcards" autocomplete="off"></label>
+        <div class="bar"><button id="savewn">Save</button></div>
+        <div id="stwn" class="stat"></div>
+      </div>
+    </section>
+
+    <section class="card set">
+      <div>
+        <div class="t">Return address <span class="chip" id="c-addr">Not set</span></div>
+        <p class="d">Goes into an issue reply when a buyer returns cards. Stays in this browser only.</p>
+      </div>
+      <div class="f">
+        <label>Return address, one line<input id="fbaddr" type="text" placeholder="123 Street, City, ST 00000" autocomplete="off"></label>
+        <div class="bar"><button id="fbaddrsave">Save</button></div>
+        <div id="fbaddrst" class="stat"></div>
+      </div>
+    </section>
+
+    <section class="card set">
+      <div>
+        <div class="t">Order history</div>
+        <p class="d">Shows "3 orders" beside repeat buyers on the Orders list, order pages, message threads and the
+          thank-you inbox. Orders you open later are added as you browse. Stays in this browser.</p>
+        <details class="how"><summary>Where to get the file</summary>
+          <ol><li>Seller Portal &gt; Orders &gt; Export Orders gives a CSV of every order.</li>
+            <li>Import it here once. A later re-import is only a tidy-up.</li></ol></details>
+      </div>
+      <div class="f">
+        <label>Orders CSV<input id="fbcsv" type="file" accept=".csv,text/csv"></label>
+        <div class="bar"><button id="fbcsvgo">Import</button></div>
+        <div id="fbcsvst" class="stat"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="ui/ui.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

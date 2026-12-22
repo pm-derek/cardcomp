@@ -12,7 +12,7 @@
     const last = r && r.last, opt = (r && r.opt) || {};
     $("thr").value = String(opt.thr || 0.15);
     const tiles = $("tiles"); tiles.replaceChildren();
-    const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); tiles.append(t); };
+    const tile = (k, v, sub) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); if (sub) t.append(el("div", "s", sub)); tiles.append(t); };
     if (!last || !last.at) {
       $("note").textContent = last && last.error ? "Couldn't read the export: " + last.error + "." : "No check yet. Press Check now while signed in to the Seller Portal.";
       $("note").className = "note" + (last && last.error ? " err" : "");
@@ -20,12 +20,11 @@
       return;
     }
     const t = last.totals || {};
-    tile("Alarm", "Sales Tracker, Reprice tab");
     tile("Undercut on Direct", String(t.undercut || 0));
     tile("To gain on Direct", usd0(t.gain || 0));
     tile("Market moves", String(last.count));
     tile("$ off across them", usd0(last.usd));
-    tile("Listed SKUs", last.listed.toLocaleString("en-US") + " (" + (last.copies || 0).toLocaleString("en-US") + " copies)");
+    tile("Listed cards", last.listed.toLocaleString("en-US"), (last.copies || 0).toLocaleString("en-US") + " copies");
     tile("Listed value", usd0(last.value));
     const bits = ["Last read " + when(last.at) + "."];
     if (last.error) bits.push("The newest try failed (" + when(last.tried) + "): " + last.error + ".");

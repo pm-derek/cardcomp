@@ -51,3 +51,12 @@ document.getElementById("fbcsvgo").onclick = () => {
   });
   rd.readAsText(f);
 };
+// "Connected" / "Not set" beside each setting (display only; follows the stored values, also when another tab saves one)
+const CHIPS = { "c-sheet": ["puUrl", "puKey"], "c-tok": ["ghToken"], "c-key": ["recogKey"], "c-cs": ["csKey"], "c-wn": ["wnUser"], "c-addr": ["fbAddress"] };
+const chipPaint = () => chrome.storage.local.get([].concat(...Object.values(CHIPS)), (r) => {
+  r = r || {};
+  Object.keys(CHIPS).forEach((id) => { const e = document.getElementById(id); if (!e) return; const on = CHIPS[id].every((k) => !!r[k]);
+    e.textContent = on ? (id === "c-wn" || id === "c-addr" ? "Saved" : "Connected") : "Not set"; e.classList.toggle("on", on); });
+});
+chipPaint();
+if (chrome.storage.onChanged) chrome.storage.onChanged.addListener(chipPaint);
