@@ -252,6 +252,7 @@
     for (const c of cards) {
       const it = by[c.seq];
       if (!it) return { why: "scan #" + c.seq + " (" + c.name + ") is no longer in the batch: press Read again" };
+      if (!/^\d+$/.test(String(c.id)) || !/^\d+$/.test(String(it.productConditionId == null ? "" : it.productConditionId))) return { why: "scan #" + c.seq + " (" + c.name + ") has no TCGplayer Id" };
       if (String(it.productConditionId == null ? "" : it.productConditionId) !== String(c.id)) return { why: "scan #" + c.seq + " (" + c.name + ") was changed since you reviewed it: press Read again" };
       if (it.isPushed === true || it.pushStatus || it.batchPushedAt) pushed++;
       const b = inBin(c, bins);

@@ -193,7 +193,7 @@ async function main() {
       const b = JSON.parse(req.postData()); (QLP.pushes = QLP.pushes || []).push(b);
       if (QLP.fail) return route.fulfill({ status: 500, headers: cors, body: "" });
       // Staged gets the pushed scans: copies per TCGplayer Id at the scan's listing price
-      const by = {}; scanItems().filter((x) => b.batchItemIds.indexOf(x.batchItemId) >= 0 && !(QLP.drop === x.sequenceId)).forEach((x) => { by[x.productConditionId] = (by[x.productConditionId] || 0) + 1; });
+      const by = {}; scanItems().filter((x) => b.batchItemIds.indexOf(x.batchItemId) >= 0 && !(QLP.drop === x.sequenceId)).forEach((x) => { const k = QLP.swap && x.sequenceId === 4 ? 4999 : x.productConditionId; by[k] = (by[k] || 0) + 1; });
       const land = () => { M.staged = M.staged.concat(Object.keys(by).map((id) => { const r = card(id, "Card " + id, 1.5, 0); r[13] = String(by[id]); return r; })); };
       if (QLP.lag) QLP.land = land; else land();
       QLP.polls = 0; if (QLP.lost) return route.abort();
@@ -647,6 +647,7 @@ async function main() {
   };
   const go11 = async (rx) => { await page.evaluate(() => { document.getElementById("sst").textContent = ""; }); await page.click("#go"); await page.waitForFunction((r) => new RegExp(r).test(document.getElementById("sst").textContent), rx, { timeout: 30000 }); return sTxt(); };
   const pushes = () => (QLP.pushes || []).length;
+  const unmark = () => page.evaluate(() => localStorage.removeItem("inPushAt"));
   fresh9(); M.staged = []; QLP = {}; M.run = () => FILED; await pick11();
   assert(await page.$eval("#go", (e) => !e.disabled && e.classList.contains("main"))); assert(/pushes them to Staged \(only if Staged is empty\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
   // the happy path, Staged's export trailing the push by two reads
@@ -667,12 +668,18 @@ async function main() {
   QLP.pushes = []; QLP.pushed = true; t11 = await go11("checked and filed|Stopped");
   assert(/already in Staged/.test(t11) && pushes() === 0, t11); ok("pressed again with exactly this batch in Staged: no second push, it carries on");
   // Staged holds something else
-  M.staged = [stg(7777, "Someone else's card", 3, 1)]; QLP = {}; M.sheetCalls = []; t11 = await go11("Stopped");
+  M.staged = [stg(7777, "Someone else's card", 3, 1)]; QLP = {}; t11 = await go11("Stopped");
+  assert(/push may still be landing\. Don't push and don't clear Staged/.test(t11) && pushes() === 0, t11); ok("Staged not this batch minutes after this page's push: told to wait, never to clear");
+  await unmark(); M.sheetCalls = []; t11 = await go11("Stopped");
   assert(/Staged isn't empty/.test(t11) && /Nothing was saved or pushed/.test(t11) && pushes() === 0 && !M.sheetCalls.some((b) => b.op === "batchsave"), t11);
   ok("Staged not empty and not this batch: nothing saved, nothing pushed");
   // already pushed once and Staged is empty: it may be Live
-  M.staged = []; QLP = { pushed: true }; t11 = await go11("Stopped");
-  assert(/already pushed once and Staged is empty, so the batch may already be Live/.test(t11) && pushes() === 0, t11); ok("a batch pushed before with Staged empty is never pushed again");
+  await page.evaluate(() => localStorage.setItem("inPushAt", JSON.stringify({ 81001: Date.now() - 60e3, 5: 1 }))); M.staged = []; QLP = {}; t11 = await go11("Stopped");
+  assert(/this page already pushed this batch at .* Staged doesn't show it yet\. Don't push again/.test(t11) && pushes() === 0, t11); ok("Staged empty within 30 minutes of this page's push: no second push, whatever TCGplayer's fields say");
+  await page.reload(); await page.waitForSelector("#flow:not([hidden])"); await pick11(); t11 = await go11("Stopped");
+  assert(/already pushed this batch/.test(t11) && pushes() === 0, t11); ok("...also after a reload");
+  await unmark(); M.staged = []; QLP = { pushed: true }; t11 = await go11("Stopped");
+  assert(/already pushed once and Staged is empty, so the batch may already be Live\. Look up 2 or 3 of its cards in your Live inventory first/.test(t11) && pushes() === 0, t11); ok("a batch pushed before with Staged empty is never pushed again");
   // the sheet knows this scan batch went Live
   QLP = {}; M.pushWhy = "this Scan & Identify batch already went to Live on Dec 21, 3:05 PM (batch 82). Nothing was changed or pushed."; t11 = await go11("Stopped");
   assert(/already went to Live/.test(t11) && pushes() === 0, t11); M.pushWhy = ""; ok("the sheet refuses a scan batch that went Live before anything is pushed");
@@ -683,21 +690,33 @@ async function main() {
   await page.evaluate(() => localStorage.setItem("puPend", JSON.stringify({ at: 1 }))); QLP = {}; t11 = await go11("Stopped");
   assert(/price update is still waiting/.test(t11) && pushes() === 0, t11); await page.evaluate(() => localStorage.removeItem("puPend")); ok("a price update waiting to be logged: no push");
   // TCGplayer refuses one card of the push
-  M.staged = []; QLP = { drop: 4 }; M.sheetCalls = []; t11 = await go11("Stopped");
+  await unmark(); M.staged = []; QLP = { drop: 4 }; M.sheetCalls = []; t11 = await go11("Stopped");
   assert(/refused 1 card/.test(t11) && /DON'T push again/.test(t11) && pushes() === 1 && !M.sheetCalls.some((b) => b.op === "stagedsave" || b.op === "intakerun"), t11);
   ok("TCGplayer refuses a card of the push: stops, nothing filed, says not to push again");
   await page.click("#getst"); await page.waitForFunction(() => /adds 4 copies and the batch keeps 5/.test(document.getElementById("gst").textContent)); ok("...and Get Staged then names what Staged holds");
-  M.staged = []; QLP = { live: 1 }; t11 = await go11("Stopped"); assert(/straight to LIVE/.test(t11), t11); ok("a push report with a Live count is shouted");
-  M.staged = []; QLP = { fail: true }; t11 = await go11("Stopped"); assert(/HTTP 500/.test(t11) && /DON'T push again/.test(t11), t11); ok("TCGplayer errors on the push: treated as maybe pushed");
+  await unmark(); M.staged = []; QLP = { live: 1 }; t11 = await go11("Stopped"); assert(/straight to LIVE/.test(t11), t11); ok("a push report with a Live count is shouted");
+  await unmark(); M.staged = []; QLP = { fail: true }; t11 = await go11("Stopped"); assert(/HTTP 500/.test(t11) && /DON'T push again/.test(t11), t11); ok("TCGplayer errors on the push: treated as maybe pushed");
   // the answer to the push is lost but it landed: the next press finds the batch in Staged and carries on without pushing
-  M.staged = []; QLP = { lost: true }; t11 = await go11("Stopped"); assert(/DON'T push again/.test(t11) && M.staged.length === 4, t11);
+  await unmark(); M.staged = []; QLP = { lost: true, lag: 99 }; t11 = await go11("Stopped"); assert(/DON'T push again/.test(t11) && M.staged.length === 0, t11);
+  QLP.pushes = []; t11 = await go11("Stopped"); assert(/already pushed this batch at/.test(t11) && pushes() === 0, t11); ok("a push whose answer was lost and Staged still empty: the next press does not push");
+  QLP.land(); QLP.land = null; assert.strictEqual(M.staged.length, 4);
   QLP.pushes = []; t11 = await go11("checked and filed|Stopped"); assert(/already in Staged/.test(t11) && pushes() === 0, t11); ok("a push whose answer was lost: the next press sees the batch in Staged and does not push again");
   // the batch needs an answer: the chain stops at step 5 and waits
-  M.staged = []; QLP = {}; M.run = (b) => ("Intake batch" in ((b.answers || {}).prompts || {})) ? FILED : { ok: true, state: "ask", ask: ASK1 };
+  await unmark(); M.staged = []; QLP = {}; M.run = (b) => ("Intake batch" in ((b.answers || {}).prompts || {})) ? FILED : { ok: true, state: "ask", ask: ASK1 };
   t11 = await go11("needs you|Stopped|checked and filed"); assert(/Step 5 needs you/.test(t11), t11); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
   await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent)); ok("the sheet's question still comes to you, then it files");
   // two clicks in one tick push once
-  M.staged = []; QLP = {}; M.run = () => FILED; await page.evaluate(() => { document.getElementById("sst").textContent = ""; const b = document.getElementById("go"); b.click(); b.click(); });
+  // a card swapped in Scan & Identify after the last look: Staged has the right copies but another card, so nothing is filed
+  await unmark(); M.staged = []; QLP = { swap: true }; M.run = () => FILED; M.sheetCalls = []; t11 = await go11("Stopped|stopped|checked and filed");
+  assert(/Staged check stopped/.test(t11) && /Don't push again and don't clear Staged/.test(t11) && !M.sheetCalls.some((b) => b.op === "stagedsave" || b.op === "intakerun"), t11);
+  assert(/doesn't show the batch exactly as pushed/.test(await stTxt())); ok("after its own push, Staged with the right copies but another card is not filed");
+  // bins and step 3 are locked while it runs
+  await unmark(); M.staged = []; QLP = { lag: 4 }; await page.evaluate(() => { document.getElementById("sst").textContent = ""; document.getElementById("go").click(); });
+  await page.waitForFunction(() => /Pushing|Checking Staged/.test(document.getElementById("sst").textContent));
+  assert(await page.$eval("#b3 input", (e) => e.disabled) && await page.$eval("#save", (e) => e.disabled) && await page.$eval("button[data-all='1']", (e) => e.disabled));
+  await page.waitForFunction(() => /checked and filed|Stopped/.test(document.getElementById("sst").textContent), null, { timeout: 30000 });
+  assert(!(await page.$eval("#b3 input", (e) => e.disabled)) && !(await page.$eval("#go", (e) => e.disabled))); ok("bin choices and the save button are locked while the one button runs, open again after");
+  await unmark(); M.staged = []; QLP = {}; M.run = () => FILED; await page.evaluate(() => { document.getElementById("sst").textContent = ""; const b = document.getElementById("go"); b.click(); b.click(); });
   await page.waitForFunction(() => /checked and filed|Stopped/.test(document.getElementById("sst").textContent), null, { timeout: 30000 }); assert.strictEqual(pushes(), 1); ok("a double click pushes once");
   QLP = {};
   await page.reload(); await page.waitForSelector("#flow:not([hidden])"); QL_401 = true;

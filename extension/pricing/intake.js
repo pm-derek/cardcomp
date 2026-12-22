@@ -1,5 +1,5 @@
 // Intake page, Part 1 (Derek, 2026-12-20: steps 1-5 of his 14-step batch intake). Runs in the extension page.
-// Part 1 reads only, from TCGplayer: the Scan & Identify batch list, a batch's export and its not-identified count, through a
+// Part 1 reads only, from TCGplayer (the one-button push of 2026-12-22 below is the page's single Scan & Identify write): the Scan & Identify batch list, a batch's export and its not-identified count, through a
 // background Seller Portal tab (the requests run there, as the page's own would; inAllowed in intake-core.js lists the
 // only four). Writes only to the Pull Sheet (its web app, same URL + key as Price update): batchcheck writes nothing,
 // batchsave replaces Batch Import after backing it up. Shown with textContent only.
@@ -26,6 +26,7 @@
   // ---- Pull Sheet ----
   async function sheet(body) {
     let r;
+    if (!PU_URL_RX.test(String(S.cfg.puUrl || ""))) return { ok: false, why: "the saved Pull Sheet address isn't a web app address: set it again on the Price update page" };
     try {
       r = await fetch(S.cfg.puUrl, { method: "POST", credentials: "include", redirect: "follow", cache: "no-store",
         headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key: S.cfg.puKey }, body)) });
@@ -38,7 +39,7 @@
 
   // ---- TCGplayer, through a background Seller Portal tab ----
   function portalTab() {
-    if (S.tab) return new Promise((res) => chrome.tabs.get(S.tab, (t) => { if (chrome.runtime.lastError || !t) { S.tab = null; res(portalTab()); } else res(S.tab); }));
+    if (S.tab) return new Promise((res) => chrome.tabs.get(S.tab, (t) => { if (chrome.runtime.lastError || !t || !/^https:\/\/sellerportal\.tcgplayer\.com\//i.test(t.url || "")) { S.tab = null; res(portalTab()); } else res(S.tab); }));
     return new Promise((res, rej) => {
       chrome.tabs.create({ url: PORTAL, active: false }, (tab) => {
         if (!tab) return rej(new Error("couldn't open the Seller Portal"));
@@ -136,6 +137,9 @@
     if (S.busy) return; S.busy = true;
     $("s2").hidden = false; $("s3").hidden = true; $("again").disabled = true; $("save").disabled = true; $("go").disabled = true;
     $("rst").textContent = "Reading batch " + S.batch.name + "…"; $("rst").className = "dim";
+    // what's on screen always belongs to S.batch: a read that fails leaves nothing of the batch before it
+    Object.assign(S, { csv: "", cards: [], flags: [], unid: 0, at: 0, cardsFor: null });
+    $("b3").tBodies[0].replaceChildren(); $("flags").tBodies[0].replaceChildren(); $("b3wrap").hidden = true;
     try {
       const id = S.batch.id;
       const info = json(await ql("GET", "batch/" + id), "the batch");
@@ -145,7 +149,7 @@
       $("rst").textContent = "Checking it in your Pull Sheet…";
       const r = await sheet({ op: "batchcheck", csv: text });
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
-      Object.assign(S, { csv: text, cards: p.cards, flags: r.flags || [], unid: Number(info.unidentifiedCount) || 0, at: Date.now() });
+      Object.assign(S, { csv: text, cards: p.cards, flags: r.flags || [], unid: Number(info.unidentifiedCount) || 0, at: Date.now(), cardsFor: id });
       // a bin choice for a card that is no longer bin 3 (or gone) is dropped
       const b3 = new Set(p.cards.filter((c) => c.bin === "3").map((c) => String(c.seq)));
       Object.keys(S.bins).forEach((k) => { if (!b3.has(String(k))) delete S.bins[k]; });
@@ -153,6 +157,7 @@
       paint();
     } catch (e) { $("rst").textContent = e.message; $("rst").className = "err"; }
     $("again").disabled = false; S.busy = false;
+    if (S.cardsFor === S.batch.id) paint();   // again, now that nothing is running: the buttons open
   }
   $("again").onclick = () => S.batch && read();
 
@@ -176,7 +181,8 @@
       [["1", "Bin 1"], ["2", "Bin 2"], ["out", "Leave out"]].forEach(([v, t]) => {
         const lab = el("label", S.bins[c.seq] === v ? "on" : ""), r = el("input");
         r.type = "radio"; r.name = "b" + c.seq; r.checked = S.bins[c.seq] === v;
-        r.onchange = () => { S.bins[c.seq] = v; binsSave(); paint(); };
+        r.disabled = locked();
+        r.onchange = () => { if (locked() || S.cardsFor !== S.batch.id) return paint(); S.bins[c.seq] = v; binsSave(); paint(); };
         lab.append(r, document.createTextNode(t)); wrap.append(lab);
       });
       cell.append(wrap);
@@ -202,15 +208,19 @@
     $("s3").hidden = false;
     $("savesum").textContent = blk ? "Can't go yet: " + blk
       : "Saves " + tot.cards + " card(s) to Batch Import" + (tot.out ? " (" + tot.out + " bin 3 left out)" : "") + ", pushes them to Staged (only if Staged is empty), checks the copies and files the batch. Nothing goes Live until you press Send in step 6.";
-    $("save").disabled = !!blk; $("go").disabled = !!blk;
+    $("save").disabled = !!blk || locked(); $("go").disabled = !!blk || locked();
+    document.querySelectorAll("button[data-all]").forEach((b) => { b.disabled = locked(); });
   }
+  // a step is running, or the one button's chain is between steps: bins and step 3 stay as they were when it started
+  function locked() { return !!(S.busy || S.chain); }
 
   document.querySelectorAll("button[data-all]").forEach((b) => {
-    b.onclick = () => { S.cards.filter((c) => c.bin === "3").forEach((c) => { S.bins[c.seq] = b.dataset.all; }); binsSave(); paint(); };
+    b.onclick = () => { if (locked() || S.cardsFor !== S.batch.id) return; S.cards.filter((c) => c.bin === "3").forEach((c) => { S.bins[c.seq] = b.dataset.all; }); binsSave(); paint(); };
   });
 
   // ---- step 3: save ----
   $("save").onclick = async () => {
+    if (locked() || !S.batch || S.cardsFor !== S.batch.id) return;
     const blk = inBlock(S.cards, S.bins, S.unid);
     if (blk) { $("sst").textContent = blk; $("sst").className = "err"; return; }
     if (Date.now() - S.at > STALE_MS) { $("sst").textContent = "Read more than 15 minutes ago: press Read again first (you may have fixed cards since)."; $("sst").className = "err"; return; }
@@ -239,15 +249,24 @@
     }
     throw new Error("the batch has more scans than this page reads (3,000)");
   }
+  // A push this page asked for is remembered for 30 minutes (per scan batch, written before the request goes out), so a second
+  // press, a reload or another tab never pushes again while Staged is still empty: TCGplayer fills Staged some seconds later.
+  const PUSH_HOLD = 30 * 60e3;
+  const pushMarks = () => { try { const m = JSON.parse(localStorage.getItem("inPushAt") || "{}"); return m && typeof m === "object" ? m : {}; } catch (_) { return {}; } };
+  const pushMarkAt = (id) => { const t = Number(pushMarks()[id]) || 0; return Date.now() - t < PUSH_HOLD ? t : 0; };
+  const pushMark = (id) => { const m = pushMarks(), now = Date.now(); Object.keys(m).forEach((k) => { if (now - Number(m[k]) > PUSH_HOLD) delete m[k]; }); m[id] = now; localStorage.setItem("inPushAt", JSON.stringify(m)); };
+  const clock = (t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   async function goRun() {
-    if (S.busy || CD) return;
+    if (locked() || CD || !S.batch || S.cardsFor !== S.batch.id) return;
     const say = (t, c) => { $("sst").textContent = t; $("sst").className = c || "dim"; };
-    const blk = inBlock(S.cards, S.bins, S.unid);
+    const BINS = JSON.parse(JSON.stringify(S.bins));   // the choices as they are now, for the plan, the save and the check
+    const blk = inBlock(S.cards, BINS, S.unid);
     if (blk) return say(blk, "err");
     if (Date.now() - S.at > STALE_MS) return say("Read more than 15 minutes ago: press Read again first (you may have fixed cards since).", "err");
     const batch = S.batch, id = batch.id;
-    let sent = false, skip = false, saved = false;
-    S.busy = true; ["go", "save", "again", "list", "getst", "file"].forEach((x) => { $(x).disabled = true; });
+    let sent = false, skip = false, saved = false, saving = false;
+    const free = () => { S.busy = false; ["again", "list", "getst", "file"].forEach((x) => { $(x).disabled = false; }); paint(); };
+    S.busy = true; S.chain = true; ["go", "save", "again", "list", "getst", "file"].forEach((x) => { $(x).disabled = true; }); paint();
     try {
       if (pendingRound()) throw new Error("a price update is still waiting to be logged (Price update page: Check Live again).");
       await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
@@ -256,26 +275,34 @@
         const info = json(await ql("GET", "batch/" + id), "the batch");
         if (Number(info.unidentifiedCount) > 0) throw new Error(info.unidentifiedCount + " scan(s) are not identified now: press Read again.");
         if ((await ql("POST", "search/batch/" + id + "/matched-items/export", { q: "" })) !== S.csv) throw new Error("the batch changed since you reviewed it: press Read again and look it over.");
-        const plan = inPushPlan(S.cards, S.bins, await matchedAll(id));
+        const plan = inPushPlan(S.cards, BINS, await matchedAll(id));
+        const mark = pushMarkAt(id);
         say("Reading Staged…");
         const st = await readStaged();
         if (st.length) {
-          const chk = inStagedCheck(st, S.cards, S.bins);
+          const chk = inStagedCheck(st, S.cards, BINS);
+          if ((chk.block || chk.diff.length) && mark) throw new Error("Staged holds " + nf(st.length) + " card(s) that are not exactly this batch, and this page pushed the batch at " + clock(mark) + ", so the push may still be landing. Don't push and don't clear Staged: wait a minute, then press Get Staged in step 4.");
           if (chk.block || chk.diff.length) throw new Error("Staged isn't empty: it holds " + nf(st.length) + " card(s) that are not exactly this batch. Finish or clear what's in Staged on TCGplayer's Pricing page first.");
           skip = true;   // exactly this batch is already there (pushed by hand, or by an earlier try): don't push again
-        } else if (plan.why) throw new Error(plan.pushed ? plan.why + " and Staged is empty, so the batch may already be Live. If you cleared Staged yourself, push it again in Scan & Identify, then press Get Staged in step 4." : plan.why + ".");
+        } else if (mark) throw new Error("this page already pushed this batch at " + clock(mark) + " and Staged doesn't show it yet. Don't push again: wait a minute, then press Get Staged in step 4. (If Staged still reads empty after 10 minutes, look up 2 or 3 of the cards in your Live inventory before doing anything else.)");
+        else if (plan.why) throw new Error(plan.pushed ? plan.why + " and Staged is empty, so the batch may already be Live. Look up 2 or 3 of its cards in your Live inventory first. Only if they are NOT there (you cleared Staged yourself), push it in Scan & Identify, then press Get Staged in step 4." : plan.why + ".");
         say("Writing Batch Import…");
         // push:true = the sheet refuses, writing nothing, a scan batch that already went to Live (or whose Send never reported back)
-        const r = await sheet(Object.assign({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: batch.name, sid: String(id) }, skip ? {} : { push: true }));
+        saving = true;
+        const r = await sheet(Object.assign({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, BINS), batch: batch.name, sid: String(id) }, skip ? {} : { push: true }));
         if (!r.ok) throw new Error("the Pull Sheet said no: " + r.why + (/[.!?]$/.test(r.why) ? "" : "."));
         saved = true;
         if (skip) return;
         if (r.pushOk !== true) throw new Error("your Pull Sheet's script is older than this page, so it can't check this batch before a push: paste the newest script and deploy a New version, or push in Scan & Identify yourself and press Get Staged.");
         const pre = json(await ql("POST", "batch/" + id + "/push/presale-summary", { isPushAll: true }), "the pre-push check");
         if (pre.presaleEnabled || Number(pre.presaleBatchItems) > 0) throw new Error("this batch has presale cards: push it in Scan & Identify yourself, then press Get Staged in step 4.");
+        // the last looks before the one write: the batch still reads as reviewed, Staged is still empty, no push is on record
+        if ((await ql("POST", "search/batch/" + id + "/matched-items/export", { q: "" })) !== S.csv) throw new Error("the batch changed while this ran: press Read again and look it over.");
         if ((await readStaged()).length) throw new Error("Staged was filled just now by something else.");
+        if (pushMarkAt(id)) throw new Error("another tab of this page pushed this batch just now: press Get Staged in step 4.");
+        if (!plan.ids.every((x) => Number.isInteger(x) && x > 0)) throw new Error("a scan has no usable id.");
         say("Pushing " + nf(plan.ids.length) + " card(s) to Staged…");
-        sent = true;
+        pushMark(id); sent = true;
         const pushId = Number(json(await qlPush(id, plan.ids), "the push").batchPushId);
         if (!(pushId > 0)) throw new Error("TCGplayer didn't say the push started.");
         let d = null;
@@ -289,19 +316,22 @@
       });
     } catch (e) {
       say("Stopped: " + e.message + (sent ? " The push to Staged had started, so DON'T push again: press Get Staged in step 4, which says exactly what Staged holds. Nothing was filed and nothing is Live."
-        : saved ? " Batch Import is saved; nothing was pushed." : " Nothing was saved or pushed."), "err");
-      S.busy = false; ["go", "save", "again", "list", "getst", "file"].forEach((x) => { $(x).disabled = false; });
+        : saved ? " Batch Import is saved; nothing was pushed." : saving ? " Nothing was pushed (Batch Import may or may not have been saved)." : " Nothing was saved or pushed."), "err");
+      S.chain = false; free();
       return;
     }
-    S.busy = false; ["go", "save", "again", "list", "getst", "file"].forEach((x) => { $(x).disabled = false; });
+    free();   // S.chain stays set: bins and step 3 stay locked until the chain ends
     say("✓ Batch Import saved. " + (skip ? "Staged already held exactly this batch, so nothing was pushed." : "Pushed to Staged.") + " Checking Staged…", "ok");
-    if (S.batch !== batch) return;
-    if (!(await stagedRun(skip ? 1 : 6))) {
-      say("✓ Batch Import saved" + (skip ? "" : " and the batch pushed to Staged") + ", but the Staged check stopped (see step 4). Nothing was filed and nothing is Live. Don't push again: fix what step 4 names, then press Get Staged.", "warn");
+    if (S.batch !== batch) { S.chain = false; paint(); return; }
+    const got = await stagedRun(skip ? 1 : 20, BINS, !skip);
+    if (!got) {
+      S.chain = false; paint();
+      say("✓ Batch Import saved" + (skip ? "" : " and the batch pushed to Staged") + ", but the Staged check stopped (see step 4). Nothing was filed and nothing is Live. Don't push again and don't clear Staged.", "warn");
       return;
     }
     say("✓ Batch Import saved, " + (skip ? "Staged already held this batch" : "pushed to Staged") + ", Calculate! filled. Filing…", "ok");
     await fileStart();
+    S.chain = false; paint();
     if (/^✓/.test($("fst").textContent)) say("✓ Saved, " + (skip ? "already in Staged" : "pushed to Staged") + ", checked and filed. Look over step 6, then Send.", "ok");
     else say("✓ Saved, " + (skip ? "already in Staged" : "pushed to Staged") + " and checked. Step 5 needs you (below).", "ok");
   }
@@ -328,7 +358,9 @@
 
   /** Get Staged: reads Staged, checks it against the batch, has the sheet put it in Calculate!. -> true when it did.
    *  tries > 1 (right after this page's own push): Staged's export can trail the push by a few seconds, so look again. */
-  async function stagedRun(tries) {
+  // own = called right after this page's own push: Staged's export can trail the push, and it must then hold exactly the batch
+  async function stagedRun(tries, bins, own) {
+    bins = bins || S.bins;
     if (S.busy) return false;
     let done = false;
     S.busy = true; $("getst").disabled = true; $("gst").className = "dim"; $("gst").textContent = "Reading Staged…";
@@ -342,14 +374,16 @@
         if (!r0.ok) throw new Error("couldn't read the Staged export (HTTP " + r0.status + ")");
         raw = await r0.text(); px = inPxRows(raw, "the Staged export");
         if (px.why) throw new Error(px.why);
-        st = px.rows; chk = inStagedCheck(st, S.cards, S.bins);
-        if (!chk.block) break;
+        st = px.rows; chk = inStagedCheck(st, S.cards, bins);
+        if (!chk.block && !(own && chk.diff.length)) break;
       }
       $("sttiles").hidden = false;
       $("sttiles").replaceChildren(tile("Cards in Staged", nf(chk.cards)), tile("Copies", nf(chk.copies)), tile("Batch keeps", chk.batch == null ? "(sheet checks)" : nf(chk.batch)), tile("Listing value", usd(chk.value)));
       const tb = $("stdiff").tBodies[0]; tb.replaceChildren();
       chk.diff.slice(0, 40).forEach((d) => { const tr = el("tr"); tr.append(el("td", "", d.id), el("td", "n", String(d.batch)), el("td", "n warn", String(d.staged))); tb.append(tr); });
       $("stdiff").hidden = !chk.diff.length;
+      if (own && (chk.block || chk.diff.length)) throw new Error("Staged doesn't show the batch exactly as pushed yet (" + nf(chk.copies) + " copies in Staged, the batch keeps " + (chk.batch == null ? "?" : nf(chk.batch)) +
+        (chk.diff.length ? "; " + chk.diff.length + " card(s) differ, listed below" : "") + "). Don't push again and don't clear Staged: wait a minute and press Get Staged. If it still differs then, a card was changed or refused: fix that card in Scan & Identify, Clear Staged and start step 3 again.");
       if (chk.block) throw new Error(chk.block);
       $("gst").textContent = "Putting it in Calculate!…";
       const r = await sheet({ op: "stagedsave", csv: raw, batch: S.batch ? S.batch.name : "" });
