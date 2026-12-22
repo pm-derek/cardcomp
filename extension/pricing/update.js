@@ -382,11 +382,13 @@
     return r;
   }
 
+  // a round whose record the Pull Sheet hasn't taken is logged before anything else is sent, or its record would be overwritten
+  const unlogged = () => { const p = pendGet(); return p && (p.tolog || []).length ? "the last round isn't in the Pull Sheet's record yet (press \"Log this round in the Pull Sheet\" first)" : ""; };
   function job() {
     const L = S.last; if (!L) return null;
     const ex = puExport(L.text); if (ex.why) return null;
     const items = puJoin(ex.rows, L.resp), plan = puPlan(items, S.tick, mineMap(items), reviewed(items));
-    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) || (S.appr && !S.appr.list && !S.noRev ? "your reviewed prices couldn't be read (" + S.appr.why + ")" : "") };
+    return { L, rows: ex.rows, items, plan, block: puApplyBlock(L, items, plan, Date.now()) || unlogged() || (S.appr && !S.appr.list && !S.noRev ? "your reviewed prices couldn't be read (" + S.appr.why + ")" : "") };
   }
 
   function paintApply() {
@@ -476,7 +478,7 @@
       const first = !p.logged, run = first ? Object.assign({}, p.run, { notTaken: left.length }) : {};
       // a record the sheet didn't take is kept and sent again by the same button (2026-12-22: the sheet was busy, the list was
       // dropped, and "press the button again" read as "press Apply again")
-      let r; try { r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", done, undo: !!p.undo, holds: first ? p.holds : [], run }); } catch (e) { r = { ok: false, why: e.message }; }
+      let r; try { r = await sheet(await get(["puUrl", "puKey"]), { op: "applied", round: String(p.at || ""), done, undo: !!p.undo, holds: first ? p.holds : [], run }); } catch (e) { r = { ok: false, why: e.message }; }
       if (r.ok) log("Pull Sheet: " + r.logged);
       else log("Your prices are Live and correct: do NOT press Apply again. Only the Pull Sheet's record is missing (" + String(r.why || "no answer").replace(/\s*Nothing was changed:.*$/, "") +
         "). In a minute, press \"Log this round in the Pull Sheet\".", "warn");
@@ -555,6 +557,11 @@
       const mv = await inPage(tabId, puTcgMove, { id: up.id });
       if (!mv.ok) return fail(mv.why + ".");
       moved = true;
+      // the outcome and the record to log are kept the moment the move went through, before anything below can throw
+      const sent0 = rc.keep.filter((i) => expect[i.sku] != null);
+      RAN = { moved: (mv.res && mv.res.update) || sent0.length, sent: sent0.map((i) => [i.sku, i.cur, expect[i.sku]]) };
+      const pend0 = { at: new Date().toISOString(), undo: !!undo, rows: sent0.map((i) => i.mine ? [i.sku, i.cur, expect[i.sku], "y"] : [i.sku, i.cur, expect[i.sku]]), holds: [], run: {} };
+      pendSet(pend0);
       if (undo) rc.keep.forEach((i) => { if (S.appr && S.appr.list && S.appr.list[i.sku] && Math.abs(S.appr.list[i.sku].p - i.cur) < 0.005) { noSet(i.sku, "keep"); } });   // put back: not filled in again
       else rc.keep.forEach((i) => { if (!i.mine && expect[i.sku] != null) noSet(i.sku, "sheet"); });   // reviewed, but you sent the sheet's price
       if (pending) { undoSet(pending); log("Old prices saved (Put back / Download undo file)."); }
@@ -572,7 +579,7 @@
       RAN = { moved: mv.res.update, sent: sentRows };
       if (!undo) { const qty = {}; rc.keep.forEach((i) => { qty[i.sku] = i.qty || 0; });
         roundSave({ auto: !!(plan && plan.auto), moved: mv.res.update, sent: sentRows, qty, held: holds.filter((h) => h[4] === "held").map((h) => [h[0], h[1], h[2], h[3]]) }); }
-      pendSet({ at: new Date().toISOString(), undo: !!undo, rows: rc.keep.filter((i) => went0[i.sku]).map((i) => i.mine ? [i.sku, i.cur, expect[i.sku], "y"] : [i.sku, i.cur, expect[i.sku]]), holds, run });
+      pendSet(Object.assign({}, pend0, { holds, run }));
       // TCGplayer's Live export can lag the move (Dec 20: 0 of 3,504 showed 8 s after "3,504 updated"): read it for up to 5 minutes
       log("Checking Live… (TCGplayer can take a few minutes to show moved prices)");
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
@@ -597,6 +604,7 @@
   const AUTO_TICKET_MS = 3 * 60e3;
   const autoGet = async () => { const a = (await get(["puAuto"])).puAuto; return a && typeof a === "object" ? a : {}; };
   async function paintAuto() {
+    autoGet().then((a) => { const n = $("subauto"); if (n) n.hidden = a.on !== true; });
     const x = await get(["puAuto", "puAutoLast", "puRoundErr"]), a = x.puAuto || {}, l = x.puAutoLast;
     $("autoon").checked = a.on === true;
     $("autohr").value = String(Number.isInteger(a.hour) ? a.hour : 6);
@@ -610,8 +618,12 @@
   $("autohr").onchange = async () => { const a = await autoGet(), h = parseInt($("autohr").value, 10); await set({ puAuto: { on: a.on === true, hour: h >= 0 && h <= 23 ? h : 6 } }); paintAuto(); };
 
   async function autoRound() {
-    const x = await get(["puAuto", "puAutoGo", "puUrl", "puKey"]), go = x.puAutoGo;
-    await new Promise((res) => chrome.storage.local.remove("puAutoGo", res));   // one ticket, one round
+    // one ticket, one round: taken under a lock, so two pages opened together can't both hold it
+    const x = await navigator.locks.request("pu-auto-ticket", async () => {
+      const y = await get(["puAuto", "puAutoGo", "puUrl", "puKey"]);
+      await new Promise((res) => chrome.storage.local.remove("puAutoGo", res));
+      return y;
+    }), go = x.puAutoGo;
     const age = go && typeof go.at === "number" ? Date.now() - go.at : -1;
     if (!x.puAuto || x.puAuto.on !== true || !(age >= 0 && age < AUTO_TICKET_MS)) return false;   // opened by hand: the page as usual
     document.body.dataset.auto = "1";
@@ -627,8 +639,14 @@
     if (S.busy) return stop("The page was busy."), true;
     // a round still waiting to show on Live is finished first; if it still isn't there, no new round on top of it
     if (pendGet()) {
-      try { lockUI(true); await logTaken(await readLive()); } catch (e) { /* stops below */ } finally { lockUI(false); }
-      if (pendGet()) return stop("The last round's prices haven't all shown on Live yet (press Check Live again)."), true;
+      const got = await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lk) => {
+        if (!lk) return false;
+        try { lockUI(true); await logTaken(await readLive()); } catch (e) { /* stops below */ } finally { lockUI(false); }
+        return true;
+      });
+      if (!got) return stop("Another Price update or Intake page was working."), true;
+      const pp = pendGet();
+      if (pp) return stop(pp.rows.length ? "The last round's prices haven't all shown on Live yet (press Check Live again)." : "The last round isn't in the Pull Sheet's record yet (press Log this round in the Pull Sheet)."), true;
     }
     const bad = await priceNow();
     if (bad) return stop(bad), true;
@@ -637,6 +655,12 @@
     const A = puAutoPlan(L, items, reviewed(items), Date.now());
     const held = A.wait.map(([i, why]) => [i.sku, i.cur, i.nw, String(why)]);
     const rvN = A.plan.kept.filter((i) => i.reviewed).length;
+    // across days: what rounds by themselves took off in the last 7 days, plus this one, has its own limit
+    const before = items.reduce((t, i) => t + (i.cur > 0 && i.qty > 0 ? i.cur * i.qty : 0), 0);
+    const downNow = A.send.reduce((t, i) => t + (i.dir === "down" && i.qty > 0 ? (i.cur - i.nw) * i.qty : 0), 0);
+    const sum = ((await get(["puAutoSum"])).puAutoSum || []).filter((r) => Array.isArray(r) && Date.now() - r[0] < 7 * 864e5 && r[1] >= 0);
+    const week = sum.reduce((t, r) => t + r[1], 0) + downNow;
+    if (!A.stop && before > 0 && week > before * PU_AUTO.week) A.stop = "rounds by themselves have taken $" + Math.round(week).toLocaleString("en-US") + " off your listed value in 7 days with this one, more than they may (" + Math.round(PU_AUTO.week * 100) + "%): look the prices over and press Apply yourself";
     if (A.stop) {
       if (A.quiet) { log("By itself: nothing to change today.", "ok"); return end("nothing to change", { stop: A.stop, quiet: true, held }), true; }
       return stop(A.stop.charAt(0).toUpperCase() + A.stop.slice(1) + ".", held), true;
@@ -647,6 +671,7 @@
     const plan = Object.assign({}, A.plan, { auto: true, send: A.send, held: A.plan.held.concat(waits) });
     await applyRun(A.send, ex.rows, false, false, plan);
     const r = RAN || { stop: "the run ended without a result" };
+    if (!r.stop) await set({ puAutoSum: sum.concat([[Date.now(), Math.round(downNow * 100) / 100]]).slice(-30) });
     if (r.stop) return end("stopped: " + r.stop, { stop: r.stop, held }), true;   // applyLocked has said why on screen
     return end("sent " + r.sent.length.toLocaleString("en-US") + " price changes, " + held.length.toLocaleString("en-US") + " wait for you" + (rvN ? ", " + rvN + " reviewed left alone" : "")), true;
   }
@@ -669,6 +694,7 @@
   };
   $("undo").onclick = async () => {
     const u = undoGet(); if (!u || (S.busy && !CD)) return;
+    if (!CD && unlogged()) { log("Not yet: " + unlogged() + ".", "warn"); return; }
     if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right (a $0 or missing price), so nothing was put back.", "err"); return; }
     // put back = set the old price where Live still shows the price this run set
     countdown($("undo"), $("undo").textContent, () => applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true));

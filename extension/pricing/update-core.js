@@ -239,20 +239,21 @@
    * TCGplayer's market. The circuit breaker is half the page's. Anything that stops the page stops this too.
    * -> { send, wait: [[item, why]], stop: "" | why nothing was sent, quiet: true when the stop needs no one }
    */
-  const PU_AUTO = { cutPct: 0.15, cutUsd: 1, underMkt: 0.9, underUsd: 0.5, value: 0.04, cards: 0.2, gapMs: 20 * 3600e3 };
+  const PU_AUTO = { cutPct: 0.15, cutUsd: 1, underMkt: 0.9, underUsd: 0.5, value: 0.04, cards: 0.2, gapMs: 20 * 3600e3, week: 0.08, gone: 0.5 };
   function puAutoPlan(L, items, reviewed, now) {
     const plan = puPlan(items, {}, {}, reviewed || {});
     const wait = plan.held.map((i) => [i, i.hold]), send = [];
     for (const it of plan.send) {
-      const cut = it.dir === "down" && it.qty > 0 ? r2(it.cur - it.nw) : 0;
+      const drop = it.dir === "down" ? r2(it.cur - it.nw) : 0, cut = it.qty > 0 ? drop : 0, n = Math.max(1, it.qty || 0);
       if (it.mine || it.hold) { wait.push([it, it.hold || "your price"]); continue; }   // can't happen with nothing ticked or typed
       if (cut >= PU_AUTO.cutUsd && cut >= it.cur * PU_AUTO.cutPct) { wait.push([it, "cut of " + Math.round(cut / it.cur * 100) + "%"]); continue; }
-      if (cut >= PU_AUTO.underUsd && it.market > 0 && it.nw < it.market * PU_AUTO.underMkt) { wait.push([it, "new price is " + Math.round((1 - it.nw / it.market) * 100) + "% under market"]); continue; }
+      if (!(it.qty > 0) && drop >= PU_AUTO.cutUsd && drop >= it.cur * PU_AUTO.gone) { wait.push([it, "cut of " + Math.round(drop / it.cur * 100) + "% (sold out)"]); continue; }
+      if (cut * n >= PU_AUTO.underUsd && it.market > 0 && it.nw < it.market * PU_AUTO.underMkt) { wait.push([it, "new price is " + Math.round((1 - it.nw / it.market) * 100) + "% under market"]); continue; }
       send.push(it);
     }
     const out = (stop, quiet) => ({ send: stop ? [] : send, wait, stop: stop || "", quiet: !!quiet, plan });
     const block = puApplyBlock(L, items, Object.assign({}, plan, { send }), now);
-    if (block === "nothing to change") return out(block, !wait.length);
+    if (block === "nothing to change") return out(block, true);
     if (block) return out(block);
     const before = items.reduce((t, i) => t + (i.cur > 0 && i.qty > 0 ? i.cur * i.qty : 0), 0);
     const downUsd = send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0), downN = send.filter((i) => i.dir === "down").length;

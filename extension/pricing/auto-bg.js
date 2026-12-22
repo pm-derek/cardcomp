@@ -16,6 +16,7 @@ function paDue(auto, last, now) {
   if (!auto || auto.on !== true) return false;
   const hr = Number.isInteger(auto.hour) && auto.hour >= 0 && auto.hour <= 23 ? auto.hour : 6;
   if (new Date(now).getHours() < hr) return false;
+  if (last && last.at && now - Date.parse(last.at) < 20 * 3600e3) return false;   // never two rounds within 20 hours, whatever the hour is set to
   return !(last && last.at && PA_DAY(Date.parse(last.at)) === PA_DAY(now));
 }
 
@@ -65,7 +66,7 @@ function paFile() {
   PA_BUSY = PA_BUSY.then(async () => {
     const x = await paGet(["puRound"]), r = paClean(x.puRound);
     if (!x.puRound) return;
-    if (!r) { await new Promise((res) => chrome.storage.local.remove("puRound", res)); return; }
+    if (!r) { await new Promise((res) => chrome.storage.local.set({ puRoundErr: { at: new Date().toISOString(), why: "the round's record had something odd in it and was not saved" } }, res)); await new Promise((res) => chrome.storage.local.remove("puRound", res)); return; }
     const name = r.at.slice(0, 16).replace(/[:T]/g, "-") + (r.auto ? "-auto" : "") + ".json";
     const sum = Object.assign({}, r, { file: r.sent.length || r.held.length ? name : "", sent: r.sent.length, held: r.held.length });
     let err = r.sent.length || r.held.length ? await paPut(name, JSON.stringify(r), "Price round " + r.at.slice(0, 16)) : "";

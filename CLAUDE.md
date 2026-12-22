@@ -1267,6 +1267,10 @@ whole on any Apply block, on 4% off listed value or 20% of cards down (`PU_AUTO`
 the approved list cannot be read. Every Apply check (Staged empty, converter, Staged equals the update, Live re-read) runs as on a click. Each round, by
 hand or not, is saved as `price-rounds/<time>[-auto].json` + `latest.json` in the PRIVATE cardcomp-data repo (`paClean`: digits-only ids, prices, capped
 text; one odd row refuses the record): what went, what waits and why. Extension 0.9.64; priceupdate-check 12.
+Review round (separate reviewer, same day): a 7-day limit across rounds (`puAutoSum`, 8% of listed value with this round, `PU_AUTO.week`), never two
+rounds within 20 hours, under-market test across copies, a sold-out card cut in half waits, the ticket is taken under a lock, the outcome and the record
+to log are kept the moment the move goes through, Apply and Put back wait while a record is unlogged (`unlogged()`), and every "applied" call names its
+round (`round` = the record's time) so the Pull Sheet can skip one it already has (sheet side not built yet).
 
 ## Intake, Part 1 (extension/pricing/intake.*)
 

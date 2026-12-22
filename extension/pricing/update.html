@@ -5,11 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CardComp · Price update</title>
 <link rel="stylesheet" href="../ui/ui.css">
+<style>
+  body.cc .autorow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  body.cc .autorow .tog { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); cursor: pointer; }
+  body.cc .autorow .athr { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+  body.cc .autorow select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+  body.cc .auto .help { margin-top: 10px; } body.cc #autolast { margin: 8px 0 0; }
+</style>
 </head>
 <body class="cc">
 <main>
   <h1>Price update</h1>
-  <p class="sub">Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.</p>
+  <p class="sub">Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.<span id="subauto" hidden> With "Run by itself" on (bottom of this page), one round a day sends the safe changes without you.</span></p>
 
   <section id="setup" class="card" hidden>
     <h3 style="margin-top:0">Connect your Pull Sheet (once)</h3>
@@ -89,19 +96,20 @@
     </li>
 
     <li class="secondary auto">
-      <label class="tog"><input type="checkbox" id="autoon"> <b>Run by itself once a day</b></label>
-      <label>after <select id="autohr">
+      <div class="autorow"><label class="tog"><input type="checkbox" id="autoon"> <b>Run by itself once a day</b></label>
+      <label class="athr">after <select id="autohr">
         <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
         <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
       </select></label>
-      <button class="q" data-help="h4" title="What does a round by itself do?">?</button>
+      <button class="q" data-help="h4" title="What does a round by itself do?">?</button></div>
       <div class="help" id="h4" hidden>
         <p>With this on, CardComp opens this page in a background tab once a day (Chrome must be open on this computer and
           signed in to TCGplayer and Google), prices your Live inventory in the Pull Sheet, and sends <b>only the changes that
           need no one</b>: the sheet's own price on cards that aren't held.</p>
-        <p><b>Always left for you:</b> every held card, cards with a reviewed price, photo and custom listings, and any card
-          in stock that would be cut 15% or more (and $1+), or cut to 10% or more under market. A round that would take 4% off
-          your listed value, or lower 1 card in 5, sends nothing.</p>
+        <p><b>Always left for you:</b> every held card, cards with a reviewed price, photo and custom listings, and any big cut:
+          a card in stock going down 15% or more, a price landing more than 10% under market, a sold-out card cut in half.
+          A round that would take 4% off your listed value, or lower 1 card in 5, sends nothing. So does one that would bring
+          the week's rounds to 8% off.</p>
         <p>It stops, sending nothing, whenever Apply would: Staged not empty, an intake under way, a sign-in missing, a price
           TCGplayer reads differently. Each round is saved (old and new price per card) so it can be put back, and
           <b>Put back</b> above undoes the last one.</p>
