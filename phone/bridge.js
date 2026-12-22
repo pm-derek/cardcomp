@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.33";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.34";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1412,14 +1412,14 @@
       html = SB ? `<span class="g gp"><em class="gl">profit </em><b>${K(G.profit)}</b><small class="gd">/${K(G.goal).replace("$", "")}</small><i style="width:${pc(pf)}"></i>${tick}</span>`
         : `<span class="g gp"><em class="gw">${mn} </em><em class="gl">profit </em><b>${K(G.profit)}</b><small class="gd go"><em class="gw"> of $</em>${K(G.goal).replace("$", "")}</small><i style="width:${pc(pf)}"></i>${tick}</span>`;
       if (G.budget != null) {
-        const warn = G.room != null && (G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0))), bf = G.budget > 0 ? G.spent / G.budget : 0;
+        const warn = !!G.low, bf = G.budget > 0 ? G.spent / G.budget : 0;
         // this Amex statement: spent since the cash read of the target (plan + safe extra) to the close, tick = days gone
         // (Derek, 2026-12-18: "render target and progress"), e.g. "to 12/20 $640/4.7k"
         if (G.room != null && G.roomCap > 0 && G.close && G.cycSpent != null) {
           // days left to the Amex close, not its date (Derek, 2026-12-18: "to 12/20 takes up so much space ... just 7d")
           const cd = goalDaysLeft(G.close), cf = G.cycSpent / G.roomCap;
           // the month's live total first (Derek, 2026-12-18: "total spend this month, live, vs goal"), the first thing to drop when tight
-          html += `<span class="g gb${warn ? " w" : ""}">${K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl">${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
+          html += `<span class="g gb${warn ? " w" : ""}">${G.stale ? `<em class="gm" style="color:#e8a33d">cash tab ${G.asOf.getMonth() + 1}/${G.asOf.getDate()} · </em>` : K(G.spent) === K(G.cycSpent) ? "" : `<em class="gm">${mn} ${K(G.spent)} · </em>`}<em class="gl">${cd} </em><b>${K(G.cycSpent)}</b><small class="gd">/${K(G.roomCap).replace("$", "")}</small><i style="width:${pc(cf)}"></i><u style="left:${pc(G.cycPace)}"></u></span>`;
         } else {
           const what = G.room != null ? (G.room < 0 ? `${SB ? "" : "budget "}<b>over ${K(-G.room)}</b>` : `${SB ? '<em class="gw">room </em>' : "budget room "}<b>${K(G.room)}</b>`) : SB ? `budget <b>${K(G.spent)}</b>/${K(G.budget).replace("$", "")}` : `budget <b>${K(G.spent)}</b> of ${K(G.budget)}`;
           html += `<span class="g gb${warn || bf > 1 ? " w" : ""}">${what}<i style="width:${pc(bf)}"></i>${tick}</span>`;
@@ -1454,7 +1454,7 @@
     let t2 = "", s2 = "", warn = false;
     if (G) {
       t2 = "PROFIT " + K(G.profit) + " / " + K(G.goal);
-      if (G.room != null) { warn = G.room < 0 || G.room < Math.max(250, 0.25 * (G.roomCap || 0)); s2 = G.roomCap > 0 && G.close && G.cycSpent != null ? "SPENT " + K(G.cycSpent) + " / " + K(G.roomCap) + ", " + goalDaysLeft(G.close).toUpperCase() + " LEFT" : G.room < 0 ? "BUDGET OVER " + K(-G.room) : "BUDGET ROOM " + K(G.room); }
+      if (G.room != null) { warn = !!G.low; s2 = G.roomCap > 0 && G.close && G.cycSpent != null ? "SPENT " + K(G.cycSpent) + " / " + K(G.roomCap) + ", " + goalDaysLeft(G.close).toUpperCase() + " LEFT" : G.room < 0 ? "BUDGET OVER " + K(-G.room) : "BUDGET ROOM " + K(G.room); }
       else if (G.budget != null) s2 = "SPENT " + K(G.spent) + " / " + K(G.budget);
     }
     // the stream's new blended buy % takes the second phase (the month stays on the goal line); a budget warning keeps its place
