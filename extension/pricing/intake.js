@@ -360,10 +360,11 @@
   const PRICING_URL = "https://store.tcgplayer.com/admin/pricing";
   const COUNTDOWN = 5;
   const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first look, more looks, gap (Live lags a move)
-  async function readPx(url, what) {
-    const r = await tcgTimed(() => fetch(url, { credentials: "include", cache: "no-store" }));
+  async function readPx(url, what, quiet) {   // quiet: the background Live readout is not time you wait
+    const tm = quiet ? (f) => f() : tcgTimed;
+    const r = await tm(() => fetch(url, { credentials: "include", cache: "no-store" }));
     if (!r.ok) throw new Error("couldn't read " + what + " (HTTP " + r.status + ")");
-    const p = inPxRows(await tcgTimed(() => r.text()), what);
+    const p = inPxRows(await tm(() => r.text()), what);
     if (p.why) throw new Error(p.why);
     return p.rows;
   }
@@ -562,12 +563,35 @@
     return r;
   }
 
+  // The Live readout of the last Send. It keeps the "pu-apply" lock until it ends, exactly as when Send waited for it.
+  let liveBg = null;
+  async function liveWatch(name, before, expect) {
+    const li = el("li", "", "Batch " + name + ": checking Live… (TCGplayer can take a few minutes)");
+    $("livebg").hidden = false; $("livebg").append(li);
+    const put = (t, cls) => { li.textContent = "Batch " + name + ": " + t; li.className = cls || ""; };
+    try {
+      await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
+      for (let i = 0; ; i++) {
+        const c = inLiveCheck(await readPx(LIVE_URL, "the Live export", true), before, expect);
+        if (!c.off.length) {
+          put("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added." + (c.over.length ? " Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added." : ""), c.over.length ? "warn" : "ok");
+          return; }
+        if (i >= LIVE_WAIT[1]) { put(nf(c.took) + " of " + nf(c.all) + " show on Live so far. Not yet: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page in a few minutes.", "warn"); return; }
+        put("Live shows " + nf(c.took) + " of " + nf(c.all) + " so far…");
+        await new Promise((r) => setTimeout(r, LIVE_WAIT[2]));
+      }
+    } catch (e) { put("couldn't check Live (" + e.message + "). The batch was moved: look at it on the Pricing page.", "warn"); }
+  }
   function sendRun(dry) {
     lockUp(true); S.sending = !dry;
-    return navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
+    const wait = liveBg;
+    if (wait) ulog("Waiting for the last batch to show on Live first…");
+    return Promise.resolve(wait).then(() => navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
       if (!lock) { ulog("Stopped: a Price update is applying right now. Nothing was sent.", "err"); S.sending = false; lockUp(false); return; }
+      liveBg = null;
       await sendLocked(dry);
-    });
+      if (liveBg) await liveBg;
+    }));
   }
   async function sendLocked(dry) {
     $("ulog").replaceChildren();
@@ -657,18 +681,10 @@
       const lv = await sheet({ op: "intakesent", print: U.print, state: "live" });
       if (!lv.ok) ulog("Your Pull Sheet couldn't note that this batch is Live (" + lv.why + "). It will ask you to confirm before this batch can be sent again.", "warn");
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
-      ulog("Checking Live… (TCGplayer can take a few minutes)");
-      await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
-      for (let i = 0; ; i++) {
-        const c = inLiveCheck(await readPx(LIVE_URL, "the Live export"), before, U.expect);
-        if (!c.off.length) {
-          ulog("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added.", "ok");
-          if (c.over.length) ulog("Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added.", "warn");
-          break; }
-        if (i >= LIVE_WAIT[1]) { ulog(nf(c.took) + " of " + nf(c.all) + " show on Live so far. Not yet: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page in a few minutes.", "warn"); break; }
-        ulog("Live shows " + nf(c.took) + " of " + nf(c.all) + " so far…");
-        await new Promise((r) => setTimeout(r, LIVE_WAIT[2]));
-      }
+      // The batch is Live and the sheet knows. Whether TCGplayer's export shows it yet is only a readout, so it runs
+      // after this page is free again. The next Send (and Price update, through the lock) still waits for it.
+      ulog("Done here. Checking that Live shows it runs below: you can start the next batch.", "ok");
+      liveBg = liveWatch(S.batch && S.batch.name ? String(S.batch.name) : "this batch", before, U.expect);
     } catch (e) { fail(e.message + "."); }
     finally {
       if (tabId) chrome.tabs.remove(tabId, () => void chrome.runtime.lastError);

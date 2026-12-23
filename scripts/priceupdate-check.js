@@ -572,8 +572,12 @@ async function main() {
   await page.click("#upgo"); await page.waitForTimeout(1200); await page.click("#upgo");
   assert(/Cancelled/.test(await logTxt())); await page.waitForTimeout(5000); assert(!M.calls.length); ok("Send counts down and a second tap cancels: nothing sent");
   await page.click("#upgo");
-  await page.waitForFunction(() => /All 4 cards are Live|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
-  lt = await logTxt(); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
+  await page.waitForFunction(() => /Done here|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  lt = await logTxt(); assert(/Done here\. Checking that Live shows it runs below/.test(lt), lt);
+  assert(!(await page.$eval("#rdup", (e) => e.disabled)), "the page is free again as soon as the batch is moved and marked");
+  await page.waitForFunction(() => /All 4 cards are Live/.test(document.getElementById("livebg").textContent), null, { timeout: 60000 });
+  lt = await page.$eval("#livebg", (e) => e.textContent); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
+  ok("Send ends once the batch is moved and the sheet knows; the Live readout finishes below, by itself");
   assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
   const L = (id) => M.live.find((x) => x[0] === String(id));
   assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);
@@ -611,7 +615,9 @@ async function main() {
   assert(!M.calls.includes("initializeexportcsv") && /Do ONE of these, not both/.test(lt), lt); assert.strictEqual((await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")))).text, toCSV(PUSHED()));
   ok("Clear Staged answered with an error but Staged is empty: Staged as it was is kept to download, says to put it back one way only");
   const sendIt = async () => { await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
-    await page.click("#upgo"); await page.waitForFunction(() => /Stopped|are Live/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 }); return logTxt(); };
+    const n0 = await page.$$eval("#livebg li", (a) => a.length);
+    await page.click("#upgo"); await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li"); return /Stopped/.test(document.getElementById("ulog").textContent) || (a.length > n && /are Live|Not yet|couldn't check/.test(a[a.length - 1].textContent)); }, n0, { timeout: 60000 });
+    return (await logTxt()) + " " + await page.$$eval("#livebg li", (a, n) => a.slice(n).map((x) => x.textContent).join(" "), n0); };
   fresh9(); M.failMark = true; lt = await sendIt();
   assert(/couldn't note this Send/.test(lt) && /NOT moved to Live/.test(lt) && /Send again/.test(lt), lt); assert(!M.calls.includes("movetolive"));
   ok("the sheet can't note the Send: nothing is moved to Live");
@@ -629,6 +635,20 @@ async function main() {
   await page.waitForFunction(() => !document.getElementById("mvgo").disabled); await page.click("#mvgo"); await page.waitForFunction(() => /did not go through/.test(document.getElementById("ust").textContent)); assert.strictEqual(M.sent, "notlive");
   lt = await sendIt(); assert(/All 4 cards are Live/.test(lt), lt); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
   ok("...Live shows none of the new copies: the batch can be read and sent again, copies added once");
+  // Live lags the move: the page is free at once, the readout goes on below and keeps the lock a Price update needs
+  fresh9(); M.lag = 1; await page.evaluate(() => { document.getElementById("ust").textContent = ""; });
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.waitForFunction(() => !document.getElementById("upgo").disabled); await page.click("#upgo"); await page.waitForFunction(() => /Sending in/.test(document.getElementById("upgo").textContent));
+  const held = () => page.evaluate(async () => (await navigator.locks.query()).held.some((l) => l.name === "pu-apply"));
+  const n9 = await page.$$eval("#livebg li", (a) => a.length);
+  await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li");
+    return /Done here/.test(document.getElementById("ulog").textContent) && a.length > n && !document.getElementById("rdup").disabled; }, n9, { timeout: 60000 });
+  const mid = await page.$$eval("#livebg li", (a) => a[a.length - 1].textContent);
+  assert(/checking Live|so far/.test(mid), mid); assert(await held(), "the Live readout keeps the apply lock");
+  await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li"); return a.length > n && /are Live/.test(a[a.length - 1].textContent); }, n9, { timeout: 60000 });
+  await page.waitForTimeout(300); assert(!(await held()), "the lock is let go when the readout ends");
+  assert.deepStrictEqual(M.seq.filter((x) => /^sheet:|movetolive/.test(x)), ["sheet:moving", "movetolive", "sheet:live"]);
+  M.lag = 0; ok("Live lags: Send is over and the page is free, the Live readout runs on below holding the apply lock until it ends");
   // the move went through but its answer was lost: the tick can't unblock it
   fresh9(); M.dropMove = "moved"; lt = await sendIt();
   assert(/NOT clear whether the batch went Live/.test(lt), lt); assert.strictEqual(M.sent, "moving"); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
