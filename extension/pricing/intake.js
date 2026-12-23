@@ -650,19 +650,19 @@
   async function sendLocked(dry) {
     $("ulog").replaceChildren();
     const U = S.up;
-    let tabId = null, cleared = false, stagedId = 0, moved = false;
+    let tabId = null, tabP = null, cleared = false, stagedId = 0, moved = false;
     const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. Press Read the upload, then Send again."
       : " Staged was cleared and the batch is NOT in Staged. Do ONE of these, not both: on the Pricing page import \"Download what Staged held\" to Staged, or push the batch again in Scan & Identify. Then Get Staged.") : ""), "err");
     try {
       if (!U) return fail("read the upload first.");
       if (Date.now() - U.at > 30 * 60e3) return fail("the upload was read more than 30 minutes ago: press Read the upload again.");
-      ulog("Reading Staged again…");
-      const st = await readStaged();
+      // Staged, Live and the Pricing tab are independent reads: asked together, checked in the same order as before
+      ulog("Reading Staged and Live, opening the Pricing page in a background tab…");
+      tabP = pricingTab(); tabP.catch(() => {});
+      const [st, lv0] = await Promise.all([readStaged(), readPx(LIVE_URL, "the Live export")]);
       if (!inStagedSame(st, U.staged)) return fail("Staged changed since you read the upload (" + nf(st.length) + " cards now). Press Read the upload again.");
-      ulog("Reading Live (to check the copies after)…");
-      const before = {}; (await readPx(LIVE_URL, "the Live export")).forEach((r) => { before[r.id] = r.total; });
-      ulog("Opening the Pricing page in a background tab…");
-      tabId = await pricingTab();
+      const before = {}; lv0.forEach((r) => { before[r.id] = r.total; });
+      tabId = await tabP;
       const d = new Date(), p2 = (x) => ("0" + x).slice(-2);
       const filename = "CardComp intake " + U.tab.replace(/^Upload /, "") + " " + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + p2(d.getMinutes()) + ".csv";
       ulog("TCGplayer reads the " + nf(U.items.length) + " cards…");
@@ -741,7 +741,8 @@
       liveBg = liveWatch(S.batch && S.batch.name ? String(S.batch.name) : "this batch", before, U.expect);
     } catch (e) { fail(e.message + "."); }
     finally {
-      if (tabId) chrome.tabs.remove(tabId, () => void chrome.runtime.lastError);
+      // the tab may still be opening when an early check stops the run: close it whenever it arrives
+      if (tabP) tabP.then((id) => chrome.tabs.remove(id, () => void chrome.runtime.lastError), () => {});
       S.sending = false; lockUp(false);
     }
   }
