@@ -197,7 +197,7 @@
     SHIPURL.forEach((u) => URL.revokeObjectURL(u)); SHIPURL = [];
     const box = $("ship"), x = plShip(s); box.replaceChildren();
     if (x.why) { box.append(el("p", "note", "No Pirate Ship file: " + x.why + ". In the Pull Sheet, Ship ①b Pirate Ship labels makes it.")); return; }
-    if (!x.files.length && !x.look.length) { box.append(el("p", "note", "No order needs a Pirate Ship label.")); return; }
+    if (!x.files.length && !x.look.length) { box.append(el("p", "note", "No order needs a Pirate Ship label (" + x.skipped + " stamp orders).")); return; }
     const bar = el("div", "bar"), day = new Date().toLocaleDateString("en-CA");
     x.files.forEach((f) => {
       const a = el("a", "btn", f.name + ": " + f.n + " label" + (f.n === 1 ? "" : "s")), u = URL.createObjectURL(new Blob([f.csv], { type: "text/csv" }));
@@ -205,6 +205,7 @@
     });
     if (x.files.length) box.append(bar);
     x.look.forEach((l) => box.append(el("p", "note warn", l)));
+    box.append(el("p", "note", x.skipped + " stamp order" + (x.skipped === 1 ? "" : "s") + " left out."));
   }
   $("prt").onclick = () => window.print();
   $("slp").onclick = () => { if (PDFURL) window.open(PDFURL, "_blank"); };
