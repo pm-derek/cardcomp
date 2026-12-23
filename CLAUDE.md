@@ -1374,18 +1374,19 @@ of it pricing)" under the tiles (`S.last.took`), and each line of an apply run e
 ## Chinese / Korean prices, approve then apply (extension/pricing/photo.*)
 
 Derek, 2026-12-23: "I feel like we can automate that. I don't need to do that by hand. You know what the cards are when we export; it's
-all labeled." `pricing/photo.html` ("CN / KR" tab): his photo listings ("C-" ids) whose own title says Chinese or Korean (`ptLang`; graded
-or both = left out), in stock, from the Live export, with the suggested price from `price-review/photo-prices.json` in the PRIVATE
+all labeled." `pricing/photo.html` ("CN / KR" tab): his photo listings ("C-" ids) whose own title says Chinese or Korean (`ptLang`; graded,
+boxes, errors or both = left out), in stock, from the Live export, with the suggested price from `price-review/photo-prices.json` in the PRIVATE
 cardcomp-data repo (made there after each photo-bg.js read; the rule is not in this repo). Per card Keep / List / My price; a review row, a
-raise, a cut over 30% or a price he typed in the last 14 days starts on Keep; a list over 2 days old fills nothing in; one bad row
+raise, a cut over 30%, a price that changed since the list was made or one he typed in the last 14 days starts on Keep; a list over 2 days old fills nothing in; one bad row
 refuses the list.
 - TCGplayer's CSV import skips "C-" listings, so `photo-tcg.js` (injected in a background Pricing tab, world MAIN) saves the way that
   page's own Save does: `productsearch` (ListingType 1) to read, `updateinventory` one listing a call. TRAP: that save also carries the
   listing's QUANTITY. So the listing is read again right before each save and its own number goes back; more copies than reviewed, a
   changed title or price, or something in Staged = skipped. What stays: a copy that sells in the moment between that read and the save.
-- Apply: 5 s countdown (second tap cancels), the `pu-apply` lock shared with Price update and Intake, first card alone, then read on
+- Apply: 5 s countdown (second tap cancels), the `pu-apply` lock shared with Price update and Intake, smallest listing alone, then read on
   TCGplayer until it shows the new price with the same copies (gone, fewer, more, or not showing = stop), then the rest, then all of them.
-  Old prices in localStorage `ptUndo` (filled in as typed prices, sent only by Apply); each run goes to `photo-applied.json` (private).
+  `ptUndo` / `ptRun` (localStorage) are written BEFORE each save: a
+  dead tab says "may or may not have changed", never "nothing was sent", and the next open files the record. Each run goes to `photo-applied.json` (private).
 - Only from its own buttons: no message listener, never Staged, Clear or Move to Live. `node scripts/photoprice-check.js`. Not yet tried
   on a real listing. Extension 0.9.73.
 

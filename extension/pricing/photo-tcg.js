@@ -42,7 +42,7 @@ function ptTcgRead(a) {
 function ptTcgSave(a) {
   const $ = window.jQuery, cfg = window.config && window.config["pricing-settings"], c = (x) => Math.round(Number(x) * 100);
   if (location.hostname !== "store.tcgplayer.com" || !/^\/admin\/pricing\/?$/i.test(location.pathname) || !$ || !cfg || cfg.type !== "Pricing" || cfg.isSecondChannelEnabled) return Promise.resolve({ ok: false, why: "not the Seller Portal Pricing page" });
-  if (!/^C-\d+$/.test(a.id) || !(a.nw >= 0.5) || !(a.nw <= 2000) || !/\b(chinese|korean)\b/i.test(a.title)) return Promise.resolve({ ok: false, why: "not a Chinese or Korean photo listing, or not a usable price" });
+  if (!/^C-\d+$/.test(a.id) || !(a.nw >= 0.5) || !(a.nw <= 2000) || !/\b(chinese|korean)\b/i.test(a.title) || /\b(psa|cgc|bgs|sgc|tag|ace)\s*\d|graded|slab/i.test(a.title)) return Promise.resolve({ ok: false, why: "not a Chinese or Korean photo listing, or not a usable price" });
   const post = (url, data, json) => new Promise((res, rej) => { $.ajax(Object.assign({ type: "POST", url, data, timeout: 60000 }, json ? { dataType: "json" } : { dataType: "text" })).done(res).fail((x) => rej(new Error(url.split("/").pop() + ": " + (x && x.status ? "HTTP " + x.status : "no answer")))); });
   return (async () => {
     let sent = false;

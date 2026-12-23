@@ -2,19 +2,20 @@
 // Which listings: his photo listings ("C-" ids) whose own title says Chinese or Korean (Derek titles every one that way), never a
 // graded copy. How a price is worked out is not here: the page only shows the list made in the private repo.
 (function (root) {
-  const PT = { oldMs: 48 * 3600e3, mineDays: 14, cut: 0.30, maxPrice: 2000 };
+  const PT = { oldMs: 48 * 3600e3, mineDays: 14, cut: 0.30, minPrice: 0.5, maxPrice: 2000 };
+  const NOT_RAW = /\b(slab|graded|psa|cgc|bgs|sgc|ags)\b|\b(psa|cgc|bgs|sgc|ags|tag|ace)\s*\d|\b(miscut|misprint|error card|booster|etb)\b/i;
   const r2 = (x) => Math.round(x * 100) / 100, cents = (x) => Math.round(Number(x) * 100);
 
-  /** "zh" | "ko" | "" from a listing's title; both named or a graded copy = "". */
+  /** "zh" | "ko" | "" from a listing's title; both named, graded, a box or an error card = "". */
   function ptLang(title) {
     const t = String(title || ""), z = /\bchinese\b/i.test(t), k = /\bkorean\b/i.test(t);
-    if (z === k || /\b(slab|psa|cgc|bgs|sgc|ags)\b/i.test(t)) return "";
+    if (z === k || NOT_RAW.test(t)) return "";
     return z ? "zh" : "ko";
   }
 
   /** photo-prices.json -> {readAt, by: {id: row}}, or null when anything in it can't be right. */
-  function ptPrices(j) {
-    if (!j || j.v !== 1 || !Array.isArray(j.rows) || !(Date.parse(j.readAt) > 0) || j.rows.length > 500) return null;
+  function ptPrices(j, now) {
+    if (!j || j.v !== 1 || !Array.isArray(j.rows) || !(Date.parse(j.readAt) > 0) || Date.parse(j.readAt) > (now || Date.now()) + 10 * 60e3 || j.rows.length > 500) return null;
     const by = {};
     for (const r of j.rows) {
       if (!r || !/^C-\d{1,12}$/.test(r.id) || by[r.id] || !(r.from > 0) || !/^(price|review)$/.test(r.kind)) return null;
@@ -42,13 +43,15 @@
     const out = [];
     for (const r of liveRows) {
       const id = String(r[0]).trim(), lang = ptLang(r[4]), qty = parseInt(r[12], 10) || 0, cur = Number(String(r[14]).replace(/[$,]/g, ""));
-      if (!/^C-\d+$/.test(id) || !lang || qty < 1 || !(cur > 0)) continue;
+      if (!/^C-\d+$/.test(id) || !/^pokemon/i.test(String(r[1]).trim()) || !lang || qty < 1 || !(cur > 0)) continue;
       const it = { id, lang, name: r[3], set: r[2], title: r[4], cond: r[7], qty, cur: r2(cur), to: null, why: [], base: "", state: "none" };
       const p = prices && prices.by[id], s = sent && sent[id];
       if (p) {
         it.to = p.to; it.base = p.base; it.why = p.why.slice();
         const flag = (t) => { if (!it.why.includes(t)) it.why.push(t); };
         if (p.to != null && cents(p.to) !== cents(it.cur)) {
+          if (cents(p.from) !== cents(it.cur)) flag("its price changed since this was worked out");
+          if (p.to < PT.minPrice) { it.to = null; flag("under $0.50"); }
           if (p.to > it.cur) flag("a raise");
           if (p.to < it.cur * (1 - PT.cut)) flag("a cut over 30%");
           if (s && s.how === "mine" && cents(s.p) === cents(it.cur) && now - Date.parse(s.at) < PT.mineDays * 864e5) flag("you typed today's price on " + new Date(s.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
@@ -66,7 +69,7 @@
     const t = String(text == null ? "" : text).trim().replace(/^\$/, "").replace(/,/g, "");
     if (!/^\d+(\.\d{1,2})?$/.test(t)) return { why: "type a price like 12.99" };
     const p = r2(parseFloat(t));
-    if (!(p >= 0.5)) return { why: "at least $0.50" };
+    if (!(p >= PT.minPrice)) return { why: "at least $0.50" };
     if (p > PT.maxPrice) return { why: "over $" + PT.maxPrice.toLocaleString("en-US") };
     return { p, far: p > it.cur * 2 || p < it.cur * 0.5 };
   }
