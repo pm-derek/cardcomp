@@ -10,8 +10,8 @@
 <body class="cc">
 <main>
   <h1>Pull sheet</h1>
-  <p class="sub">Gets every regular order that's Ready to Ship, sorts it in your Pull Sheet and gives you the pull sheet and packing
-    slips to print. <b>Nothing is marked shipped on TCGplayer.</b></p>
+  <p class="sub">Gets every regular order that's Ready to Ship, sorts it in your Pull Sheet and gives you the pull sheet, packing
+    slips and Pirate Ship file. <b>Nothing is marked shipped on TCGplayer.</b></p>
 
   <div id="setup" class="card" hidden>
     <p>Connect your Pull Sheet first, on the <a href="../pricing/update.html">Price update</a> page (same web app and key).</p>
@@ -30,6 +30,8 @@
           <li>It looks at the last 3 months, like the Orders page's own Ready to Ship button. An older open order isn't on it.</li>
           <li>If the sheet still holds a pull you haven't marked shipped, it asks before replacing it. The orders that already left
             TCGplayer's list are marked shipped in your sheet only if you say Yes.</li>
+          <li>The Pirate Ship files are the ones Ship ①b makes: orders $50 and up, one label per address, with the slip number on
+            the label. You upload them and buy the labels on Pirate Ship.</li>
         </ul>
       </div>
       <div class="bar"><button id="go" class="main">Make my pull sheet</button><span id="gst" class="dim"></span></div>
@@ -40,6 +42,8 @@
       <div class="sh"><span class="num">2</span><b>Print</b></div>
       <div class="tiles" id="tiles"></div>
       <div class="bar"><button id="prt" class="main">Print pull sheet</button><button id="slp" class="main">Open packing slips to print</button></div>
+      <div class="sub2">Pirate Ship</div>
+      <div id="ship"></div>
       <p class="note">Slip 1 is the last order in the packing slips PDF. When everything is packed: Ship ② Mark shipped in the Pull Sheet, and
         mark the orders shipped on TCGplayer as usual.</p>
       <div id="msgs"></div>
