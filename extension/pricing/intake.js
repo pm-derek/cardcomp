@@ -286,7 +286,7 @@
     S.busy = true; S.chain = true; ["go", "save", "again", "list", "getst", "file"].forEach((x) => { $(x).disabled = true; }); paint();
     try {
       if (pendingRound()) throw new Error("a price update is still waiting to be logged (Price update page: Check Live again).");
-      if (liveBg) { say("Waiting for the last batch to show on Live first (usually under a minute)…"); await liveDone(); }
+      if (liveBg) { say("Waiting for the last batch to show on Live first (can take a few minutes)…"); await liveDone(); }
       await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
         if (!lock) throw new Error("a Price update or another Send is running right now.");
         say("Reading the batch again…");
@@ -569,20 +569,25 @@
   // something to look at, or never finished (tab closed) is shown in a red box here and on the Home page until
   // you clear it, and Send waits for that. st: "checking" | "ok" | "look".
   let liveBg = null;
-  const liveLog = () => { try { const a = JSON.parse(localStorage.getItem("inLiveLog") || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
-  const liveSave = (a) => { try { localStorage.setItem("inLiveLog", JSON.stringify(a.slice(-20))); } catch (_) {} };
+  // An unreadable list is itself something to look at (it may have held an open check): it reads as one open entry,
+  // and your tick on it writes a clean list.
+  const LIVE_BAD = () => [{ k: 1, name: "(unknown)", st: "look", text: "the saved list of Live checks could not be read, so an earlier check may be missing. Look at your last batch on the Pricing page.", ack: "" }];
+  const liveLog = () => { try { const a = JSON.parse(localStorage.getItem("inLiveLog") || "[]"); return Array.isArray(a) ? a.filter((x) => x && typeof x === "object" && x.k) : LIVE_BAD(); } catch (_) { return LIVE_BAD(); } };
+  const liveSave = (a) => { try { localStorage.setItem("inLiveLog", JSON.stringify(a.slice(-20))); return true; } catch (_) { return false; } };
+  const liveDrop = (k) => liveSave(liveLog().filter((x) => x.k !== k));
   function livePut(k, patch) {
     const a = liveLog(), i = a.findIndex((x) => x.k === k);
     if (i < 0) a.push(Object.assign({ k }, patch)); else Object.assign(a[i], patch);
     if (i >= 0 && a[i].st === "ok") { delete a[i].before; delete a[i].expect; }
-    liveSave(a); return a;
+    return liveSave(a);
   }
   /** Readouts that still need you: not acknowledged, and not "ok". `running` = a readout of this page is going. */
   const liveOpen = () => liveLog().filter((x) => x && x.st !== "ok" && !x.ack && !(x.st === "checking" && liveBg && x.k === liveNow));
   let liveNow = 0;
-  async function livePaint() {
+  async function livePaint(mineHeld) {
+    // mineHeld: this page holds the lock itself and runs no readout, so a "checking" entry is an unfinished one
     let held = false;
-    try { held = ((await navigator.locks.query()).held || []).some((l) => l.name === "pu-apply"); } catch (_) {}
+    if (!mineHeld) try { held = ((await navigator.locks.query()).held || []).some((l) => l.name === "pu-apply"); } catch (_) {}
     // "checking" while something holds the lock = a readout (here or in another tab) is still going: not a problem yet
     const open = liveOpen().filter((x) => !(x.st === "checking" && held));
     const box = $("livebox"); box.replaceChildren(); box.hidden = !open.length;
@@ -591,57 +596,70 @@
     open.forEach((x) => {
       const d = el("div", "lb");
       d.append(el("div", "", "Batch " + x.name + " (sent " + new Date(x.k).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "): "
-        + (x.st === "checking" ? "the check that Live shows it never finished (the page was closed or reloaded). The batch was moved to Live; this page doesn't know whether every card shows." : x.text)));
+        + (x.st === "checking" ? "the check that Live shows it never finished (the page was closed or reloaded). The batch was sent to Live; this page doesn't know whether every card shows." : x.text)));
       const bar = el("div", "bar"), again = el("button", "sm", "Check Live again"), ack = el("button", "sm", "I've looked at it on TCGplayer");
       again.disabled = !x.expect || !!liveBg || S.busy;
       again.onclick = () => {
         if (liveBg || S.busy) return;
+        again.disabled = true; let busy = false;
+        const end = () => { if (liveBg === w) liveBg = null; if (!busy) livePaint(); };
         const w = liveBg = navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
-          if (!lock) { again.textContent = "Busy: another page is working. Try again in a minute."; return; }
+          if (!lock) { busy = true; again.disabled = false; again.textContent = "Busy: another page is working. Try again in a minute."; return; }
           await liveWatch(String(x.name), x.before || {}, x.expect, x.k, [0, 0, 0]);
-        }).then(() => { if (liveBg === w) liveBg = null; livePaint(); });
-        livePaint();
+        }).then(end, end);
       };
-      ack.onclick = () => { livePut(x.k, { ack: new Date().toISOString() }); livePaint(); };
+      ack.onclick = () => { if (livePut(x.k, { ack: new Date().toISOString() })) livePaint(); else ack.textContent = "Couldn't save that (browser storage is full or blocked). Try again."; };
       bar.append(again, ack); d.append(bar); box.append(d);
     });
   }
+  // also when the lock may have changed hands with no storage event (a tab closed mid-check)
   window.addEventListener("storage", (e) => { if (e.key === "inLiveLog") livePaint(); });
+  window.addEventListener("focus", () => livePaint()); document.addEventListener("visibilitychange", () => livePaint());
+  setInterval(() => { if (!S.sending) livePaint(); }, 15000);
   async function liveWatch(name, before, expect, k, wait) {
     const mine = {}; Object.keys(expect).forEach((id) => { mine[id] = before[id] || 0; });   // only this batch's cards are kept
     k = k || Date.now(); liveNow = k;
-    livePut(k, { name, st: "checking", text: "", before: mine, expect, ack: "" });
     const li = el("li", "", "Batch " + name + ": checking Live… (TCGplayer can take a few minutes)");
     $("livebg").hidden = false; $("livebg").append(li);
-    const put = (t, cls, st) => { li.textContent = "Batch " + name + ": " + t; li.className = cls || ""; if (st) { livePut(k, { st, text: t }); livePaint(); } };
-    const LIVE_WAIT = wait || window.__puLiveWait || LIVE_WAIT0;
+    const put = (t, cls, st, more) => {
+      const saved = !st || livePut(k, Object.assign({ st, text: t }, more || {}));
+      li.textContent = "Batch " + name + ": " + t + (saved ? "" : " (This result could not be saved in the browser: keep this tab open and look at the batch on the Pricing page.)"); li.className = saved ? cls || "" : "warn";
+      if (st) livePaint();
+    };
     try {
+      // a check that once saw more copies than the batch added is never closed by a later check: only by your tick
+      const was = liveLog().find((x) => x.k === k), ov = !!(was && was.ov);
+      if (!livePut(k, { name, st: "checking", text: "", before: mine, expect, ack: "" })) li.className = "warn";
+      const LIVE_WAIT = wait || window.__puLiveWait || LIVE_WAIT0;
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
       for (let i = 0; ; i++) {
         const c = inLiveCheck(await readPx(LIVE_URL, "the Live export", true), mine, expect);
         if (!c.off.length) {
-          put("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added." + (c.over.length ? " Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added." : ""), c.over.length ? "warn" : "ok", c.over.length ? "look" : "ok");
+          const over = c.over.length ? " Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added." : "";
+          if (c.over.length) put("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added." + over, "warn", "look", { ov: true });
+          else if (ov) put("All " + nf(c.all) + " cards show the expected copies now, but an earlier check saw more copies than the batch added. Look at the batch on the Pricing page.", "warn", "look");
+          else put("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added.", "ok", "ok");
           return; }
         if (i >= LIVE_WAIT[1]) { put(nf(c.took) + " of " + nf(c.all) + " show on Live. Not showing: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page (a copy that sold since the Send also reads as short).", "warn", "look"); return; }
         put("Live shows " + nf(c.took) + " of " + nf(c.all) + " so far…");
         await new Promise((r) => setTimeout(r, LIVE_WAIT[2]));
       }
-    } catch (e) { put("couldn't check Live (" + e.message + "). The batch was moved: look at it on the Pricing page.", "warn", "look"); }
+    } catch (e) { try { put("couldn't check Live (" + e.message + "). The batch was moved: look at it on the Pricing page.", "warn", "look"); } catch (_) {} }
     finally { if (liveNow === k) liveNow = 0; }
   }
   // wait for the last readout, then one more turn so its lock is really let go
   async function liveDone() { const w = liveBg; if (!w) return; await w; if (liveBg === w) liveBg = null; await new Promise((r) => setTimeout(r, 60)); }
   function sendRun(dry) {
     lockUp(true); S.sending = !dry;
-    if (liveBg) ulog("Waiting for the last batch to show on Live first (usually under a minute)…");
+    if (liveBg) ulog("Waiting for the last batch to show on Live first (can take a few minutes)…");
     return liveDone().then(() => navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
-      if (!lock) { ulog("Stopped: a Price update is applying right now. Nothing was sent.", "err"); S.sending = false; lockUp(false); return; }
+      if (!lock) { ulog("Stopped: another page is working right now (a Price update, or an Intake tab still checking Live). Nothing was sent. Try again in a minute.", "err"); S.sending = false; lockUp(false); return; }
       // inside the lock no readout can be running, so one still marked "checking" never finished
       const open = dry ? [] : liveLog().filter((x) => x && x.st !== "ok" && !x.ack);
       if (open.length) {
         $("ulog").replaceChildren();
         ulog("Stopped: batch " + open.map((x) => x.name).join(", ") + " was sent earlier and its Live check needs a look first (red box at the top of this page). Nothing was sent.", "err");
-        S.sending = false; lockUp(false); livePaint(); return;
+        S.sending = false; lockUp(false); livePaint(true); return;
       }
       await sendLocked(dry);
       const w = liveBg; if (w) { await w; if (liveBg === w) liveBg = null; }
@@ -650,7 +668,7 @@
   async function sendLocked(dry) {
     $("ulog").replaceChildren();
     const U = S.up;
-    let tabId = null, tabP = null, cleared = false, stagedId = 0, moved = false;
+    let tabId = null, tabP = null, cleared = false, stagedId = 0, moved = false, lk = 0, lname = "";
     const fail = (why) => ulog("Stopped: " + why + (cleared && !moved ? (stagedId ? " The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. Press Read the upload, then Send again."
       : " Staged was cleared and the batch is NOT in Staged. Do ONE of these, not both: on the Pricing page import \"Download what Staged held\" to Staged, or push the batch again in Scan & Identify. Then Get Staged.") : ""), "err");
     try {
@@ -715,19 +733,22 @@
       moved = true;
       try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }
       paintUp();
+      // the Live check is owed from here: saved before the move, so a tab closed during the move still leaves it open
+      lk = Date.now(); lname = S.batch && S.batch.name ? String(S.batch.name) : "this batch";
+      { const m0 = {}; Object.keys(U.expect).forEach((id) => { m0[id] = before[id] || 0; }); livePut(lk, { name: lname, st: "checking", text: "", before: m0, expect: U.expect, ack: "" }); }
       let mv;
       try { mv = await inPage(tabId, puTcgMove, { id: up.id }); } catch (x) { mv = { ok: false, why: "the Pricing tab gave no answer (" + x.message + ")" }; }
       if (!mv.ok && mv.pre) {
         // The page's own checks stopped it before it asked TCGplayer anything: the upload is still in Staged, not moving.
         const un = await sheet({ op: "intakesent", print: U.print, state: "notsent" }).catch(() => ({ ok: false }));
-        S.up = null; paintUp();
+        S.up = null; paintUp(); liveDrop(lk); lk = 0;   // nothing was moved: no Live check is owed
         ulog("Stopped before Move to Live was asked: " + mv.why + ". The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. " + (un.ok ? "Press Read the upload, then Send again." : "Press Read the upload: this page will check Live before it lets this batch be sent again."), "err");
         return;
       }
       if (!mv.ok) {
         // Whatever TCGplayer answered (an error page can come back while the move still runs), only Live can say whether
         // the copies arrived. The sheet's mark stays; "Read the upload" checks Live itself after 15 minutes.
-        moved = true; S.up = null; paintUp();
+        moved = true; S.up = null; paintUp(); liveDrop(lk); lk = 0;   // the sheet's "moving" mark and Check Live (step 6) own this case
         ulog("Stopped: " + mv.why + ". It is NOT clear whether the batch went Live. Don't push the batch again and don't move it by hand. Wait 10 minutes, press Read the upload, and this page will check Staged and Live and tell you.", "err");
         return;
       }
@@ -738,9 +759,12 @@
       // The batch is Live and the sheet knows. Whether TCGplayer's export shows it yet is only a readout, so it runs
       // after this page is free again. The next Send (and Price update, through the lock) still waits for it.
       ulog("Done here. The check that Live shows it runs below: you can look over the next batch meanwhile.", "ok");
-      liveBg = liveWatch(S.batch && S.batch.name ? String(S.batch.name) : "this batch", before, U.expect);
+      const k9 = lk; lk = 0;
+      liveBg = liveWatch(lname, before, U.expect, k9);
     } catch (e) { fail(e.message + "."); }
     finally {
+      // moved, but the run stopped before the Live check could start
+      if (lk) { livePut(lk, { st: "look", text: "the Send stopped right after Move to Live, so Live was not checked. Press Check Live again." }); livePaint(true); }
       // the tab may still be opening when an early check stops the run: close it whenever it arrives
       if (tabP) tabP.then((id) => chrome.tabs.remove(id, () => void chrome.runtime.lastError), () => {});
       S.sending = false; lockUp(false);

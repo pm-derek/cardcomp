@@ -696,6 +696,24 @@ async function main() {
   assert((await logOf()).pop().st === "look"); await pg3.click("#livebox .lb button:nth-child(2)"); await pg3.waitForFunction(() => document.getElementById("livebox").hidden);
   assert((await logOf()).pop().ack); await pg3.close(); await page.waitForFunction(() => document.getElementById("livebox").hidden);
   ok("a check that never finished is shown on the next visit; Check Live again that still finds cards missing keeps the box; only your tick clears it");
+  // review round: an unfinished check stays on screen when it stops a Send; "more copies" is never closed by a re-check; a broken list is a problem too
+  const inject = (e) => page.evaluate((e) => { let a = []; try { a = JSON.parse(localStorage.getItem("inLiveLog")); } catch (_) {} if (e) { a.push(e); localStorage.setItem("inLiveLog", JSON.stringify(a)); } window.dispatchEvent(new Event("focus")); }, e);
+  const boxUp = () => page.waitForFunction(() => !document.getElementById("livebox").hidden), boxGone = () => page.waitForFunction(() => document.getElementById("livebox").hidden);
+  await inject({ k: Date.now() - 7200e3, name: "PKM-GONE", st: "checking", text: "", before: { 1003: 1 }, expect: { 1003: { q: 2, p: 0.99 } }, ack: "" }); await boxUp();
+  M.sent = ""; M.staged = PUSHED(); M.calls = []; M.seq = [];
+  lt = await sendIt(); assert(/its Live check needs a look first/.test(lt), lt); await page.waitForTimeout(400);
+  assert(/PKM-GONE/.test(await boxTxt()) && /never finished/.test(await boxTxt()) && !M.calls.length, await boxTxt());
+  await page.click("#livebox .lb button:nth-child(2)"); await boxGone();
+  ok("a Send stopped by a check that never finished leaves the red box on screen, with its tick");
+  await inject({ k: Date.now() - 3000e3, name: "PKM-OVER", st: "look", ov: true, text: "More copies than the batch added.", before: { 1003: 1 }, expect: { 1003: { q: 2, p: 0.99 } }, ack: "" }); await boxUp();
+  await page.click("#livebox .lb button"); await page.waitForFunction(() => /earlier check saw more copies/.test(document.getElementById("livebox").textContent), null, { timeout: 30000 });
+  assert((await logOf()).pop().st === "look"); await page.waitForTimeout(300); assert(!(await held()));
+  await page.waitForFunction(() => !document.querySelector("#livebox .lb button:nth-child(2)").disabled); await page.click("#livebox .lb button:nth-child(2)"); await boxGone();
+  ok("a check that once saw more copies than the batch added is not closed by a later check, only by your tick");
+  await page.evaluate(() => { localStorage.setItem("inLiveLog", "{broken"); window.dispatchEvent(new Event("focus")); }); await boxUp();
+  assert(/could not be read/.test(await boxTxt())); await page.click("#livebox .lb button:nth-child(2)"); await boxGone();
+  assert(Array.isArray(await logOf()));
+  ok("a saved list that can't be read shows as something to look at, and your tick writes a clean one");
   // the move went through but its answer was lost: the tick can't unblock it
   fresh9(); M.dropMove = "moved"; lt = await sendIt();
   assert(/NOT clear whether the batch went Live/.test(lt), lt); assert.strictEqual(M.sent, "moving"); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
