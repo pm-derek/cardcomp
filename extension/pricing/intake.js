@@ -24,22 +24,36 @@
   });
 
   // ---- where the time goes (Derek, 2026-12-22: "the intake process is way too slow"): display only ----
-  const TM = { sheet: {}, tcg: 0, n: 0 };
+  const TM = { sheet: {}, tcg: 0, n: 0, steps: [] };
   const OPN = { batchcheck: "check", batchsave: "save", stagedsave: "Get Staged", intakerun: "file", intakeupload: "read upload", intakesent: "Send marks" };
   const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " m " + (s % 60) + " s"; };
-  function tmReset() { TM.sheet = {}; TM.tcg = 0; TM.n = 0; tmPaint(); }
+  function tmReset() { TM.sheet = {}; TM.tcg = 0; TM.n = 0; TM.steps = []; tmPaint(); }
+  // The sheet's own step times for "File this batch" (2026-12-23: file took 3 m 44 s of a 4 m 23 s batch): [[seconds since the
+  // run began, step]] become seconds per step. Numbers and plain words only, shown as text.
+  function tmSteps(r) {
+    if (!r || !Array.isArray(r.ticks)) return;
+    let last = 0; const out = [];
+    if (Number(r.pre) > 0 && Number(r.pre) < 900) out.push(["Listing History check", Number(r.pre)]);
+    r.ticks.slice(0, 60).forEach((t) => {
+      const at = Number(t && t[0]), what = String(t && t[1] || "").replace(/[^\w .,:+()!\/&-]/g, "").slice(0, 60);
+      if (!isFinite(at) || at < last || at > 900 || !what) return;
+      out.push([what, at - last]); last = at;
+    });
+    TM.steps = out.filter((x) => x[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }
   function tmPaint() {
     const e = $("took"); if (!e) return;
     const ops = Object.keys(TM.sheet), sh = ops.reduce((a, k) => a + TM.sheet[k], 0);
     e.hidden = !(sh || TM.tcg);
-    e.textContent = "Waiting so far on this batch: " + dur(sh + TM.tcg) + ". Pull Sheet " + dur(sh) + (ops.length ? " in " + TM.n + " call" + (TM.n === 1 ? "" : "s") + " (" + ops.map((k) => (OPN[k] || k) + " " + dur(TM.sheet[k])).join(", ") + ")" : "") + " · TCGplayer " + dur(TM.tcg) + ".";
+    e.textContent = "Waiting so far on this batch: " + dur(sh + TM.tcg) + ". Pull Sheet " + dur(sh) + (ops.length ? " in " + TM.n + " call" + (TM.n === 1 ? "" : "s") + " (" + ops.map((k) => (OPN[k] || k) + " " + dur(TM.sheet[k])).join(", ") + ")" : "") + " · TCGplayer " + dur(TM.tcg) + "." +
+      (TM.steps.length ? " Inside file: " + TM.steps.map((x) => x[0] + " " + dur(x[1] * 1000)).join(", ") + "." : "");
   }
   async function tcgTimed(f) { const t0 = Date.now(); try { return await f(); } finally { TM.tcg += Date.now() - t0; tmPaint(); } }
 
   // ---- Pull Sheet ----
   async function sheet(body) {
     const t0 = Date.now(), op = String(body && body.op || "price");
-    try { return await sheet0(body); } finally { TM.sheet[op] = (TM.sheet[op] || 0) + Date.now() - t0; TM.n++; tmPaint(); }
+    try { const r = await sheet0(body); if (op === "intakerun") tmSteps(r); return r; } finally { TM.sheet[op] = (TM.sheet[op] || 0) + Date.now() - t0; TM.n++; tmPaint(); }
   }
   async function sheet0(body) {
     let r;
