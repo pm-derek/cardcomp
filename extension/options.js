@@ -60,3 +60,16 @@ const chipPaint = () => chrome.storage.local.get([].concat(...Object.values(CHIP
 });
 chipPaint();
 if (chrome.storage.onChanged) chrome.storage.onChanged.addListener(chipPaint);
+
+// A batch whose check that Live shows it failed or never finished (Intake page, localStorage inLiveLog): say so here too.
+// Read only. A check still running in an open Intake page holds the "pu-apply" lock and is not a problem yet.
+const livePaint = async () => {
+  const box = document.getElementById("livebox"); if (!box) return;
+  let a = []; try { a = JSON.parse(localStorage.getItem("inLiveLog") || "[]"); } catch (_) {}
+  let held = false; try { held = ((await navigator.locks.query()).held || []).some((l) => l.name === "pu-apply"); } catch (_) {}
+  const open = (Array.isArray(a) ? a : []).filter((x) => x && x.st !== "ok" && !x.ack && !(x.st === "checking" && held));
+  box.hidden = !open.length;
+  box.textContent = open.length ? "Batch " + open.map((x) => String(x.name)).join(", ") + ": sent, but the check that Live shows it "
+    + (open.some((x) => x.st === "checking") ? "did not finish" : "found something to look at") + ". Open Intake to see it →" : "";
+};
+livePaint(); window.addEventListener("storage", (e) => { if (e.key === "inLiveLog") livePaint(); });

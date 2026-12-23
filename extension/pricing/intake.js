@@ -565,24 +565,69 @@
   }
 
   // The Live readout of the last Send. It keeps the "pu-apply" lock until it ends, exactly as when Send waited for it.
+  // Every readout is saved (localStorage inLiveLog) before it starts and when it ends, so one that failed, found
+  // something to look at, or never finished (tab closed) is shown in a red box here and on the Home page until
+  // you clear it, and Send waits for that. st: "checking" | "ok" | "look".
   let liveBg = null;
-  async function liveWatch(name, before, expect) {
+  const liveLog = () => { try { const a = JSON.parse(localStorage.getItem("inLiveLog") || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
+  const liveSave = (a) => { try { localStorage.setItem("inLiveLog", JSON.stringify(a.slice(-20))); } catch (_) {} };
+  function livePut(k, patch) {
+    const a = liveLog(), i = a.findIndex((x) => x.k === k);
+    if (i < 0) a.push(Object.assign({ k }, patch)); else Object.assign(a[i], patch);
+    if (i >= 0 && a[i].st === "ok") { delete a[i].before; delete a[i].expect; }
+    liveSave(a); return a;
+  }
+  /** Readouts that still need you: not acknowledged, and not "ok". `running` = a readout of this page is going. */
+  const liveOpen = () => liveLog().filter((x) => x && x.st !== "ok" && !x.ack && !(x.st === "checking" && liveBg && x.k === liveNow));
+  let liveNow = 0;
+  async function livePaint() {
+    let held = false;
+    try { held = ((await navigator.locks.query()).held || []).some((l) => l.name === "pu-apply"); } catch (_) {}
+    // "checking" while something holds the lock = a readout (here or in another tab) is still going: not a problem yet
+    const open = liveOpen().filter((x) => !(x.st === "checking" && held));
+    const box = $("livebox"); box.replaceChildren(); box.hidden = !open.length;
+    if (!open.length) return;
+    box.append(el("b", "", open.length === 1 ? "A batch you sent needs a look before the next Send." : open.length + " batches you sent need a look before the next Send."));
+    open.forEach((x) => {
+      const d = el("div", "lb");
+      d.append(el("div", "", "Batch " + x.name + " (sent " + new Date(x.k).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "): "
+        + (x.st === "checking" ? "the check that Live shows it never finished (the page was closed or reloaded). The batch was moved to Live; this page doesn't know whether every card shows." : x.text)));
+      const bar = el("div", "bar"), again = el("button", "sm", "Check Live again"), ack = el("button", "sm", "I've looked at it on TCGplayer");
+      again.disabled = !x.expect || !!liveBg || S.busy;
+      again.onclick = () => {
+        if (liveBg || S.busy) return;
+        const w = liveBg = navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
+          if (!lock) { again.textContent = "Busy: another page is working. Try again in a minute."; return; }
+          await liveWatch(String(x.name), x.before || {}, x.expect, x.k, [0, 0, 0]);
+        }).then(() => { if (liveBg === w) liveBg = null; livePaint(); });
+        livePaint();
+      };
+      ack.onclick = () => { livePut(x.k, { ack: new Date().toISOString() }); livePaint(); };
+      bar.append(again, ack); d.append(bar); box.append(d);
+    });
+  }
+  window.addEventListener("storage", (e) => { if (e.key === "inLiveLog") livePaint(); });
+  async function liveWatch(name, before, expect, k, wait) {
+    const mine = {}; Object.keys(expect).forEach((id) => { mine[id] = before[id] || 0; });   // only this batch's cards are kept
+    k = k || Date.now(); liveNow = k;
+    livePut(k, { name, st: "checking", text: "", before: mine, expect, ack: "" });
     const li = el("li", "", "Batch " + name + ": checking Live… (TCGplayer can take a few minutes)");
     $("livebg").hidden = false; $("livebg").append(li);
-    const put = (t, cls) => { li.textContent = "Batch " + name + ": " + t; li.className = cls || ""; };
-    const LIVE_WAIT = window.__puLiveWait || LIVE_WAIT0;
+    const put = (t, cls, st) => { li.textContent = "Batch " + name + ": " + t; li.className = cls || ""; if (st) { livePut(k, { st, text: t }); livePaint(); } };
+    const LIVE_WAIT = wait || window.__puLiveWait || LIVE_WAIT0;
     try {
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
       for (let i = 0; ; i++) {
-        const c = inLiveCheck(await readPx(LIVE_URL, "the Live export", true), before, expect);
+        const c = inLiveCheck(await readPx(LIVE_URL, "the Live export", true), mine, expect);
         if (!c.off.length) {
-          put("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added." + (c.over.length ? " Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added." : ""), c.over.length ? "warn" : "ok");
+          put("✓ All " + nf(c.all) + " cards are Live at their new price with their copies added." + (c.over.length ? " Look at: " + c.over.slice(0, 6).map((o) => o.id + " has " + o.total + " on Live, expected " + o.q).join(", ") + (c.over.length > 6 ? ", …" : "") + ". More copies than the batch added." : ""), c.over.length ? "warn" : "ok", c.over.length ? "look" : "ok");
           return; }
-        if (i >= LIVE_WAIT[1]) { put(nf(c.took) + " of " + nf(c.all) + " show on Live so far. Not yet: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page in a few minutes.", "warn"); return; }
+        if (i >= LIVE_WAIT[1]) { put(nf(c.took) + " of " + nf(c.all) + " show on Live. Not showing: " + c.off.slice(0, 6).map((o) => o.id + " wants " + usd(o.want) + " x" + o.q + ", Live " + (o.live == null ? "none" : usd(o.live) + " x" + o.total)).join(", ") + (c.off.length > 6 ? ", …" : "") + ". Look at them on the Pricing page (a copy that sold since the Send also reads as short).", "warn", "look"); return; }
         put("Live shows " + nf(c.took) + " of " + nf(c.all) + " so far…");
         await new Promise((r) => setTimeout(r, LIVE_WAIT[2]));
       }
-    } catch (e) { put("couldn't check Live (" + e.message + "). The batch was moved: look at it on the Pricing page.", "warn"); }
+    } catch (e) { put("couldn't check Live (" + e.message + "). The batch was moved: look at it on the Pricing page.", "warn", "look"); }
+    finally { if (liveNow === k) liveNow = 0; }
   }
   // wait for the last readout, then one more turn so its lock is really let go
   async function liveDone() { const w = liveBg; if (!w) return; await w; if (liveBg === w) liveBg = null; await new Promise((r) => setTimeout(r, 60)); }
@@ -591,6 +636,13 @@
     if (liveBg) ulog("Waiting for the last batch to show on Live first (usually under a minute)…");
     return liveDone().then(() => navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
       if (!lock) { ulog("Stopped: a Price update is applying right now. Nothing was sent.", "err"); S.sending = false; lockUp(false); return; }
+      // inside the lock no readout can be running, so one still marked "checking" never finished
+      const open = dry ? [] : liveLog().filter((x) => x && x.st !== "ok" && !x.ack);
+      if (open.length) {
+        $("ulog").replaceChildren();
+        ulog("Stopped: batch " + open.map((x) => x.name).join(", ") + " was sent earlier and its Live check needs a look first (red box at the top of this page). Nothing was sent.", "err");
+        S.sending = false; lockUp(false); livePaint(); return;
+      }
       await sendLocked(dry);
       const w = liveBg; if (w) { await w; if (liveBg === w) liveBg = null; }
     }));
@@ -695,6 +747,7 @@
   }
 
   $("updry").onclick = () => { if (!S.busy && S.up) sendRun(true); };
+  livePaint();
   $("upgo").onclick = () => {
     if (CD) { clearInterval(CD.t); $("upgo").textContent = "Send to TCGplayer"; CD = null; lockUp(false); ulog("Cancelled. Nothing was sent."); return; }
     if (S.busy || !S.up || (S.up.flags.length && !$("looked").checked)) return;
