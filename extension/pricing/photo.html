@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · CN / KR prices</title>
+<link rel="stylesheet" href="../ui/ui.css">
+</head>
+<body class="cc">
+<main>
+  <h1>Chinese and Korean prices</h1>
+  <p class="sub">Your photo listings titled Chinese or Korean, priced against other sellers' copies in the same language.
+    Nothing changes on TCGplayer until you press <b>Apply</b>.</p>
+  <ol id="review" class="steps">
+    <li class="step" data-status="status" data-done="#rows tr">
+      <div class="sh"><span class="num">1</span><b>Look it over</b><button class="q" id="q1" title="How are these priced?" aria-expanded="false">?</button></div>
+      <div class="help" id="h1" hidden>
+        <p>CardComp reads the listings on TCGplayer once a day while Chrome is open. The price list is made from that read.</p>
+        <p><b>List</b> uses the suggested price, <b>Keep</b> leaves today's, <b>My price</b> takes one you type. Cards marked in amber start
+          on Keep: the note says why they need you.</p>
+        <p>Slabs, sealed and error cards are not here: only titles that say Chinese or Korean.</p>
+      </div>
+      <div class="bar"><span id="status" class="dim">Reading your listings…</span><button id="again" class="sm">Read again</button></div>
+      <div class="wrap"><table id="tbl" hidden><thead><tr><th>Card</th><th class="n">Copies</th><th class="n">Now</th><th class="n">New</th><th>Your call</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </li>
+    <li class="step" id="apply" hidden>
+      <div class="sh"><span class="num">2</span><b>Send</b></div>
+      <p class="note" id="plan"></p>
+      <div class="bar"><button id="go" class="main">Apply to TCGplayer</button><button id="undo" hidden></button></div>
+      <p class="note">It sends one card first and checks it on TCGplayer, then the rest one at a time. Keep this tab open.</p>
+      <ul id="alog" class="alog"></ul>
+    </li>
+  </ol>
+</main>
+<script src="../ui/ui.js"></script>
+<script src="update-core.js"></script>
+<script src="photo-core.js"></script>
+<script src="photo-tcg.js"></script>
+<script src="photo.js"></script>
+</body>
+</html>

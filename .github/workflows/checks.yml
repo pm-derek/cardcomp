@@ -64,3 +64,5 @@ jobs:
         if: success() || failure()
       - run: node scripts/pullsheet-check.js
         if: success() || failure()
+      - run: node scripts/photoprice-check.js
+        if: success() || failure()
