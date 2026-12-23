@@ -65,16 +65,17 @@ async function payRead() {
   return { future: future || [], past: past || [] };
 }
 
-async function payPut(content) {
+/** One JSON file to the private repo. Also used by ri-bg.js. */
+async function payPut(content, file, what) {
   const tok = await token();
   if (!tok) return "no GitHub token (options page)";
-  const api = `https://api.github.com/repos/${PAY_FILE.owner}/${PAY_FILE.repo}/contents/${PAY_FILE.path}`;
+  const api = `https://api.github.com/repos/${file.owner}/${file.repo}/contents/${file.path}`;
   const hdr = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
   for (let attempt = 0; attempt < 2; attempt++) {
     let sha;
-    const g = await fetch(`${api}?ref=${PAY_FILE.branch}&t=${Date.now()}`, { headers: hdr, cache: "no-store" });
+    const g = await fetch(`${api}?ref=${file.branch}&t=${Date.now()}`, { headers: hdr, cache: "no-store" });
     if (g.ok) sha = (await g.json()).sha; else if (g.status !== 404) return "GitHub GET " + g.status;
-    const body = { message: "TCGplayer payments " + content.fetchedAt.slice(0, 16), branch: PAY_FILE.branch,
+    const body = { message: what + " " + new Date().toISOString().slice(0, 16), branch: file.branch,
       content: b64enc(JSON.stringify(content, null, 1)) };
     if (sha) body.sha = sha;
     const p = await fetch(api, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, hdr), body: JSON.stringify(body) });
@@ -99,7 +100,7 @@ async function payCheck(now) {
     return { ok: true, wrote: false };
   }
   const content = { fetchedAt: new Date(now).toISOString(), source: PAY_PAGE, future: r.future, past: r.past };
-  const err = await payPut(content);
+  const err = await payPut(content, PAY_FILE, "TCGplayer payments");
   await paySetState(err ? Object.assign({}, st, { lastError: err, lastTry: now }) : { sig: sig, wroteAt: now, lastTry: now, lastError: "" });
   return err ? { ok: false, why: err } : { ok: true, wrote: true };
 }
