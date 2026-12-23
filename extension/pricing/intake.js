@@ -24,36 +24,43 @@
   });
 
   // ---- where the time goes (Derek, 2026-12-22: "the intake process is way too slow"): display only ----
-  const TM = { sheet: {}, tcg: 0, n: 0, steps: [] };
+  const TM = { sheet: {}, tcg: 0, n: 0, steps: {}, runs: [], inside: 0 };
   const OPN = { batchcheck: "check", batchsave: "save", stagedsave: "Get Staged", intakerun: "file", intakeupload: "read upload", intakesent: "Send marks" };
   const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " m " + (s % 60) + " s"; };
-  function tmReset() { TM.sheet = {}; TM.tcg = 0; TM.n = 0; TM.steps = []; tmPaint(); }
+  function tmReset() { TM.sheet = {}; TM.tcg = 0; TM.n = 0; TM.steps = {}; TM.runs = []; TM.inside = 0; tmPaint(); }
   // The sheet's own step times for "File this batch" (2026-12-23: file took 3 m 44 s of a 4 m 23 s batch): [[seconds since the
-  // run began, step]] become seconds per step. Numbers and plain words only, shown as text.
-  function tmSteps(r) {
+  // run began, step]] become seconds per step. Filing is one call per question the sheet asks plus the one that files, and
+  // each starts over, so steps add up across the calls and each call's length is shown (2026-12-23, second line: five steps
+  // named 1 m 47 s of 4 m 1 s). "outside the steps" = the call's time the sheet did not tick: opening the spreadsheet, the
+  // checks before the run, the trip there and back. Numbers and plain words only, shown as text.
+  function tmSteps(r, ms) {
+    TM.runs.push(ms);
     if (!r || !Array.isArray(r.ticks)) return;
-    let last = 0; const out = [];
-    if (Number(r.pre) > 0 && Number(r.pre) < 900) out.push(["Listing History check", Number(r.pre)]);
+    let last = 0;
+    const add = (what, sec) => { TM.steps[what] = (TM.steps[what] || 0) + sec; TM.inside += sec; };
+    if (Number(r.pre) > 0 && Number(r.pre) < 900) add("Listing History check", Number(r.pre));
     r.ticks.slice(0, 60).forEach((t) => {
       const at = Number(t && t[0]), what = String(t && t[1] || "").replace(/[^\w .,:+()!\/&-]/g, "").slice(0, 60);
       if (!isFinite(at) || at < last || at > 900 || !what) return;
-      out.push([what, at - last]); last = at;
+      add(what, at - last); last = at;
     });
-    TM.steps = out.filter((x) => x[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
   }
   function tmPaint() {
     const e = $("took"); if (!e) return;
     const ops = Object.keys(TM.sheet), sh = ops.reduce((a, k) => a + TM.sheet[k], 0);
     e.hidden = !(sh || TM.tcg);
+    const steps = Object.keys(TM.steps).map((k) => [k, TM.steps[k]]).filter((x) => x[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const runMs = TM.runs.reduce((a, x) => a + x, 0), out = Math.round(runMs / 1000 - TM.inside);
     e.textContent = "Waiting so far on this batch: " + dur(sh + TM.tcg) + ". Pull Sheet " + dur(sh) + (ops.length ? " in " + TM.n + " call" + (TM.n === 1 ? "" : "s") + " (" + ops.map((k) => (OPN[k] || k) + " " + dur(TM.sheet[k])).join(", ") + ")" : "") + " · TCGplayer " + dur(TM.tcg) + "." +
-      (TM.steps.length ? " Inside file: " + TM.steps.map((x) => x[0] + " " + dur(x[1] * 1000)).join(", ") + "." : "");
+      (steps.length ? " Inside file" + (TM.runs.length > 1 ? " (" + TM.runs.length + " calls: " + TM.runs.map(dur).join(", ") + ")" : "") + ": " + steps.map((x) => x[0] + " " + dur(x[1] * 1000)).join(", ") +
+        (out >= 2 ? ", outside the steps " + dur(out * 1000) : "") + "." : "");
   }
   async function tcgTimed(f) { const t0 = Date.now(); try { return await f(); } finally { TM.tcg += Date.now() - t0; tmPaint(); } }
 
   // ---- Pull Sheet ----
   async function sheet(body) {
     const t0 = Date.now(), op = String(body && body.op || "price");
-    try { const r = await sheet0(body); if (op === "intakerun") tmSteps(r); return r; } finally { TM.sheet[op] = (TM.sheet[op] || 0) + Date.now() - t0; TM.n++; tmPaint(); }
+    try { const r = await sheet0(body); if (op === "intakerun") tmSteps(r, Date.now() - t0); return r; } finally { TM.sheet[op] = (TM.sheet[op] || 0) + Date.now() - t0; TM.n++; tmPaint(); }
   }
   async function sheet0(body) {
     let r;

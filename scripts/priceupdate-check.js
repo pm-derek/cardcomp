@@ -821,7 +821,7 @@ async function main() {
   let t11 = await go11("checked and filed|Stopped|needs you");
   assert(/Saved, pushed to Staged, checked and filed/.test(t11), t11);
   const tk = await page.evaluate(() => { const e = document.getElementById("took"); return e.hidden ? "" : e.textContent; });
-  assert(/^Waiting so far on this batch: \d+ s\. Pull Sheet \d+ s in \d+ calls \(.*save \d+ s.*Get Staged \d+ s.*file \d+ s.*\) · TCGplayer \d+ s\. Inside file: Match CardComp costs 41 s, upload tab written 20 s, Listing History check 3 s\.$/.test(tk), tk); ok("the page says where the waiting went: Pull Sheet per step, and TCGplayer");
+  assert(/^Waiting so far on this batch: \d+ s\. Pull Sheet \d+ s in \d+ calls \(.*save \d+ s.*Get Staged \d+ s.*file \d+ s.*\) · TCGplayer \d+ s\. Inside file: Match CardComp costs 41 s, upload tab written 20 s, Listing History check 3 s(, outside the steps \d+ s)?\.$/.test(tk) && !/odd|back in time|bad/.test(tk), tk); ok("the page says where the waiting went: Pull Sheet per step, and TCGplayer");
   assert.strictEqual(pushes(), 1); assert.deepStrictEqual(QLP.pushes[0], { batchItemIds: QLP.pushes[0].batchItemIds, overwritePrices: false, pricingOption: "listingPrice" });
   assert.deepStrictEqual(QLP.pushes[0].batchItemIds.slice().sort(), [9001, 9003, 9004, 9005, 9006]);
   assert.deepStrictEqual(M.sheetCalls.map((b) => b.op).filter((o) => o !== "batchcheck"), ["batchsave", "stagedsave", "intakerun", "intakeupload"]);
