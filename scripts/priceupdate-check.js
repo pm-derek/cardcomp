@@ -573,7 +573,7 @@ async function main() {
   assert(/Cancelled/.test(await logTxt())); await page.waitForTimeout(5000); assert(!M.calls.length); ok("Send counts down and a second tap cancels: nothing sent");
   await page.click("#upgo");
   await page.waitForFunction(() => /Done here|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
-  lt = await logTxt(); assert(/Done here\. Checking that Live shows it runs below/.test(lt), lt);
+  lt = await logTxt(); assert(/Done here\. The check that Live shows it runs below/.test(lt), lt);
   assert(!(await page.$eval("#rdup", (e) => e.disabled)), "the page is free again as soon as the batch is moved and marked");
   await page.waitForFunction(() => /All 4 cards are Live/.test(document.getElementById("livebg").textContent), null, { timeout: 60000 });
   lt = await page.$eval("#livebg", (e) => e.textContent); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
@@ -644,11 +644,25 @@ async function main() {
   await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li");
     return /Done here/.test(document.getElementById("ulog").textContent) && a.length > n && !document.getElementById("rdup").disabled; }, n9, { timeout: 60000 });
   const mid = await page.$$eval("#livebg li", (a) => a[a.length - 1].textContent);
-  assert(/checking Live|so far/.test(mid), mid); assert(await held(), "the Live readout keeps the apply lock");
+  assert(/checking Live…|so far…/.test(mid), mid); assert(await held(), "the Live readout keeps the apply lock");
   await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li"); return a.length > n && /are Live/.test(a[a.length - 1].textContent); }, n9, { timeout: 60000 });
   await page.waitForTimeout(300); assert(!(await held()), "the lock is let go when the readout ends");
   assert.deepStrictEqual(M.seq.filter((x) => /^sheet:|movetolive/.test(x)), ["sheet:moving", "movetolive", "sheet:live"]);
   M.lag = 0; ok("Live lags: Send is over and the page is free, the Live readout runs on below holding the apply lock until it ends");
+  // the next batch's Check only pressed while the last readout still runs: it waits for it and then runs, it is not refused
+  fresh9(); await page.evaluate(() => { window.__puLiveWait = [3000, 1, 200]; document.getElementById("ust").textContent = ""; });
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.waitForFunction(() => !document.getElementById("upgo").disabled); await page.click("#upgo");
+  await page.waitForFunction(() => /Done here/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  M.sent = ""; M.staged = PUSHED(); M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.calls = [];
+  await page.evaluate(() => { document.getElementById("ust").textContent = ""; });
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  assert(await held(), "the last readout is still running"); await page.click("#updry");
+  await page.waitForFunction(() => /Waiting for the last batch/.test(document.getElementById("ulog").textContent));
+  await page.waitForFunction(() => !document.getElementById("updry").disabled && /Stopped|Check only/.test(document.getElementById("ulog").textContent), null, { timeout: 30000 });
+  lt = await logTxt(); assert(!/Stopped/.test(lt) && /Check only/.test(lt), lt); assert(!M.calls.length);
+  await page.evaluate(() => { window.__puLiveWait = [100, 1, 200]; }); await page.waitForTimeout(300); assert(!(await held()));
+  ok("Check only for the next batch during the last readout: waits for it, then runs; not refused, and the lock is let go after");
   // the move went through but its answer was lost: the tick can't unblock it
   fresh9(); M.dropMove = "moved"; lt = await sendIt();
   assert(/NOT clear whether the batch went Live/.test(lt), lt); assert.strictEqual(M.sent, "moving"); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");

@@ -286,6 +286,7 @@
     S.busy = true; S.chain = true; ["go", "save", "again", "list", "getst", "file"].forEach((x) => { $(x).disabled = true; }); paint();
     try {
       if (pendingRound()) throw new Error("a price update is still waiting to be logged (Price update page: Check Live again).");
+      if (liveBg) { say("Waiting for the last batch to show on Live first (usually under a minute)…"); await liveDone(); }
       await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
         if (!lock) throw new Error("a Price update or another Send is running right now.");
         say("Reading the batch again…");
@@ -359,10 +360,10 @@
   const LIVE_URL = "https://store.tcgplayer.com/Admin/Pricing/DownloadMyExportCSV?type=Pricing";
   const PRICING_URL = "https://store.tcgplayer.com/admin/pricing";
   const COUNTDOWN = 5;
-  const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first look, more looks, gap (Live lags a move)
+  const LIVE_WAIT0 = [8000, 10, 30000];   // first look, more looks, gap (Live lags a move)
   async function readPx(url, what, quiet) {   // quiet: the background Live readout is not time you wait
     const tm = quiet ? (f) => f() : tcgTimed;
-    const r = await tm(() => fetch(url, { credentials: "include", cache: "no-store" }));
+    const r = await tm(() => fetch(url, { credentials: "include", cache: "no-store", signal: quiet ? AbortSignal.timeout(90000) : undefined }));
     if (!r.ok) throw new Error("couldn't read " + what + " (HTTP " + r.status + ")");
     const p = inPxRows(await tm(() => r.text()), what);
     if (p.why) throw new Error(p.why);
@@ -569,6 +570,7 @@
     const li = el("li", "", "Batch " + name + ": checking Live… (TCGplayer can take a few minutes)");
     $("livebg").hidden = false; $("livebg").append(li);
     const put = (t, cls) => { li.textContent = "Batch " + name + ": " + t; li.className = cls || ""; };
+    const LIVE_WAIT = window.__puLiveWait || LIVE_WAIT0;
     try {
       await new Promise((r) => setTimeout(r, LIVE_WAIT[0]));
       for (let i = 0; ; i++) {
@@ -582,15 +584,15 @@
       }
     } catch (e) { put("couldn't check Live (" + e.message + "). The batch was moved: look at it on the Pricing page.", "warn"); }
   }
+  // wait for the last readout, then one more turn so its lock is really let go
+  async function liveDone() { const w = liveBg; if (!w) return; await w; if (liveBg === w) liveBg = null; await new Promise((r) => setTimeout(r, 60)); }
   function sendRun(dry) {
     lockUp(true); S.sending = !dry;
-    const wait = liveBg;
-    if (wait) ulog("Waiting for the last batch to show on Live first…");
-    return Promise.resolve(wait).then(() => navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
+    if (liveBg) ulog("Waiting for the last batch to show on Live first (usually under a minute)…");
+    return liveDone().then(() => navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
       if (!lock) { ulog("Stopped: a Price update is applying right now. Nothing was sent.", "err"); S.sending = false; lockUp(false); return; }
-      liveBg = null;
       await sendLocked(dry);
-      if (liveBg) await liveBg;
+      const w = liveBg; if (w) { await w; if (liveBg === w) liveBg = null; }
     }));
   }
   async function sendLocked(dry) {
@@ -683,7 +685,7 @@
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       // The batch is Live and the sheet knows. Whether TCGplayer's export shows it yet is only a readout, so it runs
       // after this page is free again. The next Send (and Price update, through the lock) still waits for it.
-      ulog("Done here. Checking that Live shows it runs below: you can start the next batch.", "ok");
+      ulog("Done here. The check that Live shows it runs below: you can look over the next batch meanwhile.", "ok");
       liveBg = liveWatch(S.batch && S.batch.name ? String(S.batch.name) : "this batch", before, U.expect);
     } catch (e) { fail(e.message + "."); }
     finally {
