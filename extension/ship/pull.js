@@ -132,10 +132,10 @@
   async function sort() {
     say("Sorting " + JOB.orders.length + " orders in your Pull Sheet…");
     const r = await sheet({ op: "pullsheet", csv: JOB.csv, slips: JOB.slips, slipOrder: JOB.slipOrder, answers: ANS });
-    if (!r.ok) throw new Error("The Pull Sheet: " + (/^unknown request/.test(r.why) ? "its script doesn't have this step yet" : r.why));
     // what the sheet already did (an old pull it marked shipped) is always said, whatever comes next
     const notes = (r.msgs || []).filter((m) => m.note).map((m) => (m.lines || []).join(" ")).join(" ");
-    if (r.state === "ask") { say(r.wrote ? "One more question before it can sort. Don't pull from Sheet2 yet:" : "One question first (nothing is changed yet):", "warn"); ask(r.ask); return; }
+    if (!r.ok) throw new Error("The Pull Sheet: " + (/^unknown request/.test(r.why) ? "its script doesn't have this step yet" : r.why) + (notes ? " " + notes : ""));
+    if (r.state === "ask") { say((r.wrote ? "One more question before it can sort. Don't pull from Sheet2 yet:" : "One question first (nothing is changed yet):") + (notes ? " " + notes : ""), "warn"); ask(r.ask); return; }
     if (r.state !== "done") {
       const why = (r.msgs || []).filter((m) => !m.note).map((m) => [m.title].concat(m.lines || []).join(" ")).join(" ");
       throw new Error([why || "Stopped.", notes, r.wrote ? "Sheet1 holds the new pull but it isn't sorted: press the button again before you pull anything." : "Nothing was changed."].filter(Boolean).join(" "));
