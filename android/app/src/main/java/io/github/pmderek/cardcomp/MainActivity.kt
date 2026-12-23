@@ -46,101 +46,208 @@ class MainActivity : Activity() {
     private lateinit var dumpNote: TextView
     private var updChecked = 0L
 
+    // ---------------------------------------------------------------- look (Derek, Dec 22: "it looks like an old console log")
+    // Same palette as the CardComp page and extension (near-black, gold accent). One number first: running or not, then
+    // one big Start. Everything set once (keys, model, screen layouts) sits lower, in quiet cards.
+    private val BG = 0xFF0B0D10.toInt(); private val PANEL = 0xFF14181D.toInt(); private val PANEL2 = 0xFF1B2026.toInt()
+    private val LINE = 0xFF2A313A.toInt(); private val INK = 0xFFE8EDF2.toInt(); private val DIM = 0xFF9AA5B3.toInt()
+    private val FAINT = 0xFF677282.toInt(); private val GOLD = 0xFFF5B301.toInt(); private val GREEN = 0xFF5FD6A0.toInt()
+    private val RED = 0xFFFF7A7A.toInt()
+    private val SANS = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+    private val SANS_MED = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    private val SANS_BOLD = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+    private val MONO = android.graphics.Typeface.MONOSPACE
+
+    private fun box(fill: Int, stroke: Int = 0, r: Int = 14) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(r).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+    }
+    private fun lp(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(top); bottomMargin = dp(bottom)
+    }
+    private fun label(s: String, size: Float, color: Int = INK, face: android.graphics.Typeface = SANS): TextView = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); typeface = face; setLineSpacing(0f, 1.15f)
+    }
+    /** a rounded card with a small upper-case title */
+    private fun card(parent: LinearLayout, title: String?): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = box(PANEL, LINE); setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        if (title != null) c.addView(label(title.uppercase(), 11.5f, FAINT, SANS_BOLD).apply { letterSpacing = 0.09f; setPadding(0, 0, 0, dp(8)) })
+        parent.addView(c, lp(0, 12)); return c
+    }
+    private fun primary(parent: LinearLayout, s: String, on: () -> Unit): Button = Button(this).apply {
+        text = s; isAllCaps = false; textSize = 17f; typeface = SANS_BOLD; setTextColor(0xFF111111.toInt())
+        background = box(GOLD, 0, 14); stateListAnimator = null; minHeight = dp(56); setOnClickListener { on() }
+    }.also { parent.addView(it, lp(0, 8)) }
+    private fun secondary(parent: LinearLayout, s: String, on: () -> Unit): Button = Button(this).apply {
+        text = s; isAllCaps = false; textSize = 15f; typeface = SANS_MED; setTextColor(INK)
+        background = box(PANEL2, LINE, 12); stateListAnimator = null; minHeight = dp(48); setOnClickListener { on() }
+    }.also { parent.addView(it, lp(0, 8)) }
+    private fun note(parent: LinearLayout, s: String = ""): TextView =
+        label(s, 13f, DIM).apply { setPadding(0, dp(2), 0, dp(6)) }.also { parent.addView(it) }
+    /** a field with its label above, styled like the page's inputs */
+    private fun field(parent: LinearLayout, title: String, hintText: String, value: String): EditText {
+        parent.addView(label(title, 13.5f, DIM, SANS_MED).apply { setPadding(0, dp(4), 0, dp(6)) })
+        return EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = hintText; setHintTextColor(FAINT); setTextColor(INK); textSize = 15f; typeface = MONO
+            background = box(0xFF0E1115.toInt(), LINE, 10); setPadding(dp(12), dp(12), dp(12), dp(12)); setText(value)
+        }.also { parent.addView(it, lp(0, 10)) }
+    }
+    /** a switch row: words on the left, the switch on the right */
+    private fun toggle(parent: LinearLayout, title: String, sub: String, on: Boolean, set: (Boolean) -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(label(title, 15f, INK, SANS_MED))
+        words.addView(label(sub, 12.5f, DIM).apply { setPadding(0, dp(2), 0, 0) })
+        row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(android.widget.Switch(this).apply {
+            isChecked = on; setOnCheckedChangeListener { _, v -> set(v) }
+            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(GOLD, DIM))
+            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0x80F5B301.toInt(), LINE))
+        })
+        parent.addView(row)
+    }
+    /** a fold: a tappable header that shows or hides what is under it */
+    private fun fold(parent: LinearLayout, title: String): LinearLayout {
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, dp(6), 0, 0) }
+        val head = label("▸  $title", 14.5f, INK, SANS_MED).apply { setPadding(0, dp(4), 0, dp(4)) }
+        head.setOnClickListener {
+            val open = body.visibility != View.VISIBLE
+            body.visibility = if (open) View.VISIBLE else View.GONE
+            head.text = (if (open) "▾  " else "▸  ") + title
+        }
+        parent.addView(head); parent.addView(body); return body
+    }
+
+    private lateinit var pill: TextView
+    private lateinit var startBtn: Button
+    private lateinit var stopBtn: Button
+    private val checks = mutableListOf<Triple<TextView, TextView, () -> Boolean>>()
+    private lateinit var appInfoRow: LinearLayout
+    private lateinit var updCard: LinearLayout
+
+    /** one row of the "ready to bid" list: a dot, what it is, and (when it is off) what a tap does */
+    private fun checkRow(parent: LinearLayout, what: String, fix: String, ok: () -> Boolean, on: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(9), 0, dp(9))
+            setOnClickListener { if (!ok()) on() }
+        }
+        val dot = label("●", 13f, GREEN, SANS_BOLD).apply { setPadding(0, 0, dp(12), 0) }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(label(what, 15f, INK, SANS_MED))
+        val hint = label(fix, 12.5f, GOLD).apply { setPadding(0, dp(2), 0, 0) }
+        words.addView(hint)
+        row.addView(dot); row.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(row)
+        checks.add(Triple(dot, hint, ok))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        val pad = dp(16)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-        fun text(s: String, size: Float = 14f): TextView = TextView(this).apply {
-            text = s; textSize = size; setPadding(0, dp(6), 0, dp(6))
-        }.also { col.addView(it) }
-        fun head(s: String) = text(s, 17f).apply { setPadding(0, dp(18), 0, dp(4)) }
-        fun button(label: String, on: () -> Unit): Button = Button(this).apply {
-            text = label; isAllCaps = false; setOnClickListener { on() }
-        }.also { col.addView(it) }
+        window.statusBarColor = BG; window.navigationBarColor = BG
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(20), dp(16), dp(28)) }
 
-        text("CardComp over Whatnot", 22f)
-        status = text("")
+        // ---- top: name and whether the overlay runs
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(label("CardComp", 28f, INK, SANS_BOLD).apply { letterSpacing = -0.02f })
+        names.addView(label("comps and bids over Whatnot", 13.5f, DIM))
+        top.addView(names, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pill = label("", 13f, INK, SANS_BOLD).apply { setPadding(dp(12), dp(6), dp(12), dp(6)) }
+        top.addView(pill)
+        col.addView(top, lp(0, 18))
 
-        head("Start")
-        button("Start overlay") { start() }
-        button("Stop overlay") {
-            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)); status.postDelayed({ refresh() }, 300)
+        // ---- start
+        val go = card(col, null)
+        startBtn = primary(go, "▶  Start overlay") { start() }
+        stopBtn = secondary(go, "Stop overlay") {
+            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)); pill.postDelayed({ refresh() }, 300)
         }
-        launchNote = text("", 11f)
-        button("Copy start log") {
+        note(go, "Pick \"A single app\", then Whatnot. Quickest: hold the \"CardComp ▶\" icon in your app list and drag it to your " +
+            "home screen. One tap starts it, or brings the panel back if it is already running.")
+
+        // ---- update (only loud when there is one)
+        updCard = card(col, "Update")
+        updNote = note(updCard, "checking…")
+        updBtn = primary(updCard, "Install update") { update() }
+        updBtn.visibility = View.GONE
+
+        // ---- ready to bid
+        val ready = card(col, "Ready to bid")
+        status = note(ready).apply { visibility = View.GONE }   // kept for older code paths; the rows below say the same
+        checkRow(ready, "Display over other apps", "tap to allow", { Settings.canDrawOverlays(this) }) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        checkRow(ready, "Notifications", "tap to allow", { checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED }) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        checkRow(ready, "Screen reader (fills Custom bids)", "tap to turn on in Accessibility", { WhatnotReader.connected() }) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        checkRow(ready, "Card reading key", "add it under Keys below", { prefs.anthropicKey.isNotEmpty() }) {}
+        appInfoRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        appInfoRow.addView(label("Android blocks the screen reader switch for apps installed from a download. Try it once (it says " +
+            "denied), then tap Open App info: ⋮ at the top right › Allow restricted settings.", 12.5f, DIM).apply { setPadding(0, dp(4), 0, dp(8)) })
+        secondary(appInfoRow, "Open App info") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        ready.addView(appInfoRow)
+
+        // ---- bidding
+        val bid = card(col, "Bidding")
+        toggle(bid, "Fill Whatnot's Custom bid", "A bid tap opens Custom and enters the amount. You press Submit. Off: the bid is copied.",
+            prefs.fillBid) { prefs.fillBid = it }
+        toggle(bid, "Read each lot by itself", "About 1 s after the timer starts. Needs the screen reader, about 1¢ a read.",
+            prefs.mode == "auto") { prefs.mode = if (it) "auto" else "manual" }
+
+        // ---- model
+        val mod = card(col, "Model that reads the card")
+        val models = listOf("haiku" to "Haiku · fastest, cheapest", "sonnet" to "Sonnet · what desktop uses", "opus" to "Opus · slowest, priciest")
+        val group = RadioGroup(this)
+        models.forEach { (k, t) ->
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId(); text = t; tag = k; isChecked = prefs.model == k; setTextColor(INK); textSize = 15f
+                buttonTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(GOLD, DIM))
+                setPadding(dp(6), dp(8), 0, dp(8))
+            })
+        }
+        group.setOnCheckedChangeListener { g, id -> (g.findViewById<RadioButton>(id)?.tag as? String)?.let { prefs.model = it } }
+        mod.addView(group)
+
+        // ---- keys
+        val keys = card(col, "Keys")
+        keyIn = field(keys, "Anthropic API key (reads the card on screen)", "sk-ant-...", prefs.anthropicKey)
+        tokIn = field(keys, "GitHub token (log, scan journal, screen layouts)", "github_pat_... (optional)", prefs.ghToken)
+        secondary(keys, "Save and test the key") { saveKeys(); testKey() }
+        keyNote = note(keys)
+
+        // ---- help and the rest
+        val more = card(col, null)
+        val how = fold(more, "How the panel works")
+        how.addView(label("READ on the panel's top bar reads the card; at rest it shows your stream or spend. Drag the panel by its top bar " +
+            "(READ too: a press that moves drags), size it with ⤢, double-tap ⠿ to swap your two layouts. – shrinks it to a small READ pill; ✕ " +
+            "on the pill hides everything, Show in the notification brings it back. 🔍 searches. Tap a bid to send it to Whatnot's Custom box.",
+            13f, DIM).apply { setPadding(0, 0, 0, dp(8)) })
+        val log = fold(more, "Start log")
+        launchNote = label("", 12f, DIM, MONO).apply { background = box(0xFF0E1115.toInt(), LINE, 10); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+        log.addView(launchNote, lp(0, 8))
+        secondary(log, "Copy start log") {
             (getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(android.content.ClipData.newPlainText("CardComp start log", LaunchLog.text(this)))
             toast("start log copied: paste it to Claude")
         }
-        text("Quickest start: the \"CardComp ▶\" icon in your app list (hold it, drag it to your home screen). One tap opens the capture " +
-            "dialog; pick \"A single app\", then Whatnot. If the overlay is already running it just shows the panel.", 12f)
-        text("In the capture dialog pick \"A single app\" and choose Whatnot. READ on the panel's top bar reads the card. " +
-            "Drag the panel by its top bar (READ too: a press that moves drags), size it with ⤢, double-tap ⠿ to swap your two " +
-            "layouts. – minimizes it to a small READ pill; ✕ on the pill hides everything, Show in the notification brings it back. " +
-            "Tap a bid to send it to Whatnot's Custom box.", 12f)
+        val dumps = fold(more, "Screen layouts")
+        dumps.addView(label("With the screen reader on, nothing to do: during a stream it saves Whatnot's layout whenever the auction " +
+            "changes. With the GitHub token saved they go to your private cardcomp-data repo, where Claude reads them.", 13f, DIM).apply { setPadding(0, 0, 0, dp(6)) })
+        dumpNote = note(dumps)
+        secondary(dumps, "Share last screen dump") { lastDump()?.let { share(it) } ?: toast("no dump yet") }
 
-        head("Setup (once)")
-        button("1. Allow display over other apps") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        button("2. Allow notifications") { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
-        button("3. Screen reader (saves Whatnot's layout for phase 1)") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        text("Android blocks this switch for apps installed from a download. Try it once (it says the app was denied), " +
-            "then tap Open App info below: ⋮ at the top right > Allow restricted settings. The ⋮ only appears after that denied try.", 12f)
-        button("Open App info") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }
+        col.addView(label("Version ${BuildConfig.VERSION_NAME} · build ${BuildConfig.BUILD_ID.take(7)}", 12f, FAINT, MONO).apply {
+            gravity = android.view.Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+        }, lp(4, 0))
 
-        head("Keys")
-        text("Anthropic API key (reads the card on screen)", 13f)
-        keyIn = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = "sk-ant-..."; setText(prefs.anthropicKey)
-        }
-        col.addView(keyIn)
-        text("GitHub token (lot log and verified prices: not used yet, phase 1)", 13f)
-        tokIn = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = "github_pat_... (optional)"; setText(prefs.ghToken)
-        }
-        col.addView(tokIn)
-        button("Save keys and test the API key") { saveKeys(); testKey() }
-        keyNote = text("", 12f)
-
-        head("Bidding")
-        col.addView(android.widget.CheckBox(this).apply {
-            text = "A bid tap opens Whatnot's Custom bid and enters the amount (needs the screen reader). You press Submit."
-            isChecked = prefs.fillBid; setOnCheckedChangeListener { _, v -> prefs.fillBid = v }
-        })
-        text("Off, or without the screen reader: the bid is copied, paste it in Custom yourself.", 12f)
-
-        col.addView(android.widget.CheckBox(this).apply {
-            text = "Read the card automatically ~1 s after each lot's timer starts (needs the screen reader; about 1¢ a read)"
-            isChecked = prefs.mode == "auto"; setOnCheckedChangeListener { _, v -> prefs.mode = if (v) "auto" else "manual" }
-        })
-
-        head("Model that reads the card")
-        val models = listOf("haiku" to "Haiku (fastest, cheapest, weakest)", "sonnet" to "Sonnet (what desktop uses)", "opus" to "Opus (slowest, priciest)")
-        val group = RadioGroup(this)
-        models.forEachIndexed { i, (k, label) ->
-            group.addView(RadioButton(this).apply { id = View.generateViewId(); text = label; tag = k; isChecked = prefs.model == k })
-        }
-        group.setOnCheckedChangeListener { g, id -> (g.findViewById<RadioButton>(id)?.tag as? String)?.let { prefs.model = it } }
-        col.addView(group)
-
-        head("Update")
-        updNote = text("checking…", 12f)
-        updBtn = button("Install update") { update() }
-        updBtn.visibility = View.GONE
-
-        head("Screen layouts (for the phase 1 reader)")
-        text("With the screen reader on, nothing to do: during a stream it saves Whatnot's screen layout by itself whenever the auction changes " +
-            "(lot starts, bids, Custom bid opened, sold). With the GitHub token saved they go to your private cardcomp-data repo, where Claude reads them.", 12f)
-        dumpNote = text("", 12f)
-        button("Share last screen dump") { lastDump()?.let { share(it) } ?: toast("no dump yet") }
-        text("Version ${BuildConfig.VERSION_NAME} · build ${BuildConfig.BUILD_ID.take(7)}", 12f)
-
-        val sv = ScrollView(this).apply { addView(col); fitsSystemWindows = true }   // targetSdk 35 draws edge to edge: keep clear of the status bar
+        val sv = ScrollView(this).apply { addView(col); fitsSystemWindows = true; setBackgroundColor(BG) }   // targetSdk 35 draws edge to edge: keep clear of the status bar
         setContentView(sv)
     }
 
@@ -152,10 +259,22 @@ class MainActivity : Activity() {
     override fun onPause() { resumed = false; front = null; OverlayService.instance?.appVisible(false); super.onPause() }
 
     private fun refresh() {
+        val run = OverlayService.running
+        pill.text = if (run) "●  Running" else "○  Stopped"
+        pill.setTextColor(if (run) GREEN else DIM)
+        pill.background = box(if (run) 0x1F5FD6A0 else PANEL2, if (run) 0x665FD6A0 else LINE, 20)
+        startBtn.text = if (run) "Show the panel" else "▶  Start overlay"
+        stopBtn.visibility = if (run) View.VISIBLE else View.GONE
+        var off = 0
+        for ((dot, hint, ok) in checks) {
+            val y = ok(); if (!y) off++
+            dot.setTextColor(if (y) GREEN else RED); hint.visibility = if (y) View.GONE else View.VISIBLE
+        }
+        appInfoRow.visibility = if (WhatnotReader.connected()) View.GONE else View.VISIBLE
         val overlay = Settings.canDrawOverlays(this)
         val notes = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         status.text = "display over apps ${mark(overlay)} · notifications ${mark(notes)} · API key ${mark(prefs.anthropicKey.isNotEmpty())} · " +
-            "screen reader ${mark(WhatnotReader.connected())}\noverlay ${if (OverlayService.running) "running" else "stopped"}"
+            "screen reader ${mark(WhatnotReader.connected())}\noverlay ${if (run) "running" else "stopped"}"
         launchNote.text = LaunchLog.text(this).trim().lines().takeLast(6).joinToString("\n").ifEmpty { "no starts logged yet" }
         val n = File(filesDir, "dumps").listFiles()?.size ?: 0
         val up = WhatnotReader.lastUpload
@@ -228,8 +347,8 @@ class MainActivity : Activity() {
                 val mine = BuildConfig.BUILD_ID.take(7)
                 when {
                     latest == null -> { updNote.text = "could not check for updates${if (err != null) " ($err)" else ""}"; updBtn.visibility = View.GONE }
-                    latest == mine -> { updNote.text = "up to date ($mine)"; updBtn.visibility = View.GONE }
-                    else -> { updNote.text = "update available: $latest (this is $mine)"; updBtn.visibility = View.VISIBLE }
+                    latest == mine -> { updNote.text = "Up to date ($mine)"; updBtn.visibility = View.GONE; updCard.background = box(PANEL, LINE) }
+                    else -> { updNote.text = "New version ready: $latest (you have $mine)"; updBtn.visibility = View.VISIBLE; updCard.background = box(PANEL, GOLD) }
                 }
             }
         }.start()
@@ -252,7 +371,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) { e.message ?: "failed" }
             runOnUiThread {
                 updBtn.isEnabled = true
-                updNote.text = err?.let { "update failed: $it" } ?: "confirm the install in the dialog (none? install it from the browser: link below)"
+                updNote.text = err?.let { "update failed: $it" } ?: "Tap Install in the dialog Android shows"
             }
         }.start()
     }
