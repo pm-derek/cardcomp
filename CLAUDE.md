@@ -1169,6 +1169,16 @@ payments land 2 business days after "Payment Initiated On", not TCGplayer's 4. `
 page with made-up numbers, mocked GitHub). Checked once against Derek's saved page locally (not committed).
 Extension 0.9.23.
 
+Late Direct RIs (Derek, 2026-12-22: an RI came back to San Francisco, "it's only by luck that I found this"). `ri-bg.js` (same
+folder, alarm `ri-check`, hourly) reads `store.tcgplayer.com/admin/ro` (RI list: number, created, status; server-rendered) and, for
+an RI not received yet, `/admin/ro/details/<ri>` (tracking, value, count; again while it has no tracking, or once it left the
+14-day list), and writes `ri.json` {v:1, readAt, rows:[{ri, created, status, trk, value, cards, url}]} to the PRIVATE repo
+cardcomp-data when it changes or every 6 h. GET only, never with filter parameters and never `rolistclearfilters` (TCGplayer
+remembers filters, Derek would see them). Signed out, a filtered list or rows it cannot read: nothing written, the reason in
+`riState.lastError`. The Sales Tracker (east-bay-scripts `v_ri.gs`) decides and emails: 6 and 8 business days after creation (it must
+ARRIVE within 10), a newer one received first, or no read for 4 days. No USPS scans are read. payments-check section 3.
+Extension 0.9.67.
+
 ## Price check and reprice alarm (extension/pricing/)
 
 Derek, 2026-12-01: "can pulling the Live export be automated, so I can be alerted to big % differences?", then "tell me loudly

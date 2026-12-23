@@ -91,7 +91,7 @@ for (const [en, codes] of Object.entries(constOf("EN_TO_JP")))
 // 5. The auction log and purchase ledger stay in the private pm-derek/cardcomp-data repo, never in this public one.
 const { execSync } = require("child_process");
 const tracked = execSync("git ls-files", { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-const PRIVATE_FILES = /(^|\/)(live|payments|pricecheck)\.json$/;
+const PRIVATE_FILES = /(^|\/)(live|payments|pricecheck|ri)\.json$/;
 for (const f of tracked) {
   if (PRIVATE_FILES.test(f))
     fail(`private data file ${f} is committed`, f, "this file belongs in pm-derek/cardcomp-data (private). Remove it from this repo.");
