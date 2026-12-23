@@ -496,7 +496,7 @@
   function applyRun(send, rows, dry, undo, plan) {
     lockUI(true); RAN = null;
     return navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
-      if (!lock) { RAN = { stop: "another Price update or Intake tab is sending right now" }; log("Stopped: another Price update tab is applying right now. Nothing was sent.", "err"); lockUI(false); paintApply(); return; }
+      if (!lock) { RAN = { stop: "another Price update or Intake tab is sending right now" }; log("Stopped: another Price update tab or the Intake page is working right now (an intake's Live check can take a few minutes). Nothing was sent.", "err"); lockUI(false); paintApply(); return; }
       await applyLocked(send, dry, undo, plan);
     });
   }

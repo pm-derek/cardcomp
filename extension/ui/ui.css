@@ -227,3 +227,7 @@ body.cc details.how ol { margin: 8px 0 0; padding-left: 18px; } body.cc details.
 body.cc #setup.card { max-width: 680px; margin: 0 0 28px; }
 body.cc #setup label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin: 12px 0; }
 body.cc #setup input { width: 100%; }
+/* a batch whose Live check needs a look (Intake page and Home) */
+body.cc a.callout { display: block; color: inherit; text-decoration: none; }
+body.cc #livebox .lb { margin-top: 8px; }
+body.cc #livebox .lb .bar { margin: 6px 0 0; }

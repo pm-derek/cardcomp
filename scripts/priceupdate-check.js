@@ -572,8 +572,12 @@ async function main() {
   await page.click("#upgo"); await page.waitForTimeout(1200); await page.click("#upgo");
   assert(/Cancelled/.test(await logTxt())); await page.waitForTimeout(5000); assert(!M.calls.length); ok("Send counts down and a second tap cancels: nothing sent");
   await page.click("#upgo");
-  await page.waitForFunction(() => /All 4 cards are Live|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
-  lt = await logTxt(); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
+  await page.waitForFunction(() => /Done here|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  lt = await logTxt(); assert(/Done here\. The check that Live shows it runs below/.test(lt), lt);
+  assert(!(await page.$eval("#rdup", (e) => e.disabled)), "the page is free again as soon as the batch is moved and marked");
+  await page.waitForFunction(() => /All 4 cards are Live/.test(document.getElementById("livebg").textContent), null, { timeout: 60000 });
+  lt = await page.$eval("#livebg", (e) => e.textContent); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
+  ok("Send ends once the batch is moved and the sheet knows; the Live readout finishes below, by itself");
   assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
   const L = (id) => M.live.find((x) => x[0] === String(id));
   assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);
@@ -611,7 +615,9 @@ async function main() {
   assert(!M.calls.includes("initializeexportcsv") && /Do ONE of these, not both/.test(lt), lt); assert.strictEqual((await page.evaluate(() => JSON.parse(localStorage.getItem("inStagedBak")))).text, toCSV(PUSHED()));
   ok("Clear Staged answered with an error but Staged is empty: Staged as it was is kept to download, says to put it back one way only");
   const sendIt = async () => { await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
-    await page.click("#upgo"); await page.waitForFunction(() => /Stopped|are Live/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 }); return logTxt(); };
+    const n0 = await page.$$eval("#livebg li", (a) => a.length);
+    await page.click("#upgo"); await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li"); return /Stopped/.test(document.getElementById("ulog").textContent) || (a.length > n && /are Live|Not showing|couldn't check/.test(a[a.length - 1].textContent)); }, n0, { timeout: 60000 });
+    return (await logTxt()) + " " + await page.$$eval("#livebg li", (a, n) => a.slice(n).map((x) => x.textContent).join(" "), n0); };
   fresh9(); M.failMark = true; lt = await sendIt();
   assert(/couldn't note this Send/.test(lt) && /NOT moved to Live/.test(lt) && /Send again/.test(lt), lt); assert(!M.calls.includes("movetolive"));
   ok("the sheet can't note the Send: nothing is moved to Live");
@@ -629,6 +635,85 @@ async function main() {
   await page.waitForFunction(() => !document.getElementById("mvgo").disabled); await page.click("#mvgo"); await page.waitForFunction(() => /did not go through/.test(document.getElementById("ust").textContent)); assert.strictEqual(M.sent, "notlive");
   lt = await sendIt(); assert(/All 4 cards are Live/.test(lt), lt); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
   ok("...Live shows none of the new copies: the batch can be read and sent again, copies added once");
+  // Live lags the move: the page is free at once, the readout goes on below and keeps the lock a Price update needs
+  fresh9(); M.lag = 1; await page.evaluate(() => { document.getElementById("ust").textContent = ""; });
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.waitForFunction(() => !document.getElementById("upgo").disabled); await page.click("#upgo"); await page.waitForFunction(() => /Sending in/.test(document.getElementById("upgo").textContent));
+  const held = () => page.evaluate(async () => (await navigator.locks.query()).held.some((l) => l.name === "pu-apply"));
+  const n9 = await page.$$eval("#livebg li", (a) => a.length);
+  await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li");
+    return /Done here/.test(document.getElementById("ulog").textContent) && a.length > n && !document.getElementById("rdup").disabled; }, n9, { timeout: 60000 });
+  const mid = await page.$$eval("#livebg li", (a) => a[a.length - 1].textContent);
+  assert(/checking Live…|so far…/.test(mid), mid); assert(await held(), "the Live readout keeps the apply lock");
+  await page.waitForFunction((n) => { const a = document.querySelectorAll("#livebg li"); return a.length > n && /are Live/.test(a[a.length - 1].textContent); }, n9, { timeout: 60000 });
+  await page.waitForTimeout(300); assert(!(await held()), "the lock is let go when the readout ends");
+  assert.deepStrictEqual(M.seq.filter((x) => /^sheet:|movetolive/.test(x)), ["sheet:moving", "movetolive", "sheet:live"]);
+  M.lag = 0; ok("Live lags: Send is over and the page is free, the Live readout runs on below holding the apply lock until it ends");
+  // the next batch's Check only pressed while the last readout still runs: it waits for it and then runs, it is not refused
+  fresh9(); await page.evaluate(() => { window.__puLiveWait = [3000, 1, 200]; document.getElementById("ust").textContent = ""; });
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  await page.waitForFunction(() => !document.getElementById("upgo").disabled); await page.click("#upgo");
+  await page.waitForFunction(() => /Done here/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
+  M.sent = ""; M.staged = PUSHED(); M.live = freshLive(); M.live.push(card(1003, "Gamma", 1, 1)); M.calls = [];
+  await page.evaluate(() => { document.getElementById("ust").textContent = ""; });
+  await page.click("#rdup"); await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent)); await page.check("#looked");
+  assert(await held(), "the last readout is still running"); await page.click("#updry");
+  await page.waitForFunction(() => /Waiting for the last batch/.test(document.getElementById("ulog").textContent));
+  await page.waitForFunction(() => !document.getElementById("updry").disabled && /Stopped|Check only/.test(document.getElementById("ulog").textContent), null, { timeout: 30000 });
+  lt = await logTxt(); assert(!/Stopped/.test(lt) && /Check only/.test(lt), lt); assert(!M.calls.length);
+  await page.evaluate(() => { window.__puLiveWait = [100, 1, 200]; }); await page.waitForTimeout(300); assert(!(await held()));
+  ok("Check only for the next batch during the last readout: waits for it, then runs; not refused, and the lock is let go after");
+  // the Live check gives up while nobody watches: it is saved, a red box says so, and the next Send waits for it
+  const boxTxt = (pg) => (pg || page).$eval("#livebox", (e) => (e.hidden ? "" : e.textContent));
+  const logOf = () => page.evaluate(() => JSON.parse(localStorage.getItem("inLiveLog") || "[]"));
+  // (the test above swapped Live under its first readout, so that one ended "look": the box is up; clear it with the tick)
+  assert((await logOf()).slice(0, -1).every((x) => x.st === "ok" && !x.expect) && (await logOf()).pop().st === "look", JSON.stringify(await logOf()));
+  await page.waitForFunction(() => !document.getElementById("livebox").hidden); await page.click("#livebox .lb button:nth-child(2)");
+  await page.waitForFunction(() => document.getElementById("livebox").hidden);
+  ok("Live checks that ended well are saved as ok with no box; one that did not shows the box until your tick");
+  fresh9(); M.lag = 99; lt = await sendIt();
+  assert(/Not showing/.test(lt), lt); await page.waitForFunction(() => !document.getElementById("livebox").hidden);
+  assert(/needs a look before the next Send/.test(await boxTxt()) && /PKM-TEST/.test(await boxTxt()) && /Not showing/.test(await boxTxt()), await boxTxt());
+  let lb9 = (await logOf()).pop(); assert(lb9.st === "look" && lb9.expect && Object.keys(lb9.before).length === Object.keys(lb9.expect).length, JSON.stringify(lb9));
+  M.sent = ""; M.staged = PUSHED(); M.calls = []; M.seq = [];
+  lt = await sendIt(); assert(/Stopped: batch PKM-TEST was sent earlier and its Live check needs a look first/.test(lt) && /Nothing was sent/.test(lt), lt);
+  assert(!M.calls.length && !M.seq.length, "a Send blocked by an open Live check calls nothing");
+  ok("the Live check gave up: saved, red box, and the next Send is refused before anything is read or sent");
+  // a second tab (or the page reopened later) shows the same box
+  const pg2 = await ctx.newPage(); await pg2.goto(ORIGIN + "/intake.html"); await pg2.waitForFunction(() => !document.getElementById("livebox").hidden);
+  assert(/Not showing/.test(await boxTxt(pg2))); await pg2.close();
+  ok("...and the box is there when the page is opened again");
+  M.lag = 0; await page.click("#livebox .lb button");   // Check Live again: Live shows it now
+  await page.waitForFunction(() => document.getElementById("livebox").hidden, null, { timeout: 30000 });
+  lb9 = (await logOf()).pop(); assert(lb9.st === "ok" && !lb9.expect, JSON.stringify(lb9)); await page.waitForTimeout(300); assert(!(await held()));
+  M.lag = 0;   // the mock counts it down past zero
+  ok("Check Live again: Live shows every card now, the box goes and the lock is let go");
+  // a check that never finished (tab closed mid-check): asked about on the next visit, cleared only by a look or a tick
+  await page.evaluate(() => { const a = JSON.parse(localStorage.getItem("inLiveLog")); a.push({ k: Date.now() - 3600e3, name: "PKM-OLD", st: "checking", text: "", before: { 1003: 1 }, expect: { 1003: { q: 5, p: 9.99 } }, ack: "" }); localStorage.setItem("inLiveLog", JSON.stringify(a)); });
+  const pg3 = await ctx.newPage(); await pg3.goto(ORIGIN + "/intake.html"); await pg3.waitForFunction(() => !document.getElementById("livebox").hidden);
+  assert(/PKM-OLD/.test(await boxTxt(pg3)) && /never finished/.test(await boxTxt(pg3)), await boxTxt(pg3));
+  await pg3.click("#livebox .lb button"); await pg3.waitForFunction(() => /Not showing/.test(document.getElementById("livebox").textContent), null, { timeout: 30000 });
+  assert((await logOf()).pop().st === "look"); await pg3.click("#livebox .lb button:nth-child(2)"); await pg3.waitForFunction(() => document.getElementById("livebox").hidden);
+  assert((await logOf()).pop().ack); await pg3.close(); await page.waitForFunction(() => document.getElementById("livebox").hidden);
+  ok("a check that never finished is shown on the next visit; Check Live again that still finds cards missing keeps the box; only your tick clears it");
+  // review round: an unfinished check stays on screen when it stops a Send; "more copies" is never closed by a re-check; a broken list is a problem too
+  const inject = (e) => page.evaluate((e) => { let a = []; try { a = JSON.parse(localStorage.getItem("inLiveLog")); } catch (_) {} if (e) { a.push(e); localStorage.setItem("inLiveLog", JSON.stringify(a)); } window.dispatchEvent(new Event("focus")); }, e);
+  const boxUp = () => page.waitForFunction(() => !document.getElementById("livebox").hidden), boxGone = () => page.waitForFunction(() => document.getElementById("livebox").hidden);
+  await inject({ k: Date.now() - 7200e3, name: "PKM-GONE", st: "checking", text: "", before: { 1003: 1 }, expect: { 1003: { q: 2, p: 0.99 } }, ack: "" }); await boxUp();
+  M.sent = ""; M.staged = PUSHED(); M.calls = []; M.seq = [];
+  lt = await sendIt(); assert(/its Live check needs a look first/.test(lt), lt); await page.waitForTimeout(400);
+  assert(/PKM-GONE/.test(await boxTxt()) && /never finished/.test(await boxTxt()) && !M.calls.length, await boxTxt());
+  await page.click("#livebox .lb button:nth-child(2)"); await boxGone();
+  ok("a Send stopped by a check that never finished leaves the red box on screen, with its tick");
+  await inject({ k: Date.now() - 3000e3, name: "PKM-OVER", st: "look", ov: true, text: "More copies than the batch added.", before: { 1003: 1 }, expect: { 1003: { q: 2, p: 0.99 } }, ack: "" }); await boxUp();
+  await page.click("#livebox .lb button"); await page.waitForFunction(() => /earlier check saw more copies/.test(document.getElementById("livebox").textContent), null, { timeout: 30000 });
+  assert((await logOf()).pop().st === "look"); await page.waitForTimeout(300); assert(!(await held()));
+  await page.waitForFunction(() => !document.querySelector("#livebox .lb button:nth-child(2)").disabled); await page.click("#livebox .lb button:nth-child(2)"); await boxGone();
+  ok("a check that once saw more copies than the batch added is not closed by a later check, only by your tick");
+  await page.evaluate(() => { localStorage.setItem("inLiveLog", "{broken"); window.dispatchEvent(new Event("focus")); }); await boxUp();
+  assert(/could not be read/.test(await boxTxt())); await page.click("#livebox .lb button:nth-child(2)"); await boxGone();
+  assert(Array.isArray(await logOf()));
+  ok("a saved list that can't be read shows as something to look at, and your tick writes a clean one");
   // the move went through but its answer was lost: the tick can't unblock it
   fresh9(); M.dropMove = "moved"; lt = await sendIt();
   assert(/NOT clear whether the batch went Live/.test(lt), lt); assert.strictEqual(M.sent, "moving"); assert.strictEqual(M.live.find((x) => x[0] === "1003")[12], "3");
