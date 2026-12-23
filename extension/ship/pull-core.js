@@ -27,6 +27,7 @@
 
   /** TCGplayer's order list -> { orders: [number, newest first] } or { why }. Only Ready to Ship, regular orders, all of them. */
   function plOrders(r) {
+    if (r && r.totalOrders > PL_MAX) return { why: r.totalOrders + " orders are Ready to Ship and this page takes " + PL_MAX + " at most: make this one by hand" };
     if (!r || !Array.isArray(r.orders) || !Number.isInteger(r.totalOrders)) return { why: "TCGplayer's order list wasn't readable" };
     if (r.totalOrders !== r.orders.length) return { why: "TCGplayer says " + r.totalOrders + " orders but handed over " + r.orders.length };
     const orders = [];

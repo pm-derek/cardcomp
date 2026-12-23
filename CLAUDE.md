@@ -1412,7 +1412,8 @@ and white, Sheet2's columns and shading). The packing slips open as TCGplayer's 
   the order list, the pull sheet file and the slip PDF are not the same orders (every PDF page read, pages complete).
 - Slip 1 = the last order in the PDF. The PDF does not always come in the pull sheet file's order (one of four real pulls in
   December), so the page sends the PDF's order and the sheet numbers by it.
-- The sheet's questions (replace a pull not marked shipped, ...) come back to the page before anything is written.
+- The sheet's questions (replace a pull not marked shipped, ...) come back to the page before anything is written; a run cut off halfway
+  says the sheet is not sorted yet, and pressing the button again finishes it.
 - Buyer names stay in the tab and the sheet: nothing saved or logged. Tests use made-up orders.
 `node scripts/pullsheet-check.js` loads the real extension against a local made-up Seller Portal. Extension 0.9.69.
 

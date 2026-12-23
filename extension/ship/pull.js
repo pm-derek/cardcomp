@@ -19,7 +19,7 @@
 
   // ---- Pull Sheet ----
   async function sheet(body) {
-    let r;
+    let r; const t0 = Date.now();
     if (!PU_URL_RX.test(String(CFG.puUrl || ""))) return { ok: false, why: "the saved Pull Sheet address isn't a web app address: set it again on the Price update page" };
     try {
       r = await fetch(CFG.puUrl, { method: "POST", credentials: "include", redirect: "follow", cache: "no-store",
@@ -27,6 +27,8 @@
     } catch (e) { return { ok: false, why: "couldn't reach the Pull Sheet (" + e.message + ")" }; }
     const t = await r.text();
     try { return JSON.parse(t); } catch (_) {
+      // a page after minutes is Google's time limit on the sheet's run, not a sign-in problem
+      if (Date.now() - t0 >= 240000 && !/accounts\.google\.com|ServiceLogin|Sign in/i.test(t.slice(0, 4000))) return { ok: false, why: "Google stopped it at its time limit. Wait 2 minutes, then press Make my pull sheet again before you pull anything" };
       return { ok: false, why: "Google answered with a page, not the Pull Sheet (HTTP " + r.status + "): signed out of Google, or several Google accounts in this Chrome." };
     }
   }
@@ -121,7 +123,7 @@
       PDF = new Blob([bytes.slice()], { type: "application/pdf" });
       const s = plSlips(await pdfPages(bytes), o.orders);
       if (s.why) throw new Error(s.why + ". Nothing was changed: press the button again.");
-      JOB = { orders: o.orders, csv, slips: s.text, slipOrder: s.order };
+      JOB = { at: Date.now(), orders: o.orders, csv, slips: s.text, slipOrder: s.order };
       await sort();
     } catch (e) { say(e.message, "err"); }
     finally { closeTab(); BUSY = false; $("go").disabled = false; }
@@ -131,8 +133,13 @@
     say("Sorting " + JOB.orders.length + " orders in your Pull Sheet…");
     const r = await sheet({ op: "pullsheet", csv: JOB.csv, slips: JOB.slips, slipOrder: JOB.slipOrder, answers: ANS });
     if (!r.ok) throw new Error("The Pull Sheet: " + (/^unknown request/.test(r.why) ? "its script doesn't have this step yet" : r.why));
-    if (r.state === "ask") { say("One question first (your sheet's current pull is untouched):", "warn"); ask(r.ask); return; }
-    if (r.state !== "done") { throw new Error("Stopped by the Pull Sheet. " + (r.msgs || []).filter((m) => !m.note).map((m) => [m.title].concat(m.lines || []).join(" ")).join(" ") + " No new pull sheet was made."); }
+    // what the sheet already did (an old pull it marked shipped) is always said, whatever comes next
+    const notes = (r.msgs || []).filter((m) => m.note).map((m) => (m.lines || []).join(" ")).join(" ");
+    if (r.state === "ask") { say(r.wrote ? "One more question before it can sort. Don't pull from Sheet2 yet:" : "One question first (nothing is changed yet):", "warn"); ask(r.ask); return; }
+    if (r.state !== "done") {
+      const why = (r.msgs || []).filter((m) => !m.note).map((m) => [m.title].concat(m.lines || []).join(" ")).join(" ");
+      throw new Error([why || "Stopped.", notes, r.wrote ? "Sheet1 holds the new pull but it isn't sorted: press the button again before you pull anything." : "Nothing was changed."].filter(Boolean).join(" "));
+    }
     const w = plDoneWhy(r, JOB.orders);
     if (w) throw new Error(w + ". Look at Sheet2 before you print.");
     show(r);
@@ -145,9 +152,11 @@
     (a.options || []).forEach((o) => {
       const b = el("button", o === "YES" ? "main" : "", { YES: "Yes", NO: "No", CANCEL: "Cancel", OK: "OK" }[o] || o);
       b.onclick = async () => {
-        if (BUSY || !JOB) return; BUSY = true; $("go").disabled = true; box.hidden = true;
+        if (BUSY || !JOB) return;
+        if (Date.now() - JOB.at > 15 * 60000) { box.hidden = true; say("That question is more than 15 minutes old, so your orders may have changed. Press Make my pull sheet again.", "warn"); return; }
+        BUSY = true; $("go").disabled = true; box.hidden = true;
         ANS.asks[a.id] = o;
-        try { if (o === "CANCEL") say("Stopped. No new pull sheet was made."); else await sort(); } catch (e) { say(e.message, "err"); }
+        try { if (o === "CANCEL") say("Stopped. No new pull sheet was made.", "warn"); else await sort(); } catch (e) { say(e.message, "err"); }
         finally { BUSY = false; $("go").disabled = false; }
       };
       bar.append(b);
@@ -156,11 +165,12 @@
   }
 
   // ---- step 2 ----
-  // Sheet2's own widths, by column name; a column the sheet adds later still prints.
-  const W = { Batch: 62, Seq: 100, Qty: 55, Slip: 60, "Product Name": 330, Number: 95, Cond: 95, Rar: 45, Set: 230, Also: 130, Profit: 70 };
+  // Shares of the paper's width by column name; a column the sheet adds later still prints.
+  // Number, Rar, Qty and Profit get what their longest values need on paper (TG05/TG30, SIR, 2****, 1034.56).
+  const W = { Batch: 34, Seq: 52, Qty: 34, Slip: 32, "Product Name": 128, Number: 62, Cond: 46, Rar: 32, Set: 86, Also: 52, Profit: 46 };
   function show(r) {
-    const t = $("pull"), sum = r.head.reduce((a, h) => a + (W[h] || 80), 0);
-    t.querySelector("colgroup").replaceChildren(...r.head.map((h) => { const c = el("col"); c.style.width = ((W[h] || 80) / sum * 100).toFixed(2) + "%"; return c; }));
+    const t = $("pull"), sum = r.head.reduce((a, h) => a + (W[h] || 50), 0);
+    t.querySelector("colgroup").replaceChildren(...r.head.map((h) => { const c = el("col"); c.style.width = ((W[h] || 50) / sum * 100).toFixed(2) + "%"; return c; }));
     const cls = (h) => (["Batch", "Seq", "Slip"].indexOf(h) >= 0 ? "b" : h === "Profit" ? "r" : "");
     const hr = el("tr"); r.head.forEach((h) => hr.append(el("th", h === "Profit" ? "r" : "", h))); t.tHead.replaceChildren(hr);
     t.tBodies[0].replaceChildren(...r.rows.map((x, i) => { const tr = el("tr", r.shade && r.shade[i] ? "band" : ""); x.forEach((v, j) => tr.append(el("td", cls(r.head[j]), String(v).trim()))); return tr; }));
