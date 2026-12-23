@@ -1424,6 +1424,16 @@ and white, Sheet2's columns and shading). The packing slips open as TCGplayer's 
   says the sheet is not sorted yet, and pressing the button again finishes it.
 - Buyer names stay in the tab and the sheet: nothing saved or logged. Tests use made-up orders.
 `node scripts/pullsheet-check.js` loads the real extension against a local made-up Seller Portal. Extension 0.9.69.
+- Print (Derek, 2026-12-23: he deleted Profit and Also from every print and resized columns "so that I can have fewer pages printed while
+  maintaining a good font size"): both columns are gone (`PL_DROP` also drops them from an older script's answer). `plFit` (pull-core.js)
+  measures the text: short columns get their longest value, Product Name and Set share the rest in the split with the fewest lines, then
+  the largest of 9.5 to 11.5 pt that adds no page. Page count shown = what prints. On four real December pulls: 10 pages before, 7 after.
+- Pirate Ship (same ask, "merge the pirate ship generation"): the sheet's answer carries `ship`, the rows its own Ship 1b menu makes
+  ($50+, one label an address, slip number on the label); `plShip` turns them into files to download, made in the tab, nothing saved. A
+  label with no full address or weight makes no file. He uploads and buys on Pirate Ship. An older script sends none: the page says to use
+  the menu.
+- TCGplayer's tracked slips and 4x6 labels (Dec 2026) are free USPS tracking for US orders under $50, without postage, and making them marks
+  the orders shipped. Not used here. Extension 0.9.71.
 
 ## Other UI notes
 

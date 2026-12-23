@@ -76,6 +76,72 @@
     return r.orders === orders.length ? "" : "the Pull Sheet sorted " + r.orders + " orders, not " + orders.length;
   }
 
-  const api = { PL_API, PL_MAX, plReq, plOrders, plCsvWhy, plSlips, plDoneWhy };
+  // ---- on paper ----
+  const PL_DROP = ["Also", "Profit"];   // an older Pull Sheet script still sends them; Derek deleted both by hand every day
+  /** The columns that print. */
+  function plCols(head, rows) {
+    const keep = head.map((h, i) => i).filter((i) => PL_DROP.indexOf(head[i]) < 0);
+    return { head: keep.map((i) => head[i]), rows: rows.map((r) => keep.map((i) => String(r[i] == null ? "" : r[i]).trim())) };
+  }
+  const PL_BOLD = ["Batch", "Seq", "Slip"];
+  // Letter upright, .35 in margins, in CSS px; the same numbers as pull.css (@media print).
+  const PAPER = { w: 7.8 * 96, h: 10.3 * 96, padX: 4 * 96 / 72 + 1, padY: 5 * 96 / 72, lh: 1.25, head: 22, title: 20 };
+  /** Column widths and font size for these rows (Derek, 2026-12-23: "manually change the size of columns so that I can have
+   *  fewer pages printed while maintaining a good font size"). Short columns get what their longest value needs, Product
+   *  Name and Set share the rest in the split that takes the fewest lines; then the largest of these font sizes that
+   *  doesn't add a page. measure(text, pt, bold) -> px. -> { pt, widths (px), pages } */
+  function plFit(head, rows, measure) {
+    const flex = [head.indexOf("Product Name"), head.indexOf("Set")];
+    const at = (pt) => {
+      const memo = new Map();
+      const m = (t, b) => { const k = (b ? "b" : "n") + t; let v = memo.get(k); if (v == null) memo.set(k, v = measure(t, pt, b)); return v; };
+      const lines = (t, px, b) => {
+        const sp = m(" ", b); let n = 1, x = 0;
+        for (const w of t.split(/\s+/)) { let c = m(w, b); if (x && x + sp + c <= px) { x += sp + c; continue; } if (x) n++; while (c > px) { n++; c -= px; } x = c; }
+        return n;
+      };
+      const cap = (h) => (PL_BOLD.indexOf(h) >= 0 ? 1.1 : 1.25) * 96;
+      const w = head.map((h, i) => Math.ceil(Math.min(cap(h), Math.max(measure(h, 8, true), ...rows.map((r) => m(r[i], PL_BOLD.indexOf(h) >= 0)))) + PAPER.padX));
+      const other = head.map((h, i) => i).filter((i) => flex.indexOf(i) < 0);
+      const fixed = other.map((i) => rows.map((r) => lines(r[i], w[i] - PAPER.padX, PL_BOLD.indexOf(head[i]) >= 0)));
+      const base = rows.map((r, k) => Math.max(1, ...fixed.map((f) => f[k])));
+      const lh = pt * 96 / 72 * PAPER.lh;
+      const split = (a, b) => rows.map((r, k) => Math.max(base[k], flex[0] < 0 ? 1 : lines(r[flex[0]], a - PAPER.padX), flex[1] < 0 ? 1 : lines(r[flex[1]], b - PAPER.padX)));
+      const room = PAPER.w - other.reduce((t, i) => t + w[i], 0);
+      if (room < 200) return null;
+      let best = null;
+      if (flex[0] < 0 || flex[1] < 0) { const f = flex.find((i) => i >= 0); if (f != null) w[f] = room; best = split(room, room); }
+      else {
+        let tot = Infinity;
+        for (let a = Math.round(room * 0.35); a <= room * 0.75; a += 6) { const l = split(a, room - a), t = l.reduce((x, y) => x + y, 0); if (t < tot) { tot = t; best = l; w[flex[0]] = a; w[flex[1]] = room - a; } }
+      }
+      let pages = 1, y = PAPER.title + PAPER.head;
+      for (const n of best) { const h = n * lh + PAPER.padY + 0.5; if (y + h > PAPER.h) { pages++; y = PAPER.head; } y += h; }
+      return { pt, widths: w, pages };
+    };
+    const small = at(9.5);
+    if (!small) return null;
+    for (const pt of [11.5, 11, 10.5, 10]) { const f = at(pt); if (f && f.pages <= small.pages) return f; }
+    return small;
+  }
+
+  // ---- Pirate Ship ----
+  /** The sheet's label files -> [{ name, n, csv }] or { why }. Only the columns Pirate Ship was mapped to, every row whole. */
+  const PL_SHIP = ["Order ID", "Name", "Address 1", "Address 2", "City", "State", "Zip", "Country", "Weight (oz)", "Rubber Stamp 1", "Rubber Stamp 2"];
+  const PL_KIND = { std: "Pirate Ship", sig: "Pirate Ship signature", pri: "Pirate Ship priority" };
+  function plShip(s) {
+    if (!s || !Array.isArray(s.files) || !Array.isArray(s.head) || s.head.join("|") !== PL_SHIP.join("|")) return { why: (s && s.why) || "the Pull Sheet sent no label files" };
+    const q = (v) => '"' + String(v == null ? "" : v).replace(/[\r\n]+/g, " ").replace(/"/g, '""') + '"';
+    const out = [];
+    for (const f of s.files) {
+      if (!f || !Object.prototype.hasOwnProperty.call(PL_KIND, f.kind) || !Array.isArray(f.rows) || !f.rows.length || !f.rows.every((r) => Array.isArray(r) && r.length === PL_SHIP.length)) return { why: "a label file wasn't readable" };
+      const bad = f.rows.find((r) => !r[1] || !r[2] || !r[4] || !/^[A-Z]{2}$/.test(r[5]) || !/^\d{5}/.test(r[6]) || !(Number(r[8]) > 0));
+      if (bad) return { why: "a label has no full address or weight (" + String(bad[0]).slice(0, 40) + ")" };
+      out.push({ kind: f.kind, name: PL_KIND[f.kind], n: f.rows.length, csv: [PL_SHIP].concat(f.rows).map((r) => r.map(q).join(",")).join("\r\n") + "\r\n" });
+    }
+    return { files: out, look: (Array.isArray(s.look) ? s.look : []).map(String), skipped: Number(s.skipped) || 0 };
+  }
+
+  const api = { PL_API, PL_MAX, plReq, plOrders, plCsvWhy, plSlips, plDoneWhy, plCols, plFit, plShip };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(window, api);
 })();

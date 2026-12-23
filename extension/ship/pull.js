@@ -9,7 +9,7 @@
   const get = (k) => new Promise((res) => chrome.storage.local.get(k, (x) => res(x || {})));
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const nf = (n) => Number(n || 0).toLocaleString("en-US");
-  let CFG = {}, TAB = null, BUSY = false, PDF = null, PDFURL = "", ANS = { prompts: {}, asks: {} }, JOB = null;
+  let CFG = {}, TAB = null, BUSY = false, PDF = null, PDFURL = "", ANS = { prompts: {}, asks: {} }, JOB = null, SHIPURL = [];
 
   document.querySelectorAll("button.q").forEach((b) => {
     b.setAttribute("aria-expanded", "false");
@@ -165,19 +165,22 @@
   }
 
   // ---- step 2 ----
-  // Shares of the paper's width by column name; a column the sheet adds later still prints.
-  // Number, Rar, Qty and Profit get what their longest values need on paper (TG05/TG30, SIR, 2****, 1034.56).
-  const W = { Batch: 34, Seq: 52, Qty: 34, Slip: 32, "Product Name": 128, Number: 62, Cond: 46, Rar: 32, Set: 86, Also: 52, Profit: 46 };
+  const pen = document.createElement("canvas").getContext("2d");
+  const measure = (t, pt, bold) => { pen.font = (bold ? "700 " : "400 ") + pt * 96 / 72 + "px Arial"; return pen.measureText(t).width; };
   function show(r) {
-    const t = $("pull"), sum = r.head.reduce((a, h) => a + (W[h] || 50), 0);
-    t.querySelector("colgroup").replaceChildren(...r.head.map((h) => { const c = el("col"); c.style.width = ((W[h] || 50) / sum * 100).toFixed(2) + "%"; return c; }));
-    const cls = (h) => (["Batch", "Seq", "Slip"].indexOf(h) >= 0 ? "b" : h === "Profit" ? "r" : "");
-    const hr = el("tr"); r.head.forEach((h) => hr.append(el("th", h === "Profit" ? "r" : "", h))); t.tHead.replaceChildren(hr);
-    t.tBodies[0].replaceChildren(...r.rows.map((x, i) => { const tr = el("tr", r.shade && r.shade[i] ? "band" : ""); x.forEach((v, j) => tr.append(el("td", cls(r.head[j]), String(v).trim()))); return tr; }));
+    const t = $("pull"), c = plCols(r.head, r.rows), fit = plFit(c.head, c.rows, measure);
+    const sum = fit ? fit.widths.reduce((a, w) => a + w, 0) : 0;
+    t.querySelector("colgroup").replaceChildren(...c.head.map((h, i) => { const e = el("col"); if (fit) e.style.width = (fit.widths[i] / sum * 100).toFixed(3) + "%"; return e; }));
+    t.style.setProperty("--pt", (fit ? fit.pt : 9.5) + "pt");
+    const cls = (h) => (["Batch", "Seq", "Slip"].indexOf(h) >= 0 ? "b" : "");
+    const hr = el("tr"); c.head.forEach((h) => hr.append(el("th", "", h))); t.tHead.replaceChildren(hr);
+    t.tBodies[0].replaceChildren(...c.rows.map((x, i) => { const tr = el("tr", r.shade && r.shade[i] ? "band" : ""); x.forEach((v, j) => tr.append(el("td", cls(c.head[j]), v))); return tr; }));
     const at = new Date().toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     $("ptitle").textContent = "Pull sheet " + at + " · " + r.orders + " orders · " + r.cards + " cards";
     const tile = (k, v) => { const d = el("div", "tile"); d.append(el("div", "k", k), el("div", "v", v)); return d; };
     $("tiles").replaceChildren(tile("Orders", nf(r.orders)), tile("Cards", nf(r.cards)), tile("Rows", nf(r.rows.length)));
+    if (fit) $("tiles").append(tile("Pages", nf(fit.pages)));
+    ship(r.ship);
     $("msgs").replaceChildren();
     (r.msgs || []).forEach((m) => {
       if (m.note) { $("msgs").append(el("p", "note", (m.lines || []).join(" "))); return; }
@@ -188,6 +191,21 @@
     PDFURL = URL.createObjectURL(PDF);
     $("s2").hidden = false;
     say("✓ " + r.orders + " orders, " + r.cards + " cards, sorted. It's in Sheet2 too.", "ok");
+  }
+  // ---- Pirate Ship: the same labels Ship (1)b makes, as files to upload. Nothing is bought or sent from here. ----
+  function ship(s) {
+    SHIPURL.forEach((u) => URL.revokeObjectURL(u)); SHIPURL = [];
+    const box = $("ship"), x = plShip(s); box.replaceChildren();
+    if (x.why) { box.append(el("p", "note", "No Pirate Ship file: " + x.why + ". In the Pull Sheet, Ship ①b Pirate Ship labels makes it.")); return; }
+    if (!x.files.length && !x.look.length) { box.append(el("p", "note", "No order needs a Pirate Ship label (" + x.skipped + " stamp orders).")); return; }
+    const bar = el("div", "bar"), day = new Date().toLocaleDateString("en-CA");
+    x.files.forEach((f) => {
+      const a = el("a", "btn", f.name + ": " + f.n + " label" + (f.n === 1 ? "" : "s")), u = URL.createObjectURL(new Blob([f.csv], { type: "text/csv" }));
+      SHIPURL.push(u); a.href = u; a.download = f.name + " " + day + ".csv"; bar.append(a);
+    });
+    if (x.files.length) box.append(bar);
+    x.look.forEach((l) => box.append(el("p", "note warn", l)));
+    box.append(el("p", "note", x.skipped + " stamp order" + (x.skipped === 1 ? "" : "s") + " left out."));
   }
   $("prt").onclick = () => window.print();
   $("slp").onclick = () => { if (PDFURL) window.open(PDFURL, "_blank"); };

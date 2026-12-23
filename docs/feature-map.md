@@ -63,7 +63,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | D16 | Feedback thank-yous | TCGplayer Seller Portal Feedback page | Pending feedback with a draft each, Send with a 3 s countdown, day cap |
 | D17 | Buyer issue replies | A TCGplayer message thread | Order cards, issue type, refund math, draft; amber check line |
 | D18 | Price check | Extension page pricing/drift.html | Moves and Direct undercuts from the last export read. Read only: never changes a price |
-| D19 | Pull sheet | Extension page ship/pull.html (Home card, "Pull sheet" tab) | One click: regular Ready to Ship orders only, sorted in the Pull Sheet; prints black and white with Sheet2's columns and shading; opens the packing slips PDF. Marks nothing shipped |
+| D19 | Pull sheet | Extension page ship/pull.html (Home card, "Pull sheet" tab) | One click: regular Ready to Ship orders only, sorted in the Pull Sheet; prints black and white with Sheet2's columns and shading; columns sized to the cards so it takes the fewest pages; opens the packing slips PDF; downloads the Pirate Ship file(s). Marks nothing shipped |
 
 ## What a QA screenshot set covers
 
