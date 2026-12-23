@@ -75,15 +75,16 @@ async function rvRead(w) {
   return out;
 }
 
-async function rvPut(obj, tok) {
+async function rvPut(obj, tok, file) {
+  file = file || "evidence.json";
   const hdr = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
   for (let attempt = 0; attempt < 2; attempt++) {
     let sha;
-    const g = await fetch(`${rvApi("evidence.json")}?ref=${LOG.branch}&t=${Date.now()}`, { headers: hdr, cache: "no-store" });
+    const g = await fetch(`${rvApi(file)}?ref=${LOG.branch}&t=${Date.now()}`, { headers: hdr, cache: "no-store" });
     if (g.ok) sha = (await g.json()).sha; else if (g.status !== 404) return "GitHub GET " + g.status;
     const body = { message: "Price review facts " + obj.readAt.slice(0, 16), branch: LOG.branch, content: b64enc(JSON.stringify(obj)) };
     if (sha) body.sha = sha;
-    const p = await fetch(rvApi("evidence.json"), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, hdr), body: JSON.stringify(body) });
+    const p = await fetch(rvApi(file), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, hdr), body: JSON.stringify(body) });
     if (p.ok) return "";
     if (p.status !== 409 && p.status !== 422) return "GitHub PUT " + p.status;
   }
