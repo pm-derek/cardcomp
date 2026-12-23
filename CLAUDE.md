@@ -1395,6 +1395,27 @@ descriptions or seller names are kept (other people's text, read by an AI); sell
 list's `built` changes; hourly alarm, no page message can start it; TCGplayer's public data services only, no Seller Portal.
 `salesCut` = TCGplayer gave only the 5 newest sales. pricecheck-check section 7. Extension 0.9.58.
 
+## Pull sheet page (extension/ship/)
+
+Derek, 2026-12-22: "automate the pull sheet process, grabbing all my ready-to-ship normal orders from my order page and then
+providing me with the pull sheet to print." `ship/pull.html` (Home card, "Pull sheet" tab). One click: a background Seller
+Portal tab makes three reads on `order-management-api.tcgplayer.com` (what the Orders page itself asks): the order search
+(Ready to Ship + Normal, last 3 months), the pull sheet export and the packing slips export for exactly those orders. The
+slips' text is read in the page with pdf.js (`vendor/pdfjs`, legacy build, Apache-2.0); the Pull Sheet web app (op `pullsheet`,
+same address + key as Price update) fills Sheet1 + Slip Text, runs Ship 1 Sort, and sends the sorted rows back to print (black
+and white, Sheet2's columns and shading). The packing slips open as TCGplayer's own PDF.
+- TRAP: TCGplayer's `packing-slips/export` with the formats `LeftWindowedEnvelopeIMb` / `FourBySixLabelIMb`, and
+  `documents/export`, mark every order shipped. `plReq` (pull-core.js) is the only place a request is built: three paths,
+  `format: "Default"` hard-coded. Never add status-updates, ship-no-tracking, tracking or buyer calls. Ship 2 Mark shipped and
+  marking orders on TCGplayer stay Derek's clicks.
+- It stops, and writes nothing, when a listed order is Direct or not Ready to Ship, the count is not TCGplayer's own total, or
+  the order list, the pull sheet file and the slip PDF are not the same orders (every PDF page read, pages complete).
+- Slip 1 = the last order in the PDF. The PDF does not always come in the pull sheet file's order (one of four real pulls in
+  December), so the page sends the PDF's order and the sheet numbers by it.
+- The sheet's questions (replace a pull not marked shipped, ...) come back to the page before anything is written.
+- Buyer names stay in the tab and the sheet: nothing saved or logged. Tests use made-up orders.
+`node scripts/pullsheet-check.js` loads the real extension against a local made-up Seller Portal. Extension 0.9.69.
+
 ## Other UI notes
 
 - **Stale-price banner**: if `data.json`'s `updated` is > 2 days old, a warning shows (the daily ingest may have stalled).

@@ -1,0 +1,1 @@
+pdf.js (pdfjs-dist 6.5.438, Apache-2.0, legacy/build/pdf.min.mjs and legacy/build/pdf.worker.min.mjs from npm, renamed .js). Reads the text of a packing slip PDF inside the extension; nothing is drawn or sent.
