@@ -55,12 +55,16 @@
       (steps.length ? " Inside file" + (TM.runs.length > 1 ? " (" + TM.runs.length + " calls: " + TM.runs.map(dur).join(", ") + ")" : "") + ": " + steps.map((x) => x[0] + " " + dur(x[1] * 1000)).join(", ") +
         (out >= 2 ? ", outside the steps " + dur(out * 1000) : "") + "." : "");
   }
-  // ---- costs after Send (Derek, 2026-12-22: "cut this intake time in half"): the sheet's cost matching and Shipped Log fill
+  // ---- costs after Send (2026-12-23; Derek, 2026-12-22: "cut this intake time in half"): the sheet's cost matching and Shipped Log fill
   // took about 80 s inside every filing and change no price, so the filing leaves them ("costs":"later") and this asks for
   // them once the batch is Live. Left undone (tab closed, no Send), the page asks on its next load after 20 minutes, and the
   // sheet does them itself with the next filing after 12 hours. Shown as text; nothing here touches TCGplayer.
   const costsDue = () => { try { return Number(localStorage.getItem("inCostsDue")) || 0; } catch (_) { return 0; } };
   const costsMark = () => { try { if (!costsDue()) localStorage.setItem("inCostsDue", String(Date.now())); } catch (_) { /* the sheet's own mark stands */ } };
+  // The sheet's line can end with "... then run this again" about an old Purchases tab: under a finished Send that must not
+  // read as "send again", so that part is reworded here.
+  const costsText = (t) => { t = String(t || "").replace(/\s+/g, " "); const i = t.search(/ (Purchases tab's newest|No Purchases tab|CardComp purchases:)/);
+    return (i < 0 ? t : t.slice(0, i) + " Your Purchases list is out of date: press export purchases on CardComp's dashboard when you can (nothing to do on this page).").slice(0, 600); };
   let COSTS = false;
   async function costsRun() {
     if (COSTS || !costsDue()) return;
@@ -72,7 +76,7 @@
     COSTS = false;
     if (r && r.ok) {
       try { localStorage.removeItem("inCostsDue"); } catch (_) { /* asked again next time, harmless */ }
-      if (e) e.textContent = "Costs matched in the background (" + dur(Date.now() - t0) + "). " + String(r.costs || "").replace(/\s+/g, " ").slice(0, 600);
+      if (e) e.textContent = "Costs matched in the background (" + dur(Date.now() - t0) + "). " + costsText(r.costs);
       return;
     }
     if (e) { e.className = "note warn"; e.textContent = "Costs not matched yet (" + String(r && r.why || "no answer").slice(0, 200) + "). Nothing else is affected: it runs again with your next batch, or use Costs & sales > Fill everything in the Pull Sheet."; }
