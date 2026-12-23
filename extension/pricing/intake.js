@@ -23,8 +23,25 @@
     b.onclick = () => { const h = $(b.dataset.help), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); };
   });
 
+  // ---- where the time goes (Derek, 2026-12-22: "the intake process is way too slow"): display only ----
+  const TM = { sheet: {}, tcg: 0, n: 0 };
+  const OPN = { batchcheck: "check", batchsave: "save", stagedsave: "Get Staged", intakerun: "file", intakeupload: "read upload", intakesent: "Send marks" };
+  const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " m " + (s % 60) + " s"; };
+  function tmReset() { TM.sheet = {}; TM.tcg = 0; TM.n = 0; tmPaint(); }
+  function tmPaint() {
+    const e = $("took"); if (!e) return;
+    const ops = Object.keys(TM.sheet), sh = ops.reduce((a, k) => a + TM.sheet[k], 0);
+    e.hidden = !(sh || TM.tcg);
+    e.textContent = "Waiting so far on this batch: " + dur(sh + TM.tcg) + ". Pull Sheet " + dur(sh) + (ops.length ? " in " + TM.n + " call" + (TM.n === 1 ? "" : "s") + " (" + ops.map((k) => (OPN[k] || k) + " " + dur(TM.sheet[k])).join(", ") + ")" : "") + " · TCGplayer " + dur(TM.tcg) + ".";
+  }
+  async function tcgTimed(f) { const t0 = Date.now(); try { return await f(); } finally { TM.tcg += Date.now() - t0; tmPaint(); } }
+
   // ---- Pull Sheet ----
   async function sheet(body) {
+    const t0 = Date.now(), op = String(body && body.op || "price");
+    try { return await sheet0(body); } finally { TM.sheet[op] = (TM.sheet[op] || 0) + Date.now() - t0; TM.n++; tmPaint(); }
+  }
+  async function sheet0(body) {
     let r;
     if (!PU_URL_RX.test(String(S.cfg.puUrl || ""))) return { ok: false, why: "the saved Pull Sheet address isn't a web app address: set it again on the Price update page" };
     try {
@@ -71,14 +88,14 @@
   }
   async function portalFetch(method, url, body) {
     const tabId = await portalTab();
-    const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", args: [{ method, url, body: body == null ? null : JSON.stringify(body) }],
+    const out = await tcgTimed(() => chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", args: [{ method, url, body: body == null ? null : JSON.stringify(body) }],
       func: async (a) => {
         try {
           const r = await fetch(a.url, { method: a.method, credentials: "include", cache: "no-store",
             headers: a.body != null ? { "content-type": "application/json" } : {}, body: a.body != null ? a.body : undefined });
           return { status: r.status, text: await r.text() };
         } catch (e) { return { status: 0, text: String(e && e.message || e) }; }
-      } });
+      } }));
     const r = out && out[0] && out[0].result;
     if (!r) throw new Error("the Seller Portal tab gave no answer");
     if (r.status === 401 || r.status === 403) throw new Error("TCGplayer refused (HTTP " + r.status + "): sign in to the Seller Portal in this Chrome, then try again");
@@ -123,7 +140,7 @@
     $("flog").replaceChildren(); $("ulog").replaceChildren(); $("looked").checked = false; paintUp();
   }
   function pick(b) {
-    if (S.batch && S.batch.id !== b.id) resetLater();
+    if (S.batch && S.batch.id !== b.id) { resetLater(); tmReset(); }
     S.batch = b;
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
@@ -344,9 +361,9 @@
   const COUNTDOWN = 5;
   const LIVE_WAIT = window.__puLiveWait || [8000, 10, 30000];   // first look, more looks, gap (Live lags a move)
   async function readPx(url, what) {
-    const r = await fetch(url, { credentials: "include", cache: "no-store" });
+    const r = await tcgTimed(() => fetch(url, { credentials: "include", cache: "no-store" }));
     if (!r.ok) throw new Error("couldn't read " + what + " (HTTP " + r.status + ")");
-    const p = inPxRows(await r.text(), what);
+    const p = inPxRows(await tcgTimed(() => r.text()), what);
     if (p.why) throw new Error(p.why);
     return p.rows;
   }
@@ -539,7 +556,7 @@
     });
   }
   async function inPage(tabId, func, arg) {
-    const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] });
+    const out = await tcgTimed(() => chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] }));
     const r = out && out[0] && out[0].result;
     if (!r) throw new Error("the Pricing page gave no answer");
     return r;
