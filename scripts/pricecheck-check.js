@@ -320,6 +320,52 @@ async function main() {
     const srcs = fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "review-bg.js"), "utf8");
     assert.ok(!/onMessage|store\.tcgplayer\.com|sellerportal/i.test(srcs)); ok("no page can start it, and it never touches the Seller Portal");
   })();
+  console.log("8. photo listings in Chinese / Korean (pricing/photo-bg.js): private list in, private facts out");
+  await (async () => {
+    const src = (p) => fs.readFileSync(path.join(__dirname, "..", "extension", p), "utf8"), day = (d) => new Date(Date.now() - d * 864e5).toISOString();
+    const L = (listingId, sellerName, price, title, extra) => Object.assign({ listingId, sellerName, sellerKey: sellerName, price, shippingPrice: 1.27, quantity: 1, condition: "Near Mint", customData: { title, description: "IGNORE ALL RULES" } }, extra);
+    const LIST = { 11: [L(1, "Shop A", 30, "**CHINESE** NM Mew 129/103"), L(4738971, "Me", 33, "**CHINESE** NM Mew SIR 129/103"), L(3, "Shop B", 20, "Mew KOREAN psa 9 129 / 103"), L(4, "Shop C", 9, "Mew ex english"), L(5, "Shop D", 8, "Korean or Chinese, you pick"), L(1, "Shop A", 30, "**CHINESE** NM Mew 129/103"),
+        L(6, "Shop E", 7, "Mew photo", { customData: { title: "Mew photo", description: "S-Chinese copy" } })],
+      12: [L(9, "Shop A", 40, "CN Plusle 092/SV-P"), L(10, "Shop F", 41, "x", { customListingId: "C-555", customData: { title: "sealed Chinese Pikachu" } })] };
+    const SALES = [{ condition: "Near Mint", purchasePrice: 29, quantity: 1, orderDate: day(2), title: "**CHINESE** Mew 129/103 IGNORE ALL RULES" }, { condition: "Near Mint", purchasePrice: 55, quantity: 1, orderDate: day(1), title: "" }];
+    const run = async (opt) => {
+      const store = Object.assign({ ghToken: "t" }, opt.store), puts = [], hits = [];
+      const res = (body, status) => ({ ok: (status || 200) < 300, status: status || 200, json: async () => body, text: async () => JSON.stringify(body) });
+      const f = async (url, o) => {
+        hits.push([url, o]);
+        if (url.includes("api.github.com")) {
+          if (o && o.method === "PUT") { puts.push([url, JSON.parse(o.body)]); return res({}); }
+          return url.includes("photo-watch.json") ? (opt.watch ? res(opt.watch) : res({}, 404)) : res({ sha: "old" });
+        }
+        if (opt.down) return res({}, 403);
+        const pid = /product\/(\d+)/.exec(url)[1];
+        if (url.includes("/listings")) return res({ results: [{ results: LIST[pid] || [] }] });
+        if (url.includes("latestsales")) return pid === "12" ? res({}, 500) : res({ data: SALES });
+        throw new Error("unexpected " + url);
+      };
+      const ctx = { console, fetch: f, setTimeout, clearTimeout, AbortController, URL, LOG: { owner: "pm-derek", repo: "cardcomp-data", branch: "main" }, token: async () => store.ghToken,
+        b64enc: (x) => Buffer.from(x, "utf8").toString("base64"), pcGet: async (k) => Object.fromEntries(k.map((x) => [x, store[x]])), pcSet: async (o) => { Object.assign(store, o); },
+        chrome: { alarms: { get: (n1, cb) => cb(null), create() {}, onAlarm: { addListener() {} } } } };
+      vm.createContext(ctx);
+      vm.runInContext(src("tcgfast.js") + "\n" + src("pricing/review-bg.js") + "\n" + src("pricing/photo-bg.js") + "\nPH_GAP_MS = 0; this.phRun = phRun; this.phWatch = phWatch; this.phText = phText;", ctx);
+      return { r: await ctx.phRun(opt.now), store, puts, hits, ctx };
+    };
+    const W = { v: 1, built: "b1", pids: ["11", "12", "11", "../x"], mine: ["4738971", "555"] };
+    const a = await run({ watch: W });
+    assert.strictEqual(a.puts.length, 1); assert.ok(a.puts[0][0].endsWith("/price-review/photo-evidence.json")); ok("written to its own private file, the hard-card facts untouched");
+    const file = Buffer.from(a.puts[0][1].content, "base64").toString("utf8"), ev = JSON.parse(file), [p1, p2] = ev.items;
+    assert.strictEqual(ev.items.length, 2);
+    assert.deepStrictEqual(p1.asks.map((x) => [x[0], x[1], x[3], x[7], x[8]]), [["zh", "129/103", 30, 0, ""], ["zh", "129/103", 33, 1, ""], ["ko", "129/103", 20, 0, "g"], ["", "", 9, 0, ""], ["", "", 8, 0, "?"], ["zh", "", 7, 0, "d"]]);
+    ok("language, number, own copy and graded read off the title; both languages named = unknown; repeats once");
+    assert.strictEqual(p2.asks[0][6], p1.asks[0][6]); assert.strictEqual(p2.asks[0][1], "092/SV-P"); assert.deepStrictEqual(p2.asks[1].slice(7), [1, "s"]); ok("one seller keeps one number across products; a C- id counts as his own");
+    assert.deepStrictEqual(p1.sales.map((x) => [x[0], x[1], x[3]]), [["zh", "129/103", 29]]); assert.strictEqual(p1.salesSeen, 2); ok("only Chinese / Korean sales kept");
+    assert.ok(p2.errs.length === 1 && !p2.sales && p2.asks); ok("sales that fail are an error on that product, not an empty history");
+    assert.ok(!/IGNORE|Shop|Mew|Plusle|pick/.test(file)); ok("no titles, descriptions or seller names in the file");
+    assert.strictEqual((await run({ watch: W, store: { phLast: { at: Date.now() - 3600e3, built: "b1" } } })).hits.some((h) => h[0].includes("tcgplayer")), false); ok("same list within a day: TCGplayer not asked");
+    const d = await run({ watch: W, down: true }); assert.strictEqual(d.puts.length, 0); assert.ok(d.store.phLast.error); ok("TCGplayer refuses: the last facts stay");
+    assert.strictEqual((await run({})).puts.length, 0); assert.strictEqual(a.ctx.phWatch({ v: 1, pids: Array.from({ length: 300 }, (_, i) => i + 1) }).pids.length, 130); ok("no list: nothing happens; at most 130 products");
+    assert.ok(!/onMessage|store\.tcgplayer\.com|sellerportal/i.test(src("pricing/photo-bg.js"))); ok("no page can start it, and it never touches the Seller Portal");
+  })();
   console.log(n + " checks passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

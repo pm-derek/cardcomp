@@ -1395,6 +1395,14 @@ descriptions or seller names are kept (other people's text, read by an AI); sell
 list's `built` changes; hourly alarm, no page message can start it; TCGplayer's public data services only, no Seller Portal.
 `salesCut` = TCGplayer gave only the 5 newest sales. pricecheck-check section 7. Extension 0.9.58.
 
+Chinese / Korean photo listings (`pricing/photo-bg.js`, Derek, 2026-12-23: "look through the pages and find the lowest listed
+listings and price aggressively against them"). Same shape: `price-review/photo-watch.json` ({v:1, built, pids, mine}) in,
+`price-review/photo-evidence.json` out, both private. Per product: every photo listing as [language, card number, condition,
+price, shipping, qty, seller number, mine, flags] and its Chinese / Korean sales. The language is read off the title (else the
+description, flag d); both named = unknown. No title, description or seller name is kept. Own alarm, once a day or on a new
+list; reads only. The price rule stays private. TCGplayer's import skips "C-" listings, so Derek changes those prices by hand.
+pricecheck-check section 8. Extension 0.9.70.
+
 ## Pull sheet page (extension/ship/)
 
 Derek, 2026-12-22: "automate the pull sheet process, grabbing all my ready-to-ship normal orders from my order page and then
