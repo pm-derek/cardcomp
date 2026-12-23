@@ -1357,6 +1357,7 @@ saved Staged file (`inStagedBak`) is removed once the batch is Live, and every s
 talking to a script without the marks will not send. Not covered: an upload or Move to Live done by hand on TCGplayer; a new batch
 that shares most of its cards with one from the last 60 days reads as that batch again (use the sheet's menu, which asks first). priceupdate-check section 9 (81 checks).
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
+Intake timing (Derek, 2026-12-22: "the intake process is way too slow, make this less than a minute"): `#took` under the steps, "Waiting so far on this batch: 1 m 52 s. Pull Sheet 1 m 20 s in 5 calls (save 6 s, Get Staged 12 s, file 55 s, read upload 7 s) · TCGplayer 18 s." (`TM`, `sheet` / `tcgTimed` in intake.js; reset on a batch switch). Display only, the first step: the cuts follow what it shows. Extension 0.9.65.
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
 
 ## Extension pages, one look (extension/ui/)

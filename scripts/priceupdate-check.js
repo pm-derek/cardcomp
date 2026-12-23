@@ -735,6 +735,8 @@ async function main() {
   QL = []; QLP = { lag: 2, per: 4 }; M.sheetCalls = []; M.upRows = priced([stg(1001, "Card 1001", 1.5, 1), stg(1003, "Card 1003", 1.5, 2), stg(1004, "Card 1004", 1.5, 1), stg(1006, "Card 1006", 1.5, 1)], PRICES);
   let t11 = await go11("checked and filed|Stopped|needs you");
   assert(/Saved, pushed to Staged, checked and filed/.test(t11), t11);
+  const tk = await page.evaluate(() => { const e = document.getElementById("took"); return e.hidden ? "" : e.textContent; });
+  assert(/^Waiting so far on this batch: \d+ s\. Pull Sheet \d+ s in \d+ calls \(.*save \d+ s.*Get Staged \d+ s.*file \d+ s.*\) · TCGplayer \d+ s\.$/.test(tk), tk); ok("the page says where the waiting went: Pull Sheet per step, and TCGplayer");
   assert.strictEqual(pushes(), 1); assert.deepStrictEqual(QLP.pushes[0], { batchItemIds: QLP.pushes[0].batchItemIds, overwritePrices: false, pricingOption: "listingPrice" });
   assert.deepStrictEqual(QLP.pushes[0].batchItemIds.slice().sort(), [9001, 9003, 9004, 9005, 9006]);
   assert.deepStrictEqual(M.sheetCalls.map((b) => b.op).filter((o) => o !== "batchcheck"), ["batchsave", "stagedsave", "intakerun", "intakeupload"]);
