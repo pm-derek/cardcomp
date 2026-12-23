@@ -4,8 +4,8 @@
 // never changes a control, and builds the bar with textContent only.
 (() => {
   const here = location.pathname.replace(/^.*\/extension\//, "/");
-  const root = /\/(pricing|feedback|recog)\//.test(location.pathname) ? "../" : "";
-  const TABS = [["Home", "options.html"], ["Intake", "pricing/intake.html"], ["Price update", "pricing/update.html"],
+  const root = /\/(pricing|feedback|recog|ship)\//.test(location.pathname) ? "../" : "";
+  const TABS = [["Home", "options.html"], ["Pull sheet", "ship/pull.html"], ["Intake", "pricing/intake.html"], ["Price update", "pricing/update.html"],
     ["Price check", "pricing/drift.html"], ["Customers", "feedback/customers.html"]];
   const nav = document.createElement("nav"); nav.className = "ccnav"; nav.setAttribute("aria-label", "CardComp tools");
   const brand = document.createElement("a"); brand.className = "brand"; brand.href = root + "options.html"; brand.textContent = "CardComp";

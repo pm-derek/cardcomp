@@ -16,4 +16,5 @@
 .ccnav a:focus-visible { outline: 2px solid #f5b301; outline-offset: -4px; border-radius: 6px; }
 .ccnav .ver { margin-left: auto; color: #677282; font: 12px "JetBrains Mono", ui-monospace, monospace; }
 @media (max-width: 760px) { .ccnav .ver { display: none; } }
+@media (max-width: 760px) { .ccnav { gap: 0; padding: 0 12px; } .ccnav .brand { margin-right: 6px; } .ccnav a.tab { padding: 0 8px; } }
 @media (max-width: 640px) { .ccnav { padding: 0 12px; overflow-x: auto; } }
