@@ -1460,7 +1460,8 @@ same address + key as Price update) fills Sheet1 + Slip Text, runs Ship 1 Sort, 
 and white, Sheet2's columns and shading). The packing slips open as TCGplayer's own PDF.
 - TRAP: TCGplayer's `packing-slips/export` with the formats `LeftWindowedEnvelopeIMb` / `FourBySixLabelIMb`, and
   `documents/export`, mark every order shipped. `plReq` (pull-core.js) is the only place a request is built: three paths,
-  `format: "Default"` hard-coded. Never add status-updates, ship-no-tracking, tracking or buyer calls. Ship 2 Mark shipped and
+  `format: "LeftWindowedEnvelope"` hard-coded (the untracked "#10 Left Window" slip he prints by hand; 0.9.69 to 0.9.80 sent "Default", whose
+  address missed his envelope window, Derek 2026-12-24). Never add status-updates, ship-no-tracking, tracking or buyer calls. Ship 2 Mark shipped and
   marking orders on TCGplayer stay Derek's clicks.
 - It stops, and writes nothing, when a listed order is Direct or not Ready to Ship, the count is not TCGplayer's own total, or
   the order list, the pull sheet file and the slip PDF are not the same orders (every PDF page read, pages complete).
