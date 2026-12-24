@@ -85,7 +85,7 @@
   /** Cards of the curve whose price he put back: they stay off it on this computer. */
   const backGet = async () => { const b = (await get(["puCurveBack"])).puCurveBack; return b && typeof b === "object" ? b : {}; };
   /** Why the curve's cards can't be told apart from the rest, or "". A list never made yet (no curve) is fine. */
-  const curveWhy = () => (S.curve && S.curve.why ? "which cards are on the new-card price curve couldn't be checked (" + S.curve.why + ")" : "");
+  const curveWhy = () => (S.curve && S.curve.why ? "which cards are on the price curve couldn't be checked (" + S.curve.why + ")" : "");
   const onCurve = (sku) => !!(S.curve && S.curve.list && Object.prototype.hasOwnProperty.call(S.curve.list.on, sku));
   /** Cards the sheet's price must not replace: the approvals in force, and the cards on the curve. */
   function spared(items) {
@@ -311,7 +311,7 @@
     if (!S.filter) S.filter = heldAll.length ? "held" : nYes || nMoved ? "review" : "changes";
     if (!block && curveWhy() && !S.noCv) {
       needs.hidden = false; const d = el("div", "warn", "Couldn't check " + curveWhy().replace(" couldn't be checked", "") + ". Apply waits, so the sheet's price can't replace theirs."); d.id = "cvneeds"; needs.append(d);
-      const b = el("button", null, "Check the new cards again"); b.id = "cvagain"; b.onclick = async () => { if (S.busy) return; lockUI(true); try { S.curve = await readCurve(); } finally { lockUI(false); paint(); paintCurve(); } };
+      const b = el("button", null, "Check the price curve again"); b.id = "cvagain"; b.onclick = async () => { if (S.busy) return; lockUI(true); try { S.curve = await readCurve(); } finally { lockUI(false); paint(); paintCurve(); } };
       const g = el("button", null, "Go on without checking"); g.id = "cvskip"; g.onclick = () => { S.noCv = true; paint(); };
       needs.append(b, g);
     }
@@ -366,7 +366,7 @@
         ({ moved: ", but it was " + usd(R.was) + " then", live: ", Live now", old: ", over 30 days: the sheet prices it again", sheet: ", you chose the sheet's price since" }[R.state] || ""), R.state === "moved" || R.state === "old");
       if (!R || R.state === "old" || R.state === "sheet" || /^check/i.test(it.why || "")) say(it.why || it.route || "", !!R && /^check/i.test(it.why || ""));
       if (hand && it.dir !== "same") say(hand + " (sheet " + usd(it.nw) + ")", true);
-      else if (onCurve(it.sku) && movable && !rv[it.sku]) say("on the new-card price curve: the sheet's price doesn't go", false);
+      else if (onCurve(it.sku) && movable && !rv[it.sku]) say("on the price curve: the sheet's price doesn't go", false);
       else if (it.hold && movable && !rv[it.sku]) say("held: " + it.hold + (it.cur > 0 && it.nw != null ? " (" + (it.nw > it.cur ? "+" : "") + Math.round((it.nw - it.cur) / it.cur * 100) + "%)" : ""), true);
       else if (movable && !rv[it.sku] && !S.open[it.sku] && !S.mine[it.sku]) { const a = el("a", "mylink", "my price"); a.href = "#"; a.onclick = (e) => { e.preventDefault(); S.open[it.sku] = 1; S.mine[it.sku] = { t: "" }; paint(); }; line.append(a); }
       if (it.missing) say("no price", true);
@@ -670,7 +670,7 @@
     document.body.dataset.auto = "1";
     const cvOK = x.puAuto.curve === true ? await curveAuto(x.puAuto.on !== true) : true;
     if (x.puAuto.on !== true) return true;
-    if (!cvOK) { await set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: the new-card curve stopped first" } }); return true; }
+    if (!cvOK) { await set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: the price curve stopped first" } }); return true; }
     const end = async (res, o) => {
       await set({ puAutoLast: { at: new Date().toISOString(), res } });
       if (o) await roundSave(Object.assign({ auto: true, sent: [] }, o));
@@ -694,8 +694,8 @@
     }
     const bad = await priceNow();
     if (bad) return stop(bad), true;
-    if (S.curve && S.curve.list && (S.curve.list.why || Date.now() - Date.parse(S.curve.list.at) > 24 * 3600e3)) return stop("The new-card curve's list is old or incomplete" + (S.curve.list.why ? " (" + S.curve.list.why + ")" : "") + ", so cards on it can't all be told apart."), true;
-    if (!S.curve || S.curve.why) return stop("The new-card curve's list couldn't be checked (" + ((S.curve && S.curve.why) || "no list") + ")."), true;
+    if (S.curve && S.curve.list && (S.curve.list.why || Date.now() - Date.parse(S.curve.list.at) > 24 * 3600e3)) return stop("The price curve's list is old or incomplete" + (S.curve.list.why ? " (" + S.curve.list.why + ")" : "") + ", so cards on it can't all be told apart."), true;
+    if (!S.curve || S.curve.why) return stop("The price curve's list couldn't be checked (" + ((S.curve && S.curve.why) || "no list") + ")."), true;
     if (!S.appr || !S.appr.list || S.appr.why) return stop("Your reviewed prices couldn't be checked (" + ((S.appr && S.appr.why) || "no list") + ")."), true;
     const L = S.last, ex = puExport(L.text), items = puJoin(ex.rows, L.resp);
     const A = puAutoPlan(L, items, spared(items), Date.now());
@@ -733,7 +733,7 @@
     S.curve = await readCurve(); S.appr = await readApproved();
     const no = (stop, quiet) => ({ send: [], skip: [], stop, quiet: !!quiet, at: Date.now() });
     if (S.curve.why) return no("the curve's list couldn't be read (" + S.curve.why + ")");
-    if (!S.curve.list) return no("no new cards yet: the trial starts with the next batch you list", true);
+    if (!S.curve.list) return no("no cards on the curve yet", true);
     if (!S.appr.list || S.appr.why) return no("your reviewed prices couldn't be checked (" + (S.appr.why || "no list") + ")");
     if (!S.curve.list.rows.length) return no("no steps due", true);
     return Object.assign(puCurvePlan(await readLive(), S.curve.list, S.appr.list, Date.now(), await backGet()), { at: Date.now() });
@@ -742,7 +742,7 @@
   function paintCurve() {
     const L = S.curve && S.curve.list, n = L ? Object.keys(L.on).length : 0, cv = S.cv, fresh = cv && Date.now() - cv.at < CV_FRESH;
     $("cvnote").textContent = S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
-      : !n ? "No cards on it yet. It starts with the next batch you list." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
+      : !n ? "No cards on it yet." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
         (cv ? (cv.stop ? "Nothing to send: " + cv.stop + "." : cv.send.length + " step" + (cv.send.length > 1 ? "s" : "") + " due, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total.") +
           (cv.skip.length ? " " + cv.skip.length + " left out (" + cv.skip.slice(0, 3).map(([i, w]) => i.name + ": " + w).join("; ") + (cv.skip.length > 3 ? "; …" : "") + ")." : "")
           : L.rows.length + " may be due a step today.");
@@ -756,7 +756,7 @@
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
-      $("cvlast").textContent = (on ? "On: new cards' prices change once a day without you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
+      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
       $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : "";
     });
   }
@@ -789,7 +789,7 @@
       if (close && !(o && o.stop && !o.quiet)) setTimeout(() => chrome.tabs.getCurrent((t) => { if (t && !S.busy) chrome.tabs.remove(t.id, () => void chrome.runtime.lastError); }), 4000);
       return !(o && o.stop && !o.quiet);
     };
-    const stop = (why, ran) => { if (!ran) log("New-card curve: stopped, nothing was sent. " + why, "err"); return end("stopped: " + why, { stop: why }); };   // ran: the run has said on screen what happened
+    const stop = (why, ran) => { if (!ran) log("Price curve: stopped, nothing was sent. " + why, "err"); return end("stopped: " + why, { stop: why }); };   // ran: the run has said on screen what happened
     if (S.busy) return stop("the page was busy");
     try {
       if (pendGet()) {

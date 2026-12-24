@@ -1302,8 +1302,8 @@ rounds within 20 hours, under-market test across copies, a sold-out card cut in 
 to log are kept the moment the move goes through, Apply and Put back wait while a record is unlogged (`unlogged()`), and every "applied" call names its
 round (`round` = the record's time) so the Pull Sheet can skip one it already has (sheet side not built yet).
 
-New-card price curve (Derek, 2026-12-23: "automatic price curve. I would try it out on the next cohort of cards and see how it behaves"). A
-trial: cards that came into stock since it started get price steps worked out in the PRIVATE cardcomp-data repo
+Price curve (Derek, 2026-12-23: "automatic price curve. I would try it out on the next cohort of cards and see how it behaves"). A
+trial: cards that came into stock since it started, and from 2026-12-24 older cards with a known intake date, get price steps worked out in the PRIVATE cardcomp-data repo
 (`price-curve/`, after each pricecheck read; the schedule is not in this repo). The page only reads `curve.json` ({v:1, at, why,
 on:[sku], rows:[[sku, new, was, days listed, lowest share of market]]}, `puCurve`, one bad row refuses it) and checks every step
 against Live as read now (`puCurvePlan`: Live still at `was`, floor against today's market, 15% cut limit, a raise only as the lowest
