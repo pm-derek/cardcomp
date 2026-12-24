@@ -219,7 +219,7 @@
    * on:{sku:1}, rows}, or null
    * when anything in it is off. on = every card on the curve: the sheet's price doesn't go to those unless ticked.
    */
-  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, over: 1.3, under: 0.89, cut: 0.15 };   // outer limits, whatever the list says
+  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, over: 1.3, under: 0.89, cut: 0.15, up: 0.15 };   // outer limits, whatever the list says
   function puCurve(j, now) {
     if (!j || j.v !== 1 || !Array.isArray(j.on) || !Array.isArray(j.rows) || j.on.length > PU_CURVE.maxOn || j.rows.length > PU_CURVE.maxRows) return null;
     const at = Date.parse(j.at), okP = (p) => typeof p === "number" && p > 0 && p <= 50000 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
@@ -234,8 +234,8 @@
   }
   /**
    * Which of the curve's steps go, each checked against Live as read now, whatever the list says: the card in stock at the price
-   * the step was worked out from, no cut over 15%, nothing over 1.3x or far under market, a raise only while his own price is
-   * the lowest Direct price. A card with a reviewed price, or one whose price was put back (back: {sku: 1}), stays out.
+   * the step was worked out from, no cut over 15%, nothing over 1.3x or far under market, a raise over 15% only while his own
+   * price is the lowest Direct price. A card with a reviewed price, or one whose price was put back (back: {sku: 1}), stays out.
    * -> { send, skip: [[item, why]], stop: "" | why nothing goes, quiet: true when the stop needs no one }
    */
   function puCurvePlan(rows, curve, reviewed, now, back) {
@@ -256,7 +256,7 @@
         : priceKey(cur) === priceKey(c.p) ? "already there" : it.dir === "up" && c.p > PU_CURVE.maxPrice ? "over $" + PU_CURVE.maxPrice
         : c.p < market * c.floor - 0.011 ? "too far under market" : it.dir === "down" && c.p < cur * (1 - PU_CURVE.cut) ? "cut over 15%"
         : it.dir === "up" && c.p > market * PU_CURVE.over ? "too far over market"
-        : it.dir === "up" && !(dl > 0 && Math.abs(dl - cur) < 0.005) ? "you're no longer the lowest Direct price" : "";
+        : it.dir === "up" && c.p > cur * (1 + PU_CURVE.up) + 0.011 && !(dl > 0 && Math.abs(dl - cur) < 0.005) ? "raise over 15% without the lowest Direct price" : "";
       if (why) skip.push([it, why]); else send.push(it);
     }
     if (!send.length) return out("no steps due", true);
