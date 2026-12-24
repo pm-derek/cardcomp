@@ -23,7 +23,8 @@ const tcgEnglish = (l) => !l || /english/i.test(String(l)) || l === 1;
 // whose SKUs are all one language takes that language (out.lang), and its listings and sales are read again in it.
 // A photo listing (Derek, 2026-12-23): sellers put Chinese, Korean and odd copies on the English product with their own title,
 // far under the real cheapest. The lowest listing, the counts and the 3rd seller are for plain listings only.
-const tcgPhoto = (x) => /custom|photo/i.test(String(x.listingType || "")) || !!x.customListingId || !!(x.customData && x.customData.title);
+// Listings say "standard" / "custom"; sales say "ListingWithoutPhotos" / "ListingWithPhotos", and a sale's title is the product name.
+const tcgPhoto = (x) => /custom|withphoto/i.test(String(x.listingType || "")) || !/^0?$/.test(String(x.customListingId || "")) || !!(x.customData && x.customData.title);
 const TCG_LANG_ID = { english: 1, japanese: 7 };
 const tcgLangKey = (l) => typeof l === "number" ? l : TCG_LANG_ID[tcgNorm(l)] || tcgNorm(l);
 // Per printing for the export: English SKUs where a printing has them, else that printing's one other language.

@@ -66,7 +66,7 @@ async function rvRead(w) {
       for (const x of page) {
         const c = rvCode(x.condition), p = +x.purchasePrice, t = Date.parse(x.orderDate || x.date || "");
         if (t > 0 && (!oldest || t < oldest)) oldest = t;
-        if (c && p > 0 && t > 0 && mine(x)) sales.push([c, rvCents(p), +x.quantity || 1, new Date(t).toISOString().slice(0, 10), x.title || x.customListingId || tcgPhoto(x) ? 1 : 0]);
+        if (c && p > 0 && t > 0 && mine(x)) sales.push([c, rvCents(p), +x.quantity || 1, new Date(t).toISOString().slice(0, 10), tcgPhoto(x) ? 1 : 0]);
       }
       if (page.length < 25 || (oldest && Date.now() - oldest > RV_DAYS * 864e5)) break;
     }
