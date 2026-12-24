@@ -100,7 +100,7 @@
       const d = el(more.length ? "details" : "div", "why" + (it.state === "look" ? "" : " calm")), cap = why[0][0].toUpperCase() + why[0].slice(1);
       if (more.length) { const s = el("summary", "", cap); s.append(el("i", "", "more")); const u = el("ul"); more.forEach((x) => u.append(el("li", "", x))); d.append(s, u); } else d.textContent = cap;
       txt.append(d);
-    } else if (it.base && it.state === "go") txt.append(el("div", "why calm", it.base));
+    } else if (f.low == null && it.base) txt.append(el("div", "why calm", it.base));
     who.append(pic, txt);
 
     const call = el("div", "call"), seg = el("div", "seg"), say = el("div", "say");
@@ -127,7 +127,9 @@
       else if (c.far) { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = !!p.sure; i.disabled = S.busy || S.needRead; i.onchange = () => { S.picks[it.id].sure = i.checked; paintDock(); }; l.append(i, document.createTextNode("Yes, " + usd(c.p) + ". That's " + (c.p > it.cur ? "over double" : "under half of") + " today's " + usd(it.cur))); say.append(l); }
     }
     if (how !== "keep") check(true); call.append(seg, say);
-    row.append(who, figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : ""), figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom), call);
+    const lowest = figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : "");
+    lowest.title = it.base; if (/^thin/.test(it.base)) lowest.classList.add("thin");   // few sellers, or the two cheapest far apart: worth a second look
+    row.append(who, lowest, figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom), call);
     return row;
   }
 

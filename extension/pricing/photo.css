@@ -19,7 +19,7 @@ body.cc #pt .tabs button:hover { color: var(--ink); } body.cc #pt .tabs button.o
 #pt .nm { font-weight: 600; font-size: 15.5px; line-height: 1.3; overflow-wrap: anywhere; } #pt .nm .qty { color: var(--gold); font: 600 13px var(--mono); margin-left: 8px; white-space: nowrap; }
 #pt .on2 { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
 #pt .fig { text-align: right; font: 500 14.5px/1.3 var(--mono); font-variant-numeric: tabular-nums; } #pt .fig small { display: block; font: 12px/1.4 var(--body); color: var(--dim); }
-#pt .fig.none { color: var(--faint); } #pt .fig::before { display: none; }
+#pt .fig.thin small { color: var(--amber); } #pt .fig.none { color: var(--faint); } #pt .fig::before { display: none; }
 #pt .why { font-size: 13px; line-height: 1.45; color: var(--amber); margin-top: 5px; } #pt .why.calm { color: var(--dim); }
 #pt .why summary { cursor: pointer; list-style: none; width: fit-content; border-radius: 4px; } #pt .why summary::-webkit-details-marker { display: none; }
 #pt .why summary i { font-style: normal; color: var(--faint); margin-left: 6px; white-space: nowrap; } #pt .why summary:hover i { color: var(--ink); }
@@ -56,4 +56,4 @@ body.cc .dock ul.alog { max-height: 200px; overflow-y: auto; margin: 0 auto 12px
   .dock { padding: 12px 16px; } .dock .in { flex-wrap: wrap; } .dock .plan { flex-basis: 100%; } body.cc .dock #go { flex: 1; } body.cc .dock #undo { height: 44px; white-space: normal; flex: 1; }
 }
 #pt .old { opacity: .5; }
-body.cc #pt .seg input.mine:focus { box-shadow: none; outline: none; } #pt .seg:has(.mine:focus) { border-color: var(--gold); }
+body.cc #pt .seg input.mine:focus { box-shadow: none; outline: none; } body.cc #pt .seg label:has(.mine:focus) { box-shadow: none; } #pt .seg:has(.mine:focus) { border-color: var(--gold); }
