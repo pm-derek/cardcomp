@@ -1039,7 +1039,7 @@ async function main() {
   assert.deepStrictEqual(writes(), []); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])");
   let cn = await cvNote(); assert(/2 steps due/.test(cn) && /4 left out/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvrows tr", (r) => r.length), 2); assert.deepStrictEqual(writes(), []);
   if (process.env.SHOT_CURVE) await (await page.$("#curve")).screenshot({ path: process.env.SHOT_CURVE });
-  ok("shows the steps that pass; moved since, over 15%, a raise without the lowest Direct price and a reviewed card are left out");
+  ok("shows the steps that pass; moved since, over 15%, a raise over 15% without the lowest Direct price and a reviewed card are left out");
   await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000);
   assert.deepStrictEqual(["7001", "7002", "7003", "7004", "7005", "7006", "7007", "7100"].map(price), [9, 10, 10, 12.5, 10, 10, 10, 200], await logText());
   await page.waitForSelector("#cvundo:not([hidden])"); assert.strictEqual(M.sheetCalls.filter((c) => c.op === "applied").length, 0); rd = await stored("puRound");
@@ -1052,7 +1052,8 @@ async function main() {
   { const lv = L7(), mk = (r, o) => PU.puCurvePlan(lv, Object.assign({ at: nowS, why: "", on: { 7001: 1, 7004: 1 }, rows: [r] }, o), {}, Date.now());
     const row = (sku, p, floor) => ({ sku, p, was: 10, age: 8, floor });
     assert.strictEqual(mk(row("7001", 9.85, 0.99)).skip[0][1], "too far under market"); assert.strictEqual(mk(row("7001", 9.9, 0.99)).send.length, 1);
-    lv[3][DLc] = "9.99"; assert(/no longer the lowest Direct/.test(mk(row("7004", 12.5, 0.99)).skip[0][1])); assert(/looks incomplete/.test(mk(row("7001", 9.9, 0.99), { why: "short" }).stop));
+    lv[3][DLc] = "9.99"; assert(/raise over 15% without the lowest Direct/.test(mk(row("7004", 12.5, 0.99)).skip[0][1]));
+    assert.strictEqual(mk(row("7004", 11.5, 0.99)).send.length, 1); assert(/raise over 15%/.test(mk(row("7001", 11.6, 0.99)).skip[0][1])); lv[0][PU.PU_HEAD.indexOf("TCG Market Price")] = "8"; assert.strictEqual(mk(row("7001", 11, 0.99)).skip[0][1], "too far over market"); lv[0][PU.PU_HEAD.indexOf("TCG Market Price")] = "10"; assert(/looks incomplete/.test(mk(row("7001", 9.9, 0.99), { why: "short" }).stop));
     ok("each row's own floor holds against today's market; 1 cent under him is another seller; an incomplete read sends nothing"); }
 
   const CON = { puAuto: { on: false, curve: true, hour: 6 }, puAutoGo: "now" };

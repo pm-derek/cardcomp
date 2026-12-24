@@ -1306,12 +1306,14 @@ Price curve (Derek, 2026-12-23: "automatic price curve. I would try it out on th
 trial: cards that came into stock since it started, and from 2026-12-24 older cards with a known intake date, get price steps worked out in the PRIVATE cardcomp-data repo
 (`price-curve/`, after each pricecheck read; the schedule is not in this repo). The page only reads `curve.json` ({v:1, at, why,
 on:[sku], rows:[[sku, new, was, days listed, lowest share of market]]}, `puCurve`, one bad row refuses it) and checks every step
-against Live as read now (`puCurvePlan`: Live still at `was`, floor against today's market, 15% cut limit, a raise only as the lowest
-Direct price, never a reviewed, photo or put-back card, list under 24 h old). "Show today's steps" / "Send" by hand, or once a day
+against Live as read now (`puCurvePlan`: Live still at `was`, floor against today's market, 15% cut limit, a raise of 15% at most
+(more only as the lowest Direct price), never over 1.3x market or $150, never a reviewed, photo or put-back card, list under 24 h old). "Show today's steps" / "Send" by hand, or once a day
 with its own switch (`puAuto.curve`, off until Derek turns it on; same ticket and alarm as a round by itself, 4% a day and 8% in 7 days
 off listed value). Same run as Apply, own Put back (`puUndoCurve`; those cards then stay off: `puCurveBack`), filed as
 `price-rounds/<time>-curve[-auto].json`, not logged in the Pull Sheet. Cards on the curve (`onCurve`) keep their price in every other
 round; when the list can't be read Apply waits ("Go on without checking") and a round by itself stops. priceupdate-check 13. Extension 0.9.80.
+Raises (Derek, 2026-12-24: one lever for margin or volume that everything follows): the list may carry small raises on any card, so
+the page takes them up to 15% (before 0.9.82 only as the lowest Direct price).
 
 ## Intake, Part 1 (extension/pricing/intake.*)
 
