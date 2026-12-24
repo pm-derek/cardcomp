@@ -34,7 +34,7 @@
     for (const r of j.rows) {
       if (!r || !/^C-\d{1,12}$/.test(r.id) || by[r.id] || !(r.from > 0) || !/^(price|review)$/.test(r.kind)) return null;
       if (r.to != null && !(typeof r.to === "number" && r.to > 0 && r.to <= PT.maxPrice)) return null;
-      const why = (Array.isArray(r.why) ? r.why : []).map((x) => String(x).slice(0, 160)).slice(0, 6);
+      const why = (Array.isArray(r.why) ? r.why : []).map((x) => String(x).slice(0, 160).trim()).filter(Boolean).slice(0, 6);
       const num = (x) => (typeof x === "number" && x > 0 && x < 1e6 ? x : null);   // shown beside the card only, never sent
       by[r.id] = { to: r.to == null ? null : r2(r.to), from: r2(r.from), kind: r.kind, why, base: String(r.base || "").slice(0, 160),
         low: num(r.low), sellers: r.sellers === 0 ? 0 : num(r.sellers), rate: num(r.rate), rateFrom: String(r.rateFrom || "").slice(0, 40) };
@@ -87,15 +87,17 @@
     const p = r2(parseFloat(t));
     if (!(p >= PT.minPrice)) return { why: "at least $0.50" };
     if (p > PT.maxPrice) return { why: "over $" + PT.maxPrice.toLocaleString("en-US") };
-    return { p, far: p > it.cur * 2 || p < it.cur * 0.5 };
+    return { p, far: ptFar(it, p) };
   }
+  const ptFar = (it, p) => p > it.cur * 2 || p < it.cur * 0.5;   // typed or suggested: needs a yes
 
   /** picks: {id: {how: "keep"|"list"|"mine", t, sure}} -> what Apply sends. An old list sends nothing but typed prices. */
   function ptPlan(items, picks, stale) {
     const send = [], bad = [];
     for (const it of items) {
       const k = picks[it.id] || {}, how = k.how || (it.state === "go" && !stale ? "list" : "keep");
-      if (how === "list") { if (it.to != null && !stale && cents(it.to) !== cents(it.cur)) send.push({ id: it.id, name: it.name, title: it.title, qty: it.qty, old: it.cur, nw: it.to, how: "rule" }); }
+      if (how === "list" && it.to != null && !stale && ptFar(it, it.to) && !k.sure) bad.push(it);
+      else if (how === "list") { if (it.to != null && !stale && cents(it.to) !== cents(it.cur)) send.push({ id: it.id, name: it.name, title: it.title, qty: it.qty, old: it.cur, nw: it.to, how: "rule" }); }
       else if (how === "mine") {
         const c = ptTyped(it, k.t);
         if (c.p == null || (c.far && !k.sure)) bad.push(it);
@@ -120,6 +122,6 @@
     return out;
   }
 
-  const api = { PT, ptLang, ptPrices, ptSent, ptItems, ptTyped, ptPlan, ptCheck, ptPhoto, ptTitle, ptWhy };
+  const api = { PT, ptLang, ptPrices, ptSent, ptItems, ptTyped, ptPlan, ptCheck, ptPhoto, ptTitle, ptWhy, ptFar };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

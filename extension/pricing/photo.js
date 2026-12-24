@@ -36,7 +36,7 @@
 
   async function load() {
     if (S.busy) return;
-    S.needRead = false; S.items = []; S.picks = {}; S.tab = ""; S.seen = []; $("rows").replaceChildren(); $("tabs").hidden = $("cols").hidden = $("dock").hidden = true; $("again").classList.remove("next"); $("again").disabled = true; status("Reading your listings…");
+    S.needRead = false; S.items = []; S.picks = {}; S.tab = ""; S.seen = []; $("rows").replaceChildren(); $("tabs").hidden = $("cols").hidden = true; $("dock").hidden = !$("alog").childElementCount; $("again").classList.remove("next"); paintDock(); $("again").disabled = true; status("Reading your listings…");
     try {
       const tok = (await get(["ghToken"])).ghToken;
       if (!tok) throw new Error("no GitHub key saved on the Home page");
@@ -55,7 +55,9 @@
       if (!S.items.length) status("No photo listing titled Chinese or Korean is in stock.", "warn");
       else if (!prices) status(S.items.length + " listings found. There's no price list yet: leave Chrome open about 10 minutes, then press Read again. You can still type prices.", "warn");
       else if (S.stale) status("The listings were last read " + when(prices.readAt) + ", too old to price from. Leave Chrome open about 10 minutes, then press Read again. You can still type prices.", "warn");
-      else status(S.items.length + " listings. TCGplayer read " + when(prices.readAt) + ".");
+      else status(S.items.length + " listings. Prices from " + when(prices.readAt) + ".");
+      // fresh prices: the last run's plain lines are done with, a warning or a stop stays until the next run
+      [...$("alog").children].forEach((l) => { if (!/warn|err/.test(l.className)) l.remove(); });
       paint();
     } catch (e) { status("Stopped: " + e.message + ".", "err"); }
     $("again").disabled = false;
@@ -68,15 +70,16 @@
   const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 
   function paint() {
-    const T = [["go", "Ready"], ["look", "Need you"], ["same", "No change"]], n = (t) => S.items.filter((i) => tabOf(i) === t).length;
+    const T = [["go", "Ready"], ["look", "Need you"], ["same", "No change"]], n = (t) => (t === "send" ? S.seen.length : S.items.filter((i) => tabOf(i) === t).length);
+    if (S.tab === "send") T.push(["send", "Sending"]);
     if (!S.tab) S.tab = n("go") ? "go" : n("look") ? "look" : "same";
     $("tabs").replaceChildren(...T.map(([t, name]) => {
       const b = el("button", S.tab === t ? "on" : "", name); b.append(el("span", "ct" + (t === "look" && n(t) ? " todo" : ""), String(n(t))));
-      b.setAttribute("aria-pressed", String(S.tab === t)); b.onclick = () => { S.tab = t; paint(); }; return b;
+      b.setAttribute("aria-pressed", String(S.tab === t)); b.onclick = () => { S.tab = t; paint(); const f = $("tabs").querySelector(".on"); if (f) f.focus(); }; return b;
     }));
     const show = S.items.filter((i) => (S.tab === "send" ? S.seen.includes(i.id) : tabOf(i) === S.tab));
     $("rows").replaceChildren(...(show.length ? show.map(rowOf) : [el("p", "empty", S.tab === "go" ? "No price is ready to go." : S.tab === "look" ? "Nothing needs you." : "Nothing here.")]));
-    $("tabs").hidden = $("dock").hidden = !S.items.length; $("cols").hidden = !show.length; paintDock();
+    $("tabs").hidden = $("dock").hidden = !S.items.length; $("cols").hidden = !show.length; $("rows").classList.toggle("old", S.needRead); paintDock();
   }
 
   /** One market number: what the cheapest other copy costs, what it has been selling for. */
@@ -97,30 +100,33 @@
       const d = el(more.length ? "details" : "div", "why" + (it.state === "look" ? "" : " calm")), cap = why[0][0].toUpperCase() + why[0].slice(1);
       if (more.length) { const s = el("summary", "", cap); s.append(el("i", "", "more")); const u = el("ul"); more.forEach((x) => u.append(el("li", "", x))); d.append(s, u); } else d.textContent = cap;
       txt.append(d);
-    } else if (f.low == null && it.base) txt.append(el("div", "why calm", it.base));
+    } else if (it.base && it.state === "go") txt.append(el("div", "why calm", it.base));
     who.append(pic, txt);
 
     const call = el("div", "call"), seg = el("div", "seg"), say = el("div", "say");
     seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "Price for " + t.name);
-    const choose = (v) => { S.picks[it.id] = Object.assign({}, S.picks[it.id], { how: v }); const nr = rowOf(it); row.replaceWith(nr); paintDock(); const e = nr.querySelector(v === "mine" ? "input.mine" : "input[value=" + v + "]"); if (e) e.focus(); };
+    const choose = (v) => { S.picks[it.id] = Object.assign({}, S.picks[it.id], { how: v, sure: false }); const nr = rowOf(it), was = row.querySelector("details"), now = nr.querySelector("details"); if (was && now) now.open = was.open; row.replaceWith(nr); paintDock(); const e = nr.querySelector(v === "mine" ? "input.mine" : "input[value=" + v + "]"); if (e) e.focus(); };
     const opt = (v, top, small) => { const on = how === v, l = el("label", v + (on ? " on" : "")), i = el("input"); i.type = "radio"; i.name = "p" + it.id; i.value = v; i.checked = on; i.disabled = S.busy || S.needRead;
       i.onchange = () => choose(v); l.append(i, document.createTextNode(top), el("small", "", small)); seg.append(l); };
-    opt("keep", usd(it.cur), "today");
+    opt("keep", usd(it.cur), S.needRead ? "before" : "today");
     if (it.to != null && !S.stale && it.state !== "same") { const pc = Math.round((it.to / it.cur - 1) * 100); opt("list", usd(it.to), pc ? (pc > 0 ? "+" : "−") + Math.abs(pc) + "%" : "new"); }
-    if (how !== "mine") opt("mine", "Type", "my price");
+    if (how !== "mine") opt("mine", "My price", "type it");
     else {
       const l = el("label", "on"), inp = el("input", "mine"); inp.type = "text"; inp.inputMode = "decimal"; inp.value = k.t || ""; inp.placeholder = "0.00"; inp.disabled = S.busy || S.needRead; inp.setAttribute("aria-label", "Your price for " + t.name);
       // typing never redraws the row, so the box keeps its place and a tap elsewhere is never lost
       inp.oninput = () => { S.picks[it.id] = { how: "mine", t: inp.value, sure: false }; check(false); paintDock(); }; inp.onchange = () => check(true);
       l.append(inp); seg.append(l);
     }
+    // the yes a price over double or under half of today's needs, typed or suggested. Kept while the price is the same: leaving the
+    // box must not swap the tick out from under the press that is on its way to it
     function check(done) {
-      const p = S.picks[it.id] || {}; say.replaceChildren(); if (p.how !== "mine" || !p.t) return;
-      const c = ptTyped(it, p.t);
+      const p = S.picks[it.id] || {}, c = how === "list" ? { p: it.to, far: ptFar(it, it.to) } : p.how === "mine" && p.t ? ptTyped(it, p.t) : null, key = c && c.far ? String(c.p) : "";
+      if (key && say.dataset.far === key) return;
+      say.replaceChildren(); say.dataset.far = key; if (!c) return;
       if (c.why) { if (done) say.append(el("span", "err", c.why[0].toUpperCase() + c.why.slice(1))); }
       else if (c.far) { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = !!p.sure; i.disabled = S.busy || S.needRead; i.onchange = () => { S.picks[it.id].sure = i.checked; paintDock(); }; l.append(i, document.createTextNode("Yes, " + usd(c.p) + ". That's " + (c.p > it.cur ? "over double" : "under half of") + " today's " + usd(it.cur))); say.append(l); }
     }
-    check(true); call.append(seg, say);
+    if (how !== "keep") check(true); call.append(seg, say);
     row.append(who, figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : ""), figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom), call);
     return row;
   }
@@ -128,8 +134,9 @@
   function paintDock() {
     const P = ptPlan(S.items, S.picks, S.stale), sum = (f) => P.send.reduce((t, s) => t + f(s) * s.qty, 0), p = $("plan"); p.replaceChildren();
     $("again").classList.toggle("next", S.needRead && !S.busy);
-    if (S.needRead) p.textContent = "Press Read again before sending anything else.";
-    else if (P.bad.length) p.textContent = "Finish your price for " + P.bad.slice(0, 3).map(label).join(", ") + (P.bad.length > 3 ? " and " + (P.bad.length - 3) + " more" : "") + ".";
+    if (S.needRead) p.textContent = "The prices above are from before this run. Press Read again for today's.";
+    else if (S.sending) p.textContent = "Sending. Keep this tab open.";
+    else if (P.bad.length) p.textContent = "Finish or confirm the price for " + P.bad.slice(0, 3).map(label).join(", ") + (P.bad.length > 3 ? " and " + (P.bad.length - 3) + " more" : "") + ".";
     else if (!P.send.length) p.textContent = "Nothing to send.";
     else {
       p.append(el("b", "", usd(sum((s) => s.old)) + " → " + usd(sum((s) => s.nw))), " for " + plural(P.send.reduce((t, s) => t + s.qty, 0), "copy").replace("copys", "copies"));
@@ -140,12 +147,18 @@
   }
 
   const undoGet = () => { try { return JSON.parse(localStorage.getItem("ptUndo") || "null"); } catch (_) { return null; } };
-  function paintUndo() { const u = undoGet(); $("undo").hidden = !u || !u.rows.length || S.busy || S.needRead; if (u) { $("undo").textContent = "Undo last run"; $("undo").title = "Fills in the " + plural(u.rows.length, "old price") + " from " + when(u.at) + ". They go only when you press Apply."; } }
+  const undoRows = (u) => (u && Array.isArray(u.rows) ? u.rows.filter((r) => S.items.some((i) => i.id === r[0])) : []);
+  const dayOf = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  function paintUndo() {
+    const u = undoGet(), n = undoRows(u).length; $("undo").hidden = !n || S.busy || S.needRead;
+    if (n) { $("undo").textContent = "Fill in old prices (" + dayOf(u.at) + ")"; $("undo").title = plural(n, "price") + " from before the run on " + when(u.at) + ". They go only when you press Apply."; }
+  }
   $("undo").onclick = () => {   // fills them in as "My price": they go only with Apply, like any other
-    const u = undoGet(); if (!u || S.busy || S.needRead) return;
+    const u = undoGet(), rows = undoRows(u); if (!rows.length || S.busy || S.needRead) return;
+    const fresh = Date.now() - Date.parse(u.at) < 864e5;   // an older set needs its far prices confirmed like any typed one
     S.items.forEach((it) => { S.picks[it.id] = { how: "keep" }; });
-    u.rows.forEach((r) => { S.picks[r[0]] = { how: "mine", t: Number(r[1]).toFixed(2), sure: true }; });
-    S.seen = u.rows.map((r) => r[0]); S.tab = "send"; paint();
+    rows.forEach((r) => { S.picks[r[0]] = { how: "mine", t: Number(r[1]).toFixed(2), sure: fresh }; });
+    S.seen = rows.map((r) => r[0]); S.tab = "send"; paint();
   };
 
   const log = (t, cls) => { $("dock").hidden = false; $("alog").append(el("li", cls || "", t)); $("alog").scrollTop = 1e6; };
@@ -250,7 +263,7 @@
     if (sent.length || maybe) {
       keep(maybe); const why = await record(JSON.parse(localStorage.getItem("ptRun")));
       if (why) log("The record of this run wasn't saved (" + why + "). It is tried again next time you open this page. Your prices are not affected.", "warn"); else localStorage.removeItem("ptRun");
-      S.needRead = true; log("Press Read again to see today's prices.", "dim");
+      S.needRead = true;
     } else localStorage.removeItem("ptRun");
     lock(false);
   });
@@ -269,6 +282,7 @@
       return "GitHub conflict";
     } catch (e) { return e.message; }
   }
+  if (window.ResizeObserver) new ResizeObserver(() => { document.getElementById("pt").style.paddingBottom = $("dock").offsetHeight + 40 + "px"; }).observe($("dock"));
   $("again").onclick = load;
   load();
 })();
