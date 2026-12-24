@@ -100,7 +100,7 @@ async function tcgFast(q) {
   // 3. recent sales of this printing, newest first, per condition
   async function sales(lang) {
       const lk = lang == null ? 1 : tcgLangKey(lang), langOK = (l) => lang == null ? tcgEnglish(l) : l == null || l === "" || tcgLangKey(l) === lk;
-      const at = (x) => Date.parse(x.orderDate || x.date || ""), mine = (x) => tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language);
+      const at = (x) => Date.parse(x.orderDate || x.date || ""), mine = (x) => !tcgPhoto(x) && tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language);   // photo sales are often another language
       // A thin printing (Derek, 2026-12-15, Jirachi Hidden Legends Reverse Holo: LP sold $100-127, but the Holo printing filled
       // the product's last 25 sales, so none of them reached the app): page back up to 100 sales while this printing has
       // fewer than 10 among them, so its own played sales can price NM (index.html thinNM).

@@ -1420,7 +1420,8 @@ list's `built` changes; hourly alarm, no page message can start it; TCGplayer's 
 Photo listings (Derek, 2026-12-23: "we should look at lowest listed for that condition with no photo"): `tcgPhoto` in tcgfast.js
 leaves them out of the cheapest listing, the counts and `low3`, here and in the fast read the bids use (they are often Chinese or
 Korean copies far under the real cheapest); `photos` counts them, a sale's 5th field marks a photo sale (still kept). The
-Seller Portal export's low price already leaves them out (6 of 6 cards with a cheaper photo listing). Extension 0.9.75.
+Seller Portal export's low price already leaves them out (6 of 6 cards with a cheaper photo listing). Extension 0.9.75. Photo
+sales are left out of the fast read too (last sales, counts, sales a month), so bids can move either way on cards with them. Extension 0.9.76.
 
 Chinese / Korean photo listings (`pricing/photo-bg.js`, Derek, 2026-12-23: "look through the pages and find the lowest listed
 listings and price aggressively against them"). Same shape: `price-review/photo-watch.json` ({v:1, built, pids, mine}) in,
