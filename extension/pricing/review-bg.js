@@ -113,6 +113,7 @@ async function rvRun(now) {
     for (const w of rows) {
       if (cards.length) await new Promise((r) => setTimeout(r, RV_GAP_MS));
       try { cards.push(await rvRead(w)); } catch (e) { cards.push({ sku: w.sku, pid: w.pid, printing: w.printing, errs: ["details: " + String(e.message).slice(0, 80)] }); }
+      await pcGet(["rvLast"]);   // an extension call keeps the worker awake: without it Chrome can stop a read of a few minutes halfway
     }
     const good = cards.filter((c) => c.asks || c.sales || c.market).length;
     if (!good) return await note({ triedBuilt: built, error: "no card could be read" });
