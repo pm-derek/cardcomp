@@ -174,6 +174,7 @@ async function main() {
     if (b.op === "intakeupload" && M.sent === "live") return sj({ ok: false, sent: true, moving: false, print: "4.40.test", why: "not handed over: exactly these cards and copies already went to Live on Dec 21, 3:05 PM (batch 82). Sending them again would list cards you don't have." });
     if (b.op === "intakeupload" && M.sent === "moving") return sj({ ok: false, sent: true, moving: true, print: "4.40.test", ids: M.mvLive.map((r) => r[0]), why: "not handed over: a Send of exactly these cards started at Dec 21, 3:05 PM and never reported back, so they may already be Live." });
     if (b.op === "intakeupload" && M.noPrint) return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
+    if (b.op === "intakecosts") { (M.seq = M.seq || []).push("costs"); return sj(M.costsWhy ? { ok: false, why: M.costsWhy } : { ok: true, costs: "Costs: Matched now: 3 card(s), $12.00 of cost. Left blank: 2 (Cost Review tab). <b>x</b>" }); }
     if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
     if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows, print: "4.40.test", batch: "82" });
     if (b.op === "batchsave" && b.push && M.pushWhy) return sj({ ok: false, why: M.pushWhy });
@@ -571,9 +572,17 @@ async function main() {
   M.staged = PUSHED(); ok("Staged changed since the review: stops, nothing cleared");
   await page.click("#upgo"); await page.waitForTimeout(1200); await page.click("#upgo");
   assert(/Cancelled/.test(await logTxt())); await page.waitForTimeout(5000); assert(!M.calls.length); ok("Send counts down and a second tap cancels: nothing sent");
+  assert(!M.seq.includes("costs") && await page.$eval("#costs", (e) => e.hidden), "no cost run before a Send");
+  await page.evaluate(() => localStorage.setItem("inCostsDue", String(Date.now())));   // as a filing that left its costs for later does
   await page.click("#upgo");
   await page.waitForFunction(() => /Done here|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
   lt = await logTxt(); assert(/Done here\. The check that Live shows it runs below/.test(lt), lt);
+  await page.waitForFunction(() => /Costs matched in the background/.test(document.getElementById("costs").textContent), null, { timeout: 20000 });
+  const ct = await page.$eval("#costs", (e) => e.textContent + "|" + e.children.length);
+  assert(/Costs matched in the background \(\d+ s\)\. Costs: Matched now: 3 card\(s\), \$12\.00 of cost\. Left blank: 2 \(Cost Review tab\)\. <b>x<\/b>\|0$/.test(ct), ct);
+  assert.deepStrictEqual(M.seq.filter((x) => /^sheet:|movetolive|costs/.test(x)), ["sheet:moving", "movetolive", "sheet:live", "costs"]);
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem("inCostsDue")), null);
+  ok("costs left by the filing are matched only after the sheet's Live mark, once, shown as text");
   assert(!(await page.$eval("#rdup", (e) => e.disabled)), "the page is free again as soon as the batch is moved and marked");
   await page.waitForFunction(() => /All 4 cards are Live/.test(document.getElementById("livebg").textContent), null, { timeout: 60000 });
   lt = await page.$eval("#livebg", (e) => e.textContent); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
@@ -814,7 +823,7 @@ async function main() {
   const go11 = async (rx) => { await page.evaluate(() => { document.getElementById("sst").textContent = ""; }); await page.click("#go"); await page.waitForFunction((r) => new RegExp(r).test(document.getElementById("sst").textContent), rx, { timeout: 30000 }); return sTxt(); };
   const pushes = () => (QLP.pushes || []).length;
   const unmark = () => page.evaluate(() => localStorage.removeItem("inPushAt"));
-  fresh9(); M.staged = []; QLP = {}; M.run = () => Object.assign({}, FILED, { pre: 3.2, ticks: [[1, "Calculate! + Locations read"], [41.5, "Match CardComp costs"], [42, "<b>odd</b>"], [30, "back in time"], [62, "upload tab written"], ["x", "bad"]] }); await pick11();
+  fresh9(); M.staged = []; QLP = {}; M.run = () => Object.assign({}, FILED, { costsDue: true, pre: 3.2, ticks: [[1, "Calculate! + Locations read"], [41.5, "Match CardComp costs"], [42, "<b>odd</b>"], [30, "back in time"], [62, "upload tab written"], ["x", "bad"]] }); await pick11();
   assert(await page.$eval("#go", (e) => !e.disabled && e.classList.contains("main"))); assert(/pushes them to Staged \(only if Staged is empty\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
   // the happy path, Staged's export trailing the push by two reads
   QL = []; QLP = { lag: 2, per: 4 }; M.sheetCalls = []; M.upRows = priced([stg(1001, "Card 1001", 1.5, 1), stg(1003, "Card 1003", 1.5, 2), stg(1004, "Card 1004", 1.5, 1), stg(1006, "Card 1006", 1.5, 1)], PRICES);
@@ -825,6 +834,9 @@ async function main() {
   assert.strictEqual(pushes(), 1); assert.deepStrictEqual(QLP.pushes[0], { batchItemIds: QLP.pushes[0].batchItemIds, overwritePrices: false, pricingOption: "listingPrice" });
   assert.deepStrictEqual(QLP.pushes[0].batchItemIds.slice().sort(), [9001, 9003, 9004, 9005, 9006]);
   assert.deepStrictEqual(M.sheetCalls.map((b) => b.op).filter((o) => o !== "batchcheck"), ["batchsave", "stagedsave", "intakerun", "intakeupload"]);
+  assert(M.sheetCalls.filter((b) => b.op === "intakerun").every((b) => b.costs === "later"), "every filing call asks for costs later");
+  assert(Number(await page.evaluate(() => localStorage.getItem("inCostsDue"))) > Date.now() - 60000, "the filing's costsDue is remembered"); await page.evaluate(() => localStorage.removeItem("inCostsDue"));
+  ok("File this batch asks the sheet to leave cost matching for after Send, and remembers it is due");
   assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").push, true); assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").sid, "81001");
   assert(/Calculate! holds Staged/.test(await stTxt())); assert(/Filed as batch 82/.test(await fTxt()));
   await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
@@ -898,6 +910,16 @@ async function main() {
   assert(!/update-items|delete-items|push\/live/.test(ij + fs.readFileSync(path.join(EXT, "intake-core.js"), "utf8")));
   assert.deepStrictEqual([...new Set([...ij.matchAll(/inPage\(tabId, (\w+)/g)].map((m) => m[1]))].filter((x) => x !== "func").sort(), ["inTcgClear", "inTcgRollback", "puTcgConvert", "puTcgMove", "puTcgUpload"]);
   ok("intake.js: no message listener, text only; injects the checked Scan & Identify read and only the five Pricing page functions");
+  M.seq = []; M.costsWhy = "the Pull Sheet is still busy"; QL_401 = false;
+  await page.evaluate(() => localStorage.setItem("inCostsDue", String(Date.now() - 5 * 60e3))); await page.reload(); await page.waitForTimeout(6000);
+  assert(!M.seq.includes("costs"), "costs due under 20 minutes are left for the Send");
+  await page.evaluate(() => localStorage.setItem("inCostsDue", String(Date.now() - 30 * 60e3))); await page.reload();
+  await page.waitForFunction(() => /Costs not matched yet/.test(document.getElementById("costs").textContent), null, { timeout: 20000 });
+  assert(/still busy/.test(await page.$eval("#costs", (e) => e.textContent)) && await page.evaluate(() => !!localStorage.getItem("inCostsDue")), "a failed cost run stays due");
+  M.costsWhy = ""; M.seq = []; await page.reload(); await page.waitForFunction(() => /Costs matched in the background/.test(document.getElementById("costs").textContent), null, { timeout: 20000 });
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem("inCostsDue")), null); assert.deepStrictEqual(M.seq, ["costs"]);
+  ok("a cost run left over (tab closed, no Send) is asked for on a later load after 20 minutes; a failure keeps it due and says so");
+  assert(/sheet0\(\{ op: "intakecosts" \}\)/.test(ij) && (ij.match(/intakecosts/g) || []).length === 1, "one cost call, no arguments");
 
 
   // ---- 12: a round with no one looking (Derek, 2026-12-22) ----

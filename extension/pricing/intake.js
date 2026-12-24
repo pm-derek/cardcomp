@@ -55,6 +55,32 @@
       (steps.length ? " Inside file" + (TM.runs.length > 1 ? " (" + TM.runs.length + " calls: " + TM.runs.map(dur).join(", ") + ")" : "") + ": " + steps.map((x) => x[0] + " " + dur(x[1] * 1000)).join(", ") +
         (out >= 2 ? ", outside the steps " + dur(out * 1000) : "") + "." : "");
   }
+  // ---- costs after Send (2026-12-23; Derek, 2026-12-22: "cut this intake time in half"): the sheet's cost matching and Shipped Log fill
+  // took about 80 s inside every filing and change no price, so the filing leaves them ("costs":"later") and this asks for
+  // them once the batch is Live. Left undone (tab closed, no Send), the page asks on its next load after 20 minutes, and the
+  // sheet does them itself with the next filing after 12 hours. Shown as text; nothing here touches TCGplayer.
+  const costsDue = () => { try { return Number(localStorage.getItem("inCostsDue")) || 0; } catch (_) { return 0; } };
+  const costsMark = () => { try { if (!costsDue()) localStorage.setItem("inCostsDue", String(Date.now())); } catch (_) { /* the sheet's own mark stands */ } };
+  // The sheet's line can end with "... then run this again" about an old Purchases tab: under a finished Send that must not
+  // read as "send again", so that part is reworded here.
+  const costsText = (t) => { t = String(t || "").replace(/\s+/g, " "); const i = t.search(/ (Purchases tab's newest|No Purchases tab|CardComp purchases:)/);
+    return (i < 0 ? t : t.slice(0, i) + " Your Purchases list is out of date: press export purchases on CardComp's dashboard when you can (nothing to do on this page).").slice(0, 600); };
+  let COSTS = false;
+  async function costsRun() {
+    if (COSTS || !costsDue()) return;
+    COSTS = true;
+    const e = $("costs"), t0 = Date.now();
+    if (e) { e.hidden = false; e.className = "note dim"; e.textContent = "Matching costs in your Pull Sheet (in the background, about a minute; the batch is not waiting on it)…"; }
+    let r;
+    try { r = await sheet0({ op: "intakecosts" }); } catch (x) { r = { ok: false, why: x.message }; }
+    COSTS = false;
+    if (r && r.ok) {
+      try { localStorage.removeItem("inCostsDue"); } catch (_) { /* asked again next time, harmless */ }
+      if (e) e.textContent = "Costs matched in the background (" + dur(Date.now() - t0) + "). " + costsText(r.costs);
+      return;
+    }
+    if (e) { e.className = "note warn"; e.textContent = "Costs not matched yet (" + String(r && r.why || "no answer").slice(0, 200) + "). Nothing else is affected: it runs again with your next batch, or use Costs & sales > Fill everything in the Pull Sheet."; }
+  }
   async function tcgTimed(f) { const t0 = Date.now(); try { return await f(); } finally { TM.tcg += Date.now() - t0; tmPaint(); } }
 
   // ---- Pull Sheet ----
@@ -483,7 +509,8 @@
     if (S.busy) return;
     S.busy = true; $("file").disabled = true; $("fixgo").disabled = true; $("fst").className = "dim"; $("fst").textContent = "Filing in the Pull Sheet (up to a few minutes)…";
     const sent = ANS;
-    const r = await sheet(fixes ? { op: "intakerun", answers: ANS, fixes } : { op: "intakerun", answers: ANS });
+    const r = await sheet(fixes ? { op: "intakerun", answers: ANS, fixes, costs: "later" } : { op: "intakerun", answers: ANS, costs: "later" });
+    if (r && r.ok && r.state === "filed" && r.costsDue === true) costsMark();
     if (fixes) FIXED = true;
     S.busy = false; $("file").disabled = false; $("fixgo").disabled = false;
     if (!r.ok) {
@@ -782,6 +809,7 @@
       ulog("Done here. The check that Live shows it runs below: you can look over the next batch meanwhile.", "ok");
       const k9 = lk; lk = 0;
       liveBg = liveWatch(lname, before, U.expect, k9);
+      if (lv.ok) costsRun();   // not awaited: bookkeeping in the sheet, after its "live" mark
     } catch (e) { fail(e.message + "."); }
     finally {
       // moved, but the run stopped before the Live check could start
@@ -793,6 +821,7 @@
   }
 
   $("updry").onclick = () => { if (!S.busy && S.up) sendRun(true); };
+  if (costsDue() && Date.now() - costsDue() > 20 * 60e3) setTimeout(() => { if (!S.busy && !S.sending) costsRun(); }, 4000);
   livePaint();
   $("upgo").onclick = () => {
     if (CD) { clearInterval(CD.t); $("upgo").textContent = "Send to TCGplayer"; CD = null; lockUp(false); ulog("Cancelled. Nothing was sent."); return; }
