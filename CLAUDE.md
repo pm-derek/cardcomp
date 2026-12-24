@@ -1367,9 +1367,32 @@ saved Staged file (`inStagedBak`) is removed once the batch is Live, and every s
 talking to a script without the marks will not send. Not covered: an upload or Move to Live done by hand on TCGplayer; a new batch
 that shares most of its cards with one from the last 60 days reads as that batch again (use the sheet's menu, which asks first). priceupdate-check section 9 (81 checks).
 2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
-Intake timing (Derek, 2026-12-22: "the intake process is way too slow, make this less than a minute"): `#took` under the steps, "Waiting so far on this batch: 1 m 52 s. Pull Sheet 1 m 20 s in 5 calls (save 6 s, Get Staged 12 s, file 55 s, read upload 7 s) · TCGplayer 18 s." (`TM`, `sheet` / `tcgTimed` in intake.js; reset on a batch switch). Display only, the first step: the cuts follow what it shows. Extension 0.9.65. 0.9.68 adds the sheet's own steps ("Inside file: ..."); 0.9.72 adds them up over every filing call (one per question the sheet asks, each starting over), shows each call's length and "outside the steps" (call time the sheet did not tick): Derek's second line named 1 m 47 s of a 4 m 1 s file. Costs after Send (0.9.74): the filing call carries `costs:"later"`, so the sheet leaves its cost matching and Shipped Log fill (about 80 s; they change no price) and answers `costsDue`; the page keeps localStorage `inCostsDue` and calls the web op `intakecosts` right after the sheet's "live" mark, not awaited (`costsRun`, `#costs` line, text only), or on a page load 20 minutes later when no Send followed. A failure keeps it due; the sheet does it itself with the next filing after 12 hours. An older script ignores the flag and matches costs inside the filing as before.
+Intake timing (Derek, 2026-12-22: "the intake process is way too slow, make this less than a minute"): `#took` under the steps, "Waiting so far on this batch: 1 m 52 s. Pull Sheet 1 m 20 s in 5 calls (save 6 s, Get Staged 12 s, file 55 s, read upload 7 s) · TCGplayer 18 s." (`TM`, `sheet` / `tcgTimed` in intake.js; reset on a batch switch). Display only, the first step: the cuts follow what it shows. Extension 0.9.65. 0.9.68 adds the sheet's own steps ("Inside file: ..."); 0.9.72 adds them up over every filing call (one per question the sheet asks, each starting over), shows each call's length and "outside the steps" (call time the sheet did not tick): Derek's second line named 1 m 47 s of a 4 m 1 s file. Costs after Send (0.9.78): the filing call carries `costs:"later"`, so the sheet leaves its cost matching and Shipped Log fill (about 80 s; they change no price) and answers `costsDue`; the page keeps localStorage `inCostsDue` and calls the web op `intakecosts` right after the sheet's "live" mark, not awaited (`costsRun`, `#costs` line, text only), or on a page load 20 minutes later when no Send followed. A failure keeps it due; the sheet does it itself with the next filing after 12 hours. An older script ignores the flag and matches costs inside the filing as before.
 Send ends at the move (same ask, 2026-12-23): once Move to Live answered and the sheet has its "live" mark, the page is free ("Done here"); the Live readout (`liveWatch`, `#livebg`, one line a batch, kept across a batch switch) runs on by itself and keeps the `pu-apply` lock until it ends, and the next Send, Check only or "Push to Staged and file" waits for it (`liveBg`, `liveDone`), so no check was dropped or reordered. Extension 0.9.66; priceupdate-check section 9. A readout is never only on screen (Derek, 2026-12-22: "what if the safety check returns an error but I had already navigated away"): each one is saved before it starts and when it ends (localStorage `inLiveLog`: checking / ok / look, with the batch's before-copies and expected prices); one that gave up, found more copies than expected, failed, or never finished (tab closed) shows a red box on the Intake page and Home (`#livebox`) with "Check Live again" and "I've looked at it on TCGplayer", and Send (not Check only) is refused until it is cleared. Send also reads Staged and Live and opens the Pricing tab together (same checks, same order).
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
+
+## Chinese / Korean prices, approve then apply (extension/pricing/photo.*)
+
+Derek, 2026-12-23: "I feel like we can automate that. I don't need to do that by hand. You know what the cards are when we export; it's
+all labeled." `pricing/photo.html` ("CN / KR" tab): his photo listings ("C-" ids) whose own title says Chinese or Korean (`ptLang`; graded,
+boxes, errors or both = left out), in stock, from the Live export, with the suggested price from `price-review/photo-prices.json` in the PRIVATE
+cardcomp-data repo (made there after each photo-bg.js read; the rule is not in this repo). Per card Keep / List / My price; a review row, a
+raise, a cut over 30%, a price that changed since the list was made or one he typed in the last 14 days starts on Keep; a list over 2 days old fills nothing in; one bad row
+refuses the list.
+- TCGplayer's CSV import skips "C-" listings, so `photo-tcg.js` (injected in a background Pricing tab, world MAIN) saves the way that
+  page's own Save does: `productsearch` (ListingType 1) to read, `updateinventory` one listing a call. TRAP: that save also carries the
+  listing's QUANTITY. So the listing is read again right before each save and its own number goes back; more copies than reviewed, a
+  changed title or price, or something in Staged = skipped. What stays: a copy that sells in the moment between that read and the save.
+- Apply: 5 s countdown (second tap cancels), the `pu-apply` lock shared with Price update and Intake, smallest listing alone, then read on
+  TCGplayer until it shows the new price with the same copies (gone, fewer, more, or not showing = stop), then the rest, then all of them.
+  `ptUndo` / `ptRun` (localStorage) are written BEFORE each save: a
+  dead tab says "may or may not have changed", never "nothing was sent", and the next open files the record. Each run goes to `photo-applied.json` (private).
+- Look (Derek, 2026-12-23: "beautify it, make it simple and elegant to use"; `photo.css`): three tabs (Ready / Need you / No change; a picked card
+  stays in its tab), a row = his own photo of the copy (the export's Photo URL, only `static.tcgplayer.com`), the clean name, cheapest other copy,
+  recent sales, and one bar whose options are the prices themselves (today / suggested / type). The reason that matters most shows, the rest open
+  on "more". One bar at the bottom says what goes, sends, and shows the run. Typing never redraws a row.
+- Only from its own buttons: no message listener, never Staged, Clear or Move to Live. `node scripts/photoprice-check.js`. Not yet tried
+  on a real listing. Extension 0.9.73.
 
 ## Extension pages, one look (extension/ui/)
 
@@ -1394,6 +1417,11 @@ public repo. The SKU must belong to the product and printing, else that row is a
 descriptions or seller names are kept (other people's text, read by an AI); sellers are numbers per card. Once a day, or when the
 list's `built` changes; hourly alarm, no page message can start it; TCGplayer's public data services only, no Seller Portal.
 `salesCut` = TCGplayer gave only the 5 newest sales. pricecheck-check section 7. Extension 0.9.58.
+Photo listings (Derek, 2026-12-23: "we should look at lowest listed for that condition with no photo"): `tcgPhoto` in tcgfast.js
+leaves them out of the cheapest listing, the counts and `low3`, here and in the fast read the bids use (they are often Chinese or
+Korean copies far under the real cheapest); `photos` counts them, a sale's 5th field marks a photo sale (still kept). The
+Seller Portal export's low price already leaves them out (6 of 6 cards with a cheaper photo listing). Extension 0.9.75. Photo
+sales are left out of the fast read too (last sales, counts, sales a month), so bids can move either way on cards with them. Extension 0.9.76.
 
 Chinese / Korean photo listings (`pricing/photo-bg.js`, Derek, 2026-12-23: "look through the pages and find the lowest listed
 listings and price aggressively against them"). Same shape: `price-review/photo-watch.json` ({v:1, built, pids, mine}) in,

@@ -21,6 +21,10 @@ const tcgEnglish = (l) => !l || /english/i.test(String(l)) || l === 1;
 // Japanese products (Derek, 2026-12-10, Dragonite Mystery of the Fossils jp:575682: "market: no SKUs for Holofoil (5 SKUs)"):
 // their SKUs are all Japanese, and the English-only filter left none. English stays first; a printing with no English SKU
 // whose SKUs are all one language takes that language (out.lang), and its listings and sales are read again in it.
+// A photo listing (Derek, 2026-12-23): sellers put Chinese, Korean and odd copies on the English product with their own title,
+// far under the real cheapest. The lowest listing, the counts and the 3rd seller are for plain listings only.
+// Listings say "standard" / "custom"; sales say "ListingWithoutPhotos" / "ListingWithPhotos", and a sale's title is the product name.
+const tcgPhoto = (x) => /custom|withphoto/i.test(String(x.listingType || "")) || !/^0?$/.test(String(x.customListingId || "")) || !!(x.customData && x.customData.title);
 const TCG_LANG_ID = { english: 1, japanese: 7 };
 const tcgLangKey = (l) => typeof l === "number" ? l : TCG_LANG_ID[tcgNorm(l)] || tcgNorm(l);
 // Per printing for the export: English SKUs where a printing has them, else that printing's one other language.
@@ -81,7 +85,7 @@ async function tcgFast(q) {
       if (printing) term.printing = [printing];
       const l = await tcgJson(`https://mp-search-api.tcgplayer.com/v1/product/${pid}/listings`, { filters: { term, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } },
         from: 0, size: 50, sort: { field: "price+shipping", order: "asc" }, context: { shippingCountry: "US", cart: {} }, aggregations: ["listingType"] });
-      const rows = tcgList(l).filter((x) => tcgPrintOK(x.printing || x.variant, printing) && langOK(x.language));
+      const page = tcgList(l), rows = page.filter((x) => !tcgPhoto(x) && tcgPrintOK(x.printing || x.variant, printing) && langOK(x.language));
       const by = {};   // condition -> seller -> their cheapest copy, shipped
       for (const x of rows) {
         const c = codeOf(x.condition), v = +x.price; if (!c || !(v > 0)) continue;
@@ -91,12 +95,12 @@ async function tcgFast(q) {
       }
       // the 3rd cheapest seller's price: 3 sellers are at or under it (index.html crowdCut). No seller named: left out.
       for (const c in by) { const p = Object.values(by[c]).sort((a, b) => a - b)[2]; if (p > 0) slot(c).low3 = Math.round(p * 100) / 100; }
-      out.listMore = rows.length >= 50;   // counts are "50+" style when the page is full
+      out.listMore = page.length >= 50;   // counts are "50+" style when the page is full
   }
   // 3. recent sales of this printing, newest first, per condition
   async function sales(lang) {
       const lk = lang == null ? 1 : tcgLangKey(lang), langOK = (l) => lang == null ? tcgEnglish(l) : l == null || l === "" || tcgLangKey(l) === lk;
-      const at = (x) => Date.parse(x.orderDate || x.date || ""), mine = (x) => tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language);
+      const at = (x) => Date.parse(x.orderDate || x.date || ""), mine = (x) => !tcgPhoto(x) && tcgPrintOK(x.variant || x.printing, printing) && langOK(x.language);   // photo sales are often another language
       // A thin printing (Derek, 2026-12-15, Jirachi Hidden Legends Reverse Holo: LP sold $100-127, but the Holo printing filled
       // the product's last 25 sales, so none of them reached the app): page back up to 100 sales while this printing has
       // fewer than 10 among them, so its own played sales can price NM (index.html thinNM).
