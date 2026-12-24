@@ -86,11 +86,11 @@
   function figure(key, v, small) { const d = el("div", "fig" + (v == null ? " none" : ""), v == null ? "–" : usd(v)); d.dataset.k = key; d.append(el("small", "", small || "\u00a0")); return d; }
   /** The same number on both TCGplayer pages: large for the page his listing is on, small for the other. Each name opens that page. */
   function figures(key, pages, what, cond) {
-    const [home, off] = pages, v = home[what], n = (g) => (what === "low" && g.low != null ? " · " + plural(g.sellers, "seller") : "");
+    const [home, off] = pages, v = home[what], n = (g) => (what === "low" && g.low != null ? " · " + plural(g.sellers, "seller") : what === "rate" && g.rate != null && g.n === 1 ? " · 1 sale" : "");
     const at = (g) => { const a = el(g.pid ? "a" : "span", "", g.page); if (g.pid) { a.href = ptLink(g.pid, cond); a.target = "_blank"; a.rel = "noreferrer"; a.title = "Open its " + g.page + " page on TCGplayer"; } return a; };
     const d = el("div", "fig two" + (v == null ? " none" : "") + (what === "low" && v != null && home.sellers < 3 ? " thin" : ""), v == null ? "–" : usd(v)), s = el("small"); d.dataset.k = key;
     s.append(at(home), n(home)); d.append(s);
-    if (off) { const o = el("small", "off"); o.append(at(off), " ", el("b", "", off[what] == null ? "–" : usd(off[what]))); if (n(off)) o.title = plural(off.sellers, "seller"); d.append(o); }
+    if (off) { const o = el("small", "off"); o.append(at(off), " ", el("b", "", off[what] == null ? "–" : usd(off[what]))); if (n(off)) o.title = n(off).slice(3); d.append(o); }
     return d;
   }
 
@@ -177,13 +177,13 @@
     S.seen = rows.map((r) => r[0]); S.tab = "send"; paint();
   };
 
-  // the bar folds to a small button and stays that way; a new run, a warning or a stop opens it again
+  // the bar folds to a small button and stays that way; it can't fold away a countdown's Cancel, and a run's end, a warning or a stop opens it
   function fold(on) { $("dock").classList.toggle("min", on); document.body.classList.toggle("ptmin", on); $("fold").setAttribute("aria-expanded", String(!on)); $("fold").title = on ? "Show the bar" : "Hide the bar"; $("fold").firstChild.textContent = on ? "Prices to send" : "Hide"; paintFold(); }
   function paintFold() { const n = ptPlan(S.items, S.picks, S.stale).send.length; $("foldn").textContent = $("dock").classList.contains("min") && n && !S.needRead ? String(n) : ""; }
-  $("fold").onclick = () => { const on = !$("dock").classList.contains("min"); fold(on); $("fold").focus(); };
+  $("fold").onclick = () => { if (CD) return; const on = !$("dock").classList.contains("min"); fold(on); $("fold").focus(); };
   const log = (t, cls) => { if (/warn|err/.test(cls || "")) fold(false); $("dock").hidden = false; $("alog").append(el("li", cls || "", t)); $("alog").scrollTop = 1e6; };
   const OLD = 30 * 60e3, tooOld = () => Date.now() - S.at > OLD;
-  function lock(on) { S.busy = on; if (!on) S.sending = false; ["go", "again"].forEach((id) => { $(id).disabled = on; }); paint(); }
+  function lock(on) { S.busy = on; fold(false); if (!on) S.sending = false; ["go", "again"].forEach((id) => { $(id).disabled = on; }); paint(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ""; } });
 
   $("go").onclick = () => {

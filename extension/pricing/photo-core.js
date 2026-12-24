@@ -43,7 +43,7 @@
       by[r.id] = { to: r.to == null ? null : r2(r.to), from: r2(r.from), kind: r.kind, why, base: String(r.base || "").slice(0, 160),
         low: num(r.low), sellers: r.sellers === 0 ? 0 : num(r.sellers), rate: num(r.rate), rateFrom: String(r.rateFrom || "").slice(0, 40),
         away: r.away === true, pid: id(r.pid), pages: (Array.isArray(r.pages) ? r.pages : []).filter((g) => g && /^(English|Japanese)$/.test(g.page)).slice(0, 2)
-          .map((g) => ({ page: g.page, pid: id(g.pid), low: num(g.low), sellers: num(g.sellers) || 0, rate: num(g.rate) })) };
+          .map((g) => ({ page: g.page, pid: id(g.pid), low: num(g.low), sellers: num(g.sellers) || 0, rate: num(g.rate), n: num(g.n) })) };
     }
     return { readAt: j.readAt, by };
   }
