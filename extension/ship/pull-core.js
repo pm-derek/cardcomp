@@ -10,8 +10,10 @@
   const PL_KEY = /^[0-9A-Za-z-]{4,40}$/;
   const squash = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^a-z]/g, "");
 
-  /** One request, address and body built here so nothing else can be asked. The slips' format is always "Default": the two
-   *  IMb formats mark every order shipped on TCGplayer. -> { url, body } or throws. */
+  /** One request, address and body built here so nothing else can be asked. The slips' format is always
+   *  "LeftWindowedEnvelope" (TCGplayer's "Print #10 Left Window, untracked", the one Derek prints by hand: the address sits in
+   *  the envelope's window above the fold line; "Default" does not). The two IMb formats mark every order shipped on
+   *  TCGplayer: never those. -> { url, body } or throws. */
   function plReq(kind, a) {
     if (!Object.prototype.hasOwnProperty.call(PL_PATHS, kind)) throw new Error("not an allowed read");
     const url = PL_API + PL_PATHS[kind] + PL_Q;
@@ -22,7 +24,7 @@
     }
     if (!Array.isArray(a.orders) || !a.orders.length || a.orders.length > PL_MAX || !a.orders.every((o) => PL_ORDER.test(o))) throw new Error("no readable order numbers");
     const tz = Number.isFinite(a.tz) ? a.tz : 0;
-    return { url, body: kind === "pull" ? { orderNumbers: a.orders, timezoneOffset: tz } : { sortingType: "ByRelease", format: "Default", timezoneOffset: tz, orderNumbers: a.orders } };
+    return { url, body: kind === "pull" ? { orderNumbers: a.orders, timezoneOffset: tz } : { sortingType: "ByRelease", format: "LeftWindowedEnvelope", timezoneOffset: tz, orderNumbers: a.orders } };
   }
 
   /** TCGplayer's order list -> { orders: [number, newest first] } or { why }. Only Ready to Ship, regular orders, all of them. */
