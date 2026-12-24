@@ -5,43 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CardComp · CN / KR prices</title>
 <link rel="stylesheet" href="../ui/ui.css">
-<style>
-  /* this table's columns differ from Price update's, so its narrow-window labels are its own */
-  @media (max-width: 1070px) {
-    body.cc #review .ptt #rows tr { grid-template-columns: auto auto auto 1fr; } body.cc #review .ptt #rows td:first-child { grid-column: 1 / -1; }
-    body.cc #review .ptt #rows td.n { padding: 4px 20px 0 0; text-align: left; } body.cc #review .ptt #rows td.n::before { color: var(--faint); font-size: 12px; font-weight: 400; }
-    body.cc #review .ptt #rows td:nth-child(2)::before { content: "copies "; } body.cc #review .ptt #rows td:nth-child(3)::before { content: "now "; } body.cc #review .ptt #rows td:nth-child(4)::before { content: "new "; }
-    body.cc #review .ptt #rows td.call { min-width: 0; width: 100%; white-space: normal; } body.cc #review .ptt .msg { overflow-wrap: anywhere; }
-    body.cc #undo { height: auto; min-height: 36px; white-space: normal; }
-  }
-</style>
+<link rel="stylesheet" href="photo.css">
 </head>
 <body class="cc">
-<main>
-  <h1>Chinese and Korean prices</h1>
-  <p class="sub">Your photo listings titled Chinese or Korean, priced against other sellers' copies in the same language.
-    Nothing changes on TCGplayer until you press <b>Apply</b>.</p>
-  <ol id="review" class="steps">
-    <li class="step" data-status="status" data-done="#rows tr">
-      <div class="sh"><span class="num">1</span><b>Look it over</b><button class="q" id="q1" title="How are these priced?" aria-expanded="false">?</button></div>
-      <div class="help" id="h1" hidden>
-        <p>CardComp reads the listings on TCGplayer once a day while Chrome is open. The price list is made from that read.</p>
-        <p><b>List</b> uses the suggested price, <b>Keep</b> leaves today's, <b>My price</b> takes one you type. Cards marked in amber start
-          on Keep: the note says why they need you.</p>
-        <p>Only Pokemon titles that say Chinese or Korean. Graded and error cards and boxes are left out.</p>
-      </div>
-      <div class="bar"><span id="status" class="dim">Reading your listings…</span><button id="again" class="sm">Read again</button></div>
-      <div class="wrap"><table id="tbl" class="ptt" hidden><thead><tr><th>Card</th><th class="n">Copies</th><th class="n">Now</th><th class="n">New</th><th>Your call</th></tr></thead><tbody id="rows"></tbody></table></div>
-    </li>
-    <li class="step" id="apply" hidden>
-      <div class="sh"><span class="num">2</span><b>Send</b></div>
-      <p class="note" id="plan"></p>
-      <div class="bar"><button id="go" class="main">Apply to TCGplayer</button><button id="undo" hidden></button></div>
-      <p class="note">It sends the smallest one first and checks it on TCGplayer, then the rest one at a time. Keep this tab open.</p>
-      <ul id="alog" class="alog"></ul>
-    </li>
-  </ol>
+<main id="pt">
+  <header class="top">
+    <h1>Chinese and Korean prices</h1>
+    <button class="q" id="q1" title="How this works" aria-label="How this works" aria-expanded="false" aria-controls="h1">?</button>
+    <button id="again" class="sm">Read again</button>
+  </header>
+  <div class="bar"><span id="status" class="dim" role="status">Reading your listings…</span></div>
+  <div class="help" id="h1" hidden>
+    <p>CardComp reads TCGplayer once a day while Chrome is open, and compares Chinese with Chinese and Korean with Korean.</p>
+    <p><b>Ready</b>: the new price is already picked. <b>Need you</b>: today's price stays until you pick another. <b>No change</b>: already right.</p>
+    <p>Tap a price to choose it, or type your own. Nothing changes on TCGplayer until you press Apply. It then sends the smallest card,
+      checks it, and does the rest one at a time.</p>
+    <p>Graded cards, error cards and boxes are left out.</p>
+  </div>
+  <nav id="tabs" class="tabs" aria-label="Which cards" hidden></nav>
+  <div id="cols" class="cols" aria-hidden="true" hidden><span>Card</span><span>Cheapest other</span><span>Recent sales</span><span>Your price</span></div>
+  <div id="rows"></div>
 </main>
+<footer id="dock" class="dock" hidden>
+  <ul id="alog" class="alog" aria-live="polite"></ul>
+  <div class="in">
+    <div id="plan" class="plan"></div>
+    <button id="undo" class="sm" hidden></button>
+    <button id="go" class="main">Apply</button>
+  </div>
+</footer>
 <script src="../ui/ui.js"></script>
 <script src="update-core.js"></script>
 <script src="photo-core.js"></script>

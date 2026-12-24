@@ -63,7 +63,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | D16 | Feedback thank-yous | TCGplayer Seller Portal Feedback page | Pending feedback with a draft each, Send with a 3 s countdown, day cap |
 | D17 | Buyer issue replies | A TCGplayer message thread | Order cards, issue type, refund math, draft; amber check line |
 | D18 | Price check | Extension page pricing/drift.html | Moves and Direct undercuts from the last export read. Read only: never changes a price |
-| D20 | Chinese and Korean prices | Extension page pricing/photo.html, tab CN / KR | Each copy with today's price, suggested price, Keep / List / My price; sends only on Apply, one card checked first |
+| D20 | Chinese and Korean prices | Extension page pricing/photo.html, tab CN / KR | Tabs Ready / Need you / No change; each copy with its photo, the cheapest other copy, recent sales, and one bar: today's price, the suggested one, or type; the bottom bar totals what goes and sends only on Apply, one card checked first |
 | D19 | Pull sheet | Extension page ship/pull.html (Home card, "Pull sheet" tab) | One click: regular Ready to Ship orders only, sorted in the Pull Sheet; prints black and white with Sheet2's columns and shading; columns sized to the cards so it takes the fewest pages; opens the packing slips PDF; downloads the Pirate Ship file(s). Marks nothing shipped |
 
 ## What a QA screenshot set covers

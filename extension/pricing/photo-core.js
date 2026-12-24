@@ -13,6 +13,20 @@
     return z ? "zh" : "ko";
   }
 
+  /** His own photo of the copy (the export's Photo URL), only from TCGplayer's picture address; anything else = "". */
+  const ptPhoto = (u) => (/^https:\/\/static\.tcgplayer\.com\/[\w.\/-]+$/.test(String(u || "").trim()) ? String(u).trim() : "");
+
+  /** "**CHINESE** NM Mew SIR 129/103" -> {name: "Mew SIR 129/103", cond: "NM"}: the page shows the language as its own mark. */
+  function ptTitle(title, fallback) {
+    let t = String(title || "").replace(/\*+/g, " ").replace(/\b(chinese|korean)\b/i, " ").replace(/\s+/g, " ").trim(), cond = "";
+    const m = /^(NM|LP|MP|HP|DMG|MINT|SEALED)\b\s*/i.exec(t); if (m) { cond = m[1].toUpperCase(); t = t.slice(m[0].length); }
+    return { name: t || String(fallback || ""), cond };
+  }
+
+  /** The reasons, the one that matters most first: the row shows that one, the rest open on a tap. */
+  const WEIGHT = [/^loses /, /title says/, /changed since/, /you typed/, /another card/, /nobody else/, /no recent sales/, /well (over|under)/, /only one copy/, /^under /, /a raise/, /./];
+  const ptWhy = (why) => why.map((t, i) => [WEIGHT.findIndex((rx) => rx.test(t)), i, t]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+
   /** photo-prices.json -> {readAt, by: {id: row}}, or null when anything in it can't be right. */
   function ptPrices(j, now) {
     if (!j || j.v !== 1 || !Array.isArray(j.rows) || !(Date.parse(j.readAt) > 0) || Date.parse(j.readAt) > (now || Date.now()) + 10 * 60e3 || j.rows.length > 500) return null;
@@ -21,7 +35,9 @@
       if (!r || !/^C-\d{1,12}$/.test(r.id) || by[r.id] || !(r.from > 0) || !/^(price|review)$/.test(r.kind)) return null;
       if (r.to != null && !(typeof r.to === "number" && r.to > 0 && r.to <= PT.maxPrice)) return null;
       const why = (Array.isArray(r.why) ? r.why : []).map((x) => String(x).slice(0, 160)).slice(0, 6);
-      by[r.id] = { to: r.to == null ? null : r2(r.to), from: r2(r.from), kind: r.kind, why, base: String(r.base || "").slice(0, 160) };
+      const num = (x) => (typeof x === "number" && x > 0 && x < 1e6 ? x : null);   // shown beside the card only, never sent
+      by[r.id] = { to: r.to == null ? null : r2(r.to), from: r2(r.from), kind: r.kind, why, base: String(r.base || "").slice(0, 160),
+        low: num(r.low), sellers: r.sellers === 0 ? 0 : num(r.sellers), rate: num(r.rate), rateFrom: String(r.rateFrom || "").slice(0, 40) };
     }
     return { readAt: j.readAt, by };
   }
@@ -44,10 +60,10 @@
     for (const r of liveRows) {
       const id = String(r[0]).trim(), lang = ptLang(r[4]), qty = parseInt(r[12], 10) || 0, cur = Number(String(r[14]).replace(/[$,]/g, ""));
       if (!/^C-\d+$/.test(id) || !/^pokemon/i.test(String(r[1]).trim()) || !lang || qty < 1 || !(cur > 0)) continue;
-      const it = { id, lang, name: r[3], set: r[2], title: r[4], cond: r[7], qty, cur: r2(cur), to: null, why: [], base: "", state: "none" };
+      const it = { id, lang, name: r[3], set: r[2], title: r[4], cond: r[7], qty, cur: r2(cur), to: null, why: [], base: "", state: "none", photo: ptPhoto(r[15]) };
       const p = prices && prices.by[id], s = sent && sent[id];
       if (p) {
-        it.to = p.to; it.base = p.base; it.why = p.why.slice();
+        it.to = p.to; it.base = p.base; it.why = p.why.slice(); it.facts = { low: p.low, sellers: p.sellers, rate: p.rate, rateFrom: p.rateFrom };
         const flag = (t) => { if (!it.why.includes(t)) it.why.push(t); };
         if (p.to != null && cents(p.to) !== cents(it.cur)) {
           if (cents(p.from) !== cents(it.cur)) flag("its price changed since this was worked out");
@@ -104,6 +120,6 @@
     return out;
   }
 
-  const api = { PT, ptLang, ptPrices, ptSent, ptItems, ptTyped, ptPlan, ptCheck };
+  const api = { PT, ptLang, ptPrices, ptSent, ptItems, ptTyped, ptPlan, ptCheck, ptPhoto, ptTitle, ptWhy };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

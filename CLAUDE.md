@@ -1387,6 +1387,10 @@ refuses the list.
   TCGplayer until it shows the new price with the same copies (gone, fewer, more, or not showing = stop), then the rest, then all of them.
   `ptUndo` / `ptRun` (localStorage) are written BEFORE each save: a
   dead tab says "may or may not have changed", never "nothing was sent", and the next open files the record. Each run goes to `photo-applied.json` (private).
+- Look (Derek, 2026-12-23: "beautify it, make it simple and elegant to use"; `photo.css`): three tabs (Ready / Need you / No change; a picked card
+  stays in its tab), a row = his own photo of the copy (the export's Photo URL, only `static.tcgplayer.com`), the clean name, cheapest other copy,
+  recent sales, and one bar whose options are the prices themselves (today / suggested / type). The reason that matters most shows, the rest open
+  on "more". One bar at the bottom says what goes, sends, and shows the run. Typing never redraws a row.
 - Only from its own buttons: no message listener, never Staged, Clear or Move to Live. `node scripts/photoprice-check.js`. Not yet tried
   on a real listing. Extension 0.9.73.
 

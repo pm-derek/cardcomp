@@ -13,7 +13,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const get = (k) => new Promise((res) => chrome.storage.local.get(k, (x) => res(x || {})));
   const when = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const S = { items: [], picks: {}, stale: true, at: 0, busy: false, needRead: false };
+  const S = { items: [], picks: {}, stale: true, at: 0, busy: false, needRead: false, sending: false, tab: "", seen: [] };
   let CD = null;
 
   $("q1").onclick = () => { const on = $("h1").hidden; $("h1").hidden = !on; $("q1").setAttribute("aria-expanded", String(on)); };
@@ -36,7 +36,7 @@
 
   async function load() {
     if (S.busy) return;
-    S.needRead = false; S.items = []; S.picks = {}; $("tbl").hidden = true; $("apply").hidden = true; $("again").disabled = true; status("Reading your listings…");
+    S.needRead = false; S.items = []; S.picks = {}; S.tab = ""; S.seen = []; $("rows").replaceChildren(); $("tabs").hidden = $("cols").hidden = $("dock").hidden = true; $("again").classList.remove("next"); $("again").disabled = true; status("Reading your listings…");
     try {
       const tok = (await get(["ghToken"])).ghToken;
       if (!tok) throw new Error("no GitHub key saved on the Home page");
@@ -52,72 +52,117 @@
       if (sf.why) throw new Error("your earlier prices: " + sf.why);
       S.items = ptItems(live, prices, ptSent(sf.j), Date.now()); S.at = Date.now();
       S.stale = !prices || Date.now() - Date.parse(prices.readAt) > PT.oldMs;
-      const n = (s) => S.items.filter((i) => i.state === s).length;
       if (!S.items.length) status("No photo listing titled Chinese or Korean is in stock.", "warn");
       else if (!prices) status(S.items.length + " listings found. There's no price list yet: leave Chrome open about 10 minutes, then press Read again. You can still type prices.", "warn");
       else if (S.stale) status("The listings were last read " + when(prices.readAt) + ", too old to price from. Leave Chrome open about 10 minutes, then press Read again. You can still type prices.", "warn");
-      else status("✓ " + S.items.length + " listings, prices read " + when(prices.readAt) + ": " + n("go") + " ready, " + n("look") + " need you, " + n("same") + " already right" + (n("none") ? ", " + n("none") + " not priced yet" : "") + ".", "ok");
+      else status(S.items.length + " listings. TCGplayer read " + when(prices.readAt) + ".");
       paint();
     } catch (e) { status("Stopped: " + e.message + ".", "err"); }
     $("again").disabled = false;
   }
 
+  /** Which tab a card sits in. It stays there whatever he picks, so nothing jumps under the pointer. */
+  const tabOf = (it) => (it.state === "go" && !S.stale ? "go" : it.state === "same" ? "same" : "look");
+  const howOf = (it) => (S.picks[it.id] || {}).how || (it.state === "go" && !S.stale ? "list" : "keep");
+  const label = (it) => ptTitle(it.title, it.name).name;
+  const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+
   function paint() {
-    const body = $("rows"); body.replaceChildren();
-    for (const it of S.items) {
-      const tr = el("tr"), k = S.picks[it.id] || {}, how = k.how || (it.state === "go" && !S.stale ? "list" : "keep");
-      const c = el("td"); c.append(el("div", "nm", it.title.replace(/\*+/g, "").trim()), el("div", "dim", it.name + " · " + it.set));
-      const canList = it.to != null && !S.stale && it.state !== "same", nw = how === "list" ? it.to : how === "mine" ? ptTyped(it, k.t).p : null;
-      const nt = el("td", "n nw"); if (nw != null) nt.append(el("span", nw < it.cur ? "down" : "up", usd(nw))); else nt.append(el("span", "dim", "–"));
-      const call = el("td", "call"), seg = el("div", "seg");
-      const opt = (v, label, on) => { const l = el("label", on ? "on" : "", ""), i = el("input"); i.type = "radio"; i.name = "p" + it.id; i.checked = on; i.disabled = S.busy || S.needRead;
-        i.onchange = () => { S.picks[it.id] = Object.assign({}, S.picks[it.id], { how: v }); paint(); }; l.append(i, document.createTextNode(label)); seg.append(l); };
-      opt("keep", "Keep", how === "keep"); if (canList) opt("list", "List " + usd(it.to), how === "list"); opt("mine", "My price", how === "mine");
-      if (how === "mine") {
-        const inp = el("input", "mine"); inp.type = "text"; inp.inputMode = "decimal"; inp.value = k.t || ""; inp.placeholder = "0.00"; inp.disabled = S.busy; inp.setAttribute("aria-label", "Your price for " + it.name);
-        inp.onchange = () => { S.picks[it.id] = { how: "mine", t: inp.value, sure: false }; paint(); }; seg.append(inp);
-      }
-      call.append(seg);
-      if (how === "mine" && k.t) {
-        const c1 = ptTyped(it, k.t);
-        if (c1.why) call.append(el("span", "msg err", c1.why));
-        else if (c1.far) { const l = el("label", "", ""), i = el("input"); i.type = "checkbox"; i.checked = !!k.sure; i.disabled = S.busy; i.onchange = () => { S.picks[it.id].sure = i.checked; paint(); }; l.append(i, document.createTextNode("yes, " + usd(c1.p) + " (today " + usd(it.cur) + ")")); call.append(l); }
-      }
-      const note = it.state === "none" ? "new here: not matched to TCGplayer's pages yet" : it.state === "same" ? "already at the list's price" : [it.base].concat(it.why).filter(Boolean).join(" · ");
-      if (note) call.append(el("span", "msg " + (it.state === "look" ? "warn" : "dim"), note));
-      tr.append(c, el("td", "n", String(it.qty)), el("td", "n", usd(it.cur)), nt, call); body.append(tr);
+    const T = [["go", "Ready"], ["look", "Need you"], ["same", "No change"]], n = (t) => S.items.filter((i) => tabOf(i) === t).length;
+    if (!S.tab) S.tab = n("go") ? "go" : n("look") ? "look" : "same";
+    $("tabs").replaceChildren(...T.map(([t, name]) => {
+      const b = el("button", S.tab === t ? "on" : "", name); b.append(el("span", "ct" + (t === "look" && n(t) ? " todo" : ""), String(n(t))));
+      b.setAttribute("aria-pressed", String(S.tab === t)); b.onclick = () => { S.tab = t; paint(); }; return b;
+    }));
+    const show = S.items.filter((i) => (S.tab === "send" ? S.seen.includes(i.id) : tabOf(i) === S.tab));
+    $("rows").replaceChildren(...(show.length ? show.map(rowOf) : [el("p", "empty", S.tab === "go" ? "No price is ready to go." : S.tab === "look" ? "Nothing needs you." : "Nothing here.")]));
+    $("tabs").hidden = $("dock").hidden = !S.items.length; $("cols").hidden = !show.length; paintDock();
+  }
+
+  /** One market number: what the cheapest other copy costs, what it has been selling for. */
+  function figure(key, v, small) { const d = el("div", "fig" + (v == null ? " none" : ""), v == null ? "–" : usd(v)); d.dataset.k = key; d.append(el("small", "", small || "\u00a0")); return d; }
+
+  function rowOf(it) {
+    const row = el("div", "row"), who = el("div", "who"), txt = el("div"), t = ptTitle(it.title, it.name), f = it.facts || {}, how = howOf(it), k = S.picks[it.id] || {};
+    row.dataset.id = it.id;
+    const lang = it.lang === "ko" ? "KR" : "CN", pic = el(it.photo ? "a" : "span", "pic", it.photo ? null : lang);
+    if (it.photo) {   // his own photo of this copy; a tap opens it large
+      const im = el("img"); im.loading = "lazy"; im.decoding = "async"; im.referrerPolicy = "no-referrer"; im.alt = "Your photo of " + t.name; im.src = it.photo; im.onerror = () => { im.remove(); pic.textContent = lang; };
+      pic.href = it.photo; pic.target = "_blank"; pic.rel = "noreferrer"; pic.title = "Open your photo"; pic.append(im);
     }
-    $("tbl").hidden = !S.items.length; $("apply").hidden = !S.items.length;
-    const P = ptPlan(S.items, S.picks, S.stale), sum = (f) => P.send.reduce((t, s) => t + f(s) * s.qty, 0);
-    $("plan").textContent = P.bad.length ? "Finish the price you're typing for " + P.bad.map((b) => b.name).slice(0, 3).join(", ") + "." : P.send.length
-      ? "Sends " + P.send.length + " price" + (P.send.length === 1 ? "" : "s") + ": those copies go from " + usd(sum((s) => s.old)) + " to " + usd(sum((s) => s.nw)) + "." : "Nothing to send.";
-    if (S.needRead) $("plan").textContent = "Press Read again before sending anything else: the prices above are from before this run.";
+    const nm = el("div", "nm", t.name); if (it.qty > 1) nm.append(el("span", "qty", "×" + it.qty));
+    txt.append(nm, el("div", "on2", [lang + (t.cond ? " " + t.cond : ""), it.name, it.set].join(" · ")));
+    const why = it.state === "none" ? ["New here: not matched to TCGplayer's pages yet"] : it.state === "same" ? [] : ptWhy(it.why), more = why.slice(1).concat(why.length && it.base ? [it.base] : []);
+    if (why.length) {
+      const d = el(more.length ? "details" : "div", "why" + (it.state === "look" ? "" : " calm")), cap = why[0][0].toUpperCase() + why[0].slice(1);
+      if (more.length) { const s = el("summary", "", cap); s.append(el("i", "", "more")); const u = el("ul"); more.forEach((x) => u.append(el("li", "", x))); d.append(s, u); } else d.textContent = cap;
+      txt.append(d);
+    } else if (f.low == null && it.base) txt.append(el("div", "why calm", it.base));
+    who.append(pic, txt);
+
+    const call = el("div", "call"), seg = el("div", "seg"), say = el("div", "say");
+    seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "Price for " + t.name);
+    const choose = (v) => { S.picks[it.id] = Object.assign({}, S.picks[it.id], { how: v }); const nr = rowOf(it); row.replaceWith(nr); paintDock(); const e = nr.querySelector(v === "mine" ? "input.mine" : "input[value=" + v + "]"); if (e) e.focus(); };
+    const opt = (v, top, small) => { const on = how === v, l = el("label", v + (on ? " on" : "")), i = el("input"); i.type = "radio"; i.name = "p" + it.id; i.value = v; i.checked = on; i.disabled = S.busy || S.needRead;
+      i.onchange = () => choose(v); l.append(i, document.createTextNode(top), el("small", "", small)); seg.append(l); };
+    opt("keep", usd(it.cur), "today");
+    if (it.to != null && !S.stale && it.state !== "same") { const pc = Math.round((it.to / it.cur - 1) * 100); opt("list", usd(it.to), pc ? (pc > 0 ? "+" : "−") + Math.abs(pc) + "%" : "new"); }
+    if (how !== "mine") opt("mine", "Type", "my price");
+    else {
+      const l = el("label", "on"), inp = el("input", "mine"); inp.type = "text"; inp.inputMode = "decimal"; inp.value = k.t || ""; inp.placeholder = "0.00"; inp.disabled = S.busy || S.needRead; inp.setAttribute("aria-label", "Your price for " + t.name);
+      // typing never redraws the row, so the box keeps its place and a tap elsewhere is never lost
+      inp.oninput = () => { S.picks[it.id] = { how: "mine", t: inp.value, sure: false }; check(false); paintDock(); }; inp.onchange = () => check(true);
+      l.append(inp); seg.append(l);
+    }
+    function check(done) {
+      const p = S.picks[it.id] || {}; say.replaceChildren(); if (p.how !== "mine" || !p.t) return;
+      const c = ptTyped(it, p.t);
+      if (c.why) { if (done) say.append(el("span", "err", c.why[0].toUpperCase() + c.why.slice(1))); }
+      else if (c.far) { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = !!p.sure; i.disabled = S.busy || S.needRead; i.onchange = () => { S.picks[it.id].sure = i.checked; paintDock(); }; l.append(i, document.createTextNode("Yes, " + usd(c.p) + ". That's " + (c.p > it.cur ? "over double" : "under half of") + " today's " + usd(it.cur))); say.append(l); }
+    }
+    check(true); call.append(seg, say);
+    row.append(who, figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : ""), figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom), call);
+    return row;
+  }
+
+  function paintDock() {
+    const P = ptPlan(S.items, S.picks, S.stale), sum = (f) => P.send.reduce((t, s) => t + f(s) * s.qty, 0), p = $("plan"); p.replaceChildren();
+    $("again").classList.toggle("next", S.needRead && !S.busy);
+    if (S.needRead) p.textContent = "Press Read again before sending anything else.";
+    else if (P.bad.length) p.textContent = "Finish your price for " + P.bad.slice(0, 3).map(label).join(", ") + (P.bad.length > 3 ? " and " + (P.bad.length - 3) + " more" : "") + ".";
+    else if (!P.send.length) p.textContent = "Nothing to send.";
+    else {
+      p.append(el("b", "", usd(sum((s) => s.old)) + " → " + usd(sum((s) => s.nw))), " for " + plural(P.send.reduce((t, s) => t + s.qty, 0), "copy").replace("copys", "copies"));
+      const b = el("button", "see", "See " + (P.send.length === 1 ? "it" : "all " + P.send.length)); b.onclick = () => { S.seen = P.send.map((s) => s.id); S.tab = "send"; paint(); scrollTo(0, 0); }; p.append(b);
+    }
+    if (!CD) $("go").textContent = S.sending ? "Sending…" : P.send.length && !S.needRead ? "Apply " + plural(P.send.length, "price") : "Apply";
     if (!S.busy) $("go").disabled = !!P.bad.length || !P.send.length || S.needRead; paintUndo();
   }
 
   const undoGet = () => { try { return JSON.parse(localStorage.getItem("ptUndo") || "null"); } catch (_) { return null; } };
-  function paintUndo() { const u = undoGet(); $("undo").hidden = !u || !u.rows.length || S.busy || S.needRead; if (u) $("undo").textContent = "Fill in the " + u.rows.length + " old price" + (u.rows.length === 1 ? "" : "s") + " from " + when(u.at); }
+  function paintUndo() { const u = undoGet(); $("undo").hidden = !u || !u.rows.length || S.busy || S.needRead; if (u) { $("undo").textContent = "Undo last run"; $("undo").title = "Fills in the " + plural(u.rows.length, "old price") + " from " + when(u.at) + ". They go only when you press Apply."; } }
   $("undo").onclick = () => {   // fills them in as "My price": they go only with Apply, like any other
     const u = undoGet(); if (!u || S.busy || S.needRead) return;
     S.items.forEach((it) => { S.picks[it.id] = { how: "keep" }; });
-    u.rows.forEach((r) => { S.picks[r[0]] = { how: "mine", t: Number(r[1]).toFixed(2), sure: true }; }); paint();
+    u.rows.forEach((r) => { S.picks[r[0]] = { how: "mine", t: Number(r[1]).toFixed(2), sure: true }; });
+    S.seen = u.rows.map((r) => r[0]); S.tab = "send"; paint();
   };
 
-  const log = (t, cls) => $("alog").append(el("li", cls || "", t));
+  const log = (t, cls) => { $("dock").hidden = false; $("alog").append(el("li", cls || "", t)); $("alog").scrollTop = 1e6; };
   const OLD = 30 * 60e3, tooOld = () => Date.now() - S.at > OLD;
-  function lock(on) { S.busy = on; ["go", "again"].forEach((id) => { $(id).disabled = on; }); paint(); }
+  function lock(on) { S.busy = on; if (!on) S.sending = false; ["go", "again"].forEach((id) => { $(id).disabled = on; }); paint(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ""; } });
 
   $("go").onclick = () => {
-    if (CD) { clearInterval(CD); CD = null; $("go").textContent = "Apply to TCGplayer"; lock(false); log("Cancelled. Nothing was sent."); return; }
+    if (CD) { clearInterval(CD); CD = null; $("go").classList.remove("wait"); lock(false); log("Cancelled. Nothing was sent."); return; }
     if (S.busy || S.needRead) return;
     const P = ptPlan(S.items, S.picks, S.stale); if (!P.send.length || P.bad.length) return;
     $("alog").replaceChildren();
     if (tooOld()) { log("This page read your listings over 30 minutes ago. Press Read again first. Nothing was sent.", "warn"); return; }
     P.send.sort((a, b) => a.old * a.qty - b.old * b.qty);   // the one checked first is the smallest one
     lock(true); $("go").disabled = false;
-    let n = COUNTDOWN; const say = () => { $("go").textContent = "Sending in " + n + " s: tap to cancel"; }; say();
-    CD = setInterval(() => { if (--n > 0) return say(); clearInterval(CD); CD = null; $("go").textContent = "Apply to TCGplayer"; $("go").disabled = true; run(P.send); }, 1000);
+    let n = COUNTDOWN; const say = () => { $("go").textContent = "Sending in " + n + ". Cancel"; }; $("go").classList.add("wait"); say();
+    CD = setInterval(() => { if (--n > 0) return say(); clearInterval(CD); CD = null; $("go").classList.remove("wait"); $("go").textContent = "Sending…"; $("go").disabled = true; S.sending = true; run(P.send); }, 1000);
   };
 
   function pricingTab() {
