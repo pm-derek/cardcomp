@@ -1302,6 +1302,17 @@ rounds within 20 hours, under-market test across copies, a sold-out card cut in 
 to log are kept the moment the move goes through, Apply and Put back wait while a record is unlogged (`unlogged()`), and every "applied" call names its
 round (`round` = the record's time) so the Pull Sheet can skip one it already has (sheet side not built yet).
 
+New-card price curve (Derek, 2026-12-23: "automatic price curve. I would try it out on the next cohort of cards and see how it behaves"). A
+trial: cards that came into stock since it started get price steps worked out in the PRIVATE cardcomp-data repo
+(`price-curve/`, after each pricecheck read; the schedule is not in this repo). The page only reads `curve.json` ({v:1, at, why,
+on:[sku], rows:[[sku, new, was, days listed, lowest share of market]]}, `puCurve`, one bad row refuses it) and checks every step
+against Live as read now (`puCurvePlan`: Live still at `was`, floor against today's market, 15% cut limit, a raise only as the lowest
+Direct price, never a reviewed, photo or put-back card, list under 24 h old). "Show today's steps" / "Send" by hand, or once a day
+with its own switch (`puAuto.curve`, off until Derek turns it on; same ticket and alarm as a round by itself, 4% a day and 8% in 7 days
+off listed value). Same run as Apply, own Put back (`puUndoCurve`; those cards then stay off: `puCurveBack`), filed as
+`price-rounds/<time>-curve[-auto].json`, not logged in the Pull Sheet. Cards on the curve (`onCurve`) keep their price in every other
+round; when the list can't be read Apply waits ("Go on without checking") and a round by itself stops. priceupdate-check 13. Extension 0.9.79.
+
 ## Intake, Part 1 (extension/pricing/intake.*)
 
 Derek, 2026-12-20: batch intake is 14 hand steps ("it's starting to get on my nerves how manual it is"); plan approved: Part 1

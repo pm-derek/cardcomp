@@ -215,46 +215,48 @@
 
   /**
    * The new-card price curve's list (price-curve/curve.json in the private repo, worked out there; no pricing rule here):
-   * {v:1, at, on:[sku], rows:[[sku, new, price it was worked out from, days listed, name]]} -> {at, on:{sku:1}, rows}, or null
+   * {v:1, at, why, on:[sku], rows:[[sku, new, price it was worked out from, days listed, lowest share of market]]} -> {at, why,
+   * on:{sku:1}, rows}, or null
    * when anything in it is off. on = every card on the curve: the sheet's price doesn't go to those unless ticked.
    */
-  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, over: 1.3, under: 0.89, cut: 0.15 };
+  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, over: 1.3, under: 0.89, cut: 0.15 };   // outer limits, whatever the list says
   function puCurve(j, now) {
     if (!j || j.v !== 1 || !Array.isArray(j.on) || !Array.isArray(j.rows) || j.on.length > PU_CURVE.maxOn || j.rows.length > PU_CURVE.maxRows) return null;
-    const at = Date.parse(j.at), okP = (p) => typeof p === "number" && p > 0 && p <= PU_CURVE.maxPrice * 2 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
+    const at = Date.parse(j.at), okP = (p) => typeof p === "number" && p > 0 && p <= 50000 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
     if (!(at > 0) || at > now + 3600e3) return null;
     const on = {}, seen = {}, rows = [];
     for (const s of j.on) { if (!/^\d{1,12}$/.test(String(s))) return null; on[String(s)] = 1; }
     for (const r of j.rows) {
-      if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0) return null;
-      seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3] });
+      if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0 || !(r[4] >= PU_CURVE.under && r[4] <= 1.5)) return null;
+      seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4] });
     }
-    return { at: new Date(at).toISOString(), on, rows };
+    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows };
   }
   /**
    * Which of the curve's steps go, each checked against Live as read now, whatever the list says: the card in stock at the price
    * the step was worked out from, no cut over 15%, nothing over 1.3x or far under market, a raise only while his own price is
-   * the lowest Direct price. A card with a reviewed price stays out.
+   * the lowest Direct price. A card with a reviewed price, or one whose price was put back (back: {sku: 1}), stays out.
    * -> { send, skip: [[item, why]], stop: "" | why nothing goes, quiet: true when the stop needs no one }
    */
-  function puCurvePlan(rows, curve, reviewed, now) {
-    const by = {}, send = [], skip = [], rv = reviewed || {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function puCurvePlan(rows, curve, reviewed, now, back) {
+    const by = {}, send = [], skip = [], rv = reviewed || {}, bk = back || {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
     let before = 0;
     for (const r of rows) { by[String(r[0]).trim()] = r; const p = num(r[14]), q = num(r[12]) || 0; if (p > 0 && q > 0) before += p * q; }
-    const out = (stop, quiet) => ({ send: stop ? [] : send, skip, stop: stop || "", quiet: !!quiet });
+    const out = (stop, quiet) => ({ send: stop ? [] : send, skip, before, stop: stop || "", quiet: !!quiet });
     if (now - Date.parse(curve.at) > PU_CURVE.staleMs) return out("the curve's list is over a day old (keep Chrome open so CardComp can read your prices)");
+    if (curve.why) return out(curve.why + ": it looks incomplete, so nothing goes until the next read agrees");
     for (const c of curve.rows) {
       const r = by[c.sku];
       if (!r) { skip.push([{ sku: c.sku, name: "card " + c.sku, cur: c.was, nw: c.p }, "not on Live now"]); continue; }
       const cur = num(r[14]), market = num(r[8]), dl = num(r[9]), qty = num(r[12]) || 0;
       const it = { sku: c.sku, name: r[3], set: r[2], num: r[5], cond: r[7], market, dl, qty, cur, nw: c.p, age: c.age, hold: "",
         diff: r2(c.p - (cur || 0)), usd: r2((c.p - (cur || 0)) * qty), dir: c.p > cur ? "up" : "down" };
-      const why = !(qty > 0) ? "sold out" : String(r[15] || "").trim() ? "photo listing" : has(rv, c.sku) ? "reviewed price"
+      const why = !(qty > 0) ? "sold out" : String(r[15] || "").trim() ? "photo listing" : has(rv, c.sku) ? "reviewed price" : has(bk, c.sku) ? "you put its price back"
         : priceKey(cur) !== priceKey(c.was) ? "its price changed since" : !(market > 0) ? "no market price now"
-        : c.p > PU_CURVE.maxPrice ? "over $" + PU_CURVE.maxPrice : priceKey(cur) === priceKey(c.p) ? "already there"
-        : c.p < market * PU_CURVE.under ? "too far under market" : it.dir === "down" && c.p < cur * (1 - PU_CURVE.cut) ? "cut over 15%"
+        : priceKey(cur) === priceKey(c.p) ? "already there" : it.dir === "up" && c.p > PU_CURVE.maxPrice ? "over $" + PU_CURVE.maxPrice
+        : c.p < market * c.floor - 0.011 ? "too far under market" : it.dir === "down" && c.p < cur * (1 - PU_CURVE.cut) ? "cut over 15%"
         : it.dir === "up" && c.p > market * PU_CURVE.over ? "too far over market"
-        : it.dir === "up" && !(dl > 0 && Math.abs(dl - cur) < 0.011) ? "you're no longer the lowest Direct price" : "";
+        : it.dir === "up" && !(dl > 0 && Math.abs(dl - cur) < 0.005) ? "you're no longer the lowest Direct price" : "";
       if (why) skip.push([it, why]); else send.push(it);
     }
     if (!send.length) return out("no steps due", true);
