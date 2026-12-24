@@ -1393,6 +1393,13 @@ refuses the list.
   on "more". One bar at the bottom says what goes, sends, and shows the run. Typing never redraws a row.
 - Only from its own buttons: no message listener, never Staged, Clear or Move to Live. `node scripts/photoprice-check.js`. Not yet tried
   on a real listing. Extension 0.9.73.
+- Both pages (Derek, 2026-12-23: a row showed $69.45 from the Japanese page while his listing's page said $70.00; then "useful to see it
+  on both the Japanese and the English page"): `pages` on a list row = each page's cheapest other copy and recent sales, his own page first
+  and large; the suggested price follows his page, the other only when nobody else lists one there (`away`). Checked, shown only.
+- Same day: the card's name and picture open its photo listings on TCGplayer (`ptLink`; `ListingType=custom` is a guess, not confirmed on
+  the site, and tcgplayer.js reports no price from such a page: they are Chinese and Korean copies). Pictures: the export's Photo URL is
+  only a name, the file is `static.tcgplayer.com/55x75/<name>.jpg` as TCGplayer's Pricing page builds it, else the catalog picture. The
+  bottom bar folds to a small button; a warning or a stop opens it again. Extension 0.9.77.
 
 ## Extension pages, one look (extension/ui/)
 

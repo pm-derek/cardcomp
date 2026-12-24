@@ -84,23 +84,34 @@
 
   /** One market number: what the cheapest other copy costs, what it has been selling for. */
   function figure(key, v, small) { const d = el("div", "fig" + (v == null ? " none" : ""), v == null ? "–" : usd(v)); d.dataset.k = key; d.append(el("small", "", small || "\u00a0")); return d; }
+  /** The same number on both TCGplayer pages: large for the page his listing is on, small for the other. Each name opens that page. */
+  function figures(key, pages, what, cond) {
+    const [home, off] = pages, v = home[what], n = (g) => (what === "low" && g.low != null ? " · " + plural(g.sellers, "seller") : "");
+    const at = (g) => { const a = el(g.pid ? "a" : "span", "", g.page); if (g.pid) { a.href = ptLink(g.pid, cond); a.target = "_blank"; a.rel = "noreferrer"; a.title = "Open its " + g.page + " page on TCGplayer"; } return a; };
+    const d = el("div", "fig two" + (v == null ? " none" : "") + (what === "low" && v != null && home.sellers < 3 ? " thin" : ""), v == null ? "–" : usd(v)), s = el("small"); d.dataset.k = key;
+    s.append(at(home), n(home)); d.append(s);
+    if (off) { const o = el("small", "off"); o.append(at(off), " ", el("b", "", off[what] == null ? "–" : usd(off[what]))); if (n(off)) o.title = plural(off.sellers, "seller"); d.append(o); }
+    return d;
+  }
 
   function rowOf(it) {
     const row = el("div", "row"), who = el("div", "who"), txt = el("div"), t = ptTitle(it.title, it.name), f = it.facts || {}, how = howOf(it), k = S.picks[it.id] || {};
     row.dataset.id = it.id;
-    const lang = it.lang === "ko" ? "KR" : "CN", pic = el(it.photo ? "a" : "span", "pic", it.photo ? null : lang);
-    if (it.photo) {   // his own photo of this copy; a tap opens it large
-      const im = el("img"); im.loading = "lazy"; im.decoding = "async"; im.referrerPolicy = "no-referrer"; im.alt = "Your photo of " + t.name; im.src = it.photo; im.onerror = () => { im.remove(); pic.textContent = lang; };
-      pic.href = it.photo; pic.target = "_blank"; pic.rel = "noreferrer"; pic.title = "Open your photo"; pic.append(im);
-    }
-    const nm = el("div", "nm", t.name); if (it.qty > 1) nm.append(el("span", "qty", "×" + it.qty));
+    // the picture and the name open the card's TCGplayer page. Picture: his own photo, else TCGplayer's picture of the card, else the language
+    const lang = it.lang === "ko" ? "KR" : "CN", url = ptLink(f.pid, it.cond), go = (e) => { if (url) { e.href = url; e.target = "_blank"; e.rel = "noreferrer"; e.title = "Open its photo listings on TCGplayer"; } return e; }, pic = go(el(url ? "a" : "span", "pic"));
+    const pics = [it.photo, f.pid ? "https://tcgplayer-cdn.tcgplayer.com/product/" + f.pid + "_200w.jpg" : ""].filter(Boolean), im = el("img");
+    const next = () => { const u = pics.shift(); if (u) im.src = u; else { im.remove(); pic.textContent = lang; } };
+    if (url) pic.tabIndex = -1;   // the name is the same link
+    im.loading = "lazy"; im.decoding = "async"; im.referrerPolicy = "no-referrer"; im.alt = ""; im.onerror = next; pic.append(im); next();
+    const nm = el("div", "nm"); nm.append(go(el(url ? "a" : "span", "", t.name))); if (it.qty > 1) nm.append(el("span", "qty", "×" + it.qty));
     txt.append(nm, el("div", "on2", [lang + (t.cond ? " " + t.cond : ""), it.name, it.set].join(" · ")));
     const why = it.state === "none" ? ["New here: not matched to TCGplayer's pages yet"] : it.state === "same" ? [] : ptWhy(it.why), more = why.slice(1).concat(why.length && it.base ? [it.base] : []);
     if (why.length) {
       const d = el(more.length ? "details" : "div", "why" + (it.state === "look" ? "" : " calm")), cap = why[0][0].toUpperCase() + why[0].slice(1);
       if (more.length) { const s = el("summary", "", cap); s.append(el("i", "", "more")); const u = el("ul"); more.forEach((x) => u.append(el("li", "", x))); d.append(s, u); } else d.textContent = cap;
       txt.append(d);
-    } else if (f.low == null && it.base) txt.append(el("div", "why calm", it.base));
+    } else if (f.away && it.state === "go") txt.append(el("div", "why calm", "Nobody else lists one on your page, so this follows the other one"));
+    else if (f.low == null && it.base) txt.append(el("div", "why calm", it.base));
     who.append(pic, txt);
 
     const call = el("div", "call"), seg = el("div", "seg"), say = el("div", "say");
@@ -127,9 +138,12 @@
       else if (c.far) { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = !!p.sure; i.disabled = S.busy || S.needRead; i.onchange = () => { S.picks[it.id].sure = i.checked; paintDock(); }; l.append(i, document.createTextNode("Yes, " + usd(c.p) + ". That's " + (c.p > it.cur ? "over double" : "under half of") + " today's " + usd(it.cur))); say.append(l); }
     }
     if (how !== "keep") check(true); call.append(seg, say);
-    const lowest = figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : "");
-    lowest.title = it.base; if (f.sellers && f.sellers < 3) lowest.classList.add("thin");   // one or two sellers: a price that can move on you
-    row.append(who, lowest, figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom), call);
+    const two = f.pages && f.pages.length ? f.pages : null;
+    const lowest = two ? figures("Cheapest other", two, "low", it.cond) : figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : "");
+    lowest.title = it.base; if (!two && f.sellers && f.sellers < 3) lowest.classList.add("thin");   // one or two sellers: a price that can move on you
+    // no sale on either page: what the Japanese copy goes for, the only guide left
+    const sold = two && two.some((g) => g.rate != null) ? figures("Recent sales", two, "rate", it.cond) : figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom);
+    row.append(who, lowest, sold, call);
     return row;
   }
 
@@ -145,7 +159,7 @@
       const b = el("button", "see", "See " + (P.send.length === 1 ? "it" : "all " + P.send.length)); b.onclick = () => { S.seen = P.send.map((s) => s.id); S.tab = "send"; paint(); scrollTo(0, 0); }; p.append(b);
     }
     if (!CD) $("go").textContent = S.sending ? "Sending…" : P.send.length && !S.needRead ? "Apply " + plural(P.send.length, "price") : "Apply";
-    if (!S.busy) $("go").disabled = !!P.bad.length || !P.send.length || S.needRead; paintUndo();
+    if (!S.busy) $("go").disabled = !!P.bad.length || !P.send.length || S.needRead; paintUndo(); paintFold();
   }
 
   const undoGet = () => { try { return JSON.parse(localStorage.getItem("ptUndo") || "null"); } catch (_) { return null; } };
@@ -163,7 +177,11 @@
     S.seen = rows.map((r) => r[0]); S.tab = "send"; paint();
   };
 
-  const log = (t, cls) => { $("dock").hidden = false; $("alog").append(el("li", cls || "", t)); $("alog").scrollTop = 1e6; };
+  // the bar folds to a small button and stays that way; a new run, a warning or a stop opens it again
+  function fold(on) { $("dock").classList.toggle("min", on); document.body.classList.toggle("ptmin", on); $("fold").setAttribute("aria-expanded", String(!on)); $("fold").title = on ? "Show the bar" : "Hide the bar"; $("fold").firstChild.textContent = on ? "Prices to send" : "Hide"; paintFold(); }
+  function paintFold() { const n = ptPlan(S.items, S.picks, S.stale).send.length; $("foldn").textContent = $("dock").classList.contains("min") && n && !S.needRead ? String(n) : ""; }
+  $("fold").onclick = () => { const on = !$("dock").classList.contains("min"); fold(on); $("fold").focus(); };
+  const log = (t, cls) => { if (/warn|err/.test(cls || "")) fold(false); $("dock").hidden = false; $("alog").append(el("li", cls || "", t)); $("alog").scrollTop = 1e6; };
   const OLD = 30 * 60e3, tooOld = () => Date.now() - S.at > OLD;
   function lock(on) { S.busy = on; if (!on) S.sending = false; ["go", "again"].forEach((id) => { $(id).disabled = on; }); paint(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ""; } });

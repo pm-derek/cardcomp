@@ -17,9 +17,12 @@
   <div class="bar"><span id="status" class="dim" role="status">Reading your listings…</span></div>
   <div class="help" id="h1" hidden>
     <p>CardComp reads TCGplayer once a day while Chrome is open, and compares Chinese with Chinese and Korean with Korean.</p>
+    <p>TCGplayer has an English page and a Japanese page for many of these cards. Both are shown, yours first in large type. The
+      suggested price follows your page. The other one sets it only when nobody else lists a copy on yours.</p>
     <p><b>Ready</b>: the new price is already picked. <b>Need you</b>: today's price stays until you pick another. <b>No change</b>: already right.</p>
     <p>Tap a price to choose it, or type your own. Nothing changes on TCGplayer until you press Apply. It then sends the smallest card,
       checks it, and does the rest one at a time.</p>
+    <p>A card's name or picture opens its photo listings on TCGplayer.</p>
     <p>Graded cards, error cards and boxes are left out.</p>
   </div>
   <nav id="tabs" class="tabs" aria-label="Which cards" hidden></nav>
@@ -32,6 +35,7 @@
     <div id="plan" class="plan"></div>
     <button id="undo" class="sm" hidden></button>
     <button id="go" class="main">Apply</button>
+    <button id="fold" class="sm" aria-expanded="true" aria-controls="alog plan" title="Hide the bar"><span>Hide</span><b id="foldn"></b><i aria-hidden="true"></i></button>
   </div>
 </footer>
 <script src="../ui/ui.js"></script>
