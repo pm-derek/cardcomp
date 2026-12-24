@@ -128,7 +128,7 @@
     }
     if (how !== "keep") check(true); call.append(seg, say);
     const lowest = figure("Cheapest other", f.low, f.sellers ? plural(f.sellers, "seller") : f.sellers === 0 ? "nobody else" : "");
-    lowest.title = it.base; if (/^thin/.test(it.base)) lowest.classList.add("thin");   // few sellers, or the two cheapest far apart: worth a second look
+    lowest.title = it.base; if (f.sellers && f.sellers < 3) lowest.classList.add("thin");   // one or two sellers: a price that can move on you
     row.append(who, lowest, figure("Recent sales", f.rate, f.rate == null || f.rateFrom === "sales" ? "" : f.rateFrom), call);
     return row;
   }
