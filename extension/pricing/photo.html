@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · CN / KR prices</title>
+<link rel="stylesheet" href="../ui/ui.css">
+<link rel="stylesheet" href="photo.css">
+</head>
+<body class="cc">
+<main id="pt">
+  <header class="top">
+    <h1>Chinese and Korean prices</h1>
+    <button class="q" id="q1" title="How this works" aria-label="How this works" aria-expanded="false" aria-controls="h1">?</button>
+    <button id="again" class="sm">Read again</button>
+  </header>
+  <div class="bar"><span id="status" class="dim" role="status">Reading your listings…</span></div>
+  <div class="help" id="h1" hidden>
+    <p>CardComp reads TCGplayer once a day while Chrome is open, and compares Chinese with Chinese and Korean with Korean.</p>
+    <p><b>Ready</b>: the new price is already picked. <b>Need you</b>: today's price stays until you pick another. <b>No change</b>: already right.</p>
+    <p>Tap a price to choose it, or type your own. Nothing changes on TCGplayer until you press Apply. It then sends the smallest card,
+      checks it, and does the rest one at a time.</p>
+    <p>Graded cards, error cards and boxes are left out.</p>
+  </div>
+  <nav id="tabs" class="tabs" aria-label="Which cards" hidden></nav>
+  <div id="cols" class="cols" aria-hidden="true" hidden><span>Card</span><span>Cheapest other</span><span>Recent sales</span><span>Your price</span></div>
+  <div id="rows"></div>
+</main>
+<footer id="dock" class="dock" hidden>
+  <ul id="alog" class="alog" aria-live="polite"></ul>
+  <div class="in">
+    <div id="plan" class="plan"></div>
+    <button id="undo" class="sm" hidden></button>
+    <button id="go" class="main">Apply</button>
+  </div>
+</footer>
+<script src="../ui/ui.js"></script>
+<script src="update-core.js"></script>
+<script src="photo-core.js"></script>
+<script src="photo-tcg.js"></script>
+<script src="photo.js"></script>
+</body>
+</html>
