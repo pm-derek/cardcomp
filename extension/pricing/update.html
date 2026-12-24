@@ -16,7 +16,7 @@
 <body class="cc">
 <main>
   <h1>Price update</h1>
-  <p class="sub">Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.<span id="subauto" hidden> With "Run by itself" on (bottom of this page), one round a day sends the safe changes without you.</span></p>
+  <p class="sub">Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.<span id="subauto" hidden> With "by itself" on (bottom of this page), safe changes go once a day without you.</span></p>
 
   <section id="setup" class="card" hidden>
     <h3 style="margin-top:0">Connect your Pull Sheet (once)</h3>
@@ -95,8 +95,28 @@
       <ul id="alog" class="alog"></ul>
     </li>
 
+    <li class="secondary auto" id="curve">
+      <div class="autorow"><b>New-card price curve</b> <span class="dim">trial</span> <button class="q" data-help="h5" title="What is this?">?</button></div>
+      <div class="help" id="h5" hidden>
+        <p>Cards that came into stock since the trial started begin above market and step down about once a week. Cards you already
+          had listed are never touched, and "Price your Live listings" above leaves the trial's cards alone.</p>
+        <p><b>Show today's steps</b> reads Live and lists them. <b>Send</b> puts exactly that list on TCGplayer, with the same checks as
+          Apply. Every step is saved so it can be put back.</p>
+        <p><b>Run by itself once a day</b> does both without you, while Chrome is open on this computer and signed in to TCGplayer.
+          It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
+          day's cuts pass 4% of your listed value.</p>
+        <p>Set a price yourself and that card leaves the curve.</p>
+      </div>
+      <p class="note" id="cvnote"></p>
+      <div class="bar"><button id="cvsee">Show today's steps</button><button id="cvgo" class="main" hidden></button><button id="cvundo" hidden></button></div>
+      <div class="wrap" id="cvwrap" hidden><table>
+        <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th class="n">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
+      <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> Run by itself once a day</label></div>
+      <p class="note" id="cvlast"></p>
+    </li>
+
     <li class="secondary auto">
-      <div class="autorow"><label class="tog"><input type="checkbox" id="autoon"> <b>Run by itself once a day</b></label>
+      <div class="autorow"><label class="tog"><input type="checkbox" id="autoon"> <b>Full price round by itself once a day</b></label>
       <label class="athr">after <select id="autohr">
         <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
         <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>

@@ -1,11 +1,11 @@
 // PRICECHECK: a price round with no one looking (Derek, 2026-12-22: "autonomously make that update without my intervention but
 // if there's any risk tag me in"). This file decides nothing about prices and sends nothing to TCGplayer. It does two things:
-//  1. Once a day, when the switch on the Price update page is on, it opens that page in a background tab with a ticket. The
+//  1. Once a day, when a switch on the Price update page is on (the full round, or only the new-card price curve), it opens that page in a background tab with a ticket. The
 //     page does the round with its own rules (update-core.js puAutoPlan), one try a day, whatever happens.
 //  2. When the page leaves a round's record in chrome.storage.local (puRound), it files it in the PRIVATE repo cardcomp-data:
 //     price-rounds/<time>.json (every price sent and every card held, for put-back and analysis) and price-rounds/latest.json
 //     (counts and the reason of a stop, no rows). Prices never go in the public repo.
-// No message starts a round: only the alarm, and only with the switch on (puAuto.on, set by a click on the page).
+// No message starts a round: only the alarm, and only with a switch on (puAuto.on / puAuto.curve, set by a click on the page).
 const PA_REPO = { owner: "pm-derek", repo: "cardcomp-data", branch: "main", dir: "price-rounds" };
 const PA_DAY = (ms) => new Date(ms).toLocaleDateString("en-CA");   // this computer's day
 const paGet = (k) => new Promise((res) => chrome.storage.local.get(k, (x) => res(x || {})));
@@ -13,7 +13,7 @@ const paSet = (o) => new Promise((res) => chrome.storage.local.set(o, res));
 
 /** True when a round should start now: switch on, the hour reached, none tried today. */
 function paDue(auto, last, now) {
-  if (!auto || auto.on !== true) return false;
+  if (!auto || (auto.on !== true && auto.curve !== true)) return false;   // curve: the new-card price curve's own switch
   const hr = Number.isInteger(auto.hour) && auto.hour >= 0 && auto.hour <= 23 ? auto.hour : 6;
   if (new Date(now).getHours() < hr) return false;
   if (last && last.at && now - Date.parse(last.at) < 20 * 3600e3) return false;   // never two rounds within 20 hours, whatever the hour is set to
@@ -57,7 +57,7 @@ function paClean(r) {
   for (const x of r.sent || []) { if (!(Array.isArray(x) && sku(x[0]) && usd(x[1]) && usd(x[2]))) return null; sent.push([String(x[0]), x[1], x[2]]); }
   for (const x of r.held || []) { if (!(Array.isArray(x) && sku(x[0]) && usd(x[1]) && usd(x[2]))) return null; held.push([String(x[0]), x[1], x[2], String(x[3] || "").replace(/[^\w %$.,:'-]/g, "").slice(0, 80)]); }
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  return { v: 1, at: new Date(Date.parse(r.at)).toISOString(), auto: r.auto === true, stop: String(r.stop || "").slice(0, 300), quiet: r.quiet === true,
+  return { v: 1, at: new Date(Date.parse(r.at)).toISOString(), auto: r.auto === true, kind: r.kind === "curve" ? "curve" : "", stop: String(r.stop || "").slice(0, 300), quiet: r.quiet === true,
     moved: n(r.moved), up: n(r.up), down: n(r.down), upUsd: n(r.upUsd), downUsd: n(r.downUsd), sent, held };
 }
 
@@ -67,7 +67,7 @@ function paFile() {
     const x = await paGet(["puRound"]), r = paClean(x.puRound);
     if (!x.puRound) return;
     if (!r) { await new Promise((res) => chrome.storage.local.set({ puRoundErr: { at: new Date().toISOString(), why: "the round's record had something odd in it and was not saved" } }, res)); await new Promise((res) => chrome.storage.local.remove("puRound", res)); return; }
-    const name = r.at.slice(0, 16).replace(/[:T]/g, "-") + (r.auto ? "-auto" : "") + ".json";
+    const name = r.at.slice(0, 16).replace(/[:T]/g, "-") + (r.kind ? "-" + r.kind : "") + (r.auto ? "-auto" : "") + ".json";
     const sum = Object.assign({}, r, { file: r.sent.length || r.held.length ? name : "", sent: r.sent.length, held: r.held.length });
     let err = r.sent.length || r.held.length ? await paPut(name, JSON.stringify(r), "Price round " + r.at.slice(0, 16)) : "";
     if (!err) err = await paPut("latest.json", JSON.stringify(sum), "Price round " + r.at.slice(0, 16) + " (summary)");

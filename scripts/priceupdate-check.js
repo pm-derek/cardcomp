@@ -142,6 +142,7 @@ const CHROME = `(() => {
 })();`;
 
 let APPR = null;   // approved.json as the private repo would answer it
+let CURVE = null;  // price-curve/curve.json, the same way
 async function main() {
   const browser = await chromium.launch();
   const ctx = await browser.newContext(process.env.SHOT ? { deviceScaleFactor: 2, viewport: { width: 1100, height: 900 } } : {});   // SHOT=<file>: a picture of the Intake page after a send
@@ -183,6 +184,10 @@ async function main() {
   await ctx.route("https://api.github.com/**", async (route) => {   // the reviewed prices (private repo)
     const rq = route.request(), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (rq.method() === "OPTIONS") return route.fulfill({ status: 200, headers: h, body: "" });
+    if (/\/price-curve\/curve\.json/.test(rq.url())) {
+      M.ghCurve = (M.ghCurve || []).concat(rq.method() + " " + rq.url());
+      return CURVE && !CURVE.fail ? route.fulfill({ status: 200, contentType: "application/json", headers: h, body: JSON.stringify(CURVE) }) : route.fulfill({ status: CURVE ? 500 : 404, headers: h, body: "{}" });
+    }
     if (APPR && APPR.hold) await APPR.hold;
     M.gh = (M.gh || []).concat(rq.method() + " " + rq.url() + " " + (rq.headers().authorization || ""));
     if (!APPR || APPR.fail) return route.fulfill({ status: APPR ? 500 : 404, headers: h, body: "{}" });
@@ -905,9 +910,9 @@ async function main() {
   const AB = require(path.join(EXT, "auto-bg.js"));
   const auto = async (o, st) => {   // st: what chrome.storage holds when the page opens as #auto
     await open(Object.assign({ propose: { ok: true, sheet: "Pull Sheet", rows: (o && o.sheet) || SHEET } }, o)); APPR = (o && "appr" in o) ? o.appr : { v: 1, rows: [] };
-    await page.evaluate((st) => { localStorage.removeItem("puAppr"); localStorage.removeItem("puApprNo"); localStorage.removeItem("puLast"); sessionStorage.removeItem("__closedSelf"); window.name = "k";
-      ["puAuto", "puAutoGo", "puAutoLast", "puRound", "puAutoSum", "puRoundErr"].forEach((k) => { delete window.__store[k]; }); const s = JSON.parse(sessionStorage.getItem("__cs") || "{}");
-      ["puAuto", "puAutoGo", "puAutoLast", "puRound", "puAutoSum", "puRoundErr"].forEach((k) => { delete s[k]; }); Object.assign(s, st, { ghToken: "ghp_test" }); sessionStorage.setItem("__cs", JSON.stringify(s));
+    await page.evaluate((st) => { localStorage.removeItem("puAppr"); localStorage.removeItem("puApprNo"); localStorage.removeItem("puLast"); ["puPend", "puUndo", "puUndoCurve", "puCurveCopy"].forEach((k) => localStorage.removeItem(k)); sessionStorage.removeItem("__closedSelf"); window.name = "k";
+      ["puAuto", "puAutoGo", "puAutoLast", "puCurveLast", "puRound", "puAutoSum", "puRoundErr"].forEach((k) => { delete window.__store[k]; }); const s = JSON.parse(sessionStorage.getItem("__cs") || "{}");
+      ["puAuto", "puAutoGo", "puAutoLast", "puCurveLast", "puRound", "puAutoSum", "puRoundErr"].forEach((k) => { delete s[k]; }); Object.assign(s, st, { ghToken: "ghp_test" }); sessionStorage.setItem("__cs", JSON.stringify(s));
       if (st.pend) localStorage.setItem("puPend", JSON.stringify(st.pend)); }, Object.assign({}, st, { puAutoGo: st.puAutoGo === "now" ? { at: Date.now() } : st.puAutoGo }));
     await page.goto(ORIGIN + "/update.html#auto"); await page.reload();   // reload: same-page hash change does not load
   };
@@ -990,14 +995,61 @@ async function main() {
   await open(); await page.evaluate(() => { const c = JSON.parse(sessionStorage.getItem("__cs") || "{}"); delete c.puAuto; delete c.puAutoLast; sessionStorage.setItem("__cs", JSON.stringify(c)); }); await page.reload(); await page.waitForSelector("#apply:not([hidden])");
   assert.strictEqual(await page.$eval("#autoon", (e) => e.checked), false); assert(/^Off: prices change only when you press Apply/.test(await page.$eval("#autolast", (e) => e.textContent)));
   await page.check("#autoon"); await page.waitForFunction(() => /^On: one round a day/.test(document.getElementById("autolast").textContent));
-  assert.deepStrictEqual(await stored("puAuto"), { on: true, hour: 6 }); await page.selectOption("#autohr", "8"); await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("__cs")).puAuto || {}).hour === 8);
+  assert.deepStrictEqual(await stored("puAuto"), { on: true, curve: false, hour: 6 }); await page.selectOption("#autohr", "8"); await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("__cs")).puAuto || {}).hour === 8);
   await page.uncheck("#autoon"); await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("__cs")).puAuto || {}).on === false);
   ok("the switch is off until he turns it on, keeps the hour, and turns off again");
+
+  // ---- 13: the new-card price curve (Derek, 2026-12-23: "try it out on the next cohort of cards") ----
+  console.log("13. new-card curve: the private list's steps, each checked against Live, on their own button and their own switch");
+  const nowS = new Date().toISOString(), CL = () => ({ v: 1, at: nowS, start: "2026-12-24", on: ["7001", "7002", "7003", "7004", "7005", "7006", "7007"],
+    rows: [["7001", 9, 10, 8], ["7002", 9, 10.5, 8], ["7003", 8, 10, 8], ["7004", 12.5, 10, 0], ["7005", 12.5, 10, 0], ["7006", 9.5, 10, 8]], wait: [["7007", "thin"]] });
+  const cvRow = (id, n, p, o) => card(id, n, p, o);
+  // enough other stock that the steps are small beside the listed value; 7004 has his price as the lowest Direct, 7005 doesn't
+  const DLc = PU.PU_HEAD.indexOf("TCG Direct Low"), MKc = PU.PU_HEAD.indexOf("TCG Market Price"); assert(DLc > 0 && MKc > 0);
+  const L7 = () => { const a = [cvRow(7001, "Step due", 10), cvRow(7002, "Moved since", 10), cvRow(7003, "Cut too deep", 10), cvRow(7004, "First price", 10), cvRow(7005, "Not lowest Direct", 10), cvRow(7006, "Reviewed", 10), cvRow(7007, "Waits", 10), cvRow(7100, "Old stock", 200)];
+    a.forEach((r) => { r[MKc] = String(r[0]) === "7100" ? "200" : "10"; r[DLc] = ""; }); a[3][DLc] = "10"; return a; };
+  const AP7 = () => ({ v: 1, rows: [["7006", 11, 10, nowS.slice(0, 10)]] });
+  const SH7 = [["7001", 11, 10, "priced", "market"], ["7100", 201, 200, "priced", "market"]].concat(["7002", "7003", "7004", "7005", "7006", "7007"].map((k) => [k, 10, 10, "priced", "market"]));
+  const cvNote = () => page.$eval("#cvnote", (e) => e.textContent), cvLast = (rx) => page.waitForFunction((s) => { const l = JSON.parse(sessionStorage.getItem("__cs") || "{}").puCurveLast; return l && new RegExp(s).test(l.res || ""); }, rx.source, { timeout: 40000 });
+  CURVE = null; await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /No cards on it yet/.test(document.getElementById("cvnote").textContent));
+  assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); assert.strictEqual(await page.$eval("#cvon", (e) => e.checked), false); ok("no list yet: says so, nothing to press, switch off");
+  CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /7 cards on it/.test(document.getElementById("cvnote").textContent));
+  assert.deepStrictEqual(writes(), []); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])");
+  let cn = await cvNote(); assert(/2 steps due/.test(cn) && /4 left out/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvrows tr", (r) => r.length), 2); assert.deepStrictEqual(writes(), []);
+  if (process.env.SHOT_CURVE) await (await page.$("#curve")).screenshot({ path: process.env.SHOT_CURVE });
+  ok("shows the steps that pass; moved since, over 15%, a raise without the lowest Direct price and a reviewed card are left out");
+  await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000);
+  assert.deepStrictEqual(["7001", "7002", "7003", "7004", "7005", "7006", "7007", "7100"].map(price), [9, 10, 10, 12.5, 10, 10, 10, 200], await logText());
+  await page.waitForSelector("#cvundo:not([hidden])"); assert.strictEqual(M.sheetCalls.filter((c) => c.op === "applied").length, 0); rd = await stored("puRound");
+  assert(rd.kind === "curve" && rd.auto === false && rd.sent.length === 2, JSON.stringify(rd)); assert.strictEqual(AB.paClean(rd).kind, "curve"); assert.strictEqual(await page.evaluate(() => localStorage.getItem("puUndo")), null);
+  ok("Send: exactly those two go Live, filed as a curve round, its own way back kept apart from Apply's");
+  await press("#cvundo"); await waitLog(/old prices are Live|prices are Live|Stopped/, 60000); await page.waitForFunction(() => !localStorage.getItem("puUndoCurve"), null, { timeout: 30000 });
+  assert.deepStrictEqual(["7001", "7004"].map(price), [10, 10], await logText()); ok("Put back returns both");
+
+  const CON = { puAuto: { on: false, curve: true, hour: 6 }, puAutoGo: "now" };
+  await auto({ live: L7(), sheet: SH7, appr: AP7() }, { puAuto: { on: false, curve: false, hour: 6 }, puAutoGo: "now" }); await page.waitForTimeout(1200); assert.deepStrictEqual(writes(), []); ok("both switches off: a ticket sends nothing");
+  await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent 2 prices, 4 left out/);
+  assert.strictEqual(price("7001"), 9); assert.strictEqual(price("7100"), 200, "the full round's switch is off"); assert.strictEqual(M.sheetCalls.length, 0, "the Pull Sheet isn't asked for anything");
+  await page.waitForFunction(() => sessionStorage.getItem("__closedSelf") === "1", null, { timeout: 8000 }); ok("its switch on: the two steps go by themselves, old stock untouched, tab closed");
+  for (const [what, set, o, rx] of [["Staged holds something", {}, { staged: [card(1, "Something else", 5)] }, /^stopped.*Staged/], ["the list can't be read", { fail: true }, {}, /^stopped.*couldn't be read/],
+    ["one bad row in the list", { rows: CL().rows.concat([["7007", -1, 10, 3]]) }, {}, /^stopped.*can't be right/], ["a row for a card not on the curve", { rows: [["7100", 180, 200, 9]] }, {}, /^stopped.*can't be right/],
+    ["a list over a day old", { at: new Date(Date.now() - 25 * 36e5).toISOString() }, {}, /^stopped.*over a day old/], ["the reviewed list can't be read", {}, { appr: { fail: true } }, /^stopped.*reviewed prices/]]) {
+    CURVE = Object.assign(CL(), set); await auto(Object.assign({ live: L7(), sheet: SH7, appr: AP7() }, o), CON); await cvLast(rx); assert.deepStrictEqual(writes(), [], what); assert.strictEqual((await stored("puRound")).kind, "curve"); ok(what + ": nothing sent, the reason kept");
+  }
+  { const L = [], R = [], on = []; for (let i = 0; i < 12; i++) { const c = card(7200 + i, "New " + i, 10); c[MKc] = "9"; L.push(c); on.push(String(7200 + i)); R.push([String(7200 + i), 9.4, 10, 8]); }
+    CURVE = Object.assign(CL(), { on, rows: R }); await auto({ live: L, sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*off your listed value/); assert.deepStrictEqual(writes(), []); ok("steps over 4% of listed value: nothing sent"); }
+
+  // the sheet's price must not undo the curve, by hand or by itself
+  CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, { puAuto: { on: true, curve: false, hour: 6 }, puAutoGo: "now" }); await lastRes(/^sent 1 price/);
+  assert.strictEqual(price("7001"), 10, "on the curve"); assert.strictEqual(price("7100"), 201); ok("a full round by itself leaves cards on the curve alone");
+  CURVE = { fail: true }; await auto({ live: L7(), sheet: SH7, appr: AP7() }, { puAuto: { on: true, curve: false, hour: 6 }, puAutoGo: "now" }); await lastRes(/^stopped.*curve's list/); assert.deepStrictEqual(writes(), []); ok("...and stops when it can't tell which cards those are");
+  CURVE = null;
+  await page.check("#cvon"); await page.waitForFunction(() => (JSON.parse(sessionStorage.getItem("__cs")).puAuto || {}).curve === true); assert.strictEqual((await stored("puAuto")).on, true, "the other switch is as it was"); await page.uncheck("#cvon"); ok("its switch leaves the full round's alone");
 
   // the worker's rules (auto-bg.js)
   const at = (h, m) => new Date(2026, 11, 23, h, m || 0).getTime();
   assert.strictEqual(AB.paDue({ on: true, hour: 6 }, null, at(5, 59)), false); assert.strictEqual(AB.paDue({ on: true, hour: 6 }, null, at(6, 1)), true);
-  assert.strictEqual(AB.paDue({ on: true, hour: 6 }, { at: new Date(at(6, 1)).toISOString() }, at(9)), false, "one a day"); assert.strictEqual(AB.paDue({ on: true, hour: 6 }, { at: new Date(at(6, 1) - 864e5).toISOString() }, at(6, 5)), true);
+  assert.strictEqual(AB.paDue({ on: true, hour: 6 }, { at: new Date(at(6, 1)).toISOString() }, at(9)), false, "one a day"); assert.strictEqual(AB.paDue({ on: false, curve: true, hour: 6 }, null, at(6, 1)), true, "the curve's switch alone"); assert.strictEqual(AB.paDue({ on: false, curve: true, hour: 6 }, { at: new Date(at(6, 1)).toISOString() }, at(9)), false); assert.strictEqual(AB.paDue({ on: true, hour: 6 }, { at: new Date(at(6, 1) - 864e5).toISOString() }, at(6, 5)), true);
   assert.strictEqual(AB.paDue({ on: true, hour: 4 }, { at: new Date(at(4, 30) - 6 * 3600e3).toISOString() }, at(4, 30)), false, "yesterday 10:30 PM, today 4:30 AM: under 20 hours apart");
   assert.strictEqual(AB.paDue({ on: "true", hour: 6 }, null, at(9)), false); assert.strictEqual(AB.paDue(undefined, null, at(9)), false); assert.strictEqual(AB.paDue({ on: true, hour: 99 }, null, at(5)), false);
   assert.strictEqual(AB.paClean({ v: 1, at: "2026-12-23T14:00:00.000Z", sent: [["12", 1, 2], ["x; rm", 1, 2]], held: [] }), null, "a bad sku refuses the record");
