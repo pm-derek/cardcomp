@@ -13,8 +13,12 @@
     return z ? "zh" : "ko";
   }
 
-  /** His own photo of the copy (the export's Photo URL), only from TCGplayer's picture address; anything else = "". */
-  const ptPhoto = (u) => (/^https:\/\/static\.tcgplayer\.com\/[\w.\/-]+$/.test(String(u || "").trim()) ? String(u).trim() : "");
+  /** His own photo of the copy. The export's Photo URL is only the picture's name: the picture itself is under 55x75/ with .jpg, as
+   *  TCGplayer's own Pricing page builds it. Only from TCGplayer's picture address; anything else = "". */
+  const ptPhoto = (u) => { const m = /^https:\/\/static\.tcgplayer\.com\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.jpg)?$/i.exec(String(u || "").trim()); return m ? "https://static.tcgplayer.com/55x75/" + m[1] + ".jpg" : ""; };
+  /** The card's page on TCGplayer, on photo listings in his copy's condition. */
+  const ptLink = (pid, cond) => { const c = /^(Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged)\b/i.exec(String(cond || ""));
+    return pid ? "https://www.tcgplayer.com/product/" + pid + "?ListingType=custom" + (c ? "&Condition=" + encodeURIComponent(c[1]) : "") + "&page=1" : ""; };
 
   /** "**CHINESE** NM Mew SIR 129/103" -> {name: "Mew SIR 129/103", cond: "NM"}: the page shows the language as its own mark. */
   function ptTitle(title, fallback) {
@@ -24,20 +28,22 @@
   }
 
   /** The reasons, the one that matters most first: the row shows that one, the rest open on a tap. */
-  const WEIGHT = [/^loses /, /title says/, /changed since/, /you typed/, /another card/, /nobody else/, /no recent sales/, /well (over|under)/, /only one copy/, /^under /, /a raise/, /./];
+  const WEIGHT = [/^loses /, /title says/, /changed since/, /you typed/, /nobody else/, /no recent sales/, /well (over|under)/, /only one copy/, /^under /, /a raise/, /a cut/, /./];
   const ptWhy = (why) => why.map((t, i) => [WEIGHT.findIndex((rx) => rx.test(t)), i, t]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 
   /** photo-prices.json -> {readAt, by: {id: row}}, or null when anything in it can't be right. */
   function ptPrices(j, now) {
     if (!j || j.v !== 1 || !Array.isArray(j.rows) || !(Date.parse(j.readAt) > 0) || Date.parse(j.readAt) > (now || Date.now()) + 10 * 60e3 || j.rows.length > 500) return null;
-    const by = {};
+    const by = {}, id = (x) => (/^\d{1,12}$/.test(x) ? String(x) : "");   // a product page's number
     for (const r of j.rows) {
       if (!r || !/^C-\d{1,12}$/.test(r.id) || by[r.id] || !(r.from > 0) || !/^(price|review)$/.test(r.kind)) return null;
       if (r.to != null && !(typeof r.to === "number" && r.to > 0 && r.to <= PT.maxPrice)) return null;
       const why = (Array.isArray(r.why) ? r.why : []).map((x) => String(x).slice(0, 160).trim()).filter(Boolean).slice(0, 6);
       const num = (x) => (typeof x === "number" && x > 0 && x < 1e6 ? x : null);   // shown beside the card only, never sent
       by[r.id] = { to: r.to == null ? null : r2(r.to), from: r2(r.from), kind: r.kind, why, base: String(r.base || "").slice(0, 160),
-        low: num(r.low), sellers: r.sellers === 0 ? 0 : num(r.sellers), rate: num(r.rate), rateFrom: String(r.rateFrom || "").slice(0, 40) };
+        low: num(r.low), sellers: r.sellers === 0 ? 0 : num(r.sellers), rate: num(r.rate), rateFrom: String(r.rateFrom || "").slice(0, 40),
+        away: r.away === true, pid: id(r.pid), pages: (Array.isArray(r.pages) ? r.pages : []).filter((g) => g && /^(English|Japanese)$/.test(g.page)).slice(0, 2)
+          .map((g) => ({ page: g.page, pid: id(g.pid), low: num(g.low), sellers: num(g.sellers) || 0, rate: num(g.rate), n: num(g.n) })) };
     }
     return { readAt: j.readAt, by };
   }
@@ -63,7 +69,7 @@
       const it = { id, lang, name: r[3], set: r[2], title: r[4], cond: r[7], qty, cur: r2(cur), to: null, why: [], base: "", state: "none", photo: ptPhoto(r[15]) };
       const p = prices && prices.by[id], s = sent && sent[id];
       if (p) {
-        it.to = p.to; it.base = p.base; it.why = p.why.slice(); it.facts = { low: p.low, sellers: p.sellers, rate: p.rate, rateFrom: p.rateFrom };
+        it.to = p.to; it.base = p.base; it.why = p.why.slice(); it.facts = { low: p.low, sellers: p.sellers, rate: p.rate, rateFrom: p.rateFrom, away: p.away, pid: p.pid, pages: p.pages };
         const flag = (t) => { if (!it.why.includes(t)) it.why.push(t); };
         if (p.to != null && cents(p.to) !== cents(it.cur)) {
           if (cents(p.from) !== cents(it.cur)) flag("its price changed since this was worked out");
@@ -122,6 +128,6 @@
     return out;
   }
 
-  const api = { PT, ptLang, ptPrices, ptSent, ptItems, ptTyped, ptPlan, ptCheck, ptPhoto, ptTitle, ptWhy, ptFar };
+  const api = { PT, ptLang, ptPrices, ptSent, ptItems, ptTyped, ptPlan, ptCheck, ptPhoto, ptLink, ptTitle, ptWhy, ptFar };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

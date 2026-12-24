@@ -5,6 +5,8 @@
 
 const COND = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", "Damaged": "DMG" };
 let last = "";
+// opened from the CN / KR page with the photo filter on: what shows there is Chinese and Korean copies, never this card's price
+const PHOTOS = /[?&]ListingType=custom\b/i.test(location.search);
 
 function ctx() {
   const pid = (location.pathname.match(/\/product\/(\d+)/) || [])[1];
@@ -73,6 +75,7 @@ function apis() {
 // The page is watched as it draws (MutationObserver) instead of every half second (Derek, 2026-10-23: "slow").
 let prevRead = "", stableAt = 0, t0 = Date.now();
 function send(extra) {
+  if (PHOTOS) return;
   const c = ctx();
   try { chrome.runtime.sendMessage(Object.assign({ type: "cardcomp-tcg-price", pid: c.pid, printing: c.printing, cond: c.cond, href: location.href, apis: apis() }, extra)); } catch (_) {}
 }
