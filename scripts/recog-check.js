@@ -362,7 +362,7 @@ async function appPage(browser, base, blockRecog) {
     global.fetch = async (url, o) => { const u = String(url); calls.push(u);
       if (u.includes("/details")) return J({ skus: [{ sku: 11, condition: "Near Mint", variant: "Holofoil", language: "English" }, { sku: 12, condition: "Lightly Played", variant: "Holofoil", language: "English" }, { sku: 21, condition: "Near Mint", variant: "Reverse Holofoil", language: "English" }] });
       if (u.includes("marketprice")) return J(JSON.parse(o.body).skuIds.map((id) => ({ skuId: id, marketPrice: { 11: 39.05, 12: 18.53 }[id] })));
-      if (u.includes("/listings")) return J({ results: [{ totalResults: 3, results: [{ condition: "Lightly Played", printing: "Holofoil", price: 29 }, { condition: "Near Mint", printing: "Holofoil", price: 41, sellerId: 1 }, { condition: "Near Mint", printing: "Holofoil", price: 41, sellerId: 1 }, { condition: "Near Mint", printing: "Holofoil", price: 40, shippingPrice: 2, sellerId: 2 }, { condition: "Near Mint", printing: "Holofoil", price: 43, shippingPrice: 1.5, sellerId: 3 }] }] });
+      if (u.includes("/listings")) return J({ results: [{ totalResults: 3, results: [{ condition: "Near Mint", printing: "Holofoil", price: 9, sellerId: 9, listingType: "custom", customData: { title: "Chinese" } }, { condition: "Lightly Played", printing: "Holofoil", price: 5, sellerId: 8, customData: { title: "Korean copy" } }, { condition: "Lightly Played", printing: "Holofoil", price: 29 }, { condition: "Near Mint", printing: "Holofoil", price: 41, sellerId: 1 }, { condition: "Near Mint", printing: "Holofoil", price: 41, sellerId: 1 }, { condition: "Near Mint", printing: "Holofoil", price: 40, shippingPrice: 2, sellerId: 2 }, { condition: "Near Mint", printing: "Holofoil", price: 43, shippingPrice: 1.5, sellerId: 3 }] }] });
       if (u.includes("latestsales")) return J({ data: [{ condition: "Lightly Played", variant: "Holofoil", language: "English", purchasePrice: 19.5, orderDate: "2026-10-12T10:00:00Z" }, { condition: "Near Mint", variant: "Reverse Holofoil", language: "English", purchasePrice: 99, orderDate: "2026-10-20T10:00:00Z" }] });
       return { ok: false, status: 404 }; };
     const { tcgFast } = require(path.join(ROOT, "extension/tcgfast.js"));
@@ -370,6 +370,7 @@ async function appPage(browser, base, blockRecog) {
     global.fetch = realFetch;
     ok(r.conds.NM.market === 39.05 && r.conds.LP.market === 18.53 && r.conds.LP.low === 29 && r.conds.LP.sales[0].p === 19.5 && !r.conds.NM.sales && r.market === 18.53 && calls.length === 4,
       "fast TCGplayer read: every condition of the printing from 4 requests, other printings left out (" + r.errs.length + " errors)");
+    ok(r.conds.NM.low === 40 && r.conds.NM.listed === 4 && r.conds.LP.low === 29, "fast TCGplayer read: cheaper photo listings (another language) are never the lowest price, nor counted");
     ok(r.conds.NM.low3 === 44.5 && r.conds.LP.low3 === undefined, "fast TCGplayer read: the 3rd cheapest seller with shipping, one price per seller ($" + r.conds.NM.low3 + "), none when no seller is named");
     ok(r.vol && r.vol.n === 1 && r.vol.seen === 2 && r.vol.lim === 25 && r.vol.oldest === Date.parse("2026-10-12T10:00:00Z"),
       "fast TCGplayer read: sales volume, this printing's sales among the product's latest (" + JSON.stringify(r.vol) + ")");
