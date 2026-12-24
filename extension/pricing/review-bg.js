@@ -23,7 +23,7 @@ function rvWatch(j) {
     .filter((r) => /^\d{1,12}$/.test(r.sku) && /^\d{1,9}$/.test(r.pid) && /^[\w &'-]*$/.test(r.printing) && !seen.has(r.sku) && seen.add(r.sku)).slice(0, RV_MAX);
 }
 
-/** One card: {sku, pid, printing, cond, market:{NM:..}, asks:[[cond, price, qty, seller no., shipping]], sales:[[cond, price, qty, day]], ...}. */
+/** One card: {sku, pid, printing, cond, market:{NM:..}, asks:[[cond, price, qty, seller no., shipping, direct]], photos (listings with a photo, left out), sales:[[cond, price, qty, day, photo]], ...}. */
 async function rvRead(w) {
   const out = { sku: w.sku, pid: w.pid, printing: w.printing, errs: [] };
   const d = await tcgJson(`https://mp-search-api.tcgplayer.com/v2/product/${w.pid}/details`);
@@ -41,13 +41,14 @@ async function rvRead(w) {
     for (const x of all) { const r = rows.find((y) => +y.skuId === x.sku); if (r && +r.marketPrice > 0) out.market[x.c] = rvCents(r.marketPrice); }
   });
   await step("listings", async () => {
-    const term = { sellerStatus: "Live", channelId: 0, printing: [printing] }, no = new Map(), asks = [];
+    const term = { sellerStatus: "Live", channelId: 0, printing: [printing] }, no = new Map(), asks = []; let photos = 0;
     term.language = [typeof lang === "string" && lang ? lang : lk === 7 ? "Japanese" : "English"];
     for (let from = 0; from < 100; from += 50) {
       const page = tcgList(await tcgJson(`https://mp-search-api.tcgplayer.com/v1/product/${w.pid}/listings`, { filters: { term, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } },
         from, size: 50, sort: { field: "price+shipping", order: "asc" }, context: { shippingCountry: "US", cart: {} }, aggregations: ["listingType"] }));
       for (const x of page) {
         const c = rvCode(x.condition), p = +x.price; if (!c || !(p > 0) || !mine(x)) continue;
+        if (tcgPhoto(x)) { photos++; continue; }   // often another language, far under the real cheapest
         const s = x.sellerKey || x.sellerId || x.sellerName;   // 0 = the reply named no seller
         if (s && !no.has(String(s))) no.set(String(s), no.size + 1);
         asks.push([c, rvCents(p), +x.quantity || 1, s ? no.get(String(s)) : 0, rvCents(x.shippingPrice || 0), x.directListing || x.directProduct ? 1 : 0]);
@@ -55,7 +56,7 @@ async function rvRead(w) {
       out.asksMore = page.length >= 50;   // the last page read was full: more are listed
       if (page.length < 50) break;
     }
-    out.asks = asks;
+    out.asks = asks; out.photos = photos;
   });
   await step("sales", async () => {
     const sales = []; let seen = 0, oldest = 0, page = [];
@@ -65,7 +66,7 @@ async function rvRead(w) {
       for (const x of page) {
         const c = rvCode(x.condition), p = +x.purchasePrice, t = Date.parse(x.orderDate || x.date || "");
         if (t > 0 && (!oldest || t < oldest)) oldest = t;
-        if (c && p > 0 && t > 0 && mine(x)) sales.push([c, rvCents(p), +x.quantity || 1, new Date(t).toISOString().slice(0, 10)]);
+        if (c && p > 0 && t > 0 && mine(x)) sales.push([c, rvCents(p), +x.quantity || 1, new Date(t).toISOString().slice(0, 10), tcgPhoto(x) ? 1 : 0]);
       }
       if (page.length < 25 || (oldest && Date.now() - oldest > RV_DAYS * 864e5)) break;
     }
@@ -112,10 +113,11 @@ async function rvRun(now) {
     for (const w of rows) {
       if (cards.length) await new Promise((r) => setTimeout(r, RV_GAP_MS));
       try { cards.push(await rvRead(w)); } catch (e) { cards.push({ sku: w.sku, pid: w.pid, printing: w.printing, errs: ["details: " + String(e.message).slice(0, 80)] }); }
+      await pcGet(["rvLast"]);   // an extension call keeps the worker awake: without it Chrome can stop a read of a few minutes halfway
     }
     const good = cards.filter((c) => c.asks || c.sales || c.market).length;
     if (!good) return await note({ triedBuilt: built, error: "no card could be read" });
-    const err = await rvPut({ v: 1, readAt: new Date(now).toISOString(), built, asksCols: ["cond", "price", "qty", "seller", "shipping", "direct"], salesCols: ["cond", "price", "qty", "day"], cards }, tok);
+    const err = await rvPut({ v: 1, readAt: new Date(now).toISOString(), built, asksCols: ["cond", "price", "qty", "seller", "shipping", "direct"], salesCols: ["cond", "price", "qty", "day", "photo"], cards }, tok);
     if (err) return await note({ triedBuilt: built, error: err });
     return await note({ at: now, built, error: "", good, n: cards.length });
   } catch (e) { return { ok: false, why: String(e.message) }; }
