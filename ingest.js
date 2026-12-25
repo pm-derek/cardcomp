@@ -113,15 +113,15 @@ const SZ = {};
 const GRP = {};
 // Release dates of new sets for the bids (Derek, 2026-12-25), data.json rel: {en|jp: {set name and TCGplayer group name: day}}, the last
 // 200 days and what is coming. Only main sets, "ME06: Delta Reign": TCGplayer gives promo and catch-all groups (POP, Miscellaneous,
-// Blister Exclusives, First Partner Pack, the Japanese promo groups) today's date or a running one, so those get none and bid as before.
+// Blister Exclusives, First Partner Pack, the Japanese promo groups) today's date or a running one (with a clock time in it), so those get none and bid as before.
 const REL = { en: {}, jp: {} };
 const TODAY = new Date().toISOString().slice(0, 10);
 let PREV_REL = {}; try { PREV_REL = JSON.parse(fs.readFileSync("data.json", "utf8")).rel || {}; } catch {}
 function noteRel(lang, g, setName, today, prev){
   let d = String(g.publishedOn || "").slice(0, 10);
-  if (!/^\d{4}-\d\d-\d\d$/.test(d) || !g.abbreviation || !/^[A-Za-z]{1,4}\d*[a-z]?: /.test(g.name) || /promo|black star|energies|prize pack|trick or trade/i.test(g.name)) return;
+  if (!/^\d{4}-\d\d-\d\d(T00:00:00.*)?$/.test(String(g.publishedOn || "")) || !g.abbreviation || !/^[A-Za-z]{1,4}\d*[a-z]?: /.test(g.name) || /promo|black star|energies|prize pack|trick or trade/i.test(g.name)) return;
   const was = ((prev || {})[lang] || {})[g.name];
-  if (was && was <= today && d > was) d = was;                       // out already: a date that moves later is a running one
+  if (was && was <= today && d > was && d <= today) d = was;         // out already: a date that keeps moving up to today is a running one (a release pushed back lies ahead)
   const age = (Date.parse(today) - Date.parse(d)) / 864e5;
   if (age <= 200 && age >= -200) REL[lang][g.name] = REL[lang][setName] = d;
 }
@@ -285,6 +285,7 @@ async function englishCards(){
   const report = [];                // groups that produced only standalones (likely promos/specials)
   let totalEnriched = 0, totalStandalone = 0, totalSealed = 0;
   for (const g of groups){
+    noteRel("en", g, claim[g.groupId] ? claim[g.groupId].setName : g.name, TODAY, PREV_REL);   // before the download: a failed one keeps its date
     let products, prices;
     try {
       products = (await getJSON(`${TC}/${EN_CAT}/${g.groupId}/products`)).results; await sleep(SLEEP);
@@ -296,7 +297,6 @@ async function englishCards(){
     // matches both singles and sealed; TCGCSV group names carry prefixes ("ME04: Chaos Rising")
     // that the enriched singles don't. Fall back to the group name when no set is claimed.
     const setName = claim[g.groupId] ? claim[g.groupId].setName : g.name;
-    noteRel("en", g, setName, TODAY, PREV_REL);
     const gyear = parseInt((g.publishedOn||"0").slice(0,4)) || 0;
     // "(Shadowless)" groups fold into the matching base card as "Shadowless …" printings (Base Set etc.)
     const isShadowless = /\(shadowless\)/i.test(g.name);
@@ -397,12 +397,12 @@ async function japaneseCards(){
   console.log(`\nJP: category ${cat}, ${groups.length} sets`);
   const cards = [];
   for (const g of groups){
+    noteRel("jp", g, g.name, TODAY, PREV_REL);
     let products, prices;
     try {
       products = (await getJSON(`${TC}/${cat}/${g.groupId}/products`)).results; await sleep(SLEEP);
       prices   = (await getJSON(`${TC}/${cat}/${g.groupId}/prices`)).results;   await sleep(SLEEP);
     } catch { FAILED.push("JP " + g.name); continue; }
-    noteRel("jp", g, g.name, TODAY, PREV_REL);
     const pm = priceMap(prices);
     const gyear = parseInt((g.publishedOn||"0").slice(0,4))||0;
     for (const p of products){

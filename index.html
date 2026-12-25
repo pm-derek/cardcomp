@@ -5698,8 +5698,8 @@ function renderPrices(host, data, prices, src){
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
     const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
     const sub=[`NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
-    if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=`margin ${Math.round(sp.margin*100)}%`; }
-    if(newShare(nc, nm)<1) sub[0]+=` · <b class="nws" title="${escH(newSetNote(nc, nm))}">new set: bids at ${Math.round(newShare(nc, nm)*100)}% of market</b>`;   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=`margin ${Math.round(sp.margin*100)}%`; }   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    if(newShare(nc, nm)<1) sub[0]+=` · <b class="nws" title="${escH(newSetNote(nc, nm))}">new set: bids at ${Math.round(newShare(nc, nm)*100)}% of market</b>`;
     mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,

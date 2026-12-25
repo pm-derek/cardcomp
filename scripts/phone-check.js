@@ -1098,11 +1098,11 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     // a new set's card says so on the phone's small card and on the open card, and bids under market (Derek, 2026-12-25)
     const nw = await page.evaluate(async () => {
       const rel0 = REL, wait = (n) => new Promise((f) => setTimeout(f, n)), look = async () => { run(document.querySelector("#q").value || "pikachu"); __phone.paint && __phone.paint(); await wait(700); const c = document.querySelector("#phonecard"), t = c.querySelector(".nws"), b = c.querySelector('.pb[data-c="NM"] b'), sub = document.querySelector("#results .card.open .nws");
-        return { tag: t ? t.textContent : "", bid: b ? +b.textContent.replace(/[^0-9.]/g, "") : 0, h: c.offsetHeight, open: sub ? sub.textContent : "" }; };
+        return { tag: t ? t.textContent : "", cut: !!t && (t.scrollWidth > t.clientWidth || !t.offsetHeight || t.parentNode.className !== "pimg"), bid: b ? +b.textContent.replace(/[^0-9.]/g, "") : 0, h: c.offsetHeight, open: sub ? sub.textContent : "" }; };
       const a = await look(), day = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10), rel = { en: {}, jp: {} }; for (const c of CARDS) rel[c.lang || "en"][c.s] = day;
       REL = rel; const b = await look(); REL = rel0; const e = await look(); return { a, b, e };
     });
-    ok(!nw.a.tag && !nw.e.tag && /^new (50|70|75)%$/.test(nw.b.tag) && nw.b.bid <= nw.a.bid && nw.b.h === nw.a.h && /new set: bids at/.test(nw.b.open), "a new set's card is marked and bids lower, with no added height (" + JSON.stringify(nw) + ")");
+    ok(!nw.a.tag && !nw.e.tag && /^NEW (50|70|75)%$/.test(nw.b.tag) && !nw.b.cut && nw.b.bid <= nw.a.bid && nw.b.h === nw.a.h && /new set: bids at/.test(nw.b.open), "a new set's card is marked and bids lower, with no added height (" + JSON.stringify(nw) + ")");
     // the settings come from the shared file: the phone asks, checks every field, and bids from them
     const g = await page.evaluate(async () => {
       const S = (o) => Object.assign({ sellpct: 96, losspct: 2, tgtmargin: 12, tgtprofit: 0, minprofit: 0.25, speed: true, autotier: true, chan: "low", mult: { NM: 1, LP: 0.9, MP: 0.7, HP: 0.5, DMG: 0.3 } }, o || {});
