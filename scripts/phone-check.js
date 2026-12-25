@@ -917,7 +917,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       const v = await dp.evaluate(() => { const o = document.querySelector(".card.open"), c = o.querySelector(".volrow .vol"), m = o.querySelector(".maxbid");
         return { txt: c ? c.textContent : "", cls: c ? c.className : "", bars: c ? c.querySelectorAll(".vb i.on").length : -1, sent: /sell|nets \$/.test(m.textContent), tip: (m.querySelector(".mbsub[title]") || {}).title || "" }; });
       ok(v.txt === "18 sold/mo" && v.bars === 3 && !/v[01]/.test(v.cls), "12 of the last 25 sales over 20 days: one chip, \"18 sold/mo\", 3 bars (" + v.txt + ", " + v.bars + ")");
-      ok(!v.sent && /lists \$/.test(v.tip), "the margin and sale sentences are gone from view, kept in the hover on NM %");
+      ok(!v.sent && /sells \$\d/.test(v.tip), "the margin and sale sentences are gone from view, kept in the hover on NM %");
       const low = await dp.evaluate((q) => { VOL[q.pid + "|" + (q.printing || "")] = { n: 1, seen: 6, lim: 25, oldest: Date.now() - 40 * 864e5, at: Date.now() }; LIVE_REDRAW();
         const c = document.querySelector(".card.open .volrow .vol"); return { txt: c.textContent, cls: c.className }; }, f[0]);
       ok(low.txt === "<1 sold/mo · low volume" && /\bv1\b/.test(low.cls), "1 of only 6 sales, 40 days old: a short list is read over 90 days, \"<1 sold/mo\" in red (" + low.txt + ")");
@@ -1077,14 +1077,34 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
-  console.log("18. the phone bids off the Pull Sheet's list price (Derek, 2026-12-12: \"price bids from what I actually list at, minus fees\")");
+  console.log("18. the phone and the desktop give the same bid on every card (Derek, 2026-12-25: \"it should be exactly the same, same logic\")");
   {
-    const r = await page.evaluate(() => { const sel = document.getElementById("cfg-listbasis"), was = sel.value; sel.value = "mkt";
-      const C = { cond: "NM", y: 1999, s: "Fossil", lang: "en", game: "pkmn" }, phone = listBasis(), s1 = saleOf(31, C);
-      document.body.classList.remove("phone"); const desk = listBasis(), s0 = saleOf(31, C); document.body.classList.add("phone"); sel.value = was;
-      return { phone, desk, l1: s1.list, l0: s0.list, sheet: sheetList(31, normCtx(C)) }; });
-    ok(r.phone === "sheet" && r.desk === "mkt", "phone: list price basis, desktop keeps its setting (" + r.phone + " / " + r.desk + ")");
-    ok(r.l0 <= 32.24 + 1e-9 && r.l1 > r.l0, "a $31 Fossil holo: phone sale from the list price $" + r.l1 + " (sheet $" + r.sheet + "), desktop $" + r.l0);
+    const r = await page.evaluate(() => {
+      const cards = CARDS.filter((c, i) => c.sealed ? i % 60 === 0 : i % 9 === 0), out = () => cards.map((c) => { const key = topPrint(c), v = c.px && c.px[key], m = v && v.m; if (!(m > 0)) return null;
+        const row = []; if (c.sealed) { const x = saleCtx(c, "sealed"), b = bidForMargin(m, 0.1, x), n = npOf(m, x); return [b, wholeBid(b, n), bidForProfit(m, 0, x)].join(); }
+        for (const p of condPrices(m, key, c.y, v.p || c.pid)) { const x = saleCtx(c, p.c), s = speedOf(c, p.atc, p.c, key), b = bidForMargin(p.atc, s.margin, x), n = npOf(p.atc, x); row.push(b, wholeBid(b, n), bidForProfit(p.atc, 0, x), s.margin, saleLine(p.atc, x)); }
+        return row.join(); });
+      const el = document.getElementById("cfg-sellpct"), was = el.value, res = [];
+      for (const pct of ["100", "93", "106"]) { el.value = pct; document.body.classList.add("phone"); const a = out(); document.body.classList.remove("phone"); document.body.classList.add("desk"); const b = out(); document.body.classList.remove("desk"); document.body.classList.add("phone");
+        const bad = a.findIndex((x, i) => x !== b[i]); res.push({ pct, n: a.filter(Boolean).length, bad: bad < 0 ? "" : cards[bad].n + ": " + a[bad] + " / " + b[bad] }); }
+      el.value = was;
+      const F = { cond: "NM", y: 1999, s: "Fossil", lang: "en", game: "pkmn" };
+      return { res, list: saleOf(31, F).list, odd: /undefined|NaN/.test(out().join()) };
+    });
+    ok(r.res.every((x) => !x.bad && x.n > 500), "same bid, break-even, margin and sale line on " + r.res[0].n + " cards x every condition, at 100%, 93% and 106% of market" + (r.res.find((x) => x.bad) ? ": " + r.res.find((x) => x.bad).bad : ""));
+    ok(!r.odd && r.list === 31, "a $31 Fossil holo is assumed to sell at $31 on the phone too, not at the list price (" + r.list + ")");
+    // the settings come from the shared file: the phone asks, checks every field, and bids from them
+    const g = await page.evaluate(async () => {
+      const S = (o) => Object.assign({ sellpct: 96, losspct: 2, tgtmargin: 12, tgtprofit: 0, minprofit: 0.25, speed: true, autotier: true, chan: "low", mult: { NM: 1, LP: 0.9, MP: 0.7, HP: 0.5, DMG: 0.3 } }, o || {});
+      const say = (set) => { BIDSET.req = "t" + Math.random(); window.postMessage({ type: "cardcomp-bidset-get-ack", req: BIDSET.req, ok: true, set }, location.origin); return new Promise((f) => setTimeout(f, 60)); };
+      const now = () => [getNum("sellpct"), getNum("losspct"), getNum("tgtmargin"), saleOf(100, { cond: "NM", lang: "jp", game: "pkmn" }).list].join();
+      const was = bidsetNow(), at0 = BIDSET.at; BIDSET.at = ""; const out = [];
+      await say({ v: 1, at: "2026-12-25T20:00:00Z", s: S() }); out.push(now());
+      await say({ v: 1, at: "2026-12-25T21:00:00Z", s: S({ sellpct: 500 }) }); out.push(now());
+      await say({ v: 1, at: "2026-12-25T21:00:00Z", s: S({ chan: "x" }) }); out.push(now(), BIDSET.why ? "said" : "silent");
+      bidsetPut(was); BIDSET.at = at0; return out;
+    });
+    ok(g[0] === "96,2,12,96" && g[1] === g[0] && g[2] === g[0] && g[3] === "said", "the phone takes the desktop's shared settings; a file with an odd value is ignored and said (" + g.join(" | ") + ")");
   }
 
   console.log("19. no NM market: NM from the printing's own played sales, low volume bids at 25% (Derek, 2026-12-15, Jirachi HL Reverse Holo)");

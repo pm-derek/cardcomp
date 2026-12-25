@@ -92,12 +92,29 @@ For logic changes (classifiers, bid math, phonetic keys), write a tiny standalon
 
 ## Bid math
 
-Max bid is **margin-driven**, not a percent of market:
+One bid model for the phone and the desktop (Derek, 2026-12-25: "for mobile bidding and desktop bidding, it should be exactly the
+same, same logic"; "the starting point should always be 100% of market, but we also need to account for fees, shipping, and refunds ...
+1% that we lose"). A bid assumes the card sells at market x the dial (`sellPct()`, `cfg-sellpct`, default 100%, held to 80-110%, "Bids
+assume the card sells at" at the top of settings), less TCGplayer fees, postage and `lossPct()` (`cfg-losspct`, default 1%) of the sale for
+refunds and cancellations, on regular, Direct, sealed and Chinese alike. It replaces market +4% on the desktop (2026-11-21) and the
+list-price basis on the phone (2026-12-12): `LIST_UP`, `listBasis()` and `cfg-listbasis` are gone, and `sheetList` no longer moves any bid. The
+fee steps ($2.49 / $4.99 / $49.98 / $249.99), the channel setting, volume margins and the crowd / rising checks are unchanged. Everything
+between `//BIDMODEL-BEGIN` and `//BIDMODEL-END` must not look at the device: rules-check 8 fails on it, phone-check 18 compares the bids of
+~1 card in 9 with and without the phone layout. What can still differ is the read: the phone gets TCGplayer's 5 newest sales, the desktop up to 100, so
+the volume margin of one card can differ.
+- Medians over the catalog at a 10% margin (NM, market $5-25 / $25-75 / $75+): phone 90 / 91 / 88% of market before, desktop 72 / 78 / 78%, now 68 / 74 / 74%.
+- Settings are shared (`//BIDSET-BEGIN`, `extension/bidset.js`): `bid-settings.json` in the PRIVATE cardcomp-data repo, {v:1, at, s}. The desktop
+  writes it 0.7 s after a change (newest `at` wins, never an older one over a newer), every device reads it on start, on coming back and once a
+  minute; the phone only reads (`ro`). Every field is checked on both sides, one odd value refuses the whole file. No file yet: the desktop's own
+  settings become it. The line under the dial says "Saved" or why the phone may not match. The proxy address stays per device.
+- Logged wins net with `npLog` (the dial left out, so moving it never rewrites past profit); stored rows were worked out again once (`netRowsOnce`).
+`node scripts/bidset-check.js`. Extension 0.9.87, bridge 0.16.38. The dated notes below keep the older bases for history.
 
 ```
 bidForMargin(market, mf, ctx) = npOf(market, ctx) / (1 + mf)      // ctx = saleCtx(card, cond): condition, year, set, language, game, sealed
 npOf(m, ctx)  = saleOf(m, ctx).net
-saleOf(m,ctx) = list = market x 1.04 (LIST_UP), or sheetList(m, ctx) with settings "bids assume the card sells at" = sheet
+saleOf(m,ctx) = list = market x sellPct() (the dial, 100%), or the fee step just under it when that nets more
+                net  less lossPct() (1%) of list; then:
                 net  = regular, or Direct for NM/LP English Pokemon singles listed $2.50+ (settings "sale channel")
 mf            = getNum("tgtmargin",10)/100   // "target margin %" setting; Derek runs 10%
 ```

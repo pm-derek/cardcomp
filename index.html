@@ -218,6 +218,12 @@
   .sgrid label,.multrow label{font-size:11px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
   .settings input{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:13px;outline:none;width:100%}
   .settings input:focus{border-color:var(--gold)}
+  #dialrow{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 6px;font-size:13px;color:var(--ink)}
+  #dialrow .dc{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  #dialrow .dc button{width:36px;height:36px;background:var(--panel2);border:0;color:var(--ink);font-size:18px;cursor:pointer}
+  #dialrow .dc input{width:56px;height:36px;border:0;border-radius:0;text-align:center;font-size:16px;font-weight:600;padding:0;-moz-appearance:textfield}
+  #dialrow .dc input::-webkit-inner-spin-button{-webkit-appearance:none}
+  #dialeg{font-size:12px;color:var(--dim)} #bidsync{font-size:11.5px;color:var(--faint);margin:0 0 11px;min-height:16px} #bidsync.bad{color:var(--red)}
   .multrow{display:flex;gap:8px;margin-top:6px}
   .multrow label{flex:1;text-align:center;font-size:10px;color:var(--faint)}
   .multrow input{text-align:center;padding:6px 2px}
@@ -420,15 +426,21 @@
   </div>
   <div class="settings" id="settings">
     <h4>bid &amp; margin</h4>
+    <div id="dialrow">
+      <span class="dl">bids assume the card sells at</span>
+      <span class="dc"><button type="button" id="dialdn" title="1% lower: safer bids">−</button><input id="cfg-sellpct" type="number" value="100" min="80" max="110" step="1" inputmode="numeric" aria-label="percent of market"><button type="button" id="dialup" title="1% higher: stronger bids">+</button></span>
+      <span class="dl">% of market</span><span id="dialeg"></span>
+    </div>
+    <div id="bidsync"></div>
     <div class="sgrid">
       <label>target return % (margin)<input id="cfg-tgtmargin" type="number" value="10"></label>
       <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 8% at $100+; 2-5: 15%; under 2: 25%)</label>
       <label>target profit $ (break-even = 0)<input id="cfg-tgtprofit" type="number" value="0"></label>
       <label>min profit per card $ (cheap cards: the bid always leaves this)<input id="cfg-minprofit" type="number" value="0.25" step="0.25" min="0"></label>
-      <label>bids assume the card sells at (the phone app always uses the list price)<select id="cfg-listbasis" style="background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:13px"><option value="mkt">market +4% (cautious)</option><option value="sheet">the Pull Sheet's list price (markup + era)</option></select></label>
+      <label>refunds and cancellations % (lost on every sale)<input id="cfg-losspct" type="number" value="1" step="0.5" min="0" max="10"></label>
       <label>sale channel for NM / LP $2.50+ (what a bid assumes it nets)<select id="cfg-chan" style="background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:13px"><option value="low">lower of Direct and regular (cautious)</option><option value="mix">2/3 Direct, 1/3 regular</option><option value="reg">regular orders only</option></select></label>
     </div>
-    <div class="muted" style="font-size:11px;color:var(--faint);margin-top:6px">List prices follow the Pull Sheet's Pricing tab (markup by price, era premium for NM / LP, played-card table, rounding; settings <span id="pricingsrc">built in</span>). Nets: regular orders (Shipped Log fees, postage, the buyer's $1.49 under $5) and TCGplayer Direct (NM / LP English singles listed $2.50+).</div>
+    <div class="muted" style="font-size:11px;color:var(--faint);margin-top:6px">Every bid starts from TCGplayer market, the same on the phone and the desktop. Taken off: TCGplayer fees, postage (with the buyer's $1.49 under $5, tracking near $50) or Direct fees for NM / LP English singles at $2.50+, and refunds. A card just over $5 or $50 is priced as if it sells at $4.99 or $49.98 when that nets more.</div>
     <h4 style="margin-top:13px">condition multipliers</h4>
     <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-bottom:8px"><input type="checkbox" id="cfg-autotier" checked style="width:auto"> Auto by era + price (recommended) — overrides the manual values below</label>
     <div class="multrow">
@@ -1736,7 +1748,7 @@ async function boot(){
   // no-cache = revalidate: a 304 when prices have not changed since the last load (no-store re-downloaded ~1.4 MB every load)
   try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; SET_GRP=d.grp||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
   catch(e){ CARDS=[]; }
-  buildIndex(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true); if(location.hash==="#confirm") cqOpen(true);
+  buildIndex(); netRowsOnce(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true); if(location.hash==="#confirm") cqOpen(true);
   if(window.parent!==window) document.body.classList.add("framed");   // extension side panel: tighter grid
   loadLive(); setInterval(()=>{ if(document.visibilityState!=="hidden") liveFresh(55000); }, 60000);   // verified condition prices from the live branch: every minute while visible
   const en=CARDS.filter(c=>(c.game||"pkmn")==="pkmn"&&(c.lang||"en")==="en").length;
@@ -1957,16 +1969,18 @@ const DIR={ from:2.5, under:0.5, flat:1.12, comm:0.0895, commCap:75, txn:0.025, 
 function netDirect(s){ return s<DIR.from ? DIR.under*s : s-DIR.flat-Math.min(DIR.comm*s, DIR.commCap)-DIR.txn*s-DIR.ri; }
 function directOK(C, s){ return !C.sealed && !C.zh && (!C.cond || C.cond==="NM" || C.cond==="LP") && C.lang!=="jp" && (C.game||"pkmn")==="pkmn" && s>=DIR.from; }
 const chanMode=()=>{ const v=(getStr("chan")||"low"); return ["low","mix","reg"].includes(v)?v:"low"; };
-const LIST_UP=1.04;   // market +4%: the listing assumption the margins and speed tiers were measured against
-// The phone app always bids off the Pull Sheet's list price (Derek, 2026-12-12: "Mobile: price bids from what I actually list
-// at (my formula price), minus fees"); the phone hides Settings, so the setting only chooses on desktop.
-const listBasis=()=>(typeof document!=="undefined" && document.body && document.body.classList.contains("phone")) || getStr("listbasis")==="sheet" ? "sheet" : "mkt";
+//BIDMODEL-BEGIN one bid model for the phone and the desktop (Derek, 2026-12-25: "for mobile bidding and desktop bidding, it
+// should be exactly the same, same logic"; "the starting point should always be 100% of market, but we also need to account
+// for fees, shipping, and refunds ... 1% that we lose"). Nothing in here may look at the device or the window: rules-check 8
+// and phone-check 18 fail if it does. The settings themselves are shared through bid-settings.json (BIDSET below).
+const clampNum=(v,lo,hi)=>Math.min(hi, Math.max(lo, v));
+const sellPct=()=>clampNum(getNum("sellpct",100), 80, 110)/100;    // the dial: what a card sells for, as a share of market
+const lossPct=()=>clampNum(getNum("losspct",1), 0, 10)/100;        // refunds and cancellations, a share of every sale
 function saleOf(m, ctx){   // -> {list, net, ch, reg, dir}: the sale a bid is built on
-  // what the sale is assumed to be (Derek, 2026-11-21, live: "Fossil holo Raichu mkt 31 and it told me to bid 31"): the sheet's
-  // list price is an ask (x1.20 markup x1.10 WOTC = $40.92), not what the card reliably sells for, so bidding off it reached
-  // 100% of market. Default back to market +4% (the old assumption) with the new channel fees; the sheet price is a setting.
+  // market x the dial, never the sheet's list price: that is an ask, not what the card reliably sells for (Fossil holo
+  // Raichu, 2026-11-21: mkt $31, told to bid $31). hist: a logged win keeps 100%, so moving the dial never rewrites past profit
   const C=normCtx(ctx), cr=C.crowd && C.crowd.find(x=>Math.abs(x.m-m)<0.006);
-  const listAt=v=>listBasis()==="sheet" ? sheetList(v, C) : (v>0 ? Math.round(v*LIST_UP*100)/100 : 0);
+  const listAt=v=>v>0 ? Math.round(v*(C.hist?1:sellPct())*100)/100 : 0;
   let list=listAt(m);
   if(cr){ const at=cr.top>0 ? Math.min(cr.at, listAt(cr.top)) : Math.max(cr.at, cr.mk>0 ? listAt(cr.mk) : 0); if(list>at) list=Math.round(at*100)/100; }   // crowded: nor over what the uncut price would list at (a price band's edge); rising: not over the cheapest listing, unless the plain market already was
   let best=saleAt(list, C);
@@ -1974,19 +1988,19 @@ function saleOf(m, ctx){   // -> {list, net, ch, reg, dir}: the sale a bid is bu
   return best;
 }
 function saleAt(list, C){   // the sale at one list price, under the "sale channel" setting
-  const reg=netRegular(list, C.tiers || (C.sealed ? buildSealedFeeTiers("M") : null));
+  const loss=lossPct()*list, reg=netRegular(list, C.tiers || (C.sealed ? buildSealedFeeTiers("M") : null))-loss;
   if(!directOK(C, list)) return { list, net:reg, ch:"regular", reg, dir:null };
-  const dir=netDirect(list), mode=chanMode();
+  const dir=netDirect(list)-loss, mode=chanMode();
   if(mode==="reg") return { list, net:reg, ch:"regular", reg, dir };
   if(mode==="mix") return { list, net:dir*2/3+reg/3, ch:"mix", reg, dir };
   return dir<=reg ? { list, net:dir, ch:"Direct", reg, dir } : { list, net:reg, ch:"regular", reg, dir };
 }
 const npOf=(m, ctx)=>saleOf(m, ctx).net;
-function listSale(market, ctx){ return sheetList(market, ctx); }   // kept for older callers: the sheet's list price
-function saleLine(m, ctx){   // "lists $27.50 · nets $21.73 Direct (regular $23.94)" for the open card
+const npLog=(m, ctx)=>npOf(m, Object.assign({}, ctx, {hist:true}));   // what a logged win nets if it sells at market (stats, goals)
+function saleLine(m, ctx){   // "sells $26.00 · nets $21.73 Direct (regular $23.94)" for the open card
   const o=saleOf(m, ctx); if(!(o.list>0)) return "";
   const alt=o.dir!=null ? (o.ch==="Direct" ? ` <span style="color:var(--faint)">(regular $${o.reg.toFixed(2)})</span>` : o.ch==="regular" ? ` <span style="color:var(--faint)">(Direct $${o.dir.toFixed(2)})</span>` : ` <span style="color:var(--faint)">(Direct $${o.dir.toFixed(2)}, regular $${o.reg.toFixed(2)})</span>`) : "";
-  return `lists $${o.list.toFixed(2)} · nets $${o.net.toFixed(2)} ${o.ch==="mix"?"2/3 Direct mix":o.ch}${alt}`;
+  return `sells $${o.list.toFixed(2)} · nets $${o.net.toFixed(2)} ${o.ch==="mix"?"2/3 Direct mix":o.ch}${alt}`;
 }
 // Min profit per card (Derek, 2026-10-30: "bid $2 for a net profit of 9 cents, not worth my time"): on cheap cards the
 // margin alone nets cents (10% of a $2 card is $0.18), so the bid also leaves at least this many dollars.
@@ -2061,6 +2075,7 @@ function wholeBid(exact, np){
   return (p1>0 && p1>=minProfit()-1e-9 && (p1>=ROUND_KEEP*p0 || p0-p1<=ROUND_CENTS)) ? up : fl;   // cheap cards: a few cents is a big % of a small profit (Holon Fossil RH NM $3.89 -> $4 costs $0.11 of $0.39)
 }
 function bidForProfit(market, d, ctx){ const np=npOf(market, ctx); return Math.max(0, np - d); }   // highest cost that still nets >= $d profit (d=0 -> break even)
+//BIDMODEL-END
 // TCGplayer defaults the product page to its own printing, so a card sitting on "1st Edition"
 // would open showing Unlimited and look like the wrong card. Carry the printing in the URL.
 const TCG_PRINTINGS=new Set(["Normal","Holofoil","Reverse Holofoil","1st Edition","Unlimited","1st Edition Holofoil","Unlimited Holofoil","Foil","Cold Foil"]);
@@ -2302,6 +2317,7 @@ window.addEventListener("message", e=>{   // extension handshake: relabel the bi
   setTimeout(syncLots, 1500);
   setTimeout(invAsk, 2500);   // listed copies (invLine)
   setTimeout(goalAsk, 3500);   // GOALS budget.json
+  setTimeout(bidsetGet, 300);   // BIDSET the same bid settings on every device
   setTimeout(()=>{ paintLiveBtn(); liveAsk(); }, 3000);   // SCOUT live shows from the open Whatnot tabs
 });
 // With the extension: TCGplayer links (LP ↗, market price, "view on TCGplayer") open in a background tab so
@@ -2917,7 +2933,7 @@ async function zhReprice(seller){
     const pk=zhPick(res), nm=pk.use ? (pk.use==="sold"?pk.sold.est:pk.list.est) : 0;
     const m=nm>0 && r.c && r.c!=="NM" && CONDS.includes(r.c) ? nm*condMult(r.c, card.y, nm) : nm;   // Chinese copies list as NM: played ones by the usual ratio
     const n=/^中 /.test(r.n||"") ? r.n : "中 "+(r.n||card.n);
-    try{ const rows=loadLots(), x=rows.find(y=>y.k===r.k); if(x){ Object.assign(x, { n, m:+m.toFixed(2), np:m>0?+npOf(m, {zh:true, cond:r.c||"NM"}).toFixed(2):null, zh:1 }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }
+    try{ const rows=loadLots(), x=rows.find(y=>y.k===r.k); if(x){ Object.assign(x, { n, m:+m.toFixed(2), np:m>0?+npLog(m, {zh:true, cond:r.c||"NM"}).toFixed(2):null, zh:1 }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }
     const parts=String(r.k||"").split("|"), at=+parts[parts.length-1], st=parts[parts.length-2];
     if(st!=="" && st!=null){
       const ack=new Promise(ok=>{ ZH_ACK=ok; setTimeout(()=>ok(null), 20000); });
@@ -2948,7 +2964,7 @@ function streamSeller(seller, url){
 function lotRow(rec){
     const c=rec.card||null, multi=c&&c.multi&&c.cards;
     const mkt=multi ? c.cards.reduce((s,x)=>s+(x.condMarket||0),0) : (c ? (c.condMarket||c.market||0) : 0);
-    const np=multi ? c.cards.reduce((s,x)=>s+(x.condMarket>0?npOf(x.condMarket, snapCtx(x)):0),0) : (mkt>0 ? npOf(mkt, snapCtx(c)) : null);
+    const np=multi ? c.cards.reduce((s,x)=>s+(x.condMarket>0?npLog(x.condMarket, snapCtx(x)):0),0) : (mkt>0 ? npLog(mkt, snapCtx(c)) : null);
     const row={ s:streamSeller(rec.seller, rec.url)||"?", at:rec.at||Date.now(), f:rec.final, b:rec.bids, w:rec.winner||"", me:!!rec.me && !rec.notMine,   // notMine: "Not my win" in the confirm queue
       n:c?(c.n||""):"", c:c?(c.cond||""):"", zh:c&&c.zh?1:0, lab:c?(c.label||"tap"):"", m:+(+mkt).toFixed(2), np:np!=null?+np.toFixed(2):null,
       mx:c&&c.myMax>0?c.myMax:null, pm:rec.placedMax||null, nm:c&&!multi&&c.market>0?+(+c.market).toFixed(2):null,   // nm: the card's NM market when bought (top printing), for "worth today"
@@ -2969,6 +2985,15 @@ function lotRow(rec){
     if(row.cs) row.n=cartName(row.cs);   // "Frigibax + Baxcalibur + Arctibax", not "3 cards" (older log rows too)
     row.k=`${rec.seller||""}|${rec.startedAt!=null?rec.startedAt:""}|${rec.at}`;   // same lot seen by two CardComp copies (or synced back from the log): keep one, the labeled one
     return row;
+}
+// Wins stored before 2026-12-25 were netted at market + 4% (the phone: at the list price) with nothing off for refunds. Worked
+// out again once, the way bids now assume, so old and new wins compare; the log itself keeps only markets and is not touched.
+function netRowsOnce(){
+  const K="cardcomp_np_model"; try{ if(localStorage.getItem(K)==="2") return;
+    const rows=loadLots().map(r=>{ if(!(r.m>0) || r.np==null) return r;
+      const np=r.cs && r.cs.length ? r.cs.reduce((t,x)=>t+(x.m>0?npLog(x.m, rowCtx(x)):0),0) : r.mu>1 ? null : npLog(r.m, rowCtx(r));
+      return np==null ? r : Object.assign({}, r, {np:+np.toFixed(2)}); });
+    localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); localStorage.setItem(K, "2"); BUYERS=null; }catch(_){ }
 }
 function storeLotRows(add){   // merge rows into this browser's stats by lot key
   BUYERS=null;
@@ -3324,7 +3349,7 @@ function likelyOther(r){
   if(!(r && r.m>0 && r.f>0)) return false;
   if(r.me && (r.lab==="tap" || r.lab==="fixed")) return false;
   if(r.f<OFF_PCT*r.m) return true;
-  return !!(r.me && r.lab==="view" && r.pm>0 && r.pm<0.5*bidForMargin(r.m, getNum("tgtmargin",10)/100, rowCtx(r)));
+  return !!(r.me && r.lab==="view" && r.pm>0 && r.pm<0.5*bidForMargin(r.m, getNum("tgtmargin",10)/100, Object.assign(rowCtx(r), {hist:true})));
 }
 // A win's net if listed at market: proceeds after fees, minus what it cost you (coupons in) and its share of the
 // stream's shipping. Every money net in the stats, the strip, the dashboard and the leaderboard uses it.
@@ -4378,7 +4403,7 @@ function cqWrite(p){
   if(p.kind==="card" && cqAsk(p.r)){ cqSetRow(p.r.k, x=>{ x.mo=t; }); extPost({type:"cardcomp-log-edit", req:req+"m", key, rowPatch:{mineOK:t}}); }   // a card picked on "Did you win this?" means yes
   if(p.kind==="card"){ const { snap }=fixLotCard(p.r.k, p.card, p.cond, p.k, { confirmedFrom:"queue" });
     if(p.fl){ const zm=+(+p.zm||0).toFixed(2); Object.assign(snap, { n:FL[p.fl].tag+" "+p.card.n, market:zm, condMarket:zm, zh:p.zu||"none", fl:p.fl, zhAt:t });   // a Chinese / Korean copy, at that language's price
-      cqSetRow(p.r.k, x=>Object.assign(x, { n:snap.n, m:zm, np:zm>0?+npOf(zm, {zh:true, cond:p.cond}).toFixed(2):null, zh:1 })); }
+      cqSetRow(p.r.k, x=>Object.assign(x, { n:snap.n, m:zm, np:zm>0?+npLog(zm, {zh:true, cond:p.cond}).toFixed(2):null, zh:1 })); }
     const y=cqLog().rows.find(z=>z.k===p.r.k); if(y){ Object.assign(y, { n:snap.n, c:p.cond, lab:"fixed", id:p.card.id, pr:p.k||"" }); cqLogSave(); }
     if(p.loc){ snap.loc={b:p.loc.b, pos:p.loc.pos, sku:p.loc.sku}; try{ const u=cqLocUsed(); u[cqLocId(p.loc)]=t; localStorage.setItem(CQ_LOC_USED_KEY, JSON.stringify(u)); }catch(_){ } }   // that stack card is taken
     extPost({type:"cardcomp-log-edit", req, key, card:snap}); }
@@ -5057,7 +5082,7 @@ function fixLotCard(key, card, cond, k, extra){
   const snap=Object.assign(cardSnap(card, cond, k, condM), { label:"fixed", fixedAt:Date.now() }, extra||{});
   try{
     const rows=loadLots(), r=rows.find(x=>x.k===key);
-    if(r){ Object.assign(r, { n:snap.n, c:cond, lab:"fixed", m:+condM.toFixed(2), np:condM>0?+npOf(condM, saleCtx(card, cond)).toFixed(2):null, id:card.id, pr:k||"", nm:snap.market>0?+(+snap.market).toFixed(2):null }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); }
+    if(r){ Object.assign(r, { n:snap.n, c:cond, lab:"fixed", m:+condM.toFixed(2), np:condM>0?+npLog(condM, saleCtx(card, cond)).toFixed(2):null, id:card.id, pr:k||"", nm:snap.market>0?+(+snap.market).toFixed(2):null }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); }
   }catch(_){ }
   return { snap, condM };
 }
@@ -5065,7 +5090,7 @@ function assignPick(card, cond, k){
   const P=PICK; if(!P) return;
   const { snap, condM }=fixLotCard(P.k, card, cond, k);
   PICK=null; BUYERS=null; document.querySelectorAll(".pickrow").forEach(x=>x.remove());
-  const net=condM>0?npOf(condM, saleCtx(card, cond))-P.f:null;
+  const net=condM>0?npLog(condM, saleCtx(card, cond))-P.f:null;
   PICK_MSG=`<b>Added ${escH(snap.n)} ${escH(cond)}</b>${k?" · "+escH(prettyPrinting(k)):""} to ${P.whose} $${P.f} ${P.what}${net!=null?` · net if listed <b style="color:${net>=0?"var(--green)":"var(--red)"}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</b>`:""} <span class="pickst">${WN_EXT?"· saving to your log…":"· this browser only (open CardComp with the extension to save it to the log)"}</span>`;
   if(WN_EXT && P.startedAt!=null) extPost({type:"cardcomp-log-edit", key:{seller:P.s, startedAt:P.startedAt, at:P.at}, card:snap});
   clearTimeout(PICK_MSG_T); PICK_MSG_T=setTimeout(()=>{ PICK_MSG=""; paintPick(); }, 12000);
@@ -5084,9 +5109,9 @@ function setLotCond(r, cond){
   const m=CONDS.includes(r.c) && r.m>0 ? r.m*condMult(cond, card.y, nm)/condMult(r.c, card.y, nm) : nm*condMult(cond, card.y, nm);
   const was=r.c;
   BUYERS=null;
-  try{ const rows=loadLots(), x=rows.find(y=>y.k===r.k); if(x){ Object.assign(x, { c:cond, m:+m.toFixed(2), np:m>0?+npOf(m, saleCtx(card, cond)).toFixed(2):null }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }
+  try{ const rows=loadLots(), x=rows.find(y=>y.k===r.k); if(x){ Object.assign(x, { c:cond, m:+m.toFixed(2), np:m>0?+npLog(m, saleCtx(card, cond)).toFixed(2):null }); localStorage.setItem(LOTS_KEY, JSON.stringify(rows)); } }catch(_){ }
   const parts=String(r.k||"").split("|"), at=+parts[parts.length-1], st=parts[parts.length-2];
-  const net=m>0?npOf(m, saleCtx(card, cond))-r.f:null;
+  const net=m>0?npLog(m, saleCtx(card, cond))-r.f:null;
   PICK_MSG=`<b>${escH(r.n||"Card")} ${escH(was||"?")} → ${cond}</b> on ${r.me?"your $"+r.f+" win":"the $"+r.f+" lot"} · market $${m.toFixed(2)}${r.me&&net!=null?` · net if listed <b style="color:${net>=0?"var(--green)":"var(--red)"}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</b>`:""} <span class="pickst">${WN_EXT?"· saving to your log…":"· this browser only"}</span>`;
   if(WN_EXT && st!=="" && st!=null) extPost({type:"cardcomp-log-edit", key:{seller:r.s, startedAt:+st, at:at||r.at}, patch:{cond, condMarket:+m.toFixed(2), condFixedAt:Date.now()}});
   clearTimeout(PICK_MSG_T); PICK_MSG_T=setTimeout(()=>{ PICK_MSG=""; paintPick(); }, 12000);
@@ -5607,7 +5632,7 @@ function renderPrices(host, data, prices, src){
     const np=npOf(mkt, saleCtx(card, cond)), net=np-v;
     const rd=bidRead(v, mkt, np);   // % of market and net % at the box's bid, live as it changes
     netEl.innerHTML=`<span style="color:var(--faint)">${cond}</span> <b style="color:${net>=0?"var(--green)":"var(--red)"}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</b>${rd?` <span style="color:${nmCol(rd)}">${nmTxt(rd)} net</span> <span style="color:var(--dim)">· ${rd.pm}% mkt</span>`:""}`;
-    netEl.title=`net if it sells at the Pull Sheet's price (${saleLine(mkt, saleCtx(card, cond)).replace(/<[^>]+>/g,"")}), after fees and shipping`;
+    netEl.title=`net at the sale your bids assume (${saleLine(mkt, saleCtx(card, cond)).replace(/<[^>]+>/g,"")}), after fees, shipping and refunds`;
     // profit buttons (Derek, 2026-10-22: "bid by target profit, not by margin"): one tap sends the bid that nets $5 / $10 /
     // $15 / $20 if listed at market, straight to Whatnot's Custom box like a grid tap; shown whatever the margin bid says
     // steps UP from the recommended max (Derek, 2026-10-23: "a $15 card won't give $5 profit"; "relative to the max bid from
@@ -6702,8 +6727,72 @@ function migrateCfg(){   // 2026-10: speed-based margin treats this setting as i
     localStorage.setItem("cardcomp_m10","1");
   }catch(e){}
 }
+//BIDSET-BEGIN the bid settings are one set for every device: bid-settings.json in the private cardcomp-data repo. The desktop
+// writes it (through the extension, extension/bidset.js), the desktop and the phone app read it; the newest copy wins. Before,
+// each browser kept its own and the phone hides Settings, so the two could bid differently without a word.
+const BIDSET_NUM={ sellpct:[80,110], losspct:[0,10], tgtmargin:[0,60], tgtprofit:[0,500], minprofit:[0,50] }, BIDSET_AT="cardcomp_bidset_at";
+const BIDSET_MULT=["NM","LP","MP","HP","DMG"];
+let BIDSET={ seq:0, req:"", kind:"", t:null, wait:null, at:"", why:"", saved:false };
+try{ BIDSET.at=localStorage.getItem(BIDSET_AT)||""; }catch(_){ }
+function bidsetClean(d){   // null unless every field is there and in range: a bad file never moves a bid
+  const s=d && d.v===1 && d.s, at=d && d.at; if(!s || !(Date.parse(at)>0)) return null;
+  const o={}; for(const k in BIDSET_NUM){ const v=s[k], [a,b]=BIDSET_NUM[k]; if(typeof v!=="number" || !(v>=a && v<=b)) return null; o[k]=v; }
+  if(typeof s.speed!=="boolean" || typeof s.autotier!=="boolean" || !["low","mix","reg"].includes(s.chan)) return null;
+  o.speed=s.speed; o.autotier=s.autotier; o.chan=s.chan; o.mult={};
+  for(const c of BIDSET_MULT){ const v=s.mult && s.mult[c]; if(typeof v!=="number" || !(v>0 && v<=1)) return null; o.mult[c]=v; }
+  return {v:1, at:new Date(at).toISOString(), s:o};
+}
+function bidsetNow(){   // this device's settings, in the file's shape; an emptied or odd box counts as what the bids use
+  const n=(k,d)=>clampNum(getNum(k,d), BIDSET_NUM[k][0], BIDSET_NUM[k][1]), m={};
+  for(const c of BIDSET_MULT) m[c]=clampNum(mult(c)||0.01, 0.01, 1);
+  return { sellpct:n("sellpct",100), losspct:n("losspct",1), tgtmargin:n("tgtmargin",10), tgtprofit:n("tgtprofit",0), minprofit:n("minprofit",0.25),
+    speed:speedOn(), autotier:!!($("#cfg-autotier")||{checked:true}).checked, chan:chanMode(), mult:m };
+}
+function bidsetPut(s){   // write a clean set into the boxes; returns whether anything changed
+  const was=JSON.stringify(bidsetNow());
+  for(const k in BIDSET_NUM){ const el=$("#cfg-"+k); if(el) el.value=s[k]; }
+  for(const k of ["speed","autotier"]){ const el=$("#cfg-"+k); if(el) el.checked=s[k]; }
+  if($("#cfg-chan")) $("#cfg-chan").value=s.chan;
+  for(const c of BIDSET_MULT){ const el=document.querySelector('.multrow input[data-c="'+c+'"]'); if(el) el.value=s.mult[c]; }
+  saveCfg(); return was!==JSON.stringify(bidsetNow());
+}
+function bidsetRedraw(){ paintDial(); renderCart(); if(window.__ready && $("#q").value.trim()) run($("#q").value); }
+function bidsetStamp(at){ BIDSET.at=at; try{ localStorage.setItem(BIDSET_AT, at); }catch(_){ } }
+function bidsetSend(m){ if(!WN_EXT) return; const req=(++BIDSET.seq)+"-"+Date.now(); BIDSET.req=req; BIDSET.kind=m.type; clearTimeout(BIDSET.wait);
+  BIDSET.wait=setTimeout(()=>{ if(BIDSET.req!==req) return; BIDSET.why="no answer from the extension: reload it (0.9.87 or newer)"; BIDSET.saved=false; paintDial(); }, 20000);
+  extPost(Object.assign({req}, m)); }
+function bidsetGet(){ bidsetSend({type:"cardcomp-bidset-get"}); }
+function bidsetSave(){ bidsetSend({type:"cardcomp-bidset-save", set:{v:1, at:BIDSET.at, s:bidsetNow()}}); }
+function bidsetChanged(){ bidsetStamp(new Date(Math.max(Date.now(), (Date.parse(BIDSET.at)||0)+1)).toISOString());   // also newer than a copy from a screen whose clock runs ahead
+  BIDSET.saved=false; BIDSET.why=""; paintDial(); clearTimeout(BIDSET.t); BIDSET.t=setTimeout(bidsetSave, 700); }
+window.addEventListener("message", e=>{
+  const d=e.data; if(!d || !/^cardcomp-bidset-(get|save)-ack$/.test(d.type||"")) return;
+  const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
+  if(!(fromSelf||fromPanel) || d.req!==BIDSET.req) return;   // a reply overtaken by a newer change is dropped
+  clearTimeout(BIDSET.wait);
+  if(d.type==="cardcomp-bidset-save-ack"){ BIDSET.saved=!!d.ok; BIDSET.why=d.ok?"":(d.why||"not saved"); if(!d.ok && d.newer) setTimeout(bidsetGet, 300); paintDial(); return; }
+  if(!d.ok){ BIDSET.saved=false; BIDSET.why=d.none?"":(d.why||"could not read them"); if(d.none && !d.ro) bidsetChanged(); else paintDial(); return; }   // no shared file yet: the desktop's own settings become it (d.ro: the phone only reads)
+  const f=bidsetClean(d.set);
+  if(!f){ BIDSET.saved=false; BIDSET.why="the shared settings file is not readable; this device keeps its last ones"; paintDial(); return; }
+  if(!d.ro && BIDSET.at && Date.parse(BIDSET.at)>Date.parse(f.at)){ bidsetSave(); return; }   // changed here since, not saved yet
+  if(bidsetTyping()) return;   // never under his typing; the next read brings it
+  const moved=bidsetPut(f.s); bidsetStamp(f.at); BIDSET.saved=true; BIDSET.why=""; if(moved) bidsetRedraw(); else paintDial();
+});
+const bidsetTyping=()=>{ const a=document.activeElement; return !!(a && /^(INPUT|SELECT)$/.test(a.tagName) && a.closest("#settings") && $("#settings").offsetParent); };
+function bidsetTick(){ if(document.visibilityState==="visible" && !bidsetTyping()) bidsetGet(); }
+setInterval(bidsetTick, 60e3); document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") bidsetTick(); });
+function paintDial(){
+  const p=Math.round(sellPct()*1000)/10, g=$("#gear .gl"), eg=$("#dialeg"), sy=$("#bidsync");
+  if(g) g.textContent=" settings"+(p!==100?` · ${p}%`:"");
+  const wb=x=>{ const c={cond:"NM", lang:"en", game:"pkmn"}; return wholeBid(bidForMargin(x, getNum("tgtmargin",10)/100, c), npOf(x, c)); };
+  if(eg) eg.textContent=`$20 card: bid $${wb(20)} · $100 card: bid $${wb(100)}`;
+  if(sy){ sy.className=BIDSET.why?"bad":""; sy.textContent=BIDSET.why ? `Phone and desktop may not match: ${BIDSET.why}` : !WN_EXT ? "Shared with your phone through the extension" : BIDSET.saved ? "✓ Saved: your phone uses the same settings" : BIDSET.at ? "Saving for your phone…" : "Not shared with your phone yet"; }
+}
+function dialStep(n){ const el=$("#cfg-sellpct"); if(!el) return; el.value=clampNum(Math.round(getNum("sellpct",100))+n, 80, 110); el.dispatchEvent(new Event("change")); }
+//BIDSET-END
 loadCfg(); migrateCfg();
-document.querySelectorAll("#settings input, #settings select").forEach(i=>i.addEventListener("change", ()=>{ saveCfg(); renderCart(); if(window.__ready && $("#q").value.trim()) run($("#q").value); }));
+$("#dialdn").onclick=()=>dialStep(-1); $("#dialup").onclick=()=>dialStep(1);
+document.querySelectorAll("#settings input, #settings select").forEach(i=>i.addEventListener("change", ()=>{ const lim=BIDSET_NUM[i.id.slice(4)]; if(lim) i.value=clampNum(getNum(i.id.slice(4), +i.defaultValue), lim[0], lim[1]); saveCfg(); if(i.id!=="cfg-zhproxy") bidsetChanged(); renderCart(); if(window.__ready && $("#q").value.trim()) run($("#q").value); }));
 $("#gear").onclick = ()=>{ $("#settings").classList.toggle("open"); };
 $("#srctimer").onclick = ()=>{ DASH.per="1"; if(window.__ready) dashOpen(true); else location.hash="#dash"; };
 setInterval(()=>{ try{ paintSrcTimer(); }catch(_){ } }, 10000); setTimeout(()=>{ try{ paintSrcTimer(); paintStatsBtn(); }catch(_){ } }, 0); window.addEventListener("resize", ()=>{ try{ fitHdr(); }catch(_){ } });
