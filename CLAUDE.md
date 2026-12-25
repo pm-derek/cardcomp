@@ -1328,14 +1328,22 @@ Extension 0.9.84.
 
 ## % of market strip (extension/pricing/mix.js, mix-core.js)
 
-Derek, 2026-12-24: "a global top-of-the-screen callout for what the current live percentages are for the most common categories of
-cards ... as I'm pushing something else out, I can compare that". Under the top bar on Price update and Intake (`#mix`, stays in
-sight while scrolling): "Live now" = the price of the middle copy as % of TCGplayer market, for all $5+, lowest / beaten on / no
-Direct price, and four price bands (`MIX_CATS`; Pokemon and Pokemon Japan, in stock; photo listings and cards with no market left
-out); under it "About to send" (the open tab's or the batch's list) or "Last sent" (`pcMixSent`), with the points against Live.
-Under 3 cards a number is faint. `pcMix` comes from any Live read a page or the 3-hourly price check makes, "Refresh", or 3
-minutes after a send, and on load when it is 3 hours old. Display only: every call swallows its own errors, so it can never stop or change a send. Extension 0.9.85;
-priceupdate-check 14.
+Derek, 2026-12-24: "a global top-of-the-screen callout for what the current live percentages are ... as I'm pushing something else
+out, I can compare that"; 2026-12-25: Direct position as rows, "dimensionalized against different columns of price ranges". Under
+the top bar on Price update and Intake (`#mix`): a line that stays in sight ("Live now", "About to send ... →") over a grid that scrolls away: rows All cards / Lowest Direct / Beaten on Direct / No Direct price (`MIX_ROWS`), columns
+All $5+ / $1 to $5 / $5 to $25 / $25 to $75 / $75+ (`MIX_COLS`), each the price of the middle copy as % of TCGplayer market with
+how many cards (Pokemon and Pokemon Japan, in stock; photo listings and cards with no market price left out). Gold in a cell: on
+Price update, where Live would be after the changes on screen (`mixAfter`); on Intake, the batch's own % with the points against
+Live. Under 3 cards a number is faint. `pcMix` / `pcMixSent` carry `v:2`; an older copy is read again. Read from any Live read a
+page or the 3-hourly price check makes, "Refresh", or 3 minutes after a send, and on load when 3 hours old. Every call swallows
+its own errors, so the strip can never stop or change a send.
+
+Bump (Derek, 2026-12-25: a high-level way to move one price range, not the Pricing tab): the Adjust row, Daily prices tab only
+(`MIX.foot`, `bumpRow` in update.js): - / + by 1 point, 5 at most either way, on $5 to $25 and $25 to $75. A tap only asks: it takes
+the list off the screen; "Get today's prices" saves it (`price-curve/bump.json` in the PRIVATE cardcomp-data repo, sha checked, so
+a change made in another tab is never overwritten), and the pricing there works the list out with it, inside every limit it already
+has. The list says which bump it was made with; any other, or a bump that can't be read = no list, no Send,
+for the run by itself too. It moves the daily prices only: not intake's first price, the full round or bids. Extension 0.9.86; priceupdate-check 14 / 15.
 
 ## Intake, Part 1 (extension/pricing/intake.*)
 
