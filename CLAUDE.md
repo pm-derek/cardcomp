@@ -1317,8 +1317,14 @@ the page takes them up to 15% (before 0.9.82 only as the lowest Direct price).
 One stream (Derek, 2026-12-24: "We should have a single stream ... I'm confused by why I went to price check"): the Price update page opens
 on "Get today's prices": one press reads Live (`cardcomp-pc-run`, the price check's own read, allowed from update.html for a run only),
 waits for `curve.json` made from that very read (`freshList`: its `at` at or after the read; up to 3 minutes, an older list is never shown as
-today's), checks each price against Live, then one Send. A second press goes on waiting for the same read. The sheet's full round sits
-folded below (`#full`), and a run's lines show beside the button pressed (`place`). Price check stays for alerts only. Extension 0.9.83.
+today's), checks each price against Live, then one Send. A second press goes on waiting for the same read. A run's lines show
+beside the button pressed (`place`). Price check stays for alerts only. Extension 0.9.83.
+Layout (Derek, same day: "sub-navigation ... to show different workflows", "steps should be minimizable", "tables be sortable ... a column for
+dollar difference and a column for percent difference"): three tabs, one shown at a time (`showTab`): Daily prices (`#curve`, opens first), Full price
+round (`#full`, the Pull Sheet's), Automatic (`#autos`, both switches; "!" when a run by itself stopped). Steps of the full round fold (`fold`), step 1 by
+itself once priced, with a one-line summary; "Go to Send" in step 2. Both tables sort by a click on a head (`sortHead`, `sorted`); a sort never
+changes what is sent, and typing a price never moves a row (`ORDER`). An undecided held card shows the change "if Sheet", dimmed. Display only.
+Extension 0.9.84.
 
 ## Intake, Part 1 (extension/pricing/intake.*)
 

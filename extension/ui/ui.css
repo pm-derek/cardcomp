@@ -143,7 +143,7 @@ body.cc #review th { background: none; font-weight: 500; font-size: 12px; letter
 body.cc #review td { padding: 14px 12px; } body.cc #review :is(td, th):first-child { padding-left: 0; } body.cc #review :is(td, th):last-child { padding-left: 28px; padding-right: 0; }
 body.cc #review td.n { font-size: 14px; } body.cc #review td .dim { font-size: 12.5px; }
 body.cc #review #rows td:first-child { white-space: normal; min-width: 170px; } body.cc #review #rows .nm { font-weight: 600; font-size: 14.5px; }
-body.cc #review #rows .nw { font-weight: 700; font-size: 15px; } body.cc #review #rows .ch { font-size: 12px; }
+body.cc #review .nw { font-weight: 700; font-size: 15px; }
 body.cc #review #rows td:last-child:not(.n) { width: 1%; min-width: 350px; }
 body.cc #review #rows tr.decided td { background: none; }
 body.cc .whyl { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--dim); max-width: 350px; }
@@ -162,13 +162,44 @@ body.cc .sendlist details { display: block; } body.cc .sendlist summary { cursor
 
 /* narrow window: the choice bar goes under its card, so nothing needs a sideways scroll */
 @media (max-width: 1070px) {
-  body.cc #review #rows tr { display: grid; grid-template-columns: minmax(150px, 1fr) repeat(3, auto); border-bottom: 1px solid var(--line); padding: 12px 0; }
-  body.cc #review thead { display: none; }
+  body.cc #review #rows tr { display: grid; grid-template-columns: minmax(150px, 1fr) repeat(5, auto); border-bottom: 1px solid var(--line); padding: 12px 0; }
+  /* the heads stay as a row of sort buttons */
+  body.cc #review #full thead, body.cc #review #full thead tr, body.cc #review #full thead th { display: block; } body.cc #review #full thead tr { display: flex; flex-wrap: wrap; gap: 0 18px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  body.cc #review #full thead th { position: static; border: 0; padding: 0; } body.cc #review #full thead th:not([data-s]) { display: none; }
   body.cc #review #rows td { border: 0; padding: 2px 0 2px 20px; } body.cc #review #rows td:first-child { padding-left: 0; }
   body.cc #review #rows td:last-child:not(.n) { grid-column: 1 / -1; width: auto; min-width: 0; padding: 8px 0 0; } body.cc .whyl { max-width: none; }
-  body.cc #review #rows td:nth-child(2)::before { content: "now "; } body.cc #review #rows td:nth-child(4)::before { content: "market "; }
-  body.cc #review #rows td:nth-child(2)::before, body.cc #review #rows td:nth-child(4)::before { color: var(--faint); font-size: 12px; }
+  body.cc #review #rows td:nth-child(2)::before { content: "now "; } body.cc #review #rows td:nth-child(3)::before { content: "new "; } body.cc #review #rows td:nth-child(6)::before { content: "market "; }
+  body.cc #review #rows td:nth-child(2)::before, body.cc #review #rows td:nth-child(3)::before, body.cc #review #rows td:nth-child(6)::before { color: var(--faint); font-size: 12px; }
 }
+@media (max-width: 820px) {
+  /* the name takes its own line, the five numbers sit under it */
+  body.cc #review #rows tr { grid-template-columns: repeat(5, auto); justify-content: space-between; }
+  body.cc #review #rows td:first-child { grid-column: 1 / -1; } body.cc #review #rows td { padding-left: 0; }
+}
+
+/* Price update: one workflow at a time, steps that fold, tables that sort */
+body.cc .subnav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 22px; overflow-x: auto; }
+body.cc .subnav button { height: 42px; padding: 0 16px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); font-size: 15px; }
+body.cc .subnav button:hover:not(:disabled) { background: none; color: var(--ink); }
+body.cc .subnav button:focus-visible { outline-offset: -2px; }
+body.cc .subnav button[aria-selected=true] { border-bottom-color: var(--gold); color: var(--ink); }
+body.cc .subnav button[data-mark]::after { content: attr(data-mark); margin-left: 8px; color: var(--amber); font: 700 13px var(--mono); }
+body.cc .lead { color: var(--dim); font-size: 14px; margin: 0 0 16px; max-width: 78ch; }
+body.cc #autos .card { margin: 0 0 14px; } body.cc #autos .note { margin: 8px 0 0; } body.cc #autos .help { margin: 10px 0 0; }
+body.cc .autorow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+body.cc .autorow .tog { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--ink); cursor: pointer; }
+body.cc .autorow .athr { display: inline-flex; align-items: center; gap: 8px; margin: 0; } body.cc .autorow a { margin-left: auto; }
+body.cc .sh .fold { margin-left: auto; } body.cc .sh #tosend { margin-left: auto; } body.cc .sh #tosend + .fold { margin-left: 0; }
+body.cc .sh:has(.fold) > b { cursor: pointer; }
+body.cc .fsum { display: none; font-size: 13.5px; color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.cc .fsum.warn { color: var(--amber); }
+body.cc .step.folded > :not(.sh) { display: none; } body.cc .step.folded .fsum { display: block; } body.cc .step.folded #tosend { display: none; } body.cc .step.folded #tosend + .fold { margin-left: auto; }
+body.cc #review .wrap.tall { max-height: 60vh; overflow: auto; overscroll-behavior: auto; }
+body.cc #review .wrap.tall th { position: sticky; top: 0; z-index: 1; background: var(--bg); } body.cc #review .today .wrap.tall th { background: var(--panel); }
+body.cc #review th button { height: auto; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; } body.cc #review th button:hover { background: none; color: var(--ink); }
+body.cc #review th[aria-sort] button { color: var(--gold); } body.cc #review th[aria-sort=ascending] button::after { content: " ▲"; } body.cc #review th[aria-sort=descending] button::after { content: " ▼"; }
+body.cc #review #cvrows td:first-child { white-space: normal; min-width: 200px; } body.cc #review #cvrows td { padding: 10px 12px; } body.cc #review #cvrows td:first-child { padding-left: 0; } body.cc #review #cvrows td:last-child { padding-right: 0; }
+@media (max-width: 820px) { body.cc #review #cvrows td:first-child { min-width: 120px; } body.cc #review #cvrows td, body.cc #review #curve th { padding-left: 5px; padding-right: 5px; } body.cc #review #cvrows td:first-child, body.cc #review #curve th:first-child { padding-left: 0; } body.cc #review #cvrows td:last-child, body.cc #review #curve th:last-child { padding-right: 0; } }
 
 /* ---- choices: Bin 1 / Bin 2 / Leave out, Keep / Sheet / My price ---- */
 body.cc .pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
