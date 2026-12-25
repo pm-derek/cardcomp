@@ -175,4 +175,17 @@ const KNOWN_DL_SNAP = true;
   else ok(false, "engine.js now lists 1 cent under every Direct Low: set KNOWN_DL_SNAP = false in scripts/pricing-check.js so a snap fails from now on");
 }
 
+// 9. New sets bid on a share of market by days since release (Derek, 2026-12-25), older sets and unknown dates on all of it
+{ const day = (n) => { const t = new Date(); t.setDate(t.getDate() - n); return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, "0"), String(t.getDate()).padStart(2, "0")].join("-"); };
+  const at = (n, m, o) => { vm.runInContext(`REL={en:{X:${JSON.stringify(n == null ? "" : day(n))}},jp:{X:${JSON.stringify(n == null ? "" : day(n))}}}`, ctx); return A.saleOf(m, Object.assign({ cond: "NM", y: 2026, s: "X", lang: "en", game: "pkmn" }, o)).list; };
+  const is = (got, want, what) => ok(got.every((x, i) => Math.abs(x - want[i]) < 0.006), what + ": " + got.join(" / ") + (got.every((x, i) => Math.abs(x - want[i]) < 0.006) ? "" : ", want " + want.join(" / ")));
+  const ages = [-30, 0, 7, 8, 14, 15, 30, 31, 60, 61, 180, 181, null];
+  is(ages.map((n) => at(n, 40)), [30, 30, 30, 32, 32, 34, 34, 36, 36, 38, 38, 40, 40], "a $40 card by the set's age, " + ages.map((n) => n == null ? "no date" : n).join(" / "));
+  is(ages.map((n) => at(n, 20)), [14, 14, 14, 15, 15, 16, 16, 17, 17, 19, 19, 20, 20], "a $20 card");
+  is([0, 7, 8, 14, 15, 61, 181].map((n) => at(n, 40, { lang: "jp" })), [20, 20, 26, 26, 34, 38, 40], "Japanese, $40");
+  is([at(0, 40, { hist: true }), at(0, 40, { sealed: true }), at(0, 40, { game: "onepiece" }), at(0, 40, { s: "Y" }), at(0, 40, { zh: true })], [40, 40, 40, 40, 40], "logged wins, sealed, other games, other sets and Chinese copies keep all of it");
+  let last = 0, down = ""; for (let m = 1; m < 60; m += 0.01) { const n = (at.n = m, A.saleOf(m, { cond: "NM", y: 2026, s: "X", lang: "en", game: "pkmn" }).net); if (n < last - 1e-9) down = down || m.toFixed(2); last = n; }
+  ok(!down, "a dearer card of a new set never nets less" + (down ? " (from $" + down + ")" : ""));
+}
+
 console.log(bad ? bad + " FAILED" : "all ok");

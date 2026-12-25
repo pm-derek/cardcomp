@@ -109,6 +109,11 @@ the volume margin of one card can differ.
   settings become it. The line under the dial says "Saved" or why the phone may not match. The proxy address stays per device.
   Another screen's change is used from the next search or scan (`BIDSET.next`, `bidsetApply` in `run`), never by a search of its own:
   that once put another card's bids on the phone. Not readable: red ⚠ on the settings button, a red line on the phone after 15 min.
+- New sets (Derek, 2026-12-25: "they rapidly lose value over time as supply enters the market ... I need to buy with additional cushion"): the
+  sale counts on a share of market by days since release (`newShare`, `NEWSET` / `NEWSET_JP` in the BIDMODEL block, 1 from day 181). `REL` = `rel` in
+  data.json, `{en|jp: {set name: day}}`, written by ingest.js `noteRel` for dated main sets only ("ME06: Delta Reign"): TCGplayer gives promo and
+  catch-all groups today's or a running date. No date = 1; so do sealed, Chinese / Korean copies and logged wins (`hist`). Shown as "new set: bids at
+  85% of market" on the open card and "new 85%" on the phone's small card. pricing-check 9, phone-check 18.
 - Every pricing rule (listing, bids, collections) is written down in one place: `price-curve/RULEBOOK.md` in cardcomp-data (Derek, 2026-12-25).
   Change a bid number there and here together; `rulebook_check.py` there reads this page once a day and fails when they differ.
 - Logged wins net with `npLog` (the dial left out, so moving it never rewrites past profit); stored rows were worked out again once (`netRowsOnce`).

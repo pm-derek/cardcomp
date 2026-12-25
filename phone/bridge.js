@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.38";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.39";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1059,6 +1059,7 @@
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
     "#phonebar .pbadge.sh,#phonebar .pbadge.long{letter-spacing:0}#phonebar .pbadge.long{font-size:9px}" +
+    "#phonebar .pimg .nws{position:absolute;left:0;right:0;top:0;font-size:10px;font-weight:800;line-height:1.1;text-align:center;padding:2px 2px 3px;white-space:nowrap;background:rgba(13,16,20,.86);color:var(--gold)}#phonecard.s3 #phonebar .pimg .nws{font-size:8px;padding:1px 1px 2px}" +
     "#phonebar .pbadge{font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
     "#phonebar .pbadge.holo{background:var(--gold)}#phonebar .pbadge.rev{background:var(--blue)}#phonebar .pbadge.non{background:#c9d1da}#phonebar .pbadge.ed{background:#ff9e4a}#phonebar .pbadge.sh{background:#c39bff}#phonebar .pbadge.ball{background:var(--green)}" +
     "#phonebar .pbadge.off{box-shadow:inset 0 0 0 2px var(--red)}" +
@@ -1703,6 +1704,7 @@
     // sales a month of this printing (Derek, 2026-12-11: volume as one number, low volume in red); from the same read
     const vol = fk && typeof volTag === "function" ? volTag(fk.href, lotCond() || "NM") : "";   // that condition's (the lot's, else NM): Derek, 2026-12-15 "volume by condition"
     const lotC = lotCond();
+    let nws = ""; try { const nx = rows.find((x) => x.c === (lotC || "NM")) || rows[0], ny = nx ? newShare(saleCtx(r, nx.c), nx.mkt) : 1; nws = ny < 1 ? `<span class="nws" title="${esc(newSetNote(saleCtx(r, nx.c), nx.mkt))}">NEW ${Math.round(ny * 100)}%</span>` : ""; } catch (_) {}   // new set: the bids count on this share of market (Derek, 2026-12-25)
     let comp = ""; try { comp = fk && typeof compLine === "function" && !r.sealed ? compLine(fk.href, lotC || "NM") : ""; } catch (_) {}   // thin card: cheapest listed + last 3 sold
     // The printing the bids are for, on the picture, both parts at once (Derek, 2026-12-01: "non-holo vs holo and unlimited vs
     // 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card selected"): the edition line when
@@ -1722,7 +1724,7 @@
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${badge}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +

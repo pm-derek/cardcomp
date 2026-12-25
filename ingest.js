@@ -111,6 +111,20 @@ const SZ = {};
 // "Crystal Guardians" <- "EX Crystal Guardians"). The app matches Derek's listed SKUs (pricecheck export: TCGplayer set
 // names) to catalog cards with it, so a card shows how many copies he already has listed.
 const GRP = {};
+// Release dates of new sets for the bids (Derek, 2026-12-25), data.json rel: {en|jp: {set name and TCGplayer group name: day}}, the last
+// 200 days and what is coming. Only main sets, "ME06: Delta Reign": TCGplayer gives promo and catch-all groups (POP, Miscellaneous,
+// Blister Exclusives, First Partner Pack, the Japanese promo groups) today's date or a running one (with a clock time in it), so those get none and bid as before.
+const REL = { en: {}, jp: {} };
+const TODAY = new Date().toISOString().slice(0, 10);
+let PREV_REL = {}; try { PREV_REL = JSON.parse(fs.readFileSync("data.json", "utf8")).rel || {}; } catch {}
+function noteRel(lang, g, setName, today, prev){
+  let d = String(g.publishedOn || "").slice(0, 10);
+  if (!/^\d{4}-\d\d-\d\d(T00:00:00.*)?$/.test(String(g.publishedOn || "")) || !g.abbreviation || !/^[A-Za-z]{1,4}\d*[a-z]?: /.test(g.name) || /promo|black star|energies|prize pack|trick or trade/i.test(g.name)) return;
+  const was = ((prev || {})[lang] || {})[g.name];
+  if (was && was <= today && d > was && d <= today) d = was;         // out already: a date that keeps moving up to today is a running one (a release pushed back lies ahead)
+  const age = (Date.parse(today) - Date.parse(d)) / 864e5;
+  if (age <= 200 && age >= -200) REL[lang][g.name] = REL[lang][setName] = d;
+}
 const noteGrp = (setName, group) => { if (setName && group && setName !== group) (GRP[setName] || (GRP[setName] = new Set())).add(group); };
 function noteSize(setName, number){
   const m = String(number||"").match(/\/\s*0*(\d{1,3})\s*$/); if (!m) return;
@@ -271,6 +285,7 @@ async function englishCards(){
   const report = [];                // groups that produced only standalones (likely promos/specials)
   let totalEnriched = 0, totalStandalone = 0, totalSealed = 0;
   for (const g of groups){
+    noteRel("en", g, claim[g.groupId] ? claim[g.groupId].setName : g.name, TODAY, PREV_REL);   // before the download: a failed one keeps its date
     let products, prices;
     try {
       products = (await getJSON(`${TC}/${EN_CAT}/${g.groupId}/products`)).results; await sleep(SLEEP);
@@ -382,6 +397,7 @@ async function japaneseCards(){
   console.log(`\nJP: category ${cat}, ${groups.length} sets`);
   const cards = [];
   for (const g of groups){
+    noteRel("jp", g, g.name, TODAY, PREV_REL);
     let products, prices;
     try {
       products = (await getJSON(`${TC}/${cat}/${g.groupId}/products`)).results; await sleep(SLEEP);
@@ -587,7 +603,7 @@ function coverageProblems(kept){
   if (pricing) console.log(`pricing: Pull Sheet settings built ${pricing.built || "?"}, ${pricing.markup.length} markup rows, era WOTC x${pricing.era.WOTC}`);
   else { try { pricing = JSON.parse(fs.readFileSync("data.json", "utf8")).pricing || null; } catch { pricing = null; } }
   const grp = {}; for (const k in GRP) grp[k] = [...GRP[k]].sort();
-  const out = { updated, floor: FLOOR, sz, grp, cards: kept.map(slim) };
+  const out = { updated, floor: FLOOR, sz, grp, rel: REL, cards: kept.map(slim) };
   if (pricing) out.pricing = pricing;
   fs.writeFileSync("data.json", JSON.stringify(out));
   console.log(`\nWrote data.json — ${kept.length} entries >= $${FLOOR} (Pkmn EN ${en} / JP ${jp}; Lorcana ${lor}; One Piece ${op}; ${sealedN} sealed) · ${Math.round(JSON.stringify(out).length/1048576*10)/10} MB`);
