@@ -1160,6 +1160,22 @@ async function main() {
   ok("puAutoPlan: cents a copy far under market wait when the copies add up; a sold-out card cut in half or more waits");
   ok("puAutoPlan: a 16% cut on a card in stock waits, an 8% cut and a small-money cut go, a sold-out card goes, the sheet's holds wait");
 
+  // ---- 14: the % of market strip (Derek, 2026-12-24: "what the current live percentages are", beside what he is about to send) ----
+  console.log("14. % of market strip: Live now by kind of card, beside what is about to be sent, and never in the way of a send");
+  { const MX = require("../extension/pricing/mix-core.js"), I = (price, market, dl, o) => Object.assign({ sku: "1", line: "Pokemon", price, market, dl: dl || 0, qty: 1 }, o);
+    const m = MX.mixOf([I(11, 10, 11), I(12, 10, 11), I(9, 10), I(10.5, 10, 0, { qty: 3 }), I(4, 2), I(30, 30), I(100, 80), I(50, 10, 0, { sku: "C-5" }), I(50, 10, 0, { line: "Magic" }), I(50, 0), I(50, 10, 0, { qty: 0 }), I(5, 10, NaN)]);
+    assert.strictEqual(m.cats.low.pct, 1.1); assert.strictEqual(m.cats.beat.pct, 1.2); assert.strictEqual(m.cats.p1.pct, 2); assert.strictEqual(m.cats.p75.pct, 1.25); assert.strictEqual(m.cats.p5.pct, 1.05); assert.strictEqual(m.cats.all.n, 7); assert.strictEqual(m.cats.p1.n, 1);
+    ok("the middle copy per kind of card; photo listings, other games, sold out and no-market cards are left out"); }
+  const mixTxt = (c) => page.$eval("#mix ." + c, (e) => e.textContent), rowsN = () => page.$$eval("#mix .mr", (r) => r.length);
+  CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.evaluate(() => { const s = JSON.parse(sessionStorage.getItem("__cs") || "{}"); delete s.pcMix; delete s.pcMixSent; sessionStorage.setItem("__cs", JSON.stringify(s)); localStorage.removeItem("mixOpen"); });
+  await page.reload(); await page.waitForFunction(() => /100%8 cards/.test((document.querySelector("#mix .now") || {}).textContent || "")); assert.strictEqual(await rowsN(), 2); assert.deepStrictEqual(writes(), []);
+  ok("nothing saved yet: reads Live once by itself, shows Live now, writes nothing to TCGplayer");
+  await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert(/About to send2 daily/.test(await mixTxt("next")), await mixTxt("next")); assert(/now 100%/.test(await mixTxt("next")));
+  await page.click("#tab-round"); assert(!(await page.$("#mix .next")) || !/daily/.test(await mixTxt("next"))); await page.click("#tab-daily"); assert(/daily/.test(await mixTxt("next"))); ok("what the open tab is about to send sits under it, with today's % beside");
+  await page.click("#mix .mb:last-child"); assert.strictEqual(await rowsN(), 0); assert(/Live now 100%/.test(await mixTxt("ms"))); await page.reload(); await page.waitForSelector("#mix .ms"); assert.strictEqual(await rowsN(), 0); await page.click("#mix .mb:last-child"); assert.strictEqual(await rowsN(), 2); ok("Hide folds it to one line and is remembered");
+  await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); await page.evaluate(() => { const el = document.getElementById("mix"); el.replaceChildren = () => { throw new Error("strip broke"); }; });
+  await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("7001"), 9, await logText()); assert.strictEqual(price("7004"), 12.5);
+  assert.strictEqual((await stored("pcMixSent")).n, 2); await page.reload(); await page.waitForSelector("#mix .last"); assert(/Last sent/.test(await mixTxt("last"))); ok("a strip that breaks never stops a send, and what went shows as Last sent after a reload");
   await browser.close();
   console.log(n + " checks passed");
 }

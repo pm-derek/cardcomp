@@ -262,3 +262,29 @@ body.cc #setup input { width: 100%; }
 body.cc a.callout { display: block; color: inherit; text-decoration: none; }
 body.cc #livebox .lb { margin-top: 8px; }
 body.cc #livebox .lb .bar { margin: 6px 0 0; }
+
+/* ---- "your price as % of market" strip (pricing/mix.js), under the top bar on Intake and Price update ---- */
+html:has(body.cc > .mix) { scroll-padding-top: 220px; }
+.mix { position: sticky; top: 53px; z-index: 40; background: rgba(14, 17, 21, .97); border-bottom: 1px solid var(--line); padding: 8px max(24px, calc((100% - 1032px) / 2)) 10px; font: 13px/1.3 var(--body); color: var(--ink); }
+.mix .mt { display: flex; align-items: center; gap: 12px; min-height: 24px; }
+.mix .mk { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.mix .ms { color: var(--dim); } .mix .ms b { font: 600 14px var(--mono); color: var(--ink); }
+.mix .mn { margin-left: auto; color: var(--dim); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.cc .mix .mb { background: none; border: 0; padding: 3px 4px; min-height: 0; font: 500 12px var(--body); color: var(--dim); cursor: pointer; }
+body.cc .mix .mb:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
+.mix .mg { overflow-x: auto; }
+.mix .mr { display: grid; grid-template-columns: 154px 104px repeat(7, minmax(92px, 1fr)); align-items: center; min-width: 900px; }
+.mix .mr + .mr { border-top: 1px solid var(--line); }
+.mix .mr > div { padding: 5px 10px; min-width: 0; } .mix .mr > .mh { padding-left: 0; }
+.mix .mhd { font-size: 11.5px; color: var(--dim); } .mix .mhd > div { padding: 3px 10px; white-space: nowrap; }
+.mix .mc:nth-child(3), .mix .mc:nth-child(6) { border-left: 1px solid var(--line); }
+.mix .mh b { display: block; font-weight: 600; } .mix .mh span { display: block; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix .v { font: 600 16px/1.2 var(--mono); font-variant-numeric: tabular-nums; } .mix .top .v { font-size: 20px; }
+.mix .vl { display: flex; align-items: baseline; gap: 6px; }
+.mix .mc .s { font: 11px var(--mono); color: var(--faint); white-space: nowrap; }
+.mix .d { font: 600 11.5px var(--mono); color: var(--faint); white-space: nowrap; } .mix .d.dn { color: var(--amber); } .mix .d.up { color: var(--green); }
+.mix .none, .mix .few .v { color: var(--faint); }
+.mix .next .mh b { color: var(--gold); }
+@media (max-width: 1000px) { .mix .mr { grid-template-columns: 116px 92px repeat(7, minmax(78px, 1fr)); min-width: 754px; } .mix .mr > div { padding-left: 7px; padding-right: 4px; } .mix .mr > .mh { padding-left: 0; }
+  .mix .mhd > div { white-space: normal; } .mix .mhd { align-items: end; } .mix .vl { gap: 4px; } }
+@media (max-height: 640px) { .mix { position: static; } html:has(body.cc > .mix) { scroll-padding-top: 64px; } }

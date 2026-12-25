@@ -249,7 +249,7 @@
       const r = by[c.sku];
       if (!r) { skip.push([{ sku: c.sku, name: "card " + c.sku, cur: c.was, nw: c.p }, "not on Live now"]); continue; }
       const cur = num(r[14]), market = num(r[8]), dl = num(r[9]), qty = num(r[12]) || 0;
-      const it = { sku: c.sku, name: r[3], set: r[2], num: r[5], cond: r[7], market, dl, qty, cur, nw: c.p, age: c.age, hold: "",
+      const it = { sku: c.sku, line: r[1], name: r[3], set: r[2], num: r[5], cond: r[7], market, dl, qty, cur, nw: c.p, age: c.age, hold: "",
         diff: r2(c.p - (cur || 0)), usd: r2((c.p - (cur || 0)) * qty), dir: c.p > cur ? "up" : "down" };
       const why = !(qty > 0) ? "sold out" : String(r[15] || "").trim() ? "photo listing" : has(rv, c.sku) ? "reviewed price" : has(bk, c.sku) ? "you put its price back"
         : priceKey(cur) !== priceKey(c.was) ? "its price changed since" : !(market > 0) ? "no market price now"
