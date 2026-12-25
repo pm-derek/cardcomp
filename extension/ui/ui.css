@@ -168,8 +168,8 @@ body.cc .sendlist details { display: block; } body.cc .sendlist summary { cursor
   body.cc #review #full thead th { position: static; border: 0; padding: 0; } body.cc #review #full thead th:not([data-s]) { display: none; }
   body.cc #review #rows td { border: 0; padding: 2px 0 2px 20px; } body.cc #review #rows td:first-child { padding-left: 0; }
   body.cc #review #rows td:last-child:not(.n) { grid-column: 1 / -1; width: auto; min-width: 0; padding: 8px 0 0; } body.cc .whyl { max-width: none; }
-  body.cc #review #rows td:nth-child(2)::before { content: "now "; } body.cc #review #rows td:nth-child(6)::before { content: "market "; }
-  body.cc #review #rows td:nth-child(2)::before, body.cc #review #rows td:nth-child(6)::before { color: var(--faint); font-size: 12px; }
+  body.cc #review #rows td:nth-child(2)::before { content: "now "; } body.cc #review #rows td:nth-child(3)::before { content: "new "; } body.cc #review #rows td:nth-child(6)::before { content: "market "; }
+  body.cc #review #rows td:nth-child(2)::before, body.cc #review #rows td:nth-child(3)::before, body.cc #review #rows td:nth-child(6)::before { color: var(--faint); font-size: 12px; }
 }
 @media (max-width: 820px) {
   /* the name takes its own line, the five numbers sit under it */
@@ -199,6 +199,7 @@ body.cc #review .wrap.tall th { position: sticky; top: 0; z-index: 1; background
 body.cc #review th button { height: auto; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; } body.cc #review th button:hover { background: none; color: var(--ink); }
 body.cc #review th[aria-sort] button { color: var(--gold); } body.cc #review th[aria-sort=ascending] button::after { content: " ▲"; } body.cc #review th[aria-sort=descending] button::after { content: " ▼"; }
 body.cc #review #cvrows td:first-child { white-space: normal; min-width: 200px; } body.cc #review #cvrows td { padding: 10px 12px; } body.cc #review #cvrows td:first-child { padding-left: 0; } body.cc #review #cvrows td:last-child { padding-right: 0; }
+@media (max-width: 820px) { body.cc #review #cvrows td:first-child { min-width: 120px; } body.cc #review #cvrows td, body.cc #review #curve th { padding-left: 5px; padding-right: 5px; } body.cc #review #cvrows td:first-child, body.cc #review #curve th:first-child { padding-left: 0; } body.cc #review #cvrows td:last-child, body.cc #review #curve th:last-child { padding-right: 0; } }
 
 /* ---- choices: Bin 1 / Bin 2 / Leave out, Keep / Sheet / My price ---- */
 body.cc .pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }

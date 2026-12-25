@@ -139,14 +139,18 @@
     Object.keys(TABS).forEach((k) => { const b = $("tab-" + k), on = k === t; $(TABS[k]).hidden = !on; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   }
   document.querySelectorAll(".subnav button").forEach((b, i, all) => {
-    b.onclick = () => showTab(b.dataset.tab);
-    b.onkeydown = (e) => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (d) { const n = all[(i + d + all.length) % all.length]; showTab(n.dataset.tab); n.focus(); } };
+    // "Check Live again" goes along to the tab you open; the tabs hold still while anything runs (lockUI)
+    const go = (t) => { showTab(t); if (t !== "auto") $(t === "daily" ? "cvlog" : "rlog").prepend($("recheck").parentElement); };
+    b.onclick = () => go(b.dataset.tab);
+    b.onkeydown = (e) => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (d) { const n = all[(i + d + all.length) % all.length]; go(n.dataset.tab); n.focus(); } };
   });
   const STEP = [...document.querySelectorAll("#full .step")];
   function fold(n, on) { const st = STEP[n - 1], b = st.querySelector(".fold"); st.classList.toggle("folded", on); b.setAttribute("aria-expanded", String(!on)); b.textContent = on ? "Show" : "Hide"; }
-  STEP.forEach((st, i) => { const flip = () => fold(i + 1, !st.classList.contains("folded")); st.querySelector(".fold").onclick = flip; st.querySelector(".sh > b").onclick = flip; });
+  STEP.forEach((st, i) => { const flip = () => i === 2 && S.busy ? undefined : fold(i + 1, !st.classList.contains("folded")); st.querySelector(".fold").onclick = flip; st.querySelector(".sh > b").onclick = flip; });
   /** The line a folded step shows, so nothing that needs you is hidden by folding. */
   function foldNote(n, text, warn) { const e = STEP[n - 1].querySelector(".fsum"); e.textContent = text; e.title = text; e.className = "fsum" + (warn ? " warn" : ""); }
+  /** Step 3 folded: a stop or a warning from its last run comes before what Apply would send. */
+  function note3(plan, bad) { if (plan != null) S.plan3 = [plan, bad]; const l = [...document.querySelectorAll("#rlog #alog li.err, #rlog #alog li.warn")].pop(), p = S.plan3 || ["", false]; foldNote(3, l ? l.firstChild.textContent : p[0], !!l || p[1]); }
   $("tosend").onclick = () => { fold(3, false); $("apply").scrollIntoView({ block: "start" }); };
 
   // a click on a column head sorts by it, the next click turns it around. Changes start with the biggest cut, names with A,
@@ -336,7 +340,6 @@
     const bits = ["Priced " + when(L.at) + ", " + s.cards.toLocaleString("en-US") + " cards (" + s.listed.toLocaleString("en-US") + " in stock)."];
     if (L.took) bits.push("Took " + (L.took.read + L.took.sheet) + " s: " + L.took.read + " s reading Live, " + L.took.sheet + " s in the Pull Sheet" + (L.took.own ? " (" + L.took.own + " s of it pricing)" : "") + ".");
     if (age > STALE_MS) bits.push("This is " + Math.round(age / 3600e3) + " h old: prices move, so run it again before sending.");
-    if ((L.resp.bigDrops || []).length) bits.push(L.resp.bigDrops.length + " price(s) drop by more than half: look at them first (filter: Big moves).");
     $("run").textContent = "Price again";
     $("note").textContent = bits.join(" ");
     $("note").className = "note" + (age > STALE_MS ? " warn" : "");
@@ -372,6 +375,8 @@
       if (rvWhy) { const b = el("button", null, "Try again"); b.id = "rvagain"; b.onclick = async () => { if (S.busy) return; lockUI(true); b.disabled = true; try { S.appr = await readApproved(); S.noRev = false; fillApproved(); } finally { lockUI(false); paint(); } }; needs.append(b); }
       if (rvNone && !S.noRev) { const b = el("button", null, "Go on without them"); b.id = "rvskip"; b.onclick = () => { S.noRev = true; paint(); }; needs.append(b); }
     }
+    if (!block && (L.resp.bigDrops || []).length) { needs.hidden = false; needs.append(el("div", "ask", L.resp.bigDrops.length + " price(s) drop by more than half: look at them first (filter: Big moves).")); }
+    const asks = [...needs.querySelectorAll("div.warn, div.ask")].map((d) => d.textContent).join(" "); if (asks) foldNote(2, asks, true);
     const nMine = Object.keys(mm).length;
     // the three views you work in are tabs; the rest sit in one quiet menu
     const tabs = [["held", "Held back", heldAll.length, "Changes the page won't send unless you say so", open], ["review", "AI reviewed", rvShow.length, "Every card whose price you approved in a review, and when", nYes || nMoved],
@@ -496,7 +501,7 @@
     if (J.block) $("aplan").append(el("b", "err", "Can't apply: "), el("span", "err", J.block + "."));
     else $("aplan").append(document.createTextNode("Apply sends "), el("b", null, nf(J.plan.send.length) + " price changes"),
       document.createTextNode(": " + nf(up.length) + " up (" + sgn(Math.round(sum(up) * 100) / 100) + "), " + nf(dn.length) + " down (" + sgn(Math.round(sum(dn) * 100) / 100) + ")."));
-    foldNote(3, $("aplan").textContent, !!J.block);
+    note3($("aplan").textContent, !!J.block);
     const ul = $("asend"); ul.replaceChildren();
     const no = el("details"), noUl = el("ul"), noN = keepN + J.plan.photo.length;
     const li = (t, cls) => (cls === "dim" ? noUl : ul).append(el("li", cls || "", t));
@@ -522,6 +527,7 @@
   const undoGet = (cv) => { try { return JSON.parse(localStorage.getItem(undoKey(cv)) || "null"); } catch (_) { return null; } };
   const undoSet = (u, cv) => { if (u) localStorage.setItem(undoKey(cv), JSON.stringify(u)); else localStorage.removeItem(undoKey(cv)); };
   async function paintUndo() {
+    if (CD) return;   // its button may be the one counting down
     const u = undoGet();
     $("undo").hidden = !u || S.busy; $("undocsv").hidden = !u;
     if (u) $("undo").textContent = "Put back the " + u.rows.length.toLocaleString("en-US") + " old prices from " + when(u.at);
@@ -532,18 +538,19 @@
   /** The run's lines and "Check Live again" show beside the button that was pressed, on its own tab: today's prices, or the full round. */
   function place(curve) {
     const to = $(curve ? "cvlog" : "rlog"), r = $("recheck").parentElement;
-    if (r.parentElement !== to) to.append(r, $("alog"));
+    if (r.parentElement !== to || $("alog").parentElement !== to) to.append(r, $("alog"));
     showTab(curve ? "daily" : "round"); if (!curve) fold(3, false);
   }
   function log(t, cls) {
     if (!$("alog").children.length) LOG0 = Date.now();
     const li = el("li", cls || "", t), s = Math.round((Date.now() - LOG0) / 1000);
     if (s > 0) li.append(el("span", "dim", "  +" + s + " s"));
-    $("alog").append(li);
+    $("alog").append(li); note3();
   }
   // one run at a time: S.busy from the countdown's first second to the run's end (every button and repaint respects it), and
   // across tabs of this page a Web Lock ("pu-apply")
-  function lockUI(on) { S.busy = on; ["run", "dry", "go", "undo", "csv", "recheck", "cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = on; }); paintRecheck(); }
+  // the tabs and step 3's Hide lock too, so a countdown or a running send can't be put out of sight
+  function lockUI(on) { S.busy = on; document.querySelectorAll(".subnav button, #apply .fold").forEach((b) => { b.disabled = on; }); ["run", "dry", "go", "undo", "csv", "recheck", "cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = on; }); paintRecheck(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ""; } });
 
   // countdown on the button that started it; a second tap within it cancels
@@ -716,7 +723,7 @@
     $("autohr").disabled = a.on !== true && a.curve !== true;
     const when = l && l.at ? new Date(l.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
     $("autolast").textContent = (a.on === true ? "On: one round a day, while Chrome is open on this computer." : "Off: prices change only when you press Apply.") +
-      (when && a.on === true ? " Last one " + when + ": " + (l.res || "started") + "." : "") + (x.puRoundErr && x.puRoundErr.why ? " The last record wasn't saved to GitHub (" + x.puRoundErr.why + ")." : "");
+      (when && (a.on === true || /^stopped/.test(l.res || "")) ? " Last one " + when + ": " + (l.res || "started") + "." : "") + (x.puRoundErr && x.puRoundErr.why ? " The last record wasn't saved to GitHub (" + x.puRoundErr.why + ")." : "");
     $("autolast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
   }
   $("autoon").onchange = async () => { const a = await autoGet(); await set({ puAuto: { on: $("autoon").checked === true, curve: a.curve === true, hour: Number.isInteger(a.hour) ? a.hour : 6 } }); paintAuto(); };
@@ -928,7 +935,7 @@
       let a; try { a = await readApproved(); } finally { lockUI(false); }
       const newWhy = a.why && a.why !== (S.appr || {}).why;
       if ((a.sig !== (S.appr || {}).sig || newWhy) && !(S.noRev && !a.list)) {
-        S.appr = a; S.noRev = false; fillApproved(); S.filter = "review"; paint(); $("alog").replaceChildren();
+        S.appr = a; S.noRev = false; fillApproved(); S.filter = "review"; paint(); fold(2, false); $("alog").replaceChildren();
         log(a.why ? "Stopped: couldn't check your reviewed prices again (" + a.why + "). See the note above the list; press Apply again to go on. Nothing was sent." : "Stopped: your reviewed prices changed since this page read them. Look the list over, then press Apply again. Nothing was sent.", "warn"); return;
       }
       paintApply();
@@ -945,7 +952,7 @@
   };
   $("recheck").onclick = async () => {
     const p = pendGet(); if (!p || S.busy) return;
-    lockUI(true); $("alog").replaceChildren();
+    $("recheck").parentElement.after($("alog")); lockUI(true); $("alog").replaceChildren();
     try {
       log("Reading Live…");
       const r = await logTaken(await readLive());

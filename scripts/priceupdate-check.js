@@ -1115,6 +1115,14 @@ async function main() {
   await page.click("#full .step:nth-child(2) .fold"); assert(!(await page.isVisible("#rows"))); assert(await page.isVisible("#go")); assert(/held back|price changes/.test(await page.$eval("#full .step:nth-child(2) .fsum", (e) => e.textContent)));
   await page.click("#full .step:nth-child(2) .sh > b"); assert(await page.isVisible("#rows")); ok("step 2 folds to a line that still says what needs you, and opens again");
   await page.click("#tab-auto"); assert(await page.isVisible("#cvon")); assert(await page.isVisible("#autoon")); assert(await page.isVisible("#reconnect")); assert(!(await page.isVisible("#go"))); assert.deepStrictEqual(writes(), []); ok("Automatic tab: both switches and the time in one place");
+  // nothing that needs him can be put out of sight (review of 2026-12-24)
+  await page.click("#tab-round"); await page.click("#go"); await page.waitForFunction(() => /tap to cancel/.test(document.getElementById("go").textContent));
+  assert(await page.isDisabled("#tab-daily")); assert(await page.isDisabled("#tab-auto")); assert(await page.isDisabled("#apply .fold")); await page.click("#apply .sh > b"); assert(await page.isVisible("#go"));
+  await page.click("#go"); assert(!(await page.isDisabled("#tab-daily"))); assert.deepStrictEqual(writes(), []); ok("while a send counts down or runs, its tab and its step can't be hidden");
+  M.staged = [card(1, "Something else", 5)]; await page.click("#dry"); await page.waitForSelector("#alog li.err, #alog li.warn"); await page.waitForFunction(() => !document.getElementById("tab-daily").disabled);
+  await page.click("#apply .fold"); assert(!(await page.isVisible("#go"))); assert(/Staged/.test(await page.$eval("#apply .fsum.warn", (e) => e.textContent))); await page.click("#apply .fold"); M.staged = []; ok("step 3 folded after a stop says the stop, not the plan");
+  await page.evaluate(() => localStorage.setItem("puPend", JSON.stringify({ at: new Date().toISOString(), undo: false, rows: [], tolog: [["5001", 10, 11]], holds: [], run: {} }))); await page.reload(); await page.waitForSelector("#recheck", { state: "visible" });
+  for (const t of ["daily", "round"]) { await page.click("#tab-" + t); assert(await page.isVisible("#recheck")); } await page.evaluate(() => localStorage.removeItem("puPend")); ok("the unlogged round's button is on whichever tab is open");
   await page.evaluate(() => { sessionStorage.removeItem("__folded"); sessionStorage.removeItem("__pcRun"); });
 
   // the sheet's price must not undo the curve, by hand or by itself
