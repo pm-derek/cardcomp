@@ -736,8 +736,8 @@
   /** Another round's record (still to show on Live, or to log) is finished first: a curve run would replace it. */
   const cvBusy = () => { const p = pendGet(); if (!p || p.curve) return false; log("Not yet: " + (p.rows.length ? "the last full round's prices haven't all shown on Live" : "the last full round isn't in the Pull Sheet's record yet") + ". Press \"" + $("recheck").textContent + "\" first.", "warn"); return true; };
   /** Reads the list and Live, and checks every step. -> { send, skip, stop, quiet, at } */
-  async function curveLook() {
-    S.curve = await readCurve(); S.appr = await readApproved();
+  async function curveLook(got) {   // got: the list just waited for, so an older copy can't slip in on a second read
+    S.curve = got || await readCurve(); S.appr = await readApproved();
     const no = (stop, quiet) => ({ send: [], skip: [], stop, quiet: !!quiet, at: Date.now() });
     if (S.curve.why) return no("the curve's list couldn't be read (" + S.curve.why + ")");
     if (!S.curve.list) return no("no cards on the curve yet", true);
@@ -748,10 +748,13 @@
   const curvePlan = (cv, auto) => ({ curve: true, auto: !!auto, send: cv.send, held: [], kept: [], photo: [], custom: [] });
   function paintCurve() {
     const L = S.curve && S.curve.list, n = L ? Object.keys(L.on).length : 0, cv = S.cv, fresh = cv && Date.now() - cv.at < CV_FRESH;
-    $("cvnote").textContent = S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
+    // a running step's own line stays; what stopped the last press comes before anything about the list itself
+    const out = cv && cv.skip.length ? " " + cv.skip.length + " left out (" + cv.skip.slice(0, 3).map(([i, w]) => i.name + ": " + w).join("; ") + (cv.skip.length > 3 ? "; …" : "") + ")." : "";
+    if (!S.busy) $("cvnote").textContent = cv && cv.stop ? "Nothing to send: " + cv.stop + "." + out
+      : S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
       : !n ? "No cards on it yet." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
-        (cv ? (cv.stop ? "Nothing to send: " + cv.stop + "." : cv.send.length + " price change" + (cv.send.length > 1 ? "s" : "") + " ready, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total.") +
-          (cv.skip.length ? " " + cv.skip.length + " left out (" + cv.skip.slice(0, 3).map(([i, w]) => i.name + ": " + w).join("; ") + (cv.skip.length > 3 ? "; …" : "") + ")." : "")
+        (cv ? (cv.send.length + " price change" + (cv.send.length > 1 ? "s" : "") + " ready, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total.") +
+          out
           : "Press the button for today's list.");
     $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && cv.send.length && fresh ? "" : "main";
     const show = !!(cv && cv.send.length); $("cvwrap").hidden = !show; $("cvrows").replaceChildren();
@@ -784,13 +787,14 @@
       WANT = { at: Date.parse(r.at), t: Date.now() };
     }
     say("2 of 3: working out new prices (about a minute)…");
+    let last = "";
     for (let i = 0; i < CV_WAIT[1]; i++) {
       const c = await readCurve();
-      if (!c.why && c.list && Date.parse(c.list.at) >= WANT.at) { WANT = null; return; }
-      if (/^(no GitHub key|the list has a row)/.test(c.why)) { S.curve = c; WANT = null; return; }   // waiting can't fix these: curveLook says so
+      if (!c.why && c.list && Date.parse(c.list.at) >= WANT.at) { WANT = null; return c; }
+      last = c.why;
       await new Promise((r) => setTimeout(r, CV_WAIT[0]));
     }
-    throw new Error("the new list isn't ready yet: press the button again in a minute");
+    throw new Error("the new list isn't ready yet" + (last ? " (" + last + ")" : "") + ": press the button again in a minute");
   }
   $("cvsee").onclick = async () => {
     if (S.busy) return;
@@ -799,10 +803,16 @@
     try {
       // a send that hasn't all shown on Live yet: a read now would work from its old prices
       const p = pendGet();
-      if (p && p.curve) { say("Checking your last send…"); await logTaken(await readLive()); if (pendGet()) throw new Error("your last send hasn't all shown on Live yet: try again in a few minutes"); }
-      await freshList(say);
+      if (p && p.curve) {
+        say("Checking your last send…"); const now = {}; ((await logTaken(await readLive())).off || []).forEach((o) => { now[o.sku] = o.live; });
+        const q = pendGet(), left = q ? q.rows : [], late = left.filter((r) => Math.abs(now[r[0]] - r[1]) < 0.005);   // still at the old price
+        // Live lags a send by minutes. A price still not there an hour on (or changed since, or sold) is named and no longer waited for.
+        if (late.length && Date.now() - Date.parse(p.at) < 3600e3) throw new Error("your last send hasn't all shown on Live yet: try again in a few minutes");
+        if (left.length) log(left.length + " price" + (left.length > 1 ? "s" : "") + " from your last send never showed on Live (changed or sold since, or TCGplayer kept the old one). Today's list looks at them again.", "warn");
+      }
+      const got = await freshList(say);
       say("3 of 3: checking each price against Live…");
-      S.cv = await curveLook();
+      S.cv = await curveLook(got);
     } catch (e) { S.cv = { send: [], skip: [], stop: e.message, at: Date.now() }; } finally { lockUI(false); fillApproved(); paint(); paintCurve(); }
   };
   $("cvgo").onclick = () => {
@@ -813,7 +823,7 @@
   $("cvundo").onclick = () => {
     const u = undoGet(true); if (!u || (S.busy && !CD)) return;
     place(true); if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right, so nothing was put back.", "err"); return; }
-    place(true); if (!CD && cvBusy()) return;
+    if (!CD && cvBusy()) return;
     countdown($("cvundo"), $("cvundo").textContent, async () => {
       S.cv = null; const b = await backGet(); u.rows.forEach(([sku]) => { b[sku] = 1; }); await set({ puCurveBack: b });   // before the send: a run that dies midway can't be repeated by tomorrow's
       await applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true, curvePlan({ send: [] })); paintCurve();
@@ -849,7 +859,7 @@
     } catch (e) { return stop(e.message); }
   }
 
-  $("dry").onclick = () => { const J = job(); if (!J || J.block || S.busy) return; applyRun(J.plan.send, J.rows, true, false); };
+  $("dry").onclick = () => { const J = job(); if (!J || J.block || S.busy) return; place(false); applyRun(J.plan.send, J.rows, true, false); };
   const UNDO_OK = (r) => Array.isArray(r) && typeof r[0] === "string" && r[1] > 0 && r[1] <= PU_APPLY.maxPrice && r[2] > 0;
   $("go").onclick = async () => {
     const J = job(); if (!CD && (!J || J.block || S.busy)) return;
@@ -885,7 +895,7 @@
     finally { lockUI(false); paintApply(); }
   };
   $("undocsv").onclick = async () => {
-    const u = undoGet(); if (!u) return;
+    const u = undoGet(); if (!u) return; place(false);
     let rows; try { rows = await readLive(); } catch (e) { log("Couldn't make the undo file: " + e.message + ".", "err"); return; }
     const old = {}; u.rows.forEach(([sku, o]) => { old[sku] = o; });
     const a = el("a"); a.href = URL.createObjectURL(new Blob([puSubsetCSV(rows, old)], { type: "text/csv" }));

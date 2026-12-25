@@ -38,7 +38,7 @@
       <p><b>Send</b> puts exactly the list below on TCGplayer: Staged must be empty, TCGplayer has to read every price the same, then it goes
         to Live. <b>Put back</b> undoes the latest send; those cards then keep their price here.</p>
       <p>It covers Pokemon cards at $5 and up whose intake date is known. A price you set yourself stays as you set it.</p>
-      <p><b>Run by itself once a day</b> does both without you, while Chrome is open on this computer and signed in to TCGplayer.
+      <p><b>Run by itself once a day</b> sends the newest list (made after each automatic price check) without you, while Chrome is open on this computer and signed in to TCGplayer.
         It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
         day's cuts pass 4% of your listed value.</p>
     </div>
@@ -46,7 +46,11 @@
     <div id="cvlog"></div>
     <div class="wrap" id="cvwrap" hidden><table>
       <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th class="n">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
-    <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> Run by itself once a day</label></div>
+    <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> Run by itself once a day</label>
+      <label class="athr">after <select id="autohr">
+        <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
+        <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
+      </select></label></div>
     <p class="note" id="cvlast"></p>
   </section>
 
@@ -122,10 +126,6 @@
 
     <li class="secondary auto">
       <div class="autorow"><label class="tog"><input type="checkbox" id="autoon"> <b>Full price round by itself once a day</b></label>
-      <label class="athr">after <select id="autohr">
-        <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
-        <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
-      </select></label>
       <button class="q" data-help="h4" title="What does a round by itself do?">?</button></div>
       <div class="help" id="h4" hidden>
         <p>With this on, CardComp opens this page in a background tab once a day (Chrome must be open on this computer and

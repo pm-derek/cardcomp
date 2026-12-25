@@ -1090,6 +1090,11 @@ async function main() {
   for (const [what, r, rx] of [["signed out", { ok: false, why: "signed out" }, /signed out of TCGplayer: sign in/], ["the read couldn't be saved", { ok: true, wrote: false, why: "GitHub PUT 500", at: later }, /couldn't be saved.*GitHub PUT 500/], ["no answer from the extension", null, /gave no answer/]]) {
     await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/7 cards on it/); await pcSet(r); await page.click("#cvsee"); await noteIs(rx); await noSend(); ok(what + ": says so, no old list offered"); }
   await auto({ live: L7(), sheet: SH7, appr: AP7() }, { pend: { at: nowS, undo: false, curve: true, rows: [["7001", 10, 9]], holds: [], run: {} } }); await noteIs(/7 cards on it/); await pcSet({ ok: true, wrote: true, at: nowS }); await page.click("#cvsee"); await noteIs(/last send hasn't all shown on Live/); assert.deepStrictEqual(await pcAsk(), []); await noSend(); ok("the last send not all on Live yet: no new read from its old prices");
+  const hrAgo = new Date(Date.now() - 2 * 3600e3).toISOString(), pend = (at, nw) => ({ pend: { at, undo: false, curve: true, rows: [["7001", 11, nw]], holds: [], run: {} } });
+  for (const [what, at, was] of [["a card changed since the last send (Live shows a third price)", nowS, 11], ["a price Live never showed, an hour on", hrAgo, 10]]) {
+    const pd = pend(at, 12); pd.pend.rows[0][1] = was; CURVE = Object.assign(CL(), { at: later }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, pd); await noteIs(/7 cards on it/); await pcSet({ ok: true, wrote: true, at: later });
+    await page.click("#cvsee"); await noteIs(/2 price changes ready/); assert(/1 price from your last send never showed on Live/.test(await logText())); ok(what + ": named, and the button still works"); }
+  CURVE = Object.assign(CL(), { rows: [["7001", 9]] }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/Couldn't read the curve/); await pcSet({ ok: false, why: "signed out" }); await page.click("#cvsee"); await noteIs(/signed out of TCGplayer/); ok("what stopped this press is what shows, not an older reading problem");
   await page.evaluate(() => { sessionStorage.removeItem("__folded"); sessionStorage.removeItem("__pcRun"); });
 
   // the sheet's price must not undo the curve, by hand or by itself
