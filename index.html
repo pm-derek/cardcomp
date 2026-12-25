@@ -435,7 +435,7 @@
     <div id="bidsync"></div>
     <div class="sgrid">
       <label>target return % (margin)<input id="cfg-tgtmargin" type="number" value="10"></label>
-      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 8% at $100+; 2-5: 15%; under 2: 25%)</label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 8% at $100+; 2-5: 15%; under 2: 25%; at $150+ the bid goes up to 80% / 75% of market)</label>
       <label>target profit $ (break-even = 0)<input id="cfg-tgtprofit" type="number" value="0"></label>
       <label>min profit per card $ (cheap cards: the bid always leaves this)<input id="cfg-minprofit" type="number" value="0.25" step="0.25" min="0"></label>
       <label>refunds and cancellations % (lost on every sale)<input id="cfg-losspct" type="number" value="1" step="0.5" min="0" max="10"></label>
@@ -2041,7 +2041,7 @@ const SPEED_CAP = 0.25, BIG_FAST = 0.08, MID_VOL_M = 0.15, BIG_AT = 100, LOW_VOL
 const HV_AT = 150, HV_FAST = 0.80, HV_MID = 0.75;
 function hvMargin(card, price, cond, vr, margin){   // the margin that gives the $150+ bid, or the usual one when that already bids more
   const C=saleCtx(card, cond), share=vr==null || vr<LOW_VOL ? 0 : vr<HIGH_VOL ? HV_MID : HV_FAST;
-  if(!share || price*newShare(C, price)<HV_AT) return margin;   // a new set counts at the price it is expected to fall to
+  if(!share || price*newShare(C, price)*Math.min(1, sellPct())<HV_AT) return margin;   // what it is expected to sell for: a new set, or a dial under 100%, counts lower
   const o=saleOf(price, C); return Math.min(margin, Math.max(0, o.net/(share*o.list)-1));
 }
 function speedOn(){ const el=$("#cfg-speed"); return el ? !!el.checked : true; }
@@ -2073,7 +2073,7 @@ function speedExplain(sp, price){
   if(sp.vol==null) return price>=BIG_AT ? `No sales volume read yet: a $100+ card bids at ${m} until a TCGplayer read shows it sells ${HIGH_VOL}+ a month.` : `No sales volume read yet: ${m}.`;
   const of=` of this printing${sp.cond?" in "+sp.cond:""}`;
   if(sp.vol<LOW_VOL) return `${lab}Low volume, ${per}${of}: ${m}.`;
-  if(sp.hv) return `${lab}${per[0].toUpperCase()+per.slice(1)}${of}, $150+: bids up to ${pct(sp.hv)} of market, a ${pct(sp.margin)} margin.`;
+  if(sp.hv) return `${lab}${per[0].toUpperCase()+per.slice(1)}${of}, $150+: bids up to ${pct(sp.hv)} of what it should sell for, a ${pct(sp.margin)} margin.`;
   if(sp.vol<HIGH_VOL) return `${lab}${per[0].toUpperCase()+per.slice(1)}${of} (${LOW_VOL}-${HIGH_VOL-1}): ${m}.`;
   return `${lab}${per[0].toUpperCase()+per.slice(1)}${of}${price>=BIG_AT?", $100+":""}: ${m}.`;
 }

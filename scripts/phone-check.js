@@ -1173,7 +1173,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(Math.abs(r.floorOnly - 169.33) < 0.01, `one LP sale $127: $127 / 0.75 = $${r.floorOnly.toFixed(2)}`);
       ok(Math.abs(r.noSales - Math.min(r.base, 450)) < 0.01, `no played sales read: unchanged ($${r.noSales.toFixed(2)})`);
       ok(r.lo[0] === 0.25 && r.lo[1] === "slow" && /low volume/.test(r.lo[2]), "under 2 sales a month: 25% margin, slow (" + r.lo.join(" ") + ")");
-      ok(Math.abs(r.hv.fast[0] - 0.80) < 0.002 && Math.abs(r.hv.mid[0] - 0.75) < 0.002 && Math.abs(r.hv.mp[0] - 0.80) < 0.002 && /up to 80% of market/.test(r.hv.fast[3]), `$200 card: ${Math.round(r.hv.fast[0] * 100)}% of market when it sells 6+ a month, ${Math.round(r.hv.mid[0] * 100)}% at 2 to 5 (Derek, 2026-12-25)`);
+      ok(Math.abs(r.hv.fast[0] - 0.80) < 0.002 && Math.abs(r.hv.mid[0] - 0.75) < 0.002 && Math.abs(r.hv.mp[0] - 0.80) < 0.002 && /up to 80% of what it should sell for/.test(r.hv.fast[3]), `$200 card: ${Math.round(r.hv.fast[0] * 100)}% of market when it sells 6+ a month, ${Math.round(r.hv.mid[0] * 100)}% at 2 to 5 (Derek, 2026-12-25)`);
       ok(r.hv.slow[0] < 0.67 && r.hv.none[0] < 0.73 && !r.hv.under[1] && r.hv.under[0] < 0.755, `slow ${r.hv.slow[0].toFixed(3)}, no sales read ${r.hv.none[0].toFixed(3)} and under $150 ${r.hv.under[0].toFixed(3)}: as before`);
       ok(Math.min(...r.hv.net) > 0.24, `a $150+ bid always leaves a profit at market, English or Japanese, NM or MP (least $${Math.min(...r.hv.net).toFixed(2)})`);
       ok(Math.abs(r.hv.young[0] - 0.72) < 0.003 && !r.hv.young2[1], `a new set counts on its lower price first: $200 at day 45 bids ${(r.hv.young[0] * 100).toFixed(0)}% of market, $160 stays under the $150 line`);
