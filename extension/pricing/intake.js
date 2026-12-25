@@ -804,9 +804,9 @@
         return;
       }
       moved = true; S.up = null;
-      if (self.MIX) { MIX.next("batch", "", null); MIX.sent(S.batch && S.batch.name ? "Batch " + S.batch.name : "The last batch", mixItems(U)); }
       const lv = await sheet({ op: "intakesent", print: U.print, state: "live" });
       if (!lv.ok) ulog("Your Pull Sheet couldn't note that this batch is Live (" + lv.why + "). It will ask you to confirm before this batch can be sent again.", "warn");
+      try { if (self.MIX) { MIX.next("batch", "", null); MIX.sent("batch", S.batch && S.batch.name ? "Batch " + S.batch.name : "The last batch", mixItems(U)); } } catch (_) { /* display only */ }
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       // The batch is Live and the sheet knows. Whether TCGplayer's export shows it yet is only a readout, so it runs
       // after this page is free again. The next Send (and Price update, through the lock) still waits for it.

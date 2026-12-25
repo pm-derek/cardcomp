@@ -264,7 +264,6 @@ body.cc #livebox .lb { margin-top: 8px; }
 body.cc #livebox .lb .bar { margin: 6px 0 0; }
 
 /* ---- "your price as % of market" strip (pricing/mix.js), under the top bar on Intake and Price update ---- */
-html:has(body.cc > .mix) { scroll-padding-top: 220px; }
 .mix { position: sticky; top: 53px; z-index: 40; background: rgba(14, 17, 21, .97); border-bottom: 1px solid var(--line); padding: 8px max(24px, calc((100% - 1032px) / 2)) 10px; font: 13px/1.3 var(--body); color: var(--ink); }
 .mix .mt { display: flex; align-items: center; gap: 12px; min-height: 24px; }
 .mix .mk { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
@@ -284,7 +283,7 @@ body.cc .mix .mb:hover:not(:disabled) { color: var(--ink); text-decoration: unde
 .mix .mc .s { font: 11px var(--mono); color: var(--faint); white-space: nowrap; }
 .mix .d { font: 600 11.5px var(--mono); color: var(--faint); white-space: nowrap; } .mix .d.dn { color: var(--amber); } .mix .d.up { color: var(--green); }
 .mix .none, .mix .few .v { color: var(--faint); }
-.mix .next .mh b { color: var(--gold); }
+.mix .next .mh b { color: var(--gold); } .mix .mh span.warn { color: var(--amber); }
 @media (max-width: 1000px) { .mix .mr { grid-template-columns: 116px 92px repeat(7, minmax(78px, 1fr)); min-width: 754px; } .mix .mr > div { padding-left: 7px; padding-right: 4px; } .mix .mr > .mh { padding-left: 0; }
   .mix .mhd > div { white-space: normal; } .mix .mhd { align-items: end; } .mix .vl { gap: 4px; } }
-@media (max-height: 640px) { .mix { position: static; } html:has(body.cc > .mix) { scroll-padding-top: 64px; } }
+@media (max-height: 740px) { .mix { position: static; } }

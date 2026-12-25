@@ -182,13 +182,13 @@ async function pcCheck(force, now) {
   await pcSet({ pcBase: res.base, pcLast: { at: now, tried: now, error: "", listed: res.listed, copies: res.copies, value: res.value,
     first, count: res.flags.length, usd, thr: opt.thr, flags, totals: res.totals,
     undercut: res.undercut.slice(0, 200), left: res.left.slice(0, 200) } });
-  // the strip on Intake and Price update ("Live now"): kept in this browser only
-  if (typeof mixOf === "function") await pcSet({ pcMix: Object.assign({ at: now }, mixOf(rows.map((r) => ({ sku: r.sku, line: r.line, market: r.market, dl: r.directLow, qty: r.qty, price: r.price, photo: !!String(r.photo || "").trim() })))) });
   const putErr = await pcPut({ v: 2, checkedAt: new Date(now).toISOString(), listed: res.listed, value: res.value, first,
     cols: ["sku", "qty", "price", "market", "directLow", "low", "marketThen", "since", "name", "set", "num", "cond", "line", "rarity"],
     rows: pcTrackerRows(rows, res.base) });
   if (putErr) await pcSet({ pcLast: Object.assign((await pcGet(["pcLast"])).pcLast || {}, { putError: putErr }) });
   await pcSet({ pcInv: { at: now, rows: pcInvRows(rows) } });
+  // the strip on Intake and Price update ("Live now"): kept in this browser only, last, and never a reason for the check to fail
+  try { await pcSet({ pcMix: Object.assign({ at: now }, mixOf(rows.map((r) => ({ sku: r.sku, line: r.line, market: r.market, dl: r.directLow, qty: r.qty, price: r.price, photo: !!String(r.photo || "").trim() })))) }); } catch (_) { /* the strip keeps its last read */ }
   return { ok: true, count: res.flags.length, wrote: !putErr, why: putErr, at: new Date(now).toISOString() };
 }
 

@@ -1334,7 +1334,7 @@ sight while scrolling): "Live now" = the price of the middle copy as % of TCGpla
 Direct price, and four price bands (`MIX_CATS`; Pokemon and Pokemon Japan, in stock; photo listings and cards with no market left
 out); under it "About to send" (the open tab's or the batch's list) or "Last sent" (`pcMixSent`), with the points against Live.
 Under 3 cards a number is faint. `pcMix` comes from any Live read a page or the 3-hourly price check makes, "Refresh", or 3
-minutes after a send. Display only: every call swallows its own errors, so it can never stop or change a send. Extension 0.9.85;
+minutes after a send, and on load when it is 3 hours old. Display only: every call swallows its own errors, so it can never stop or change a send. Extension 0.9.85;
 priceupdate-check 14.
 
 ## Intake, Part 1 (extension/pricing/intake.*)
