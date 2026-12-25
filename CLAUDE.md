@@ -1639,24 +1639,37 @@ One Piece and sealed stay flat at the settings margin (`tgtmargin`, 10%). Settin
 
 ```
                     under $100      $100+
-6+ sales / month    10% (setting)   8% (BIG_FAST; never above the setting)
-2-5                 15%             15%
+6+ sales / month    10% (setting)   see MINS below
+2-5                 15%             15%, see MINS from $150
 under 2             25%             25%  (SPEED_CAP, "slow")
 no read yet         10% (setting)   15%
 ```
 
-$150+ cards (Derek, 2026-12-25, on a 65% cap: "way too low. There's a very low chance I would get volume at 65%. I'm actually willing to
-push it up to 80% ... there still needs to be a buffer to protect against market changes"; picked "Yes, 80% fast, 75% normal"): `hvMargin`
-in `speedOf` lowers the margin until the bid is 80% of market at 6+ sales a month, 75% at 2 to 5. Slow sellers, cards with no sales read,
-and everything under $150 keep the table above. It only raises a bid, never past break-even (at $150 a regular order leaves about $2).
-The share is of what the card is taken to sell for, so the dial, a new set's lower price (it has to count at $150 too) and a crowded
-market still pull it down. A 10% drop: 75% about breaks even, 80% loses about $8 on $200. phone-check 19. Seasons are not in the bid:
-from early December, ten weeks on, typical $75 to $400 cards moved 0 to +3% in both of the last two winters. The "margin by sales volume"
-switch turns this off too.
-
 The price-band months model below (2026-10 to 2026-12-15) put most $50+ English cards at 20-25% and JP at 25%; it is gone
 (`bandMonths`, fast traits, JP x1.8). Its notes are kept for the history. Pill: "fast" at 6+, "slow" under 2. Hover of "NM 11%"
 says why (`speedExplain`). phone-check 19.
+
+Profit minimum at every price (Derek, 2026-12-25: "$2 on $150 doesn't feel like a good gamble", "why not have it for every single
+card range", "go up to the $1,500 range", then his OK to build): a bid leaves the larger of a dollar amount and a share of the bid
+(`MINS`, `minsBid` in the BIDMODEL block), by the price the card counts at (after a new set's share and a dial under 100%):
+
+```
+              6+ sales/mo     2-5 sales/mo
+under $5      $0.25 / 10%     $0.25 / 15%
+$5-50         $0.50 / 10%     $0.50 / 15%
+$50-100       $4 / 10%        $5 / 15%
+$100-150      $7 / 8%         $10 / 15%
+$150-300      $9 / 6%         $16 / 10%
+$300-500      $18 / 7%        $30 / 11%
+$500-1,000    $30 / 8%        $45 / 12%
+$1,000+       $75 / 10%       $110 / 15%
+from $150     stops at 80%    stops at 75% of what it should sell for (no sales read: 75% too)
+```
+
+10%, 15% and $0.25 are the settings and `MID_VOL_M`. Under 2 sales a month stays 25%. Just over a step the bid holds level (`by:
+"hold"`), so a pricier card never bids less than a cheaper one; there the profit can sit a little under the row's minimum. The result
+comes back as `speedOf(...).margin`, so every caller of `bidForMargin` follows. `BIG_FAST` is gone. Checked against English cards' 45-day
+price moves, Dec 2024 to Dec 2026: the expected profit is positive in every row even with price gains not counted.
 
 By condition (Derek, 2026-12-15: "show 'volume' by condition if possible, this will help influence bids"): the fast read
 already counts each condition's sales of the printing (tcgfast.js `salesN` per condition, over the same window as the
