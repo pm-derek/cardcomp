@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.38";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.39";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1703,6 +1703,7 @@
     // sales a month of this printing (Derek, 2026-12-11: volume as one number, low volume in red); from the same read
     const vol = fk && typeof volTag === "function" ? volTag(fk.href, lotCond() || "NM") : "";   // that condition's (the lot's, else NM): Derek, 2026-12-15 "volume by condition"
     const lotC = lotCond();
+    let nws = ""; try { const nx = rows.find((x) => x.c === (lotC || "NM")) || rows[0], ny = nx ? newShare(saleCtx(r, nx.c), nx.mkt) : 1; nws = ny < 1 ? `<i class="nws" title="${esc(newSetNote(saleCtx(r, nx.c), nx.mkt))}">new ${Math.round(ny * 100)}%</i>` : ""; } catch (_) {}   // new set: the bids count on this share of market (Derek, 2026-12-25)
     let comp = ""; try { comp = fk && typeof compLine === "function" && !r.sealed ? compLine(fk.href, lotC || "NM") : ""; } catch (_) {}   // thin card: cheapest listed + last 3 sold
     // The printing the bids are for, on the picture, both parts at once (Derek, 2026-12-01: "non-holo vs holo and unlimited vs
     // 1st edition vs reverse are not all shown at once, so I'm not sure I have the right card selected"): the edition line when
@@ -1716,7 +1717,7 @@
       [].concat(pp0.ed || []).map((t, k) => `<span class="pbadge ${[].concat(pp0.edC)[k]}">${esc(t)}</span>`).join("") + `<span class="pbadge ${pp0.fiC}${pp0.fi.length > 11 ? " long" : ""}">${esc(pp0.fi)}${readK === selK ? " ✓" : ""}</span></span>` : "";
     // copies Derek already has listed on TCGplayer (index.html invListed, from the price check): "📦 2", the full line in the full view
     let invQ = 0; try { invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0; } catch (_) {}
-    const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh, vol].filter(Boolean).join(" · ");
+    const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", nws, fresh, vol].filter(Boolean).join(" · ");
     // shrunk (s4+, no picture): the printing as a word before the name; s6: the one tile left is the lot's condition, else the first
     const pps = pp0 ? `<i class="pps ${pp0.fiC}">${esc(printShort(pp0))}</i>` : "";
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";

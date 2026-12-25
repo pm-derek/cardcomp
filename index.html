@@ -1747,7 +1747,7 @@ function checkStale(){
 async function boot(){
   const st=$("#status"); if(st) st.textContent="loading catalog\u2026";
   // no-cache = revalidate: a 304 when prices have not changed since the last load (no-store re-downloaded ~1.4 MB every load)
-  try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; SET_GRP=d.grp||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
+  try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; SET_GRP=d.grp||{}; REL=d.rel||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
   catch(e){ CARDS=[]; }
   buildIndex(); netRowsOnce(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true); if(location.hash==="#confirm") cqOpen(true);
   if(window.parent!==window) document.body.classList.add("framed");   // extension side panel: tighter grid
@@ -1977,11 +1977,30 @@ const chanMode=()=>{ const v=(getStr("chan")||"low"); return ["low","mix","reg"]
 const clampNum=(v,lo,hi)=>Math.min(hi, Math.max(lo, v));
 const sellPct=()=>clampNum(getNum("sellpct",100), 80, 110)/100;    // the dial: what a card sells for, as a share of market
 const lossPct=()=>clampNum(getNum("losspct",1), 0, 10)/100;        // refunds and cancellations, a share of every sale
+// New sets lose value fast (Derek, 2026-12-25: "they rapidly lose value over time as supply enters the market ... I need to buy with
+// additional cushion", by how long ago the set came out): the share of today's market the card is taken to sell for, by days since
+// release [up to day, under $25, $25+]. Before release = the first row. REL = release dates of dated main sets from data.json
+// ("en" / "jp" -> set name -> day); a set without one, sealed, copies in other languages and logged wins (hist) count at 100%
+let REL={};
+const NEWSET_AT=25, NEWSET=[[7,0.70,0.75],[14,0.75,0.80],[30,0.80,0.85],[60,0.85,0.90],[180,0.95,0.95]], NEWSET_JP=[[7,0.50,0.50],[14,0.65,0.65]];
+function setAge(C){   // days since the set's release (negative before it), or null when unknown
+  const d=C && !C.sealed && !C.tiers && !C.zh && (C.game||"pkmn")==="pkmn" && ((REL[C.lang||"en"]||{})[C.s]);
+  if(!/^\d{4}-\d\d-\d\d$/.test(d||"")) return null;
+  const t=new Date(); return Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())-Date.parse(d+"T00:00:00Z"))/864e5);
+}
+function newShare(C, m){
+  const age=C && C.hist ? null : setAge(C); if(age==null) return 1;
+  const row=(C.lang==="jp" && NEWSET_JP.find(x=>age<=x[0])) || NEWSET.find(x=>age<=x[0]);
+  return row ? row[m>=NEWSET_AT?2:1] : 1;
+}
+function newSetNote(C, m){   // "new set, day 49: counts on 85% of market", "" for any other card
+  const p=newShare(C, m); return p<1 ? `new set, ${setAge(C)<0?"not out yet":"day "+setAge(C)}: counts on ${Math.round(p*100)}% of market` : "";
+}
 function saleOf(m, ctx){   // -> {list, net, ch, reg, dir}: the sale a bid is built on
   // market x the dial, never the sheet's list price: that is an ask, not what the card reliably sells for (Fossil holo
   // Raichu, 2026-11-21: mkt $31, told to bid $31). hist: a logged win keeps 100%, so moving the dial never rewrites past profit
   const C=normCtx(ctx), cr=C.crowd && C.crowd.find(x=>Math.abs(x.m-m)<0.006);
-  const listAt=v=>v>0 ? Math.round(v*(C.hist?1:sellPct())*100)/100 : 0;
+  const listAt=v=>v>0 ? Math.round(v*(C.hist?1:sellPct()*newShare(C, v))*100)/100 : 0;
   let list=listAt(m);
   if(cr){ const at=cr.top>0 ? Math.min(cr.at, listAt(cr.top)) : Math.max(cr.at, cr.mk>0 ? listAt(cr.mk) : 0); if(list>at) list=Math.round(at*100)/100; }   // crowded: nor over what the uncut price would list at (a price band's edge); rising: not over the cheapest listing, unless the plain market already was
   let best=saleAt(list, C);
@@ -2001,7 +2020,8 @@ const npLog=(m, ctx)=>npOf(m, Object.assign({}, ctx, {hist:true}));   // what a 
 function saleLine(m, ctx){   // "sells $26.00 · nets $21.73 Direct (regular $23.94)" for the open card
   const o=saleOf(m, ctx); if(!(o.list>0)) return "";
   const alt=o.dir!=null ? (o.ch==="Direct" ? ` <span style="color:var(--faint)">(regular $${o.reg.toFixed(2)})</span>` : o.ch==="regular" ? ` <span style="color:var(--faint)">(Direct $${o.dir.toFixed(2)})</span>` : ` <span style="color:var(--faint)">(Direct $${o.dir.toFixed(2)}, regular $${o.reg.toFixed(2)})</span>`) : "";
-  return `sells $${o.list.toFixed(2)} · nets $${o.net.toFixed(2)} ${o.ch==="mix"?"2/3 Direct mix":o.ch}${alt}`;
+  const nw=newSetNote(normCtx(ctx), m);
+  return `${nw?nw+" · ":""}sells $${o.list.toFixed(2)} · nets $${o.net.toFixed(2)} ${o.ch==="mix"?"2/3 Direct mix":o.ch}${alt}`;
 }
 // Min profit per card (Derek, 2026-10-30: "bid $2 for a net profit of 9 cents, not worth my time"): on cheap cards the
 // margin alone nets cents (10% of a $2 card is $0.18), so the bid also leaves at least this many dollars.
@@ -5678,7 +5698,8 @@ function renderPrices(host, data, prices, src){
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
     const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
     const sub=[`NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
-    if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=`margin ${Math.round(sp.margin*100)}%`; }   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=`margin ${Math.round(sp.margin*100)}%`; }
+    if(newShare(nc, nm)<1) sub[0]+=` · <b class="nws" title="${escH(newSetNote(nc, nm))}">new set: bids at ${Math.round(newShare(nc, nm)*100)}% of market</b>`;   // desktop keeps it to one line: the warning right after the margin, the flat bid last
     mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,

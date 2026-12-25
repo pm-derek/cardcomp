@@ -1085,14 +1085,24 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
         for (const p of condPrices(m, key, c.y, v.p || c.pid)) { const x = saleCtx(c, p.c), s = speedOf(c, p.atc, p.c, key), b = bidForMargin(p.atc, s.margin, x), n = npOf(p.atc, x); row.push(b, wholeBid(b, n), bidForProfit(p.atc, 0, x), s.margin, saleLine(p.atc, x)); }
         return row.join(); });
       const el = document.getElementById("cfg-sellpct"), was = el.value, res = [];
-      for (const pct of ["100", "93", "106"]) { el.value = pct; document.body.classList.add("phone"); const a = out(); document.body.classList.remove("phone"); document.body.classList.add("desk"); const b = out(); document.body.classList.remove("desk"); document.body.classList.add("phone");
+      const rel0 = REL, day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), rels = { en: {}, jp: {} };
+      cards.forEach((c, i) => { rels[c.lang || "en"][c.s] = day([2, 10, 20, 45, 100][i % 5]); });
+      for (const pct of ["100", "93", "106", "new sets"]) { el.value = +pct || 100; REL = +pct ? rel0 : rels; document.body.classList.add("phone"); const a = out(); document.body.classList.remove("phone"); document.body.classList.add("desk"); const b = out(); document.body.classList.remove("desk"); document.body.classList.add("phone");
         const bad = a.findIndex((x, i) => x !== b[i]); res.push({ pct, n: a.filter(Boolean).length, bad: bad < 0 ? "" : cards[bad].n + ": " + a[bad] + " / " + b[bad] }); }
-      el.value = was;
+      el.value = was; REL = rel0;
       const F = { cond: "NM", y: 1999, s: "Fossil", lang: "en", game: "pkmn" };
       return { res, list: saleOf(31, F).list, odd: /undefined|NaN/.test(out().join()) };
     });
-    ok(r.res.every((x) => !x.bad && x.n > 500), "same bid, break-even, margin and sale line on " + r.res[0].n + " cards x every condition, at 100%, 93% and 106% of market" + (r.res.find((x) => x.bad) ? ": " + r.res.find((x) => x.bad).bad : ""));
+    ok(r.res.every((x) => !x.bad && x.n > 500), "same bid, break-even, margin and sale line on " + r.res[0].n + " cards x every condition, at 100%, 93% and 106% of market, and with every set new" + (r.res.find((x) => x.bad) ? ": " + r.res.find((x) => x.bad).bad : ""));
     ok(!r.odd && r.list === 31, "a $31 Fossil holo is assumed to sell at $31 on the phone too, not at the list price (" + r.list + ")");
+    // a new set's card says so on the phone's small card and on the open card, and bids under market (Derek, 2026-12-25)
+    const nw = await page.evaluate(async () => {
+      const rel0 = REL, wait = (n) => new Promise((f) => setTimeout(f, n)), look = async () => { run(document.querySelector("#q").value || "pikachu"); __phone.paint && __phone.paint(); await wait(700); const c = document.querySelector("#phonecard"), t = c.querySelector(".nws"), b = c.querySelector('.pb[data-c="NM"] b'), sub = document.querySelector("#results .card.open .nws");
+        return { tag: t ? t.textContent : "", bid: b ? +b.textContent.replace(/[^0-9.]/g, "") : 0, h: c.offsetHeight, open: sub ? sub.textContent : "" }; };
+      const a = await look(), day = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10), rel = { en: {}, jp: {} }; for (const c of CARDS) rel[c.lang || "en"][c.s] = day;
+      REL = rel; const b = await look(); REL = rel0; const e = await look(); return { a, b, e };
+    });
+    ok(!nw.a.tag && !nw.e.tag && /^new (50|70|75)%$/.test(nw.b.tag) && nw.b.bid <= nw.a.bid && nw.b.h === nw.a.h && /new set: bids at/.test(nw.b.open), "a new set's card is marked and bids lower, with no added height (" + JSON.stringify(nw) + ")");
     // the settings come from the shared file: the phone asks, checks every field, and bids from them
     const g = await page.evaluate(async () => {
       const S = (o) => Object.assign({ sellpct: 96, losspct: 2, tgtmargin: 12, tgtprofit: 0, minprofit: 0.25, speed: true, autotier: true, chan: "low", mult: { NM: 1, LP: 0.9, MP: 0.7, HP: 0.5, DMG: 0.3 } }, o || {});
