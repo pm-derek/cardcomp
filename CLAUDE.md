@@ -1645,6 +1645,15 @@ under 2             25%             25%  (SPEED_CAP, "slow")
 no read yet         10% (setting)   15%
 ```
 
+$150+ cards (Derek, 2026-12-25, on a 65% cap: "way too low. There's a very low chance I would get volume at 65%. I'm actually willing to
+push it up to 80% ... there still needs to be a buffer to protect against market changes"; picked "Yes, 80% fast, 75% normal"): `hvMargin`
+in `speedOf` lowers the margin until the bid is 80% of market at 6+ sales a month, 75% at 2 to 5. Slow sellers, cards with no sales read,
+and everything under $150 keep the table above. It only raises a bid, never past break-even (at $150 a regular order leaves about $2).
+The share is of what the card is taken to sell for, so the dial, a new set's lower price (it has to count at $150 too) and a crowded
+market still pull it down. A 10% drop: 75% about breaks even, 80% loses about $8 on $200. phone-check 19. Seasons are not in the bid:
+from early December, ten weeks on, typical $75 to $400 cards moved 0 to +3% in both of the last two winters. The "margin by sales volume"
+switch turns this off too.
+
 The price-band months model below (2026-10 to 2026-12-15) put most $50+ English cards at 20-25% and JP at 25%; it is gone
 (`bandMonths`, fast traits, JP x1.8). Its notes are kept for the history. Pill: "fast" at 6+, "slow" under 2. Hover of "NM 11%"
 says why (`speedExplain`). phone-check 19.
