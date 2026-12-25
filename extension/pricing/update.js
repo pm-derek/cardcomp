@@ -136,6 +136,7 @@
   // Shows and hides only. What is sent never depends on the tab, a folded step or the order of a table.
   const TABS = { daily: "curve", round: "full", auto: "autos" };
   function showTab(t) {
+    if (self.MIX) MIX.show(t);
     Object.keys(TABS).forEach((k) => { const b = $("tab-" + k), on = k === t; $(TABS[k]).hidden = !on; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   }
   document.querySelectorAll(".subnav button").forEach((b, i, all) => {
@@ -455,7 +456,20 @@
     if (!r.ok) throw new Error("couldn't read " + what + " (HTTP " + r.status + ")");
     return r.text();
   }
-  async function readLive() { const ex = puExport(await readText(EXPORT_URL, "the Live export")); if (ex.why) throw new Error("the Live export: " + ex.why); return ex.rows; }
+  async function readLive() { const ex = puExport(await readText(EXPORT_URL, "the Live export")); if (ex.why) throw new Error("the Live export: " + ex.why); if (self.MIX) MIX.live(ex.rows); return ex.rows; }
+  // the strip under the top bar: what would go, beside what is Live now (display only)
+  const mixItems = (a) => a.map((i) => ({ sku: i.sku, line: i.line, market: i.market, dl: i.dl, price: i.nw, was: i.cur, qty: i.qty }));
+  const mixNext = (key, a) => { if (self.MIX) MIX.next(key, a.length.toLocaleString("en-US") + (key === "daily" ? " daily price" : " round price") + (a.length === 1 ? "" : "s"), mixItems(a)); };
+  // a round that went Live is no longer "about to send" (its list stays on the page): remembered by the time it was priced
+  const mixWent = () => { try { return !!S.last && localStorage.getItem("mixRoundSent") === S.last.at; } catch (_) { return false; } };
+  const mixSent = (undo, curve, a) => {
+    if (!self.MIX) return;
+    try {
+      if (!curve) { if (undo) localStorage.removeItem("mixRoundSent"); else if (S.last) localStorage.setItem("mixRoundSent", S.last.at); mixNext("round", []); }
+      MIX.sent(curve ? "daily" : "round", a.length.toLocaleString("en-US") + (curve ? " daily price" : " round price") + (a.length === 1 ? "" : "s"), undo ? [] : mixItems(a));
+    } catch (_) { /* display only */ }
+  };
+  if (self.MIX) MIX.show("daily");
   async function readStaged() { return puStagedRows(await readText(STAGED_URL, "the Staged export")); }
 
   function pricingTab() {
@@ -491,6 +505,7 @@
 
   function paintApply() {
     const box = $("apply"), J = job();
+    mixNext("round", J && !J.block && !mixWent() ? J.plan.send : []);
     if (!J) { box.hidden = true; return; }
     box.hidden = false;
     const up = J.plan.send.filter((i) => i.dir === "up"), dn = J.plan.send.filter((i) => i.dir === "down");
@@ -672,6 +687,7 @@
       RAN = { moved: (mv.res && mv.res.update) || sent0.length, sent: sent0.map((i) => [i.sku, i.cur, expect[i.sku]]) };
       const pend0 = { at: new Date().toISOString(), undo: !!undo, curve, rows: sent0.map((i) => i.mine ? [i.sku, i.cur, expect[i.sku], "y"] : [i.sku, i.cur, expect[i.sku]]), holds: [], run: {} };
       pendSet(pend0);
+      mixSent(undo, curve, sent0);
       if (undo) rc.keep.forEach((i) => { if (S.appr && S.appr.list && S.appr.list[i.sku] && Math.abs(S.appr.list[i.sku].p - i.cur) < 0.005) { noSet(i.sku, "keep"); } });   // put back: not filled in again
       else rc.keep.forEach((i) => { if (!i.mine && expect[i.sku] != null) noSet(i.sku, "sheet"); });   // reviewed, but you sent the sheet's price
       if (pending) { undoSet(pending, curve); log("Old prices saved (Put back / Download undo file)."); }
@@ -823,6 +839,7 @@
           out
           : "Press the button for today's list.");
     $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && cv.send.length && fresh ? "" : "main";
+    mixNext("daily", cv && fresh ? cv.send : []);
     const show = !!(cv && cv.send.length); $("cvwrap").hidden = !show; $("cvrows").replaceChildren();
     if (show) sorted("cv", cv.send, cvVal).forEach((i) => {
       const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.qty > 1 ? i.qty + " copies" : "", i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));

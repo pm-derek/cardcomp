@@ -1326,6 +1326,17 @@ itself once priced, with a one-line summary; "Go to Send" in step 2. Both tables
 changes what is sent, and typing a price never moves a row (`ORDER`). An undecided held card shows the change "if Sheet", dimmed. Display only.
 Extension 0.9.84.
 
+## % of market strip (extension/pricing/mix.js, mix-core.js)
+
+Derek, 2026-12-24: "a global top-of-the-screen callout for what the current live percentages are for the most common categories of
+cards ... as I'm pushing something else out, I can compare that". Under the top bar on Price update and Intake (`#mix`, stays in
+sight while scrolling): "Live now" = the price of the middle copy as % of TCGplayer market, for all $5+, lowest / beaten on / no
+Direct price, and four price bands (`MIX_CATS`; Pokemon and Pokemon Japan, in stock; photo listings and cards with no market left
+out); under it "About to send" (the open tab's or the batch's list) or "Last sent" (`pcMixSent`), with the points against Live.
+Under 3 cards a number is faint. `pcMix` comes from any Live read a page or the 3-hourly price check makes, "Refresh", or 3
+minutes after a send, and on load when it is 3 hours old. Display only: every call swallows its own errors, so it can never stop or change a send. Extension 0.9.85;
+priceupdate-check 14.
+
 ## Intake, Part 1 (extension/pricing/intake.*)
 
 Derek, 2026-12-20: batch intake is 14 hand steps ("it's starting to get on my nerves how manual it is"); plan approved: Part 1

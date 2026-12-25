@@ -187,6 +187,8 @@ async function pcCheck(force, now) {
     rows: pcTrackerRows(rows, res.base) });
   if (putErr) await pcSet({ pcLast: Object.assign((await pcGet(["pcLast"])).pcLast || {}, { putError: putErr }) });
   await pcSet({ pcInv: { at: now, rows: pcInvRows(rows) } });
+  // the strip on Intake and Price update ("Live now"): kept in this browser only, last, and never a reason for the check to fail
+  try { await pcSet({ pcMix: Object.assign({ at: now }, mixOf(rows.map((r) => ({ sku: r.sku, line: r.line, market: r.market, dl: r.directLow, qty: r.qty, price: r.price, photo: !!String(r.photo || "").trim() })))) }); } catch (_) { /* the strip keeps its last read */ }
   return { ok: true, count: res.flags.length, wrote: !putErr, why: putErr, at: new Date(now).toISOString() };
 }
 

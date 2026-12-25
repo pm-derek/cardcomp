@@ -170,7 +170,7 @@
       if (!(p > 0) || p > IN_MAX_PRICE) return { why: g(3) + ": the upload price " + g(14) + " can't be right" };
       if (g(15)) return { why: g(3) + " is a photo listing: intake never sends those" };
       expect[id] = { p: Math.round(p * 100) / 100, q };
-      const it = { id, name: g(3), set: g(2), num: g(5), cond: g(7), q, p: expect[id].p, mk: mk > 0 ? mk : 0, scan: want[id].price };
+      const it = { id, line: g(1), dl: money(g(9)), name: g(3), set: g(2), num: g(5), cond: g(7), q, p: expect[id].p, mk: mk > 0 ? mk : 0, scan: want[id].price };
       if (!it.mk) it.flag = "no market price";
       else if (p > it.mk * IN_FAR.hi) it.flag = "over 2x market";
       else if (p < it.mk * IN_FAR.lo) it.flag = "under half of market";

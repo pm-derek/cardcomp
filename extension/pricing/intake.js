@@ -553,8 +553,11 @@
   function lockUp(on) { S.busy = on; ["getst", "rdup", "updry", "list", "again", "save", "go", "file", "fixgo"].forEach((id) => { $(id).disabled = on; }); if (!on) paintUp(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy && CD == null && S.sending) { e.preventDefault(); e.returnValue = ""; } });
   const bakGet = () => { try { return JSON.parse(localStorage.getItem("inStagedBak") || "null"); } catch (_) { return null; } };
+  // the strip under the top bar: this batch beside what is Live now (display only)
+  const mixItems = (U) => U.items.map((i) => ({ sku: i.id, line: i.line, market: i.mk, dl: i.dl, price: i.p, qty: i.q }));
   function paintUp() {
     const U = S.up;
+    if (self.MIX) MIX.next("batch", S.batch && S.batch.name ? "Batch " + S.batch.name : "This batch", U ? mixItems(U) : null);
     $("bakdl").hidden = !bakGet();
     const ready = !!U && (!U.flags.length || $("looked").checked);
     $("updry").disabled = S.busy || !U; if (!CD) $("upgo").disabled = S.busy || !ready;
@@ -803,6 +806,7 @@
       moved = true; S.up = null;
       const lv = await sheet({ op: "intakesent", print: U.print, state: "live" });
       if (!lv.ok) ulog("Your Pull Sheet couldn't note that this batch is Live (" + lv.why + "). It will ask you to confirm before this batch can be sent again.", "warn");
+      try { if (self.MIX) { MIX.next("batch", "", null); MIX.sent("batch", S.batch && S.batch.name ? "Batch " + S.batch.name : "The last batch", mixItems(U)); } } catch (_) { /* display only */ }
       ulog("Moved to Live: " + nf(mv.res.update) + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       // The batch is Live and the sheet knows. Whether TCGplayer's export shows it yet is only a readout, so it runs
       // after this page is free again. The next Send (and Price update, through the lock) still waits for it.
