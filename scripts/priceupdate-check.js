@@ -124,7 +124,9 @@ const CHROME = `(() => {
   const store = new Proxy(JSON.parse(sessionStorage.getItem("__cs") || "{}"), { set(t, k, v) { t[k] = v; sessionStorage.setItem("__cs", JSON.stringify(t)); return true; } });
   const listeners = [], changed = [];
   window.chrome = {
-    runtime: { lastError: undefined },
+    // the worker's read of Live for the pricing rules: __pcRun (session) is its answer, default "read long ago" so any list is newer
+    runtime: { lastError: undefined, sendMessage(m, cb) { const n = JSON.parse(sessionStorage.getItem("__pcAsk") || "[]"); n.push(m); sessionStorage.setItem("__pcAsk", JSON.stringify(n));
+      setTimeout(() => cb && cb(JSON.parse(sessionStorage.getItem("__pcRun") || '{"ok":true,"wrote":true,"at":"2026-12-01T00:00:00.000Z"}')), 20); } },
     storage: { local: {
       get(k, cb) { const o = {}; [].concat(k).forEach((x) => { if (x in store) o[x] = JSON.parse(JSON.stringify(store[x])); }); cb(o); },
       set(o, cb) { const c = JSON.parse(JSON.stringify(o)), ch = {}; Object.keys(c).forEach((k) => { store[k] = c[k]; ch[k] = { newValue: c[k] }; }); cb && cb(); changed.forEach((f) => f(ch, "local")); },
@@ -139,6 +141,9 @@ const CHROME = `(() => {
     scripting: { executeScript(o) { if (o.world !== "MAIN") throw new Error("not MAIN"); return window.__exec(o.target.tabId, o.func.toString(), o.args).then((result) => [{ result }]); } }
   };
   window.__store = store;
+  window.__puCurveWait = window.__puCurveWait || [150, 8];
+  // the full round is folded away; its tests need it open (section 13 looks at the page as it opens)
+  if (!sessionStorage.getItem("__folded")) document.addEventListener("DOMContentLoaded", () => { const d = document.getElementById("full"); if (d) d.open = true; });
 })();`;
 
 let APPR = null;   // approved.json as the private repo would answer it
@@ -248,7 +253,7 @@ async function main() {
       localStorage.setItem("puLast", JSON.stringify({ at: at || new Date().toISOString(), text, resp: { ok: true, sheet: "Pull Sheet", rows: sheet } }));
     }, { text: toCSV(M.live), sheet: sheet || SHEET, at });
     await page.reload();
-    await page.waitForSelector("#apply:not([hidden])");
+    await page.waitForSelector("#apply:not([hidden])", { state: "attached" });
   }
   const press = async (sel) => { await page.$eval("#alog", (e) => e.replaceChildren()); await page.click(sel); };
   const logText = () => page.$eval("#alog", (e) => e.textContent);
@@ -1037,7 +1042,7 @@ async function main() {
   assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); assert.strictEqual(await page.$eval("#cvon", (e) => e.checked), false); ok("no list yet: says so, nothing to press, switch off");
   CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /7 cards on it/.test(document.getElementById("cvnote").textContent));
   assert.deepStrictEqual(writes(), []); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])");
-  let cn = await cvNote(); assert(/2 steps due/.test(cn) && /4 left out/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvrows tr", (r) => r.length), 2); assert.deepStrictEqual(writes(), []);
+  let cn = await cvNote(); assert(/2 price changes ready/.test(cn) && /4 left out/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvrows tr", (r) => r.length), 2); assert.deepStrictEqual(writes(), []);
   if (process.env.SHOT_CURVE) await (await page.$("#curve")).screenshot({ path: process.env.SHOT_CURVE });
   ok("shows the steps that pass; moved since, over 15%, a raise over 15% without the lowest Direct price and a reviewed card are left out");
   await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000);
@@ -1069,7 +1074,23 @@ async function main() {
   { const L = [], R = [], on = []; for (let i = 0; i < 12; i++) { const c = card(7200 + i, "New " + i, 10); c[MKc] = "9"; L.push(c); on.push(String(7200 + i)); R.push([String(7200 + i), 9.4, 10, 8, 0.9]); }
     CURVE = Object.assign(CL(), { on, rows: R }); await auto({ live: L, sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*off your listed value/); assert.deepStrictEqual(writes(), []); ok("steps over 4% of listed value: nothing sent"); }
   CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, Object.assign({ puAutoSum: [[Date.now() - 2 * 864e5, 21]] }, CON)); await cvLast(/^stopped.*in 7 days/); assert.deepStrictEqual(writes(), []); ok("with the week's earlier rounds over 8%: nothing sent");
-  await auto({ live: L7(), sheet: SH7, appr: AP7() }, { pend: { at: nowS, undo: false, rows: [["7100", 200, 199]], holds: [], run: {} } }); await page.waitForFunction(() => /7 cards on it/.test(document.getElementById("cvnote").textContent)); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); await press("#cvgo"); await waitLog(/Not yet: .*step 3 first/); assert.deepStrictEqual(writes(), []); ok("another round still unfinished: Send waits, its record isn't replaced");
+  await auto({ live: L7(), sheet: SH7, appr: AP7() }, { pend: { at: nowS, undo: false, rows: [["7100", 200, 199]], holds: [], run: {} } }); await page.waitForFunction(() => /7 cards on it/.test(document.getElementById("cvnote").textContent)); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); await press("#cvgo"); await waitLog(/Not yet: .*haven't all shown on Live. Press "Check Live again .* first/); assert.deepStrictEqual(writes(), []); ok("another round still unfinished: Send waits, its record isn't replaced");
+
+  // one button (Derek, 2026-12-24: "We should have a single stream"): only a list made from this very read counts as today's
+  const pcSet = (o) => page.evaluate((v) => { sessionStorage.setItem("__pcRun", JSON.stringify(v)); sessionStorage.setItem("__pcAsk", "[]"); }, o), pcAsk = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("__pcAsk") || "[]"));
+  const noteIs = (rx) => page.waitForFunction((r) => new RegExp(r).test(document.getElementById("cvnote").textContent), rx.source, { timeout: 15000 });
+  const noSend = async () => { assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); assert.strictEqual(await page.$eval("#cvwrap", (e) => e.hidden), true); assert.deepStrictEqual(writes(), []); };
+  await page.evaluate(() => sessionStorage.setItem("__folded", "1")); CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/7 cards on it/);
+  assert.strictEqual(await page.$eval("#full", (e) => e.open), false); assert(await page.isVisible("#cvsee")); assert(!(await page.isVisible("#run"))); ok("the page opens on today's prices, the full round folded");
+  const later = new Date(Date.now() + 60e3).toISOString(); await pcSet({ ok: true, wrote: true, at: later }); await page.click("#cvsee"); await noteIs(/working out new prices/); await noSend();
+  await noteIs(/the new list isn't ready yet/); await noSend(); ok("the list on file is older than this read: it is not shown as today's, nothing to send");
+  CURVE = Object.assign(CL(), { at: later }); await page.click("#cvsee"); await noteIs(/2 price changes ready/); assert.deepStrictEqual(await pcAsk(), [{ type: "cardcomp-pc-run" }]); ok("pressed again: goes on waiting for the same read, then shows the new list");
+  if (process.env.SHOT_TODAY) await page.screenshot({ path: process.env.SHOT_TODAY });
+  assert(await page.isVisible("#cvgo")); await page.click("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("7001"), 9); assert(await page.$eval("#alog", (e) => !!e.closest("#curve") && e.offsetHeight > 0)); assert.strictEqual(await page.$eval("#full", (e) => e.open), false); ok("Send works and its lines show right under the button");
+  for (const [what, r, rx] of [["signed out", { ok: false, why: "signed out" }, /signed out of TCGplayer: sign in/], ["the read couldn't be saved", { ok: true, wrote: false, why: "GitHub PUT 500", at: later }, /couldn't be saved.*GitHub PUT 500/], ["no answer from the extension", null, /gave no answer/]]) {
+    await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/7 cards on it/); await pcSet(r); await page.click("#cvsee"); await noteIs(rx); await noSend(); ok(what + ": says so, no old list offered"); }
+  await auto({ live: L7(), sheet: SH7, appr: AP7() }, { pend: { at: nowS, undo: false, curve: true, rows: [["7001", 10, 9]], holds: [], run: {} } }); await noteIs(/7 cards on it/); await pcSet({ ok: true, wrote: true, at: nowS }); await page.click("#cvsee"); await noteIs(/last send hasn't all shown on Live/); assert.deepStrictEqual(await pcAsk(), []); await noSend(); ok("the last send not all on Live yet: no new read from its old prices");
+  await page.evaluate(() => { sessionStorage.removeItem("__folded"); sessionStorage.removeItem("__pcRun"); });
 
   // the sheet's price must not undo the curve, by hand or by itself
   CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, { puAuto: { on: true, curve: false, hour: 6 }, puAutoGo: "now" }); await lastRes(/^sent 1 price/);

@@ -473,6 +473,12 @@
 
   // each line of a run carries the seconds since the run's first line, so a slow step shows
   let LOG0 = 0;
+  /** The run's lines and "Check Live again" show beside the button that was pressed: today's prices, or the full round. */
+  function place(curve) {
+    const to = $(curve ? "cvlog" : "rlog"), r = $("recheck").parentElement;
+    if (r.parentElement !== to) to.append(r, $("alog"));
+    if (!curve) $("full").open = true;
+  }
   function log(t, cls) {
     if (!$("alog").children.length) LOG0 = Date.now();
     const li = el("li", cls || "", t), s = Math.round((Date.now() - LOG0) / 1000);
@@ -550,7 +556,7 @@
   }
   async function applyLocked(send, dry, undo, plan) {
     $("alog").replaceChildren();
-    let tabId = null, stagedId = 0, moved = false; const curve = !!(plan && plan.curve);
+    let tabId = null, stagedId = 0, moved = false; const curve = !!(plan && plan.curve); place(curve);
     // once an upload is finished in Staged, every stop says so: Move to Live there would still take it live
     const fail = (why) => { RAN = { stop: why + (stagedId && !moved ? " The update is in Staged (upload " + stagedId + ")." : "") }; log("Stopped: " + why + (stagedId && !moved ? " Your update is in Staged (upload " + stagedId + "): on the Pricing page look at Staged, then Move to Live or Clear Staged yourself." : ""), "err"); };
     try {
@@ -679,6 +685,7 @@
       if (!o || !o.stop || o.quiet) setTimeout(() => chrome.tabs.getCurrent((t) => { if (t && !S.busy) chrome.tabs.remove(t.id, () => void chrome.runtime.lastError); }), 4000);
     };
     const stop = (why, held) => { log("By itself: stopped, nothing was sent. " + why, "err"); return end("stopped: " + why, { stop: why, held: held || [] }); };
+    place(false);
     if (!x.puUrl || !x.puKey) return stop("The Pull Sheet isn't connected on this page."), true;
     if (S.busy) return stop("The page was busy."), true;
     // a round still waiting to show on Live is finished first; if it still isn't there, no new round on top of it
@@ -727,7 +734,7 @@
   // sends them through the same run as Apply. Started by the buttons here, or once a day by itself with its own switch.
   const CV_FRESH = 30 * 60e3;
   /** Another round's record (still to show on Live, or to log) is finished first: a curve run would replace it. */
-  const cvBusy = () => { const p = pendGet(); if (!p || p.curve) return false; log("Not yet: " + (unlogged() || "the last round's prices haven't all shown on Live") + ". Press the button in step 3 first.", "warn"); return true; };
+  const cvBusy = () => { const p = pendGet(); if (!p || p.curve) return false; log("Not yet: " + (p.rows.length ? "the last full round's prices haven't all shown on Live" : "the last full round isn't in the Pull Sheet's record yet") + ". Press \"" + $("recheck").textContent + "\" first.", "warn"); return true; };
   /** Reads the list and Live, and checks every step. -> { send, skip, stop, quiet, at } */
   async function curveLook() {
     S.curve = await readCurve(); S.appr = await readApproved();
@@ -743,9 +750,10 @@
     const L = S.curve && S.curve.list, n = L ? Object.keys(L.on).length : 0, cv = S.cv, fresh = cv && Date.now() - cv.at < CV_FRESH;
     $("cvnote").textContent = S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
       : !n ? "No cards on it yet." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
-        (cv ? (cv.stop ? "Nothing to send: " + cv.stop + "." : cv.send.length + " step" + (cv.send.length > 1 ? "s" : "") + " due, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total.") +
+        (cv ? (cv.stop ? "Nothing to send: " + cv.stop + "." : cv.send.length + " price change" + (cv.send.length > 1 ? "s" : "") + " ready, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total.") +
           (cv.skip.length ? " " + cv.skip.length + " left out (" + cv.skip.slice(0, 3).map(([i, w]) => i.name + ": " + w).join("; ") + (cv.skip.length > 3 ? "; …" : "") + ")." : "")
-          : L.rows.length + " may be due a step today.");
+          : "Press the button for today's list.");
+    $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && cv.send.length && fresh ? "" : "main";
     const show = !!(cv && cv.send.length); $("cvwrap").hidden = !show; $("cvrows").replaceChildren();
     if (show) cv.send.forEach((i) => {
       const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
@@ -762,19 +770,50 @@
   }
   const r2 = (x) => Math.round(x * 100) / 100;
   $("cvon").onchange = async () => { const a = await autoGet(); await set({ puAuto: { on: a.on === true, curve: $("cvon").checked === true, hour: Number.isInteger(a.hour) ? a.hour : 6 } }); paintAuto(); paintCurve(); };
+  // One button (Derek, 2026-12-24: "We should have a single stream"): read Live -> the private repo works the list out from that
+  // very read -> every price checked against Live. An older list is never shown as today's: no new list, no Send.
+  const CV_WAIT = window.__puCurveWait || [5000, 36];   // looks for the new list every 5 s, up to 3 minutes
+  let WANT = null;   // the read whose list is still being worked out: a second press goes on waiting instead of reading again
+  async function freshList(say) {
+    if (!WANT || Date.now() - WANT.t > 10 * 60e3) {
+      say("1 of 3: reading your TCGplayer prices…");
+      const r = await Promise.race([new Promise((res) => chrome.runtime.sendMessage({ type: "cardcomp-pc-run" }, (x) => res(chrome.runtime.lastError ? null : x))), new Promise((res) => setTimeout(res, 120e3))]);
+      if (!r) throw new Error("reading your prices gave no answer: press the button again");
+      if (!r.ok) throw new Error(/signed out/.test(r.why || "") ? "you're signed out of TCGplayer: sign in to the Seller Portal, then press the button again" : "couldn't read your prices (" + (r.why || "no reason given") + ")");
+      if (!r.wrote || !(Date.parse(r.at) > 0)) throw new Error("your prices were read but couldn't be saved for the pricing rules (" + (r.why || "no reason given") + ")");
+      WANT = { at: Date.parse(r.at), t: Date.now() };
+    }
+    say("2 of 3: working out new prices (about a minute)…");
+    for (let i = 0; i < CV_WAIT[1]; i++) {
+      const c = await readCurve();
+      if (!c.why && c.list && Date.parse(c.list.at) >= WANT.at) { WANT = null; return; }
+      if (/^(no GitHub key|the list has a row)/.test(c.why)) { S.curve = c; WANT = null; return; }   // waiting can't fix these: curveLook says so
+      await new Promise((r) => setTimeout(r, CV_WAIT[0]));
+    }
+    throw new Error("the new list isn't ready yet: press the button again in a minute");
+  }
   $("cvsee").onclick = async () => {
-    if (S.busy) return; lockUI(true); $("cvnote").textContent = "Reading Live…";
-    try { S.cv = await curveLook(); } catch (e) { S.cv = { send: [], skip: [], stop: e.message, at: Date.now() }; } finally { lockUI(false); fillApproved(); paint(); paintCurve(); }
+    if (S.busy) return;
+    const say = (t) => { $("cvnote").textContent = t; };
+    place(true); $("alog").replaceChildren(); S.cv = null; paintCurve(); lockUI(true);
+    try {
+      // a send that hasn't all shown on Live yet: a read now would work from its old prices
+      const p = pendGet();
+      if (p && p.curve) { say("Checking your last send…"); await logTaken(await readLive()); if (pendGet()) throw new Error("your last send hasn't all shown on Live yet: try again in a few minutes"); }
+      await freshList(say);
+      say("3 of 3: checking each price against Live…");
+      S.cv = await curveLook();
+    } catch (e) { S.cv = { send: [], skip: [], stop: e.message, at: Date.now() }; } finally { lockUI(false); fillApproved(); paint(); paintCurve(); }
   };
   $("cvgo").onclick = () => {
     const cv = S.cv; if (!CD && (!cv || !cv.send.length || S.busy || Date.now() - cv.at > CV_FRESH)) { paintCurve(); return; }
-    if (!CD && cvBusy()) return;
+    place(true); if (!CD && cvBusy()) return;
     countdown($("cvgo"), $("cvgo").textContent, async () => { S.cv = null; await applyRun(cv.send, null, false, false, curvePlan(cv)); paintCurve(); });
   };
   $("cvundo").onclick = () => {
     const u = undoGet(true); if (!u || (S.busy && !CD)) return;
-    if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right, so nothing was put back.", "err"); return; }
-    if (!CD && cvBusy()) return;
+    place(true); if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right, so nothing was put back.", "err"); return; }
+    place(true); if (!CD && cvBusy()) return;
     countdown($("cvundo"), $("cvundo").textContent, async () => {
       S.cv = null; const b = await backGet(); u.rows.forEach(([sku]) => { b[sku] = 1; }); await set({ puCurveBack: b });   // before the send: a run that dies midway can't be repeated by tomorrow's
       await applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true, curvePlan({ send: [] })); paintCurve();
@@ -791,10 +830,11 @@
     };
     const stop = (why, ran) => { if (!ran) log("Price curve: stopped, nothing was sent. " + why, "err"); return end("stopped: " + why, { stop: why }); };   // ran: the run has said on screen what happened
     if (S.busy) return stop("the page was busy");
+    place(true);
     try {
       if (pendGet()) {
         await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lk) => { if (lk) { lockUI(true); try { await logTaken(await readLive()); } finally { lockUI(false); } } });
-        if (pendGet()) return stop("the last round isn't finished (see the button in step 3)");
+        if (pendGet()) return stop("the last round isn't finished (press Check Live again)");
       }
       const cv = await curveLook();
       if (cv.stop) return cv.quiet ? end("nothing to change") : stop(cv.stop);
@@ -813,6 +853,7 @@
   const UNDO_OK = (r) => Array.isArray(r) && typeof r[0] === "string" && r[1] > 0 && r[1] <= PU_APPLY.maxPrice && r[2] > 0;
   $("go").onclick = async () => {
     const J = job(); if (!CD && (!J || J.block || S.busy)) return;
+    place(false);
     if (!CD) {   // prices approved (or withdrawn) since this page read them: show them first, never send past them
       lockUI(true);
       let a; try { a = await readApproved(); } finally { lockUI(false); }
@@ -827,6 +868,7 @@
   };
   $("undo").onclick = async () => {
     const u = undoGet(); if (!u || (S.busy && !CD)) return;
+    place(false);
     if (!CD && unlogged()) { log("Not yet: " + unlogged() + ".", "warn"); return; }
     if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right (a $0 or missing price), so nothing was put back.", "err"); return; }
     // put back = set the old price where Live still shows the price this run set
@@ -863,6 +905,7 @@
       pendSet({ at: u.at, undo: false, rows: u.rows.filter(UNDO_OK).map((r) => r.slice(0, 3)), holds: [], run: {} });
       undoSet(Object.assign({}, u, { v: 2 }));
     }
+    const pe = pendGet(); place(!pe || !!pe.curve);
     paint(); paintRecheck(); paintAuto(); paintCurve();
     if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); autoRound().catch((e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); }); }
   }
