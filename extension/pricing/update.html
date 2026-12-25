@@ -5,15 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CardComp · Price update</title>
 <link rel="stylesheet" href="../ui/ui.css">
-<style>
-  body.cc .autorow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  body.cc .autorow .tog { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); cursor: pointer; }
-  body.cc .autorow .athr { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
-  body.cc .autorow select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
-  body.cc .auto .help { margin-top: 10px; } body.cc #autolast { margin: 8px 0 0; }
-  body.cc .today > .bar { margin-top: 0; } body.cc .today .wrap { max-height: 60vh; overflow: auto; } body.cc .today .autorow { margin-top: 14px; }
-  body.cc .full { margin-top: 22px; } body.cc .full > summary { cursor: pointer; padding: 10px 4px; border-radius: 8px; } body.cc .full[open] > summary { margin-bottom: 14px; }
-</style>
 </head>
 <body class="cc">
 <main>
@@ -29,7 +20,13 @@
   </section>
 
   <div id="review" hidden>
-  <section class="card today" id="curve">
+  <div class="subnav" role="tablist" aria-label="Price update workflows">
+    <button role="tab" id="tab-daily" data-tab="daily" aria-controls="curve" aria-selected="true">Daily prices</button>
+    <button role="tab" id="tab-round" data-tab="round" aria-controls="full" aria-selected="false" tabindex="-1">Full price round</button>
+    <button role="tab" id="tab-auto" data-tab="auto" aria-controls="autos" aria-selected="false" tabindex="-1">Automatic</button>
+  </div>
+  <section class="card today" id="curve" role="tabpanel" aria-labelledby="tab-daily">
+    <p class="lead">The everyday update: Pokemon cards at $5 and up, priced by your rules. About a minute.</p>
     <div class="bar"><button id="cvsee" class="main">Get today's prices</button><button id="cvgo" class="main" hidden></button><button id="cvundo" hidden></button>
       <button class="q" data-help="h5" title="What does this do?">?</button></div>
     <div class="help" id="h5" hidden>
@@ -38,27 +35,18 @@
       <p><b>Send</b> puts exactly the list below on TCGplayer: Staged must be empty, TCGplayer has to read every price the same, then it goes
         to Live. <b>Put back</b> undoes the latest send; those cards then keep their price here.</p>
       <p>It covers Pokemon cards at $5 and up whose intake date is known. A price you set yourself stays as you set it.</p>
-      <p><b>Run by itself once a day</b> sends the newest list (made after each automatic price check) without you, while Chrome is open on this computer and signed in to TCGplayer.
-        It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
-        day's cuts pass 4% of your listed value.</p>
     </div>
     <p class="note" id="cvnote" aria-live="polite"></p>
     <div id="cvlog"></div>
-    <div class="wrap" id="cvwrap" hidden><table>
-      <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th class="n">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
-    <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> Run by itself once a day</label>
-      <label class="athr">after <select id="autohr">
-        <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
-        <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
-      </select></label></div>
-    <p class="note" id="cvlast"></p>
+    <div class="wrap tall" id="cvwrap" tabindex="0" role="region" aria-label="Today's price changes" hidden><table>
+      <thead><tr><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th><th class="n" data-s="age">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
   </section>
 
-  <details class="full" id="full">
-  <summary><b>Full price round</b> <span class="dim">everything else, priced by your Pull Sheet. Not part of the daily update.</span></summary>
+  <section id="full" role="tabpanel" aria-labelledby="tab-round" hidden>
+  <p class="lead">Your whole inventory, priced by your Pull Sheet. Not part of the daily update.</p>
   <ol class="steps">
     <li class="step" data-status="status" data-done="#rows tr">
-      <div class="sh"><span class="num">1</span><b>Price your Live listings</b><button class="q" data-help="h1" title="What does this do?">?</button></div>
+      <div class="sh"><span class="num">1</span><b>Price your Live listings</b><button class="q" data-help="h1" title="What does this do?">?</button><span class="fsum"></span><button class="sm fold" aria-expanded="true">Hide</button></div>
       <div class="help" id="h1" hidden>
         <p>Downloads a fresh copy of your Live listings from TCGplayer (the same file as Export From Live) and sends it to your
           Pull Sheet, which works out every new price with the same rules as Build upload.</p>
@@ -74,7 +62,7 @@
     </li>
 
     <li class="step">
-      <div class="sh"><span class="num">2</span><b>Look it over</b><button class="q" data-help="h2" title="How do I review this?">?</button></div>
+      <div class="sh"><span class="num">2</span><b>Look it over</b><button class="q" data-help="h2" title="How do I review this?">?</button><span class="fsum"></span><button class="sm" id="tosend" title="Skip the list and go to step 3">Go to Send ↓</button><button class="sm fold" aria-expanded="true">Hide</button></div>
       <div class="help" id="h2" hidden>
         <p><b>Most changes need nothing from you.</b> They go as your sheet priced them.</p>
         <p><b>Held back</b> cards are the ones the page won't change unless you say so:</p>
@@ -94,15 +82,15 @@
       <div class="facts" id="tiles"></div>
       <div class="needs" id="needs" hidden></div>
       <div class="bar chips" id="chips"></div>
-      <div class="wrap"><table>
-        <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th>Your call</th></tr></thead>
+      <div class="wrap tall" tabindex="0" role="region" aria-label="Price changes"><table>
+        <thead><tr><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th><th>Your call</th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
       <p class="note" id="more"></p>
     </li>
 
     <li class="step last" id="apply" hidden>
-      <div class="sh"><span class="num">3</span><b>Send to TCGplayer</b><button class="q" data-help="h3" title="What happens when I apply?">?</button></div>
+      <div class="sh"><span class="num">3</span><b>Send to TCGplayer</b><button class="q" data-help="h3" title="What happens when I apply?">?</button><span class="fsum"></span><button class="sm fold" aria-expanded="true">Hide</button></div>
       <div class="help" id="h3" hidden>
         <p><b>Check only</b> runs every safety check against your real account and changes nothing: it reads Live again, checks
           Staged is empty, and has TCGplayer's own Pricing page read the prices. Use it before your first apply, or whenever
@@ -124,7 +112,26 @@
       <div id="rlog"><div class="bar"><button id="recheck" hidden></button></div><ul id="alog" class="alog"></ul></div>
     </li>
 
-    <li class="secondary auto">
+    <li class="secondary">
+      <button id="csv" class="sm" disabled title="For a hand upload: your sheet's prices for every card, held ones included, like the Upload tab. Your choices here are not in it.">Download upload file</button>
+      sheet's prices only, your choices are not in it
+    </li>
+  </ol>
+  </section>
+
+  <section id="autos" role="tabpanel" aria-labelledby="tab-auto" hidden>
+    <p class="lead">What may change prices without you. Both are your switches, and both need Chrome open on this computer.</p>
+    <div class="card">
+      <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> <b>Daily prices by itself once a day</b></label>
+      <button class="q" data-help="h6" title="What does this do?">?</button></div>
+      <div class="help" id="h6" hidden>
+        <p>With this on, CardComp sends the newest list (made after each automatic price check) without you, while Chrome is open on this computer and signed in to TCGplayer.
+          It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
+          day's cuts pass 4% of your listed value.</p>
+      </div>
+      <p class="note" id="cvlast"></p>
+    </div>
+    <div class="card">
       <div class="autorow"><label class="tog"><input type="checkbox" id="autoon"> <b>Full price round by itself once a day</b></label>
       <button class="q" data-help="h4" title="What does a round by itself do?">?</button></div>
       <div class="help" id="h4" hidden>
@@ -137,18 +144,16 @@
           the week's rounds to 8% off.</p>
         <p>It stops, sending nothing, whenever Apply would: Staged not empty, an intake under way, a sign-in missing, a price
           TCGplayer reads differently. Each round is saved (old and new price per card) so it can be put back, and
-          <b>Put back</b> above undoes the last one.</p>
+          <b>Put back</b> on the Full price round tab undoes the last one.</p>
       </div>
       <p class="note" id="autolast"></p>
-    </li>
 
-    <li class="secondary">
-      <button id="csv" class="sm" disabled title="For a hand upload: your sheet's prices for every card, held ones included, like the Upload tab. Your choices here are not in it.">Download upload file</button>
-      sheet's prices only, your choices are not in it ·
-      <a href="#" id="reconnect">Pull Sheet connection</a>
-    </li>
-  </ol>
-  </details>
+    </div>
+    <div class="card autorow"><label class="athr">Run after <select id="autohr">
+        <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
+        <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
+      </select></label> <a href="#" id="reconnect">Pull Sheet connection</a></div>
+  </section>
   </div>
 </main>
 <script src="../ui/ui.js"></script>

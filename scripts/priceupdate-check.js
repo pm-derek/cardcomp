@@ -142,8 +142,9 @@ const CHROME = `(() => {
   };
   window.__store = store;
   window.__puCurveWait = window.__puCurveWait || [150, 8];
-  // the full round is folded away; its tests need it open (section 13 looks at the page as it opens)
-  if (!sessionStorage.getItem("__folded")) document.addEventListener("DOMContentLoaded", () => { const d = document.getElementById("full"); if (d) d.open = true; });
+  // one workflow shows at a time and steps fold; the tests of the runs need everything in reach (section 13 looks at the page as he sees it)
+  if (!sessionStorage.getItem("__folded")) document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent =
+    "#curve, #full, #autos { display: block !important; } #full .step.folded > :not(.sh):not([hidden]) { display: revert !important; }"; document.head.append(st); });
 })();`;
 
 let APPR = null;   // approved.json as the private repo would answer it
@@ -397,7 +398,7 @@ async function main() {
   await page.click("#chips button[data-f=review]");
   assert.deepStrictEqual((await radios()).sort(), [["Far off", "mine"], ["Live already", "keep"], ["Moved since", "keep"], ["Sheet raises", "mine"], ["Sheet same", "mine"]]); ok("the Reviewed view lists them all with what each is set to");
   if (process.env.SHOT_REVIEW) await page.setViewportSize({ width: 1100, height: 900 }), await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT_REVIEW, fullPage: true });
-  await page.click("#rows .msg input[type=checkbox]"); assert(await page.$$eval("#rows tr", (r) => r.some((x) => /Far off/.test(x.textContent) && /-\$8\.00/.test(x.cells[2].textContent)))); nd = await aplan(); assert(/^Can't apply.*8%/.test(nd) && /3 at your price/.test(nd), nd);
+  await page.click("#rows .msg input[type=checkbox]"); assert(await page.$$eval("#rows tr", (r) => r.some((x) => /Far off/.test(x.textContent) && /-\$8\.00/.test(x.cells[3].textContent)))); nd = await aplan(); assert(/^Can't apply.*8%/.test(nd) && /3 at your price/.test(nd), nd);
   await page.click("#rows .msg input[type=checkbox]"); ok("ticking yes moves New and the send list together (here the bigger cut also trips the 8% breaker)");
   await page.click('#rows input[name=pk5302][value=keep]'); await page.reload(); await page.waitForSelector("#apply:not([hidden])");
   p5 = await aplan(); assert(/1 at your price \(1 from your review\)/.test(p5) && /4 from a review/.test(p5), p5); ok("set one to Keep: a reload doesn't fill it in again, and the sheet's price doesn't go either");
@@ -1081,12 +1082,12 @@ async function main() {
   const noteIs = (rx) => page.waitForFunction((r) => new RegExp(r).test(document.getElementById("cvnote").textContent), rx.source, { timeout: 15000 });
   const noSend = async () => { assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); assert.strictEqual(await page.$eval("#cvwrap", (e) => e.hidden), true); assert.deepStrictEqual(writes(), []); };
   await page.evaluate(() => sessionStorage.setItem("__folded", "1")); CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/7 cards on it/);
-  assert.strictEqual(await page.$eval("#full", (e) => e.open), false); assert(await page.isVisible("#cvsee")); assert(!(await page.isVisible("#run"))); ok("the page opens on today's prices, the full round folded");
+  assert(await page.isVisible("#cvsee")); assert(!(await page.isVisible("#run"))); assert(!(await page.isVisible("#cvon"))); ok("the page opens on today's prices, the other workflows on their own tabs");
   const later = new Date(Date.now() + 60e3).toISOString(); await pcSet({ ok: true, wrote: true, at: later }); await page.click("#cvsee"); await noteIs(/working out new prices/); await noSend();
   await noteIs(/the new list isn't ready yet/); await noSend(); ok("the list on file is older than this read: it is not shown as today's, nothing to send");
   CURVE = Object.assign(CL(), { at: later }); await page.click("#cvsee"); await noteIs(/2 price changes ready/); assert.deepStrictEqual(await pcAsk(), [{ type: "cardcomp-pc-run" }]); ok("pressed again: goes on waiting for the same read, then shows the new list");
   if (process.env.SHOT_TODAY) await page.screenshot({ path: process.env.SHOT_TODAY });
-  assert(await page.isVisible("#cvgo")); await page.click("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("7001"), 9); assert(await page.$eval("#alog", (e) => !!e.closest("#curve") && e.offsetHeight > 0)); assert.strictEqual(await page.$eval("#full", (e) => e.open), false); ok("Send works and its lines show right under the button");
+  assert(await page.isVisible("#cvgo")); await page.click("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("7001"), 9); assert(await page.$eval("#alog", (e) => !!e.closest("#curve") && e.offsetHeight > 0)); assert(!(await page.isVisible("#full"))); ok("Send works and its lines show right under the button");
   for (const [what, r, rx] of [["signed out", { ok: false, why: "signed out" }, /signed out of TCGplayer: sign in/], ["the read couldn't be saved", { ok: true, wrote: false, why: "GitHub PUT 500", at: later }, /couldn't be saved.*GitHub PUT 500/], ["no answer from the extension", null, /gave no answer/]]) {
     await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/7 cards on it/); await pcSet(r); await page.click("#cvsee"); await noteIs(rx); await noSend(); ok(what + ": says so, no old list offered"); }
   await auto({ live: L7(), sheet: SH7, appr: AP7() }, { pend: { at: nowS, undo: false, curve: true, rows: [["7001", 10, 9]], holds: [], run: {} } }); await noteIs(/7 cards on it/); await pcSet({ ok: true, wrote: true, at: nowS }); await page.click("#cvsee"); await noteIs(/last send hasn't all shown on Live/); assert.deepStrictEqual(await pcAsk(), []); await noSend(); ok("the last send not all on Live yet: no new read from its old prices");
@@ -1095,6 +1096,25 @@ async function main() {
     const pd = pend(at, 12); pd.pend.rows[0][1] = was; CURVE = Object.assign(CL(), { at: later }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, pd); await noteIs(/7 cards on it/); await pcSet({ ok: true, wrote: true, at: later });
     await page.click("#cvsee"); await noteIs(/2 price changes ready/); assert(/1 price from your last send never showed on Live/.test(await logText())); ok(what + ": named, and the button still works"); }
   CURVE = Object.assign(CL(), { rows: [["7001", 9]] }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/Couldn't read the curve/); await pcSet({ ok: false, why: "signed out" }); await page.click("#cvsee"); await noteIs(/signed out of TCGplayer/); ok("what stopped this press is what shows, not an older reading problem");
+
+  // layout (Derek, 2026-12-24): a tab a workflow, steps that fold, tables that sort by $ and % change; none of it changes what is sent
+  const names = (b) => page.$$eval(b + " tr", (r) => r.map((x) => x.cells[0].firstChild.textContent)), colOf = (b, n) => page.$$eval(b + " tr", (r, n) => r.map((x) => x.cells[n].textContent), n);
+  const head = (b, k) => page.$eval(b, (e, k) => { e.closest("table").querySelector("th[data-s=" + k + "] button").click(); return e.closest("table").querySelector("th[data-s=" + k + "]").getAttribute("aria-sort"); }, k);
+  const nums = (l) => l.map((t) => Number(t.replace(/[^0-9.-]/g, ""))), asc = (l) => l.every((v, i) => !i || l[i - 1] <= v), desc = (l) => asc(l.slice().reverse());
+  CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await noteIs(/7 cards on it/); await pcSet({ ok: true, wrote: true, at: CURVE.at }); await page.click("#cvsee"); await noteIs(/2 price changes ready/);
+  const sendTxt = await page.$eval("#cvgo", (e) => e.textContent);
+  assert.strictEqual(await head("#cvrows", "d"), "ascending"); assert(asc(nums(await colOf("#cvrows", 3)))); assert.strictEqual(await head("#cvrows", "d"), "descending"); assert(desc(nums(await colOf("#cvrows", 3))));
+  assert.strictEqual(await head("#cvrows", "pct"), "ascending"); assert(asc(nums(await colOf("#cvrows", 4)))); assert((await colOf("#cvrows", 4)).every((t) => /%$/.test(t)));
+  assert.strictEqual(await page.$eval("#cvgo", (e) => e.textContent), sendTxt); ok("today's list sorts by $ change and % change, both ways; Send stays the same");
+  await page.evaluate(() => sessionStorage.setItem("__folded", "1")); await open(); assert(!(await page.isVisible("#full")));
+  await page.click("#tab-round"); assert(await page.isVisible("#go")); assert(!(await page.isVisible("#curve"))); assert(!(await page.isVisible("#run"))); assert(/\S/.test(await page.$eval("#full .step:nth-child(1) .fsum", (e) => e.textContent)));
+  ok("Full price round tab: step 1 is folded to one line once a price update is on screen");
+  await page.click("#chips button[data-f=changes]"); const plan0 = await aplan(), all0 = await names("#rows");
+  await head("#rows", "d"); assert(asc(nums((await colOf("#rows", 3)).filter((t) => /\d/.test(t))))); await head("#rows", "pct"); await head("#rows", "pct"); assert(desc(nums((await colOf("#rows", 4)).filter((t) => /\d/.test(t)))));
+  assert.deepStrictEqual((await names("#rows")).sort(), all0.slice().sort()); assert.strictEqual(await aplan(), plan0); ok("the full round's table sorts too: same cards, same send plan");
+  await page.click("#full .step:nth-child(2) .fold"); assert(!(await page.isVisible("#rows"))); assert(await page.isVisible("#go")); assert(/held back|price changes/.test(await page.$eval("#full .step:nth-child(2) .fsum", (e) => e.textContent)));
+  await page.click("#full .step:nth-child(2) .sh > b"); assert(await page.isVisible("#rows")); ok("step 2 folds to a line that still says what needs you, and opens again");
+  await page.click("#tab-auto"); assert(await page.isVisible("#cvon")); assert(await page.isVisible("#autoon")); assert(await page.isVisible("#reconnect")); assert(!(await page.isVisible("#go"))); assert.deepStrictEqual(writes(), []); ok("Automatic tab: both switches and the time in one place");
   await page.evaluate(() => { sessionStorage.removeItem("__folded"); sessionStorage.removeItem("__pcRun"); });
 
   // the sheet's price must not undo the curve, by hand or by itself

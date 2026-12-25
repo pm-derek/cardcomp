@@ -132,6 +132,47 @@
     b.onclick = () => { const h = $(b.dataset.help), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); };
   });
 
+  // ---------------- Layout: one tab a workflow, steps that fold, tables that sort (Derek, 2026-12-24) ----------------
+  // Shows and hides only. What is sent never depends on the tab, a folded step or the order of a table.
+  const TABS = { daily: "curve", round: "full", auto: "autos" };
+  function showTab(t) {
+    Object.keys(TABS).forEach((k) => { const b = $("tab-" + k), on = k === t; $(TABS[k]).hidden = !on; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+  }
+  document.querySelectorAll(".subnav button").forEach((b, i, all) => {
+    b.onclick = () => showTab(b.dataset.tab);
+    b.onkeydown = (e) => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (d) { const n = all[(i + d + all.length) % all.length]; showTab(n.dataset.tab); n.focus(); } };
+  });
+  const STEP = [...document.querySelectorAll("#full .step")];
+  function fold(n, on) { const st = STEP[n - 1], b = st.querySelector(".fold"); st.classList.toggle("folded", on); b.setAttribute("aria-expanded", String(!on)); b.textContent = on ? "Show" : "Hide"; }
+  STEP.forEach((st, i) => { const flip = () => fold(i + 1, !st.classList.contains("folded")); st.querySelector(".fold").onclick = flip; st.querySelector(".sh > b").onclick = flip; });
+  /** The line a folded step shows, so nothing that needs you is hidden by folding. */
+  function foldNote(n, text, warn) { const e = STEP[n - 1].querySelector(".fsum"); e.textContent = text; e.title = text; e.className = "fsum" + (warn ? " warn" : ""); }
+  $("tosend").onclick = () => { fold(3, false); $("apply").scrollIntoView({ block: "start" }); };
+
+  // a click on a column head sorts by it, the next click turns it around. Changes start with the biggest cut, names with A,
+  // the rest with the highest. No click: the page's own order.
+  const SORT = { cv: null, all: null }, ASC1 = { name: 1, d: 1, pct: 1 };
+  function sortHead(which, bodyId, again) {
+    $(bodyId).closest("table").querySelectorAll("th[data-s]").forEach((th) => {
+      const b = el("button", null, th.textContent); b.type = "button"; th.replaceChildren(b);
+      b.onclick = () => {
+        const k = th.dataset.s, was = SORT[which]; SORT[which] = { k, up: was && was.k === k ? !was.up : !!ASC1[k] };
+        th.parentElement.querySelectorAll("th").forEach((x) => x.removeAttribute("aria-sort")); th.setAttribute("aria-sort", SORT[which].up ? "ascending" : "descending");
+        again();
+      };
+    });
+  }
+  /** list in the picked order; val(item) -> {name, cur, nw, d, pct, market, age}. A missing value goes last either way. */
+  function sorted(which, list, val) {
+    const o = SORT[which]; if (!o) return list;
+    return list.map((i) => [i, val(i)[o.k]]).sort(([, a], [, b]) => a == null || b == null ? Number(a == null) - Number(b == null)
+      : (typeof a === "string" ? a.localeCompare(b, "en", { numeric: true }) : a - b) * (o.up ? 1 : -1)).map((x) => x[0]);
+  }
+  const pctOf = (d, cur) => (d == null || !(cur > 0) ? null : d / cur * 100);
+  const chgCells = (d, pct, ask) => { const none = d == null || Math.abs(d) < 0.005, cls = "n " + (none || ask ? "dim" : d > 0 ? "up" : "down");
+    const a = el("td", cls, d == null ? "–" : none ? "no change" : sgn(d)); if (ask && !none) a.append(el("div", "dim", "if Sheet"));
+    return [a, el("td", cls, none || pct == null ? "–" : (pct > 0 ? "+" : "") + pct.toFixed(1) + "%")]; };
+
   async function sheet(cfg, body) {
     let r; const t0 = Date.now();
     try {
@@ -173,6 +214,7 @@
   async function priceNow() {
     if (S.busy) return "the page is busy";
     lockUI(true);   // Apply too: what is on screen is about to be replaced
+    fold(1, false);
     const cfg = await get(["puUrl", "puKey"]);
     let said = "";
     const say = (t) => { said = t; $("status").textContent = t; };
@@ -202,7 +244,7 @@
       try { localStorage.setItem("puLast", JSON.stringify(S.last)); } catch (_) { /* too big to keep: shown until the tab closes */ }
       pickSave();
       say("Done in " + Math.round((Date.now() - t0) / 1000) + " s.");
-      paint();
+      paint(); fold(1, true); fold(2, false); ORDER = null;
       return "";
     } catch (e) { say("Stopped: " + e.message + "."); return said; }
     finally { lockUI(false); if (S.last) paint(); }
@@ -268,9 +310,11 @@
     return box;
   }
 
+  let ORDER = null;   // the sorted order on screen: kept while you type prices, so a row doesn't jump away under your hands
   function paint() {
     const L = S.last, tiles = $("tiles"), tb = $("rows");
     tiles.replaceChildren(); tb.replaceChildren(); $("chips").replaceChildren(); $("stop").hidden = true; $("more").textContent = "";
+    foldNote(1, ""); foldNote(2, "");
     if (!L) { $("note").textContent = "No price update yet. Sign in to the Seller Portal in this Chrome, then press Read Live and price it."; $("csv").disabled = true; return; }
     const ex = puExport(L.text);
     if (ex.why) { $("note").textContent = "The saved export can't be read: " + ex.why + ". Run it again."; return; }
@@ -299,6 +343,8 @@
     const heldAll = puFilter(items, "held"), mm = mineMap(items), rv = reviewed(items), rvAll = reviewedAll(items);
     const decided = (it) => !!S.tick[it.sku] || onCurve(it.sku) || Object.prototype.hasOwnProperty.call(mm, it.sku) || !!(rv[it.sku] && rv[it.sku].state === "live");
     const open = heldAll.filter((i) => !decided(i)).length;
+    foldNote(1, bits[0] + (age > STALE_MS ? " " + Math.round(age / 3600e3) + " h old: price again before sending." : ""), age > STALE_MS);
+    foldNote(2, block ? "Stopped: " + block : open ? open + " held back for you to decide" : (s.up + s.down).toLocaleString("en-US") + " price changes", !!block || !!open);
     const needs = $("needs"); needs.replaceChildren(); needs.hidden = !heldAll.length || !!block;
     if (heldAll.length) needs.append(el("div", open ? "ask" : "", open ? (open < heldAll.length ? open + " of " + heldAll.length : String(heldAll.length)) + " held back for you to decide. " + (open > 1 ? "They keep" : "It keeps") + " today's price until you do."
       : "All " + heldAll.length + " held back cards decided."));
@@ -341,20 +387,29 @@
     menu.forEach(([f, label, n]) => { const o = el("option", null, label + " (" + n.toLocaleString("en-US") + ")"); o.value = f; o.disabled = !n; sel.append(o); });
     sel.value = menu.some((m) => m[0] === S.filter) ? S.filter : ""; sel.onchange = () => { S.filter = sel.value || "changes"; paint(); $("flt").focus(); };
     $("chips").append(sel);
-    const list = S.filter === "mine" ? puFilter(items, "all").filter((i) => S.mine[i.sku]) : S.filter === "review" ? rvShow : puFilter(items, S.filter);
-    if (!list.length) { const tr = el("tr"); const td = el("td", "dim", "Nothing here."); td.colSpan = 5; tr.append(td); tb.append(tr); }
+    const handOf = (it) => (it.photo ? "photo listing: never sent" : /^C-/i.test(it.sku) ? "custom listing: change by hand" : "");
+    const view = (it) => {   // New is what Apply would leave on TCGplayer
+      const mp = mm[it.sku], stay = mp == null && !S.tick[it.sku] && (rv[it.sku] || it.hold || handOf(it) || onCurve(it.sku));
+      const nw = mp != null ? mp : stay ? it.cur : it.nw, d = nw == null || it.cur == null ? null : Math.round((nw - it.cur) * 100) / 100;
+      // a held card you haven't decided keeps today's price; its change columns show (and sort by) what the sheet wants
+      const ask = stay && it.hold && !rv[it.sku] && !handOf(it) && !onCurve(it.sku) && it.nw != null && it.cur != null;
+      const dd = ask ? Math.round((it.nw - it.cur) * 100) / 100 : d;
+      return { name: it.name, cur: it.cur, nw, d: dd, pct: pctOf(dd, it.cur), market: it.market, ask };
+    };
+    let list = S.filter === "mine" ? puFilter(items, "all").filter((i) => S.mine[i.sku]) : S.filter === "review" ? rvShow : puFilter(items, S.filter);
+    if (SORT.all) {
+      const sig = [L.at, S.filter, SORT.all.k, SORT.all.up].join("|");
+      if (!ORDER || ORDER.sig !== sig) { list = sorted("all", list, view); ORDER = { sig, at: {} }; list.forEach((i, n) => { ORDER.at[i.sku] = n; }); }
+      else { const at = (i) => { const n = ORDER.at[i.sku]; return n == null ? 1e9 : n; }; list = list.slice().sort((a, b) => at(a) - at(b)); }
+    }
+    if (!list.length) { const tr = el("tr"); const td = el("td", "dim", "Nothing here."); td.colSpan = 7; tr.append(td); tb.append(tr); }
     list.slice(0, ROWS_SHOWN).forEach((it) => {
       const tr = el("tr", decided(it) ? "decided" : ""), c = el("td");
       c.append(el("div", "nm", it.name)); c.append(el("div", "dim", [it.cond, it.qty > 1 ? it.qty + " copies" : it.qty ? "" : "none in stock"].filter(Boolean).join(" · ")));
       c.append(el("div", "dim", [it.set, it.num ? "#" + it.num : ""].filter(Boolean).join(" ")));
-      const mp = mm[it.sku], hand = it.photo ? "photo listing: never sent" : /^C-/i.test(it.sku) ? "custom listing: change by hand" : "";
-      const stay = mp == null && !S.tick[it.sku] && (rv[it.sku] || it.hold || hand || onCurve(it.sku));   // New is what Apply would leave on TCGplayer
-      const nw = mp != null ? mp : stay ? it.cur : it.nw, d = nw == null || it.cur == null ? null : Math.round((nw - it.cur) * 100) / 100;
-      const nwTd = el("td", "n"); nwTd.append(el("div", "nw", usd(nw)));
-      if (d == null || Math.abs(d) < 0.005) nwTd.append(el("div", "dim", d == null ? "" : "no change"));
-      else nwTd.append(el("div", "ch " + (d > 0 ? "up" : "down"), sgn(d) + (it.cur > 0 ? " (" + (d > 0 ? "+" : "") + Math.round(d / it.cur * 100) + "%)" : "")));
+      const hand = handOf(it), V = view(it);
       const mk = el("td", "n", usd(it.market)); if (it.dl != null) mk.append(el("div", "dim", "Direct " + usd(it.dl)));
-      tr.append(c, el("td", "n", usd(it.cur)), nwTd, mk);
+      tr.append(c, el("td", "n", usd(it.cur)), el("td", "n nw", usd(V.nw)), ...chgCells(V.d, V.pct, V.ask), mk);
       // your call: the choice first, then one small line that says why
       const w = el("td"), line = el("div", "whyl"), R = rvAll[it.sku], say = (t, warn) => { if (t) line.append(el("span", warn ? "warn" : "", t)); };
       const movable = (it.dir === "up" || it.dir === "down" || it.dir === "same") && !/^C-/i.test(it.sku) && !it.photo && !it.missing && !it.mismatch;
@@ -375,7 +430,7 @@
       w.append(line);
       tr.append(w); tb.append(tr);
     });
-    if (list.length > ROWS_SHOWN) $("more").textContent = "Showing the " + ROWS_SHOWN + " biggest of " + list.length.toLocaleString("en-US") + ". Apply and the upload file include every card.";
+    if (list.length > ROWS_SHOWN) $("more").textContent = "Showing " + (SORT.all ? "the first " + ROWS_SHOWN + " in this order" : "the " + ROWS_SHOWN + " biggest") + " of " + list.length.toLocaleString("en-US") + ". Apply and the upload file include every card.";
     paintApply();
   }
 
@@ -441,6 +496,7 @@
     if (J.block) $("aplan").append(el("b", "err", "Can't apply: "), el("span", "err", J.block + "."));
     else $("aplan").append(document.createTextNode("Apply sends "), el("b", null, nf(J.plan.send.length) + " price changes"),
       document.createTextNode(": " + nf(up.length) + " up (" + sgn(Math.round(sum(up) * 100) / 100) + "), " + nf(dn.length) + " down (" + sgn(Math.round(sum(dn) * 100) / 100) + ")."));
+    foldNote(3, $("aplan").textContent, !!J.block);
     const ul = $("asend"); ul.replaceChildren();
     const no = el("details"), noUl = el("ul"), noN = keepN + J.plan.photo.length;
     const li = (t, cls) => (cls === "dim" ? noUl : ul).append(el("li", cls || "", t));
@@ -473,11 +529,11 @@
 
   // each line of a run carries the seconds since the run's first line, so a slow step shows
   let LOG0 = 0;
-  /** The run's lines and "Check Live again" show beside the button that was pressed: today's prices, or the full round. */
+  /** The run's lines and "Check Live again" show beside the button that was pressed, on its own tab: today's prices, or the full round. */
   function place(curve) {
     const to = $(curve ? "cvlog" : "rlog"), r = $("recheck").parentElement;
     if (r.parentElement !== to) to.append(r, $("alog"));
-    if (!curve) $("full").open = true;
+    showTab(curve ? "daily" : "round"); if (!curve) fold(3, false);
   }
   function log(t, cls) {
     if (!$("alog").children.length) LOG0 = Date.now();
@@ -650,6 +706,8 @@
   // run as Apply with nothing ticked and nothing typed, minus what puAutoPlan makes wait. Any stop leaves prices as they were.
   const AUTO_TICKET_MS = 3 * 60e3;
   const autoGet = async () => { const a = (await get(["puAuto"])).puAuto; return a && typeof a === "object" ? a : {}; };
+  /** A round by itself that stopped marks the Automatic tab, whichever tab is open. */
+  function markAuto() { const w = ["cvlast", "autolast"].some((id) => $(id).dataset.state === "warn"), b = $("tab-auto"); if (w) b.dataset.mark = "!"; else delete b.dataset.mark; b.title = w ? "The last run by itself stopped: open to see why" : ""; }
   async function paintAuto() {
     autoGet().then((a) => { const n = $("subauto"); if (n) n.hidden = a.on !== true && a.curve !== true; });
     const x = await get(["puAuto", "puAutoLast", "puRoundErr"]), a = x.puAuto || {}, l = x.puAutoLast;
@@ -659,7 +717,7 @@
     const when = l && l.at ? new Date(l.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
     $("autolast").textContent = (a.on === true ? "On: one round a day, while Chrome is open on this computer." : "Off: prices change only when you press Apply.") +
       (when && a.on === true ? " Last one " + when + ": " + (l.res || "started") + "." : "") + (x.puRoundErr && x.puRoundErr.why ? " The last record wasn't saved to GitHub (" + x.puRoundErr.why + ")." : "");
-    $("autolast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : "";
+    $("autolast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
   }
   $("autoon").onchange = async () => { const a = await autoGet(); await set({ puAuto: { on: $("autoon").checked === true, curve: a.curve === true, hour: Number.isInteger(a.hour) ? a.hour : 6 } }); paintAuto(); };
   $("autohr").onchange = async () => { const a = await autoGet(), h = parseInt($("autohr").value, 10); await set({ puAuto: { on: a.on === true, curve: a.curve === true, hour: h >= 0 && h <= 23 ? h : 6 } }); paintAuto(); };
@@ -746,6 +804,7 @@
     return Object.assign(puCurvePlan(await readLive(), S.curve.list, S.appr.list, Date.now(), await backGet()), { at: Date.now() });
   }
   const curvePlan = (cv, auto) => ({ curve: true, auto: !!auto, send: cv.send, held: [], kept: [], photo: [], custom: [] });
+  const cvVal = (i) => ({ name: i.name, cur: i.cur, nw: i.nw, d: i.diff, pct: pctOf(i.diff, i.cur), market: i.market, age: i.age });
   function paintCurve() {
     const L = S.curve && S.curve.list, n = L ? Object.keys(L.on).length : 0, cv = S.cv, fresh = cv && Date.now() - cv.at < CV_FRESH;
     // a running step's own line stays; what stopped the last press comes before anything about the list itself
@@ -758,9 +817,9 @@
           : "Press the button for today's list.");
     $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && cv.send.length && fresh ? "" : "main";
     const show = !!(cv && cv.send.length); $("cvwrap").hidden = !show; $("cvrows").replaceChildren();
-    if (show) cv.send.forEach((i) => {
-      const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
-      tr.append(c, el("td", "n", usd(i.cur)), el("td", "n " + (i.dir === "up" ? "up" : "down"), usd(i.nw)), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); $("cvrows").append(tr);
+    if (show) sorted("cv", cv.send, cvVal).forEach((i) => {
+      const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.qty > 1 ? i.qty + " copies" : "", i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
+      const V = cvVal(i); tr.append(c, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); $("cvrows").append(tr);
     });
     if (!CD) { $("cvgo").hidden = !show || !fresh; if (show) $("cvgo").textContent = "Send " + cv.send.length + " price" + (cv.send.length > 1 ? "s" : ""); }
     const u = undoGet(true); if (!CD) { $("cvundo").hidden = !u; if (u) $("cvundo").textContent = "Put back the " + u.rows.length + " curve prices from " + when(u.at); }
@@ -768,7 +827,7 @@
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
       $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
-      $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : "";
+      $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
     });
   }
   const r2 = (x) => Math.round(x * 100) / 100;
@@ -917,8 +976,10 @@
     }
     const pe = pendGet(); place(!pe || !!pe.curve);
     paint(); paintRecheck(); paintAuto(); paintCurve();
+    fold(1, !!S.last && Date.now() - Date.parse(S.last.at) < STALE_MS);
     if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); autoRound().catch((e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); }); }
   }
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.puAuto || ch.puAutoLast || ch.puRoundErr || ch.puCurveLast)) { paintAuto(); paintCurve(); } });
+  sortHead("cv", "cvrows", paintCurve); sortHead("all", "rows", paint);
   load();
 })();
