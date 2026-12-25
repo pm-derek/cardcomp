@@ -6,6 +6,7 @@ const file = (at, s) => ({ v: 1, at, s: S(s) }), T = (h) => `2026-12-25T${h}:00:
 function hub(start, conflict) {   // one file with a sha; writes need the current sha
   const h = { text: start === undefined ? null : typeof start === "string" ? start : JSON.stringify(start), sha: 1, puts: 0, urls: [] };
   h.fetch = async (url, o) => {
+    if (/\/repos\/pm-derek\/cardcomp-data$/.test(url)) return h.blind ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => ({}) };
     h.urls.push((o && o.method || "GET") + " " + url.split("?")[0]);
     if (!o || !o.method) return h.text == null ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => ({ content: Buffer.from(h.text).toString("base64").replace(/(.{60})/g, "$1\n"), sha: "s" + h.sha }) };
     const b = JSON.parse(o.body); h.puts++;
@@ -28,6 +29,8 @@ function hub(start, conflict) {   // one file with a sha; writes need the curren
   ok(wrong.every((w) => B.bidsetCheck(file(T(10), w)) === null) && B.bidsetCheck({ v: 2, at: T(10), s: S() }) === null && B.bidsetCheck({ v: 1, at: "x", s: S() }) === null && B.bidsetCheck(null) === null, `${wrong.length + 3} odd files are refused whole`);
   ok(!("evil" in B.bidsetCheck(file(T(10), { evil: 1 })).s), "unknown fields are dropped");
   h = hub(file(T("08"))); r = await B.bidsetSave(file(T(11), { sellpct: 300 }), { token: "t", fetch: h.fetch }); ok(!r.ok && !h.puts, "an out-of-range setting is never written");
+  h = hub(); h.blind = true; let err = ""; await B.bidsetGet({ token: "t", fetch: h.fetch }).then((x) => { err = JSON.stringify(x); }, (e) => { err = e.message; }); ok(/cannot read cardcomp-data/.test(err), "a token that cannot see the repo is not taken for \"no file yet\" (" + err + ")");
+  ok(B.bidsetCheck(file(new Date(Date.now() + 3 * 864e5).toISOString())) === null, "a file dated days ahead is refused: it would beat every later change");
   r = await B.bidsetGet({ token: "", fetch: h.fetch }); ok(!r.ok && /token/.test(r.why), "no GitHub token: says so");
   // the app keeps its own copy of the check (it never trusts the relay): both must agree
   const html = require("fs").readFileSync(path.join(__dirname, "..", "index.html"), "utf8"), a = html.indexOf("const BIDSET_NUM="), b = html.indexOf("function bidsetNow()");

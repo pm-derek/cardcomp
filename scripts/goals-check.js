@@ -60,7 +60,7 @@ async function appChecks(browser, base) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   page.on("pageerror", (e) => { console.log("  FAIL page error: " + e.message); fails++; });
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
-  await page.addInitScript((rows) => { localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); localStorage.removeItem("cardcomp_budget"); }, rows);
+  await page.addInitScript((rows) => { localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); localStorage.removeItem("cardcomp_budget"); localStorage.setItem("cardcomp_np_model", "2"); }, rows);
   await page.goto(base + "/index.html");
   await page.waitForFunction(() => typeof goalCalc === "function" && typeof CARDS !== "undefined" && CARDS.length > 0, null, { timeout: 30000 });
   const G0 = await page.evaluate(() => { const G = goalNow(); return { spent: G.spent, profit: G.profit, budget: G.budget, room: G.room, n: G.n }; });

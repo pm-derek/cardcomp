@@ -1097,13 +1097,19 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const g = await page.evaluate(async () => {
       const S = (o) => Object.assign({ sellpct: 96, losspct: 2, tgtmargin: 12, tgtprofit: 0, minprofit: 0.25, speed: true, autotier: true, chan: "low", mult: { NM: 1, LP: 0.9, MP: 0.7, HP: 0.5, DMG: 0.3 } }, o || {});
       const say = (set) => { BIDSET.req = "t" + Math.random(); window.postMessage({ type: "cardcomp-bidset-get-ack", req: BIDSET.req, ok: true, set }, location.origin); return new Promise((f) => setTimeout(f, 60)); };
+      const seen = () => [...document.querySelectorAll("#results .card")].map((c) => c.dataset.id + c.className + c.textContent.length).join() + document.querySelector("#phonecard").textContent;
       const now = () => [getNum("sellpct"), getNum("losspct"), getNum("tgtmargin"), saleOf(100, { cond: "NM", lang: "jp", game: "pkmn" }).list].join();
       const was = bidsetNow(), at0 = BIDSET.at; BIDSET.at = ""; const out = [];
-      await say({ v: 1, at: "2026-12-25T20:00:00Z", s: S() }); out.push(now());
+      const s0 = seen(), n0 = now(); await say({ v: 1, at: "2026-12-25T20:00:00Z", s: S() });
+      out.held = seen() === s0 && now() === n0 && !!BIDSET.next; run(document.querySelector("#q").value || "pikachu"); out.push(now());
       await say({ v: 1, at: "2026-12-25T21:00:00Z", s: S({ sellpct: 500 }) }); out.push(now());
       await say({ v: 1, at: "2026-12-25T21:00:00Z", s: S({ chan: "x" }) }); out.push(now(), BIDSET.why ? "said" : "silent");
-      bidsetPut(was); BIDSET.at = at0; return out;
+      bidsetPut(was); BIDSET.at = at0; BIDSET.why = ""; out.push(out.held ? "held" : "moved"); return out;
     });
+    const red = await page.evaluate(() => { const t = () => /Bid settings not read/.test(document.querySelector("#phonealert").textContent), was = [BIDSET.why, BIDSET.okAt];
+      BIDSET.why = "GitHub 500"; BIDSET.okAt = Date.now() - 60e3; __phone.alertsNow(); const a = t(); BIDSET.okAt = Date.now() - 20 * 60e3; __phone.alertsNow(); const b = t(); [BIDSET.why, BIDSET.okAt] = was; __phone.alertsNow(); return [a, b, t()].join(); });
+    ok(red === "false,true,false", "bid settings unread for 15 min show one red line, a short dropout nothing (" + red + ")");
+    ok(g.pop() === "held", "a settings change waits for the next scan: the card on screen, its printing and its bids stay");
     ok(g[0] === "96,2,12,96" && g[1] === g[0] && g[2] === g[0] && g[3] === "said", "the phone takes the desktop's shared settings; a file with an odd value is ignored and said (" + g.join(" | ") + ")");
   }
 

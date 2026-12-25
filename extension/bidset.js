@@ -6,7 +6,7 @@
 const BS_FILE = { owner: "pm-derek", repo: "cardcomp-data", branch: "main", path: "bid-settings.json" };
 const BS_NUM = { sellpct: [80, 110], losspct: [0, 10], tgtmargin: [0, 60], tgtprofit: [0, 500], minprofit: [0, 50] };
 function bidsetCheck(d) {   // the set with only its known fields, or null
-  const s = d && d.v === 1 && d.s, t = d && Date.parse(d.at); if (!s || !(t > 0)) return null;
+  const s = d && d.v === 1 && d.s, t = d && Date.parse(d.at); if (!s || !(t > 0) || t > Date.now() + 864e5) return null;
   const o = {};
   for (const k in BS_NUM) { const v = s[k]; if (typeof v !== "number" || !(v >= BS_NUM[k][0] && v <= BS_NUM[k][1])) return null; o[k] = v; }
   if (typeof s.speed !== "boolean" || typeof s.autotier !== "boolean" || !["low", "mix", "reg"].includes(s.chan)) return null;
@@ -17,7 +17,11 @@ function bidsetCheck(d) {   // the set with only its known fields, or null
 const BS_API = `https://api.github.com/repos/${BS_FILE.owner}/${BS_FILE.repo}/contents/${BS_FILE.path}`;
 async function bidsetRead(get, tok) {   // {none} | {set, sha}
   const g = await get(`${BS_API}?ref=${BS_FILE.branch}&t=${Date.now()}`, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" }, cache: "no-store" });
-  if (g.status === 404) return { none: true };
+  if (g.status === 404) {   // GitHub also answers 404 to a key that cannot see the repo: "no file yet" only when the repo itself reads
+    const r = await get(`https://api.github.com/repos/${BS_FILE.owner}/${BS_FILE.repo}`, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" }, cache: "no-store" });
+    if (!r.ok) throw new Error("the GitHub token cannot read cardcomp-data");
+    return { none: true };
+  }
   if (!g.ok) throw new Error("GitHub " + g.status);
   const j = await g.json(); let set = null;
   try { set = bidsetCheck(JSON.parse(atob(String(j.content || "").replace(/\s/g, "")))); } catch (_) {}

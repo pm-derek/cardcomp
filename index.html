@@ -172,6 +172,7 @@
   #hdrR{position:absolute;top:9px;right:16px;display:flex;align-items:center;gap:6px}   /* header right: timer, stats, dashboard, settings (Derek, 2026-11-06) */
   .gear{background:var(--panel);border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:7px 11px;font-size:12px;cursor:pointer;font-family:inherit}
   .gear:hover{color:var(--ink);border-color:var(--gold)}
+  #gear.bad{color:#e66767;border-color:#e66767}
   /* not on phones (Derek, 2026-11-04: "remove the dashboard button from mobile, it's getting in the way"): phone app and narrow screens; cardcomp/#dash still opens it */
   body.phone #dashbtn,body.phone #statsbtn,body.phone #livebtn{display:none !important}
   @media (max-width:600px){ #dashbtn,#statsbtn,#livebtn{display:none !important} }
@@ -1825,9 +1826,9 @@ function feeTierFor(p, tiers){ tiers=tiers||FEE_TIERS; return tiers.find(x=>p>=x
 function netProceeds(sale, tiers){ const t=feeTierFor(sale, tiers); return t.A*sale - t.B; }   // A*p - B (sealed postage tiers; singles use netRegular / netDirect below)
 /* ---- List price and channel (Derek, 2026-11-21: "now that we're on Direct, bids need a different fee and shipping
    model, which also varies by card market value"). Spec: CARDCOMP-PRICING-SPEC.md from the Pull Sheet.
-   A bid is what Derek can pay and still net the margin when the card sells at the price the Pull Sheet would list it at,
-   through the channel it would sell in:
-   - list price = the sheet's Pricing tab (port of engine.js listPrice): markup by price band, era premium for NM/LP from
+   A bid is what Derek can pay and still net the margin when the card sells at market x the dial (sellPct, 2026-12-25; before
+   that the phone used the list price below), through the channel it would sell in:
+   - list price (sheetList, kept for reference and the checks, moves no bid) = the sheet's Pricing tab (port of engine.js listPrice): markup by price band, era premium for NM/LP from
      $2.50 market, the MP-and-below table for played cards and sealed, rounding (.99 charm, $5 / $50 snaps). Copies held = 1,
      no cheapest listing, no Direct Low, no markdowns: each of those only raises the sheet's price, so leaving them out
      keeps bids on the safe side.
@@ -6435,6 +6436,7 @@ function searchCards(P, o){
   return {res, literal, newestFirst:!hasFilter && !multiWord};
 }
 function run(raw){
+  bidsetApply();   // settings from another screen wait for the next search or scan, so the bids on screen never change by themselves
   if(typeof fitQ==="function") try{ fitQ(); }catch(_){ }   // query box: smaller type when the text is long (also after chip / auto fills)
   const {q,qFull,f} = parse(raw);
   if(f.jp){ setLang("jp", true); }
@@ -6732,10 +6734,10 @@ function migrateCfg(){   // 2026-10: speed-based margin treats this setting as i
 // each browser kept its own and the phone hides Settings, so the two could bid differently without a word.
 const BIDSET_NUM={ sellpct:[80,110], losspct:[0,10], tgtmargin:[0,60], tgtprofit:[0,500], minprofit:[0,50] }, BIDSET_AT="cardcomp_bidset_at";
 const BIDSET_MULT=["NM","LP","MP","HP","DMG"];
-let BIDSET={ seq:0, req:"", kind:"", t:null, wait:null, at:"", why:"", saved:false };
+let BIDSET={ seq:0, req:"", kind:"", t:null, wait:null, at:"", why:"", note:"", saved:false, next:null };
 try{ BIDSET.at=localStorage.getItem(BIDSET_AT)||""; }catch(_){ }
 function bidsetClean(d){   // null unless every field is there and in range: a bad file never moves a bid
-  const s=d && d.v===1 && d.s, at=d && d.at; if(!s || !(Date.parse(at)>0)) return null;
+  const s=d && d.v===1 && d.s, at=d && d.at, t=Date.parse(at); if(!s || !(t>0) || t>Date.now()+864e5) return null;
   const o={}; for(const k in BIDSET_NUM){ const v=s[k], [a,b]=BIDSET_NUM[k]; if(typeof v!=="number" || !(v>=a && v<=b)) return null; o[k]=v; }
   if(typeof s.speed!=="boolean" || typeof s.autotier!=="boolean" || !["low","mix","reg"].includes(s.chan)) return null;
   o.speed=s.speed; o.autotier=s.autotier; o.chan=s.chan; o.mult={};
@@ -6756,7 +6758,9 @@ function bidsetPut(s){   // write a clean set into the boxes; returns whether an
   for(const c of BIDSET_MULT){ const el=document.querySelector('.multrow input[data-c="'+c+'"]'); if(el) el.value=s.mult[c]; }
   saveCfg(); return was!==JSON.stringify(bidsetNow());
 }
-function bidsetRedraw(){ paintDial(); renderCart(); if(window.__ready && $("#q").value.trim()) run($("#q").value); }
+// Another screen's settings go in only between cards: at the next search or scan (run), or at once when nothing is searched and no
+// card is open. Never a new search of its own: that once put another card's bids on the phone (review, 2026-12-25).
+function bidsetApply(){ const f=BIDSET.next; if(!f) return false; BIDSET.next=null; bidsetPut(f.s); bidsetStamp(f.at); paintDial(); renderCart(); return true; }
 function bidsetStamp(at){ BIDSET.at=at; try{ localStorage.setItem(BIDSET_AT, at); }catch(_){ } }
 function bidsetSend(m){ if(!WN_EXT) return; const req=(++BIDSET.seq)+"-"+Date.now(); BIDSET.req=req; BIDSET.kind=m.type; clearTimeout(BIDSET.wait);
   BIDSET.wait=setTimeout(()=>{ if(BIDSET.req!==req) return; BIDSET.why="no answer from the extension: reload it (0.9.87 or newer)"; BIDSET.saved=false; paintDial(); }, 20000);
@@ -6764,29 +6768,32 @@ function bidsetSend(m){ if(!WN_EXT) return; const req=(++BIDSET.seq)+"-"+Date.no
 function bidsetGet(){ bidsetSend({type:"cardcomp-bidset-get"}); }
 function bidsetSave(){ bidsetSend({type:"cardcomp-bidset-save", set:{v:1, at:BIDSET.at, s:bidsetNow()}}); }
 function bidsetChanged(){ bidsetStamp(new Date(Math.max(Date.now(), (Date.parse(BIDSET.at)||0)+1)).toISOString());   // also newer than a copy from a screen whose clock runs ahead
-  BIDSET.saved=false; BIDSET.why=""; paintDial(); clearTimeout(BIDSET.t); BIDSET.t=setTimeout(bidsetSave, 700); }
+  BIDSET.saved=false; BIDSET.why=BIDSET.note=""; BIDSET.next=null; paintDial(); clearTimeout(BIDSET.t); BIDSET.t=setTimeout(bidsetSave, 700); }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || !/^cardcomp-bidset-(get|save)-ack$/.test(d.type||"")) return;
   const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
   if(!(fromSelf||fromPanel) || d.req!==BIDSET.req) return;   // a reply overtaken by a newer change is dropped
   clearTimeout(BIDSET.wait);
-  if(d.type==="cardcomp-bidset-save-ack"){ BIDSET.saved=!!d.ok; BIDSET.why=d.ok?"":(d.why||"not saved"); if(!d.ok && d.newer) setTimeout(bidsetGet, 300); paintDial(); return; }
-  if(!d.ok){ BIDSET.saved=false; BIDSET.why=d.none?"":(d.why||"could not read them"); if(d.none && !d.ro) bidsetChanged(); else paintDial(); return; }   // no shared file yet: the desktop's own settings become it (d.ro: the phone only reads)
+  if(d.type==="cardcomp-bidset-save-ack"){ BIDSET.saved=!!d.ok; BIDSET.why=d.ok?"":(d.why||"not saved"); if(!d.ok && d.newer){ BIDSET.note="Your change was replaced: another screen changed the settings later"; setTimeout(bidsetGet, 300); } paintDial(); return; }
+  if(!d.ok){ BIDSET.saved=false; BIDSET.why=d.none?"":(d.why||"could not read them"); if(d.none && !d.ro){ if(BIDSET.at) bidsetSave(); else bidsetChanged(); } else paintDial(); return; }   // no shared file yet: the desktop's own settings become it (d.ro: the phone only reads)
   const f=bidsetClean(d.set);
   if(!f){ BIDSET.saved=false; BIDSET.why="the shared settings file is not readable; this device keeps its last ones"; paintDial(); return; }
   if(!d.ro && BIDSET.at && Date.parse(BIDSET.at)>Date.parse(f.at)){ bidsetSave(); return; }   // changed here since, not saved yet
   if(bidsetTyping()) return;   // never under his typing; the next read brings it
-  const moved=bidsetPut(f.s); bidsetStamp(f.at); BIDSET.saved=true; BIDSET.why=""; if(moved) bidsetRedraw(); else paintDial();
+  BIDSET.saved=true; BIDSET.why=""; BIDSET.next=null; BIDSET.okAt=Date.now();
+  if(JSON.stringify(bidsetNow())===JSON.stringify(f.s)){ bidsetStamp(f.at); paintDial(); return; }
+  BIDSET.next=f; paintDial();
+  if(window.__ready && !$("#q").value.trim() && !document.querySelector("#results .card.open")) run("");
 });
 const bidsetTyping=()=>{ const a=document.activeElement; return !!(a && /^(INPUT|SELECT)$/.test(a.tagName) && a.closest("#settings") && $("#settings").offsetParent); };
 function bidsetTick(){ if(document.visibilityState==="visible" && !bidsetTyping()) bidsetGet(); }
 setInterval(bidsetTick, 60e3); document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") bidsetTick(); });
 function paintDial(){
   const p=Math.round(sellPct()*1000)/10, g=$("#gear .gl"), eg=$("#dialeg"), sy=$("#bidsync");
-  if(g) g.textContent=" settings"+(p!==100?` · ${p}%`:"");
+  if(g){ g.textContent=" settings"+(p!==100?` · ${p}%`:"")+(BIDSET.why?" ⚠":""); const b=$("#gear"); b.classList.toggle("bad", !!BIDSET.why); b.title=BIDSET.why?`phone and desktop may not match: ${BIDSET.why}`:"settings"; }
   const wb=x=>{ const c={cond:"NM", lang:"en", game:"pkmn"}; return wholeBid(bidForMargin(x, getNum("tgtmargin",10)/100, c), npOf(x, c)); };
-  if(eg) eg.textContent=`$20 card: bid $${wb(20)} · $100 card: bid $${wb(100)}`;
-  if(sy){ sy.className=BIDSET.why?"bad":""; sy.textContent=BIDSET.why ? `Phone and desktop may not match: ${BIDSET.why}` : !WN_EXT ? "Shared with your phone through the extension" : BIDSET.saved ? "✓ Saved: your phone uses the same settings" : BIDSET.at ? "Saving for your phone…" : "Not shared with your phone yet"; }
+  if(eg) eg.textContent=`$20 card: bid $${wb(20)} · $50 card: bid $${wb(50)}`;
+  if(sy){ sy.className=BIDSET.why||BIDSET.note?"bad":""; sy.textContent=BIDSET.why ? `Phone and desktop may not match: ${BIDSET.why}` : BIDSET.note ? BIDSET.note : BIDSET.next ? "New settings from another screen: used from your next search" : !WN_EXT ? "Shared with your phone through the extension" : BIDSET.saved ? "✓ Saved: your phone uses the same settings" : BIDSET.at ? "Saving for your phone…" : "Not shared with your phone yet"; }
 }
 function dialStep(n){ const el=$("#cfg-sellpct"); if(!el) return; el.value=clampNum(Math.round(getNum("sellpct",100))+n, 80, 110); el.dispatchEvent(new Event("change")); }
 //BIDSET-END

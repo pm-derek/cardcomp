@@ -754,7 +754,11 @@
     try {
       const r = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/bid-settings.json?t=" + Date.now(),
         { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
-      if (r.status === 404) return { ok: false, none: true, why: "none" };
+      if (r.status === 404) {   // also what GitHub answers a key that cannot see the repo
+        const p = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data", { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" }, cache: "no-store" });
+        if (!p.ok) throw new Error("the GitHub key cannot read cardcomp-data");
+        return { ok: false, none: true, why: "none" };
+      }
       if (!r.ok) throw new Error("GitHub " + r.status);
       return { ok: true, set: await r.json() };
     } catch (e) { log("bid settings: " + e.message); return { ok: false, why: e.message }; }
@@ -1922,6 +1926,8 @@
     } else if (am && /chinese/i.test(am.textContent || "") && typeof window.zhLookup === "function" && fromRead()) out.push(`<div class="pzh"><span>中 Chinese card: checking Chinese copy prices on TCGplayer…</span></div>`);
     { const al2 = altLine(); if (al2) out.unshift(al2); }
     { const ln = langLine(); if (ln) out.unshift(ln); }
+    // the desktop's bid settings not read for 15 min: the bids may differ from the desktop. A short dropout says nothing
+    if (typeof BIDSET !== "undefined" && BIDSET.why && Date.now() - (BIDSET.okAt || performance.timeOrigin) > 9e5) out.unshift(`<div class="pwarn">⚠ Bid settings not read (${esc(BIDSET.why)}): bids may differ from the desktop</div>`);
     if (WARN && WARN.until > Date.now()) out.unshift(`<div class="pwarn">${esc(WARN.txt)}</div>`);
     // The screen reader (Android Accessibility) is off: bids are only copied, never entered in Custom, and no lot is read
     // (Derek, 2026-11-30: "tapping prices no longer puts the price in Custom", right after an app update: Android had turned
@@ -1938,6 +1944,7 @@
       sizeSoon();
     }
   }
+  P.alertsNow = paintAlerts;   // tests
   setInterval(() => { try { paintAlerts(); sizeSoon(); } catch (_) {} }, 10000);   // the screen reader can go off without any page event
   { const ls = $("#lotstrip"); if (ls) new MutationObserver(() => paintAlerts()).observe(ls, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] }); }
   // the auto line is rebuilt on every paint (#automsg is replaced): watch its container, which auto-ui creates once

@@ -107,6 +107,10 @@ the volume margin of one card can differ.
   writes it 0.7 s after a change (newest `at` wins, never an older one over a newer), every device reads it on start, on coming back and once a
   minute; the phone only reads (`ro`). Every field is checked on both sides, one odd value refuses the whole file. No file yet: the desktop's own
   settings become it. The line under the dial says "Saved" or why the phone may not match. The proxy address stays per device.
+  Another screen's change is used from the next search or scan (`BIDSET.next`, `bidsetApply` in `run`), never by a search of its own:
+  that once put another card's bids on the phone. Not readable: red ⚠ on the settings button, a red line on the phone after 15 min.
+- Every pricing rule (listing, bids, collections) is written down in one place: `price-curve/RULEBOOK.md` in cardcomp-data (Derek, 2026-12-25).
+  Change a bid number there and here together; `rulebook_check.py` there reads this page once a day and fails when they differ.
 - Logged wins net with `npLog` (the dial left out, so moving it never rewrites past profit); stored rows were worked out again once (`netRowsOnce`).
 `node scripts/bidset-check.js`. Extension 0.9.87, bridge 0.16.38. The dated notes below keep the older bases for history.
 
