@@ -187,7 +187,7 @@ async function pcCheck(force, now) {
     rows: pcTrackerRows(rows, res.base) });
   if (putErr) await pcSet({ pcLast: Object.assign((await pcGet(["pcLast"])).pcLast || {}, { putError: putErr }) });
   await pcSet({ pcInv: { at: now, rows: pcInvRows(rows) } });
-  return { ok: true, count: res.flags.length, wrote: !putErr };
+  return { ok: true, count: res.flags.length, wrote: !putErr, why: putErr, at: new Date(now).toISOString() };
 }
 
 /**
@@ -214,15 +214,17 @@ function invHandle(msg, reply) {
 }
 
 /**
- * Messages from pricing/drift.html, and only from it: no content script and no web page relay passes cardcomp-pc-*
+ * Messages from pricing/drift.html (and a run, nothing else, from pricing/update.html's "Get today's prices"): no content script and no web page relay passes cardcomp-pc-*
  * (cardcomp.js / panel.js forward a fixed list of types), and this refuses anything not sent by the extension's own
  * pricing page, so nothing on Whatnot, TCGplayer or CardComp can run a check, read the list or quiet the alerts.
  */
 const pcFromPage = (sender) => !!(sender && sender.id === chrome.runtime.id && typeof sender.url === "string" &&
   sender.url.indexOf(chrome.runtime.getURL("pricing/drift.html")) === 0);
+const pcFromUpdate = (sender) => !!(sender && sender.id === chrome.runtime.id && typeof sender.url === "string" &&
+  sender.url.split(/[?#]/)[0] === chrome.runtime.getURL("pricing/update.html"));
 function pcHandle(msg, sender, reply) {
   if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("cardcomp-pc-")) return false;
-  if (!pcFromPage(sender)) { reply({ ok: false, why: "refused: not the price check page" }); return true; }
+  if (!pcFromPage(sender) && !(msg.type === "cardcomp-pc-run" && pcFromUpdate(sender))) { reply({ ok: false, why: "refused: not the price check page" }); return true; }
   if (msg.type === "cardcomp-pc-get") { pcGet(["pcLast", "pcOpt"]).then((x) => reply({ last: x.pcLast || null, opt: Object.assign({}, PC_DEFAULTS, x.pcOpt || {}) })); return true; }
   if (msg.type === "cardcomp-pc-run") { pcCheck(true).then((r) => reply(r)).catch((e) => reply({ ok: false, why: e.message })); return true; }
   if (msg.type === "cardcomp-pc-opt") {

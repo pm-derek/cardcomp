@@ -11,12 +11,14 @@
   body.cc .autorow .athr { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
   body.cc .autorow select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
   body.cc .auto .help { margin-top: 10px; } body.cc #autolast { margin: 8px 0 0; }
+  body.cc .today > .bar { margin-top: 0; } body.cc .today .wrap { max-height: 60vh; overflow: auto; } body.cc .today .autorow { margin-top: 14px; }
+  body.cc .full { margin-top: 22px; } body.cc .full > summary { cursor: pointer; padding: 10px 4px; border-radius: 8px; } body.cc .full[open] > summary { margin-bottom: 14px; }
 </style>
 </head>
 <body class="cc">
 <main>
   <h1>Price update</h1>
-  <p class="sub">Nothing changes on TCGplayer until you press <b>Apply to TCGplayer</b> in step 3.<span id="subauto" hidden> With "by itself" on (bottom of this page), safe changes go once a day without you.</span></p>
+  <p class="sub">Get today's prices, look them over, send. Nothing changes on TCGplayer until you press <b>Send</b>.<span id="subauto" hidden> With "by itself" on, safe changes go once a day without you.</span></p>
 
   <section id="setup" class="card" hidden>
     <h3 style="margin-top:0">Connect your Pull Sheet (once)</h3>
@@ -26,7 +28,35 @@
     <div class="bar"><button id="save">Save and test</button><span id="setst" class="dim"></span></div>
   </section>
 
-  <ol id="review" class="steps" hidden>
+  <div id="review" hidden>
+  <section class="card today" id="curve">
+    <div class="bar"><button id="cvsee" class="main">Get today's prices</button><button id="cvgo" class="main" hidden></button><button id="cvundo" hidden></button>
+      <button class="q" data-help="h5" title="What does this do?">?</button></div>
+    <div class="help" id="h5" hidden>
+      <p><b>Get today's prices</b> reads your Live listings, has your pricing rules work out the new list from that read (about a minute),
+        and checks every price against Live once more. Nothing is sent.</p>
+      <p><b>Send</b> puts exactly the list below on TCGplayer: Staged must be empty, TCGplayer has to read every price the same, then it goes
+        to Live. <b>Put back</b> undoes the latest send; those cards then keep their price here.</p>
+      <p>It covers Pokemon cards at $5 and up whose intake date is known. A price you set yourself stays as you set it.</p>
+      <p><b>Run by itself once a day</b> sends the newest list (made after each automatic price check) without you, while Chrome is open on this computer and signed in to TCGplayer.
+        It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
+        day's cuts pass 4% of your listed value.</p>
+    </div>
+    <p class="note" id="cvnote" aria-live="polite"></p>
+    <div id="cvlog"></div>
+    <div class="wrap" id="cvwrap" hidden><table>
+      <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th class="n">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
+    <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> Run by itself once a day</label>
+      <label class="athr">after <select id="autohr">
+        <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
+        <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
+      </select></label></div>
+    <p class="note" id="cvlast"></p>
+  </section>
+
+  <details class="full" id="full">
+  <summary><b>Full price round</b> <span class="dim">everything else, priced by your Pull Sheet. Not part of the daily update.</span></summary>
+  <ol class="steps">
     <li class="step" data-status="status" data-done="#rows tr">
       <div class="sh"><span class="num">1</span><b>Price your Live listings</b><button class="q" data-help="h1" title="What does this do?">?</button></div>
       <div class="help" id="h1" hidden>
@@ -88,39 +118,14 @@
       <div class="bar">
         <button id="dry">Check only (changes nothing)</button>
         <button id="go" class="main">Apply to TCGplayer</button>
-        <button id="recheck" hidden></button>
         <button id="undo" hidden></button>
         <button id="undocsv" hidden>Download undo file</button>
       </div>
-      <ul id="alog" class="alog"></ul>
-    </li>
-
-    <li class="secondary auto" id="curve">
-      <div class="autorow"><b>Price curve</b> <span class="dim">steps prices down with age</span> <button class="q" data-help="h5" title="What is this?">?</button></div>
-      <div class="help" id="h5" hidden>
-        <p>New cards, and older cards whose intake date is in your Pull Sheet, follow price steps worked out in your private files.
-          Other older cards are left alone, and "Price your Live listings" above doesn't move cards on the curve.</p>
-        <p><b>Show today's steps</b> reads Live and lists them. <b>Send</b> puts exactly that list on TCGplayer, with the same checks as
-          Apply. The latest send can be put back; those cards then leave the curve.</p>
-        <p><b>Run by itself once a day</b> does both without you, while Chrome is open on this computer and signed in to TCGplayer.
-          It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
-          day's cuts pass 4% of your listed value.</p>
-        <p>Set a price yourself and that card leaves the curve.</p>
-      </div>
-      <p class="note" id="cvnote"></p>
-      <div class="bar"><button id="cvsee">Show today's steps</button><button id="cvgo" class="main" hidden></button><button id="cvundo" hidden></button></div>
-      <div class="wrap" id="cvwrap" hidden><table>
-        <thead><tr><th>Card</th><th class="n">Now</th><th class="n">New</th><th class="n">Market</th><th class="n">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
-      <div class="autorow"><label class="tog"><input type="checkbox" id="cvon"> Run by itself once a day</label></div>
-      <p class="note" id="cvlast"></p>
+      <div id="rlog"><div class="bar"><button id="recheck" hidden></button></div><ul id="alog" class="alog"></ul></div>
     </li>
 
     <li class="secondary auto">
       <div class="autorow"><label class="tog"><input type="checkbox" id="autoon"> <b>Full price round by itself once a day</b></label>
-      <label class="athr">after <select id="autohr">
-        <option value="4">4 AM</option><option value="5">5 AM</option><option value="6" selected>6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option>
-        <option value="10">10 AM</option><option value="12">noon</option><option value="15">3 PM</option><option value="18">6 PM</option><option value="21">9 PM</option>
-      </select></label>
       <button class="q" data-help="h4" title="What does a round by itself do?">?</button></div>
       <div class="help" id="h4" hidden>
         <p>With this on, CardComp opens this page in a background tab once a day (Chrome must be open on this computer and
@@ -143,6 +148,8 @@
       <a href="#" id="reconnect">Pull Sheet connection</a>
     </li>
   </ol>
+  </details>
+  </div>
 </main>
 <script src="../ui/ui.js"></script>
 <script src="update-core.js"></script>

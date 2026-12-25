@@ -100,6 +100,11 @@ async function main() {
     assert.ok(!r1.last && /refused/.test(r1.why) && /refused/.test(r2.why));
   }
   assert.strictEqual(store.pcOpt.thr, 0.2); ok("refused from content scripts, web pages and other extensions: no read, no setting");
+  { const UPD = { id: "ext", url: "chrome-extension://ext/pricing/update.html#auto" };
+    assert.ok(/refused/.test((await ask({ type: "cardcomp-pc-get" }, UPD)).why) && /refused/.test((await ask({ type: "cardcomp-pc-opt", thr: 0.45 }, UPD)).why)); assert.strictEqual(store.pcOpt.thr, 0.2);
+    assert.strictEqual((await ask({ type: "cardcomp-pc-run" }, UPD)).why, "signed out");   // the read ran (the export is a login page here)
+    for (const url of ["chrome-extension://ext/pricing/update.html.x", "https://x.com/pricing/update.html", "https://x.com/#chrome-extension://ext/pricing/update.html"]) assert.ok(/refused/.test((await ask({ type: "cardcomp-pc-run" }, { id: "ext", url })).why), url);
+    ok("the Price update page may start a read and nothing else"); }
   for (const t of [0, 0.99, 2, -1, "x"]) { const r3 = await ask({ type: "cardcomp-pc-opt", thr: t }, PAGE); assert.strictEqual(r3.ok, false); }
   assert.strictEqual(store.pcOpt.thr, 0.2); ok("threshold outside 5-50% refused (alerts can't be switched off)");
   const t7 = c0.pcRows(csv([row(1006, "Spike", "Near Mint", 10, 1, 12.49)])), b7 = c0.pcCompare(t7, {}, {}, "2026-12-01").base;
