@@ -5,6 +5,7 @@ importScripts("phonereads.js");   // phone scans for the confirm-wins queue (rea
 importScripts("scanpics.js");
 importScripts("purchases.js");   // the purchases CSV -> purchases.csv in cardcomp-data (the Pull Sheet pulls it)
 importScripts("budget.js");   // GOALS: budget.json from the Sales Tracker (read-only)
+importScripts("bidset.js");   // BIDSET: the bid settings shared by the desktop and the phone (bid-settings.json)
 importScripts("locopen.js");   // uncosted stack cards (Pull Sheet) as choices for the confirm-wins queue (read-only)   // scan pictures for the confirm-wins queue (read), a small one saved per desktop win
 importScripts("tcgfast.js");   // fast TCGplayer read (no page)
 try { importScripts("recog/recog-bg.js"); } catch (_) {}   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js
@@ -125,6 +126,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "cardcomp-scan-pics") { (msg.count ? scanHas : scanPics)(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: the picture of each scan
   if (msg.type === "cardcomp-purchases-save") { purchasesSave(msg.csv, msg.rows).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // the Pull Sheet's purchases.csv
   if (msg.type === "cardcomp-budget-get") { budgetGet().then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // GOALS monthly budget
+  if (msg.type === "cardcomp-bidset-get") { bidsetGet().then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // BIDSET
+  if (msg.type === "cardcomp-bidset-save") { bidsetSave(msg.set).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }
   if (msg.type === "cardcomp-locs-get") { locOpen({ force: !!msg.force }).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: uncosted stack cards
   if (msg.type === "cardcomp-reads-get") { phoneReads(msg.wins).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }   // confirm-wins queue: phone scans taken while those lots were up
   if (msg.type === "cardcomp-log-read") { readLog(msg.since).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }

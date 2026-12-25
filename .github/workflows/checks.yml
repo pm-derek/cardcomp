@@ -30,6 +30,7 @@ jobs:
           node --check ingest.js
       - run: node scripts/rules-check.js
       - run: node scripts/pricing-check.js
+      - run: node scripts/bidset-check.js
       - run: node scripts/payments-check.js
       - run: node scripts/pricecheck-check.js
 

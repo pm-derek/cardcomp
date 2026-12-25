@@ -5,23 +5,18 @@
  */
 (function (root) {
   const MIX_LINES = ["Pokemon", "Pokemon Japan"];
-  // [key, name on screen, what it holds]
-  const MIX_CATS = [
-    ["all", "All $5+", "Every Pokemon card with a market price of $5 or more"],
-    ["low", "Lowest Direct", "$5+ cards where your price is the lowest Direct price"],
-    ["beat", "Beaten on Direct", "$5+ cards where the lowest Direct price is under yours"],
-    ["none", "No Direct price", "$5+ cards with no Direct price showing"],
-    ["p1", "$1 to $5", "Market price from $1 up to $5"],
-    ["p5", "$5 to $25", "Market price from $5 up to $25"],
-    ["p25", "$25 to $75", "Market price from $25 up to $75"],
-    ["p75", "$75+", "Market price of $75 or more"]];
+  // The grid (Derek, 2026-12-25): who has the cheapest Direct price down the side, market price along the top. [key, name, what it holds]
+  const MIX_COLS = [["a5", "All $5+", "a market price of $5 or more"], ["p1", "$1 to $5", "a market price from $1 up to $5"], ["p5", "$5 to $25", "a market price from $5 up to $25"],
+    ["p25", "$25 to $75", "a market price from $25 up to $75"], ["p75", "$75+", "a market price of $75 or more"]];
+  const MIX_ROWS = [["all", "All cards", "Every Pokemon card"], ["low", "Lowest Direct", "Your price is the lowest Direct price"],
+    ["beat", "Beaten on Direct", "Another seller has a lower Direct price"], ["none", "No Direct price", "TCGplayer shows no Direct price, so you compete with regular listings"]];
 
-  /** The categories one card counts in. Judged on the price given, so a card about to be sent is placed by its new price.
+  /** The cells ("row|column") one card counts in. Judged on the price given, so a card about to be sent is placed by its new price.
    *  was: today's price. When it is the lowest Direct price now, a raise says nothing about anyone else, so it isn't "beaten". */
   function mixCats(market, dl, price, was) {
-    const c = [market >= 75 ? "p75" : market >= 25 ? "p25" : market >= 5 ? "p5" : market >= 1 ? "p1" : ""];
-    if (market >= 5) c.push("all", !(dl > 0) ? "none" : price <= dl + 0.005 || Math.abs((was || 0) - dl) < 0.005 ? "low" : "beat");
-    return c.filter(Boolean);
+    const cols = market >= 5 ? ["a5", market >= 75 ? "p75" : market >= 25 ? "p25" : "p5"] : market >= 1 ? ["p1"] : [];
+    const row = !(dl > 0) ? "none" : price <= dl + 0.005 || Math.abs((was || 0) - dl) < 0.005 ? "low" : "beat";
+    return cols.flatMap((c) => ["all|" + c, row + "|" + c]);
   }
   function mid(a) {   // [[ratio, copies]] -> the middle copy's ratio
     a.sort((x, y) => x[0] - y[0]);
@@ -30,7 +25,7 @@
     return null;
   }
   /**
-   * items: [{ sku, line, market, dl, price, qty, was (today's price, for a price change), photo }] -> { cats: { key: { n cards, q copies, pct, was } }, n, left }.
+   * items: [{ sku, line, market, dl, price, qty, was (today's price, for a price change), photo }] -> { v, cats: { "row|column": { n cards, q copies, pct, was } }, n, left }.
    * Left out and counted: photo listings (priced from other photo listings), cards with no market price, other games, sold out.
    */
   function mixOf(items) {
@@ -47,13 +42,18 @@
     }
     const cats = {};
     Object.keys(by).forEach((k) => { const b = by[k]; cats[k] = { n: b.a.length, q: b.q, pct: mid(b.a), was: b.w.length === b.a.length ? mid(b.w) : null }; });
-    return { cats, n, left };
+    return { v: 2, cats, n, left };
   }
   /** Rows of a TCGplayer pricing export (update-core.js column order) -> items for mixOf. */
   function mixRows(rows) {
     const x = (v) => { const f = parseFloat(String(v == null ? "" : v).replace(/[$,]/g, "")); return isFinite(f) ? f : 0; };
     return (rows || []).map((r) => ({ sku: String(r[0]).trim(), line: r[1], market: x(r[8]), dl: x(r[9]), qty: x(r[12]), price: x(r[14]), photo: !!String(r[15] || "").trim() }));
   }
-  const api = { MIX_CATS, mixCats, mixOf, mixRows };
+  /** Your Live listings as they would be after these price changes [{ sku, price }]. */
+  function mixAfter(live, changes) {
+    const to = {}; (changes || []).forEach((c) => { to[String(c.sku)] = c.price; });
+    return mixOf((live || []).map((i) => (to[i.sku] > 0 ? Object.assign({}, i, { price: to[i.sku], was: i.price }) : i)));
+  }
+  const api = { MIX_COLS, MIX_ROWS, mixCats, mixOf, mixRows, mixAfter };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(typeof self !== "undefined" ? self : this);

@@ -88,6 +88,24 @@ for (const [en, codes] of Object.entries(constOf("EN_TO_JP")))
     fail(`EN_TO_JP["${en}"] names JP code "${code}", which data.json does not have`, "index.html EN_TO_JP",
       "check the JP set's code in data.json (field c) and update the map, or drop the code if the set is not released yet.");
 
+// 8. One bid model for the phone and the desktop (Derek, 2026-12-25: "for mobile bidding and desktop bidding, it should be exactly
+//    the same, same logic"; from 2026-12-12 the phone had quietly bid off the list price and the desktop off market + 4%).
+{
+  const model = /\/\/BIDMODEL-BEGIN[\s\S]*?\/\/BIDMODEL-END/.exec(APP);
+  if (!model) fail("the bid model block is gone", "index.html //BIDMODEL-BEGIN .. //BIDMODEL-END", "keep saleOf, bidForMargin, wholeBid and bidForProfit between the markers.");
+  else {
+    const code = model[0].replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    const dev = /document\s*\.\s*body|classList|innerWidth|matchMedia|userAgent|WN_EXT|__phone|\bAndroid\b|["'`.]phone\b|ontouch/.exec(code);
+    if (dev) fail(`the bid model looks at the device: "${dev[0]}"`, "index.html, the BIDMODEL block", "the phone and the desktop bid the same: put a difference between them in the layout, never in the bid.");
+    if (/sheetList\s*\(/.test(code)) fail("a bid is built on the list price", "index.html, the BIDMODEL block", "bids start from market x the dial (sellPct); the list price is an ask, not what a card sells for.");
+  }
+  for (const fn of ["saleOf", "saleAt", "npOf", "bidForMargin", "bidForProfit", "wholeBid", "sellPct", "lossPct", "minProfit"]) {
+    const re = new RegExp(`(?:function\\s+${fn}\\s*\\(|(?:const|let|var)\\s+${fn}\\s*=|(?:^|[^.=\\w])${fn}\\s*=[^=>])`, "gm");
+    const n = (APP.match(re) || []).length, b = (read("phone/bridge.js").match(re) || []).length;
+    if (n !== 1 || b) fail(`${fn} is defined ${n} time(s) in the app and ${b} in the phone bridge`, "index.html / phone/bridge.js", "one definition, in the BIDMODEL block; the phone calls the app's.");
+  }
+}
+
 // 5. The auction log and purchase ledger stay in the private pm-derek/cardcomp-data repo, never in this public one.
 const { execSync } = require("child_process");
 const tracked = execSync("git ls-files", { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
@@ -215,5 +233,5 @@ async function logSizeCheck() {
 
 logSizeCheck().then((total) => {
   if (fails.length) { console.log(fails.join("\n\n")); console.log(`\n${fails.length} rule check(s) failed`); process.exit(1); }
-  console.log(`rules-check: 7 rules ok (log reads tested on a ${(total / 1048576).toFixed(0)} MB made-up log)`);
+  console.log(`rules-check: 8 rules ok (log reads tested on a ${(total / 1048576).toFixed(0)} MB made-up log)`);
 }, (e) => { console.log("rules-check crashed: " + e.stack); process.exit(1); });

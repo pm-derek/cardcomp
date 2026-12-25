@@ -220,6 +220,14 @@
    * when anything in it is off. on = every card on the curve: the sheet's price doesn't go to those unless ticked.
    */
   const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, over: 1.3, under: 0.89, cut: 0.15, up: 0.15 };   // outer limits, whatever the list says
+  const PU_BUMP = { keys: ["5", "25"], max: 5 };   // price ranges ($5 to $25, $25 to $75) and the most points either way; curve_rule.py holds the same limit
+  /** bump.json, or a bump in whole points -> { "5": n, "25": n }, or null when anything is odd. */
+  function puBump(j) {
+    const p = j && j.v === 1 && j.pct; if (!p || typeof p !== "object" || Object.keys(p).sort().join() !== PU_BUMP.keys.slice().sort().join()) return null;
+    return PU_BUMP.keys.every((k) => Number.isInteger(p[k]) && Math.abs(p[k]) <= PU_BUMP.max) ? { "5": p["5"], "25": p["25"] } : null;
+  }
+  /** The bump a list's prices were worked out with (shares; a list from before the bump has none = 0). */
+  const puListBump = (j) => { const b = (j && j.bump) || {}, o = {}; PU_BUMP.keys.forEach((k) => { o[k] = Math.round((Number(b[k]) || 0) * 100); }); return o; };
   function puCurve(j, now) {
     if (!j || j.v !== 1 || !Array.isArray(j.on) || !Array.isArray(j.rows) || j.on.length > PU_CURVE.maxOn || j.rows.length > PU_CURVE.maxRows) return null;
     const at = Date.parse(j.at), okP = (p) => typeof p === "number" && p > 0 && p <= 50000 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
@@ -230,7 +238,7 @@
       if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0 || !(r[4] >= PU_CURVE.under && r[4] <= 1.5)) return null;
       seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4] });
     }
-    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows };
+    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, bump: puListBump(j) };
   }
   /**
    * Which of the curve's steps go, each checked against Live as read now, whatever the list says: the card in stock at the price
@@ -394,7 +402,7 @@
     return { ok, off };
   }
 
-  const api = { PU_CURVE, puCurve, puCurvePlan, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { PU_CURVE, PU_BUMP, puBump, puCurve, puCurvePlan, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.37";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.38";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -700,7 +700,7 @@
   const FAST_OK = {};   // product id -> {ok, at}: the last fast read of it
   const HANDLED = new Set(["cardcomp-status", "cardcomp-auto-hello", "cardcomp-auto-config", "cardcomp-auto-read", "cardcomp-bid", "cardcomp-open-bg",
     "cardcomp-auto-img", "cardcomp-auto-match", "cardcomp-auto-outcome", "cardcomp-log-save", "cardcomp-live-save", "cardcomp-log-read", "cardcomp-log-edit",
-    "cardcomp-log-prune", "cardcomp-tcg-fast", "cardcomp-snapshot", "cardcomp-live-test", "cardcomp-tcg-post", "cardcomp-inv-get", "cardcomp-budget-get"]);
+    "cardcomp-log-prune", "cardcomp-tcg-fast", "cardcomp-snapshot", "cardcomp-live-test", "cardcomp-tcg-post", "cardcomp-inv-get", "cardcomp-budget-get", "cardcomp-bidset-get", "cardcomp-bidset-save"]);
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin) return;
     const d = e.data; if (!d || typeof d.type !== "string" || !HANDLED.has(d.type)) return;
@@ -746,6 +746,23 @@
       return BUDGET.r;
     } catch (e) { log("budget: " + e.message); return { ok: false, why: e.message }; }
   }
+  // The bid settings the desktop saves (bid-settings.json in cardcomp-data): the app checks every field and bids from them,
+  // so the phone and the desktop give the same bid. Read only here: the phone has no settings screen.
+  async function bidsetGet() {
+    let tok = ""; try { tok = A.key("github") || ""; } catch (_) {}
+    if (!tok) return { ok: false, why: "no GitHub key in the app" };
+    try {
+      const r = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/bid-settings.json?t=" + Date.now(),
+        { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
+      if (r.status === 404) {   // also what GitHub answers a key that cannot see the repo
+        const p = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data", { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" }, cache: "no-store" });
+        if (!p.ok) throw new Error("the GitHub key cannot read cardcomp-data");
+        return { ok: false, none: true, why: "none" };
+      }
+      if (!r.ok) throw new Error("GitHub " + r.status);
+      return { ok: true, set: await r.json() };
+    } catch (e) { log("bid settings: " + e.message); return { ok: false, why: e.message }; }
+  }
   function handle(d) {
     switch (d.type) {
       case "cardcomp-status": status(); break;
@@ -776,6 +793,8 @@
         break;
       }
       case "cardcomp-budget-get": budgetGet().then((r) => toApp(Object.assign({ type: "cardcomp-budget-get-ack", req: d.req }, r))); break;   // GOALS
+      case "cardcomp-bidset-get": bidsetGet().then((r) => toApp(Object.assign({}, r, { type: "cardcomp-bidset-get-ack", req: d.req, ro: true }))); break;   // BIDSET
+      case "cardcomp-bidset-save": toApp({ type: "cardcomp-bidset-save-ack", req: d.req, ok: false, why: "settings are changed on the desktop" }); break;
       case "cardcomp-inv-get": invGet().then((r) => toApp(Object.assign({ type: "cardcomp-inv-get-ack", req: d.req }, r))); break;   // listed copies
       case "cardcomp-tcg-fast":   // every condition from TCGplayer's data services (extension/tcgfast.js through the app)
         fastReady.then(async (f) => {
@@ -1907,6 +1926,8 @@
     } else if (am && /chinese/i.test(am.textContent || "") && typeof window.zhLookup === "function" && fromRead()) out.push(`<div class="pzh"><span>中 Chinese card: checking Chinese copy prices on TCGplayer…</span></div>`);
     { const al2 = altLine(); if (al2) out.unshift(al2); }
     { const ln = langLine(); if (ln) out.unshift(ln); }
+    // the desktop's bid settings not read for 15 min: the bids may differ from the desktop. A short dropout says nothing
+    if (typeof BIDSET !== "undefined" && BIDSET.why && Date.now() - (BIDSET.okAt || performance.timeOrigin) > 9e5) out.unshift(`<div class="pwarn">⚠ Bid settings not read (${esc(BIDSET.why)}): bids may differ from the desktop</div>`);
     if (WARN && WARN.until > Date.now()) out.unshift(`<div class="pwarn">${esc(WARN.txt)}</div>`);
     // The screen reader (Android Accessibility) is off: bids are only copied, never entered in Custom, and no lot is read
     // (Derek, 2026-11-30: "tapping prices no longer puts the price in Custom", right after an app update: Android had turned
@@ -1923,6 +1944,7 @@
       sizeSoon();
     }
   }
+  P.alertsNow = paintAlerts;   // tests
   setInterval(() => { try { paintAlerts(); sizeSoon(); } catch (_) {} }, 10000);   // the screen reader can go off without any page event
   { const ls = $("#lotstrip"); if (ls) new MutationObserver(() => paintAlerts()).observe(ls, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] }); }
   // the auto line is rebuilt on every paint (#automsg is replaced): watch its container, which auto-ui creates once

@@ -4,9 +4,9 @@ const path = require("path"), ROOT = path.join(__dirname, ".."), UP = path.join(
 const eng = require(UP + "engine.js"), SNAP = JSON.parse(fs.readFileSync(UP + "pricing-settings.snapshot.json", "utf8"));
 const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const a = html.indexOf("/* ---- List price and channel"), b = html.indexOf("function saleLine(");
-const ctx = { console, chan: "low", localStorage: { getItem: () => null, setItem() {} }, fetch: async () => ({ ok: false }) };
+const ctx = { console, chan: "low", set: {}, localStorage: { getItem: () => null, setItem() {} }, fetch: async () => ({ ok: false }) };
 vm.createContext(ctx);
-vm.runInContext(`const getStr=()=>chan; function paintPricingSrc(){}
+vm.runInContext(`const getStr=()=>chan; const getNum=(k,d)=>set[k]!=null?set[k]:d; function paintPricingSrc(){}
   function netProceeds(s){ return s*0.86575; } function buildSealedFeeTiers(){ return [{lo:0,hi:Infinity,A:0.86575,B:10.55}]; }
   ${html.slice(a, b)}; this.API={sheetList, saleOf, netRegular, netDirect, eraOf, pricingFromCSV, pricingOK, pricingUse, get P(){ return PRICING; }};`, ctx);
 const A = ctx.API; let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? "  ok   " : "  FAIL ") + m); };
@@ -31,9 +31,9 @@ for (const [s, r, d] of [[2.99, 2.77, 1.38], [3.99, 3.64, 2.26], [4.99, 4.5, 3.1
 const s8 = 7.99, s20 = 20; console.log(`     $7.99: regular $${A.netRegular(s8).toFixed(2)}, Direct $${A.netDirect(s8).toFixed(2)} · $20: regular $${A.netRegular(s20).toFixed(2)} Direct $${A.netDirect(s20).toFixed(2)} · $60: regular $${A.netRegular(60).toFixed(2)} Direct $${A.netDirect(60).toFixed(2)}`);
 // 4. channel rules
 const so = (m, c, extra) => A.saleOf(m, Object.assign({ cond: c, y: 2024, s: "x", lang: "en", game: "pkmn" }, extra || {}));
-ok(so(4, "NM").ch === "Direct" && so(4, "MP").ch === "regular" && so(4, "NM", { lang: "jp" }).ch === "regular" && so(1.5, "NM").ch === "regular" && so(4, "NM", { zh: true }).ch === "regular" && so(4, "sealed", { sealed: true }).ch === "regular",
+ok(so(4.5, "NM").ch === "Direct" && so(4, "MP").ch === "regular" && so(4, "NM", { lang: "jp" }).ch === "regular" && so(1.5, "NM").ch === "regular" && so(4, "NM", { zh: true }).ch === "regular" && so(4, "sealed", { sealed: true }).ch === "regular",
   "Direct only for NM / LP English Pokemon singles listed $2.50+ (MP, JP, under $2.50, Chinese copies, sealed: regular)");
-ctx.chan = "mix"; const mx = so(4, "NM"); ok(mx.ch === "mix" && Math.abs(mx.net - (mx.dir * 2 / 3 + mx.reg / 3)) < 1e-9, "mix setting: 2/3 Direct + 1/3 regular");
+ctx.chan = "mix"; const mx = so(4.5, "NM"); ok(mx.ch === "mix" && Math.abs(mx.net - (mx.dir * 2 / 3 + mx.reg / 3)) < 1e-9, "mix setting: 2/3 Direct + 1/3 regular");
 ctx.chan = "reg"; ok(so(4, "NM").net === so(4, "NM").reg, "regular-only setting"); ctx.chan = "low";
 // never net less by asking more (Bulbasaur 064/063 JP, 2026-11-25: NM mkt $5.13 b/e $3.35 under LP mkt $4.62 b/e $4.34)
 // and the Direct line (Grant Crown Zenith GG, 2026-11-26: NM mkt $2.45 b/e $0.99 under LP mkt $2.38 b/e $2.33)
@@ -43,8 +43,14 @@ ctx.chan = "reg"; ok(so(4, "NM").net === so(4, "NM").reg, "regular-only setting"
       for (let m = 1.5; m <= 400; m = Math.round((m + 0.01) * 100) / 100) { const n = so(m, c, x).net; if (n < prev - 0.005 && !at) at = mode + " " + c + (x.lang ? " jp" : "") + " $" + m + ": " + prev.toFixed(2) + " -> " + n.toFixed(2); prev = n; } } }
   ctx.chan = "low";
   const nm = jn(5.13), lp = jn(4.62, "LP"), hi = jn(52), gn = so(2.45, "NM"), gl = so(2.38, "LP");
-  ok(!at && nm.list === 4.99 && nm.net > lp.net && Math.abs(nm.net - 4.50) < 0.01 && hi.list === 49.98 && gn.list === 2.49 && gn.ch === "regular" && gn.net > gl.net,
-    `net never drops as the market rises (${at || "NM / LP / MP / JP x 3 channel settings, $1.50-400"}): JP NM $5.13 lists $4.99 nets $${nm.net.toFixed(2)} > LP $4.62 $${lp.net.toFixed(2)}; $52 lists $49.98; Grant NM $2.45 lists $2.49 nets $${gn.net.toFixed(2)} > LP $2.38 $${gl.net.toFixed(2)} (was $0.99 Direct)`); }
+  ok(!at && nm.list === 4.99 && nm.net > lp.net && Math.abs(nm.net - 4.45) < 0.01 && hi.list === 49.98 && gn.list <= 2.49 && gn.ch === "regular" && gn.net > gl.net,
+    `net never drops as the market rises (${at || "NM / LP / MP / JP x 3 channel settings, $1.50-400"}): JP NM $5.13 sells at $4.99 nets $${nm.net.toFixed(2)} > LP $4.62 $${lp.net.toFixed(2)}; $52 sells at $49.98; Grant NM $2.45 nets $${gn.net.toFixed(2)} > LP $2.38 $${gl.net.toFixed(2)} (was $0.99 Direct)`); }
+// 4b. what a bid assumes (Derek, 2026-12-25): it sells at 100% of market, less fees, shipping and 1% for refunds; the dial scales it
+{ const jp = (m) => so(m, "NM", { lang: "jp" }), a0 = jp(20), a1 = (ctx.set = { sellpct: 95 }, jp(20)), h = so(20, "NM", { lang: "jp", hist: true }), a2 = (ctx.set = { losspct: 3 }, jp(20)), wild = (ctx.set = { sellpct: 400, losspct: -5 }, jp(20)); ctx.set = {};
+  ok(a0.list === 20 && Math.abs(a0.net - (A.netRegular(20) - 0.20)) < 1e-9, `a $20 card is assumed to sell at $${a0.list} and nets $${a0.net.toFixed(2)}: fees, shipping and $0.20 for refunds off`);
+  ok(a1.list === 19 && a1.net < a0.net && h.list === 20 && Math.abs(a2.net - (A.netRegular(20) - 0.60)) < 1e-9, "the dial at 95% assumes $19; a logged win stays at 100%; refunds at 3% take $0.60");
+  ok(wild.list === 22 && Math.abs(wild.net - A.netRegular(22)) < 1e-9, "a wild setting is held to 110% of market and 0% refunds");
+  const d = so(20, "NM"), old = so(20, "NM", { y: 2000 }); ok(Math.abs(d.net - Math.min(A.netDirect(20), A.netRegular(20)) + 0.20) < 1e-9 && old.net === d.net, "Direct sales lose the 1% too; an old set bids off market like any other (no list price markup)"); }
 // 5. era by year + set name at boundary years
 const E = (y, s) => A.eraOf({ y, s, lang: "en", game: "pkmn" });
 ok(E(2003, "Skyridge") === "WOTC" && E(2003, "Ruby & Sapphire") === "EX" && E(2003, "EX Dragon") === "EX" && E(2007, "Power Keepers") === "EX" && E(2007, "Diamond & Pearl") === "DP" &&
@@ -130,9 +136,10 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
   ok(near(Q(18, 89.88), 51), "crowded, sales under the listings: the 2 sales' average ($51), not the listing");
   for (const [k, m, why] of [[12, 89.88, "no 3rd seller read"], [13, 89.88, "3rd seller near market"], [14, 89.88, "newest sale near market"], [15, 89.88, "one sale only"],
     [16, 20, "a $20 card"], [17, 89.88, "a read 10 days old"], [19, 89.88, "both sales over 60 days old"]]) ok(near(Q(k, m), m) && !Q(k, m).over, `not crowded, market kept: ${why}`);
-  const cr = cx.CROWD.get("11|Holofoil|NM"), plain = so(59.97, "NM"), held = so(59.97, "NM", { crowd: [cr] });
+  const cr = cx.CROWD.get("11|Holofoil|NM"); ctx.set = { sellpct: 110 };   // only a dial over 100% could assume more than the crowd
+  const plain = so(59.97, "NM"), held = so(59.97, "NM", { crowd: [cr] });
   ok(cr && Math.abs(cr.at - 59.97) < 0.01 && held.list <= 59.97 && held.net < plain.net && so(80, "NM", { crowd: [cr] }).list === so(80, "NM").list,
-    `crowded: the sale is assumed at the crowd's price at most ($${held.list}, else $${plain.list}); another price is untouched`);
+    `crowded: the sale is assumed at the crowd's price at most ($${held.list}, else $${plain.list} at 110%); another price is untouched`); ctx.set = {};
   // 7d. market behind rising sales (Derek, 2026-12-21): the mirror, held to 25% over the market
   const up = P(47.45, 21), flat = P(47.45, 26);
   ok(near(up[0], 55) && up[0].over.by === "rising" && Math.abs(up[1].atc - flat[1].atc) < 0.01 && order(up), "rising: Mew XY192 $47.45 -> $55 (sales median), the conditions below do not rise with it");

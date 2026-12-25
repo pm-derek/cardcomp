@@ -131,7 +131,35 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     await p.evaluate(() => document.body.classList.add("phone")); ok(!(await over(T, 1)).on, `${tag}: never in the phone app`);
     ok(!errs.length, `${tag}: no page errors (${errs.join("; ")})`); await p.context().close();
   };
-  await Promise.all([run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true)]);
+  // the % of market dial and the settings shared with the phone (Derek, 2026-12-25)
+  const dial = async () => {
+    const p = await (await browser.newContext({ viewport: { width: 660, height: 900 } })).newPage(), errs = []; p.on("pageerror", (e) => errs.push(e.message));
+    await p.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+    await p.goto(base + "/index.html"); await p.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    // a made-up extension holding the shared file
+    await p.evaluate(() => { window.FILE = null; window.DOWN = false; window.SAVES = 0; window.addEventListener("message", (e) => { const d = e.data || {}, back = (o) => window.postMessage(Object.assign({ type: d.type + "-ack", req: d.req }, o), location.origin);
+      if (d.type === "cardcomp-bidset-get") back(window.DOWN ? { ok: false, why: "GitHub 500" } : window.FILE ? { ok: true, set: window.FILE } : { ok: false, none: true });
+      if (d.type === "cardcomp-bidset-save") { if (window.DOWN) return back({ ok: false, why: "GitHub 500" }); window.SAVES++; window.FILE = d.set; back({ ok: true }); } });
+      window.postMessage({ type: "cardcomp-ext-ready" }, location.origin); });
+    await p.waitForFunction("window.FILE", null, { timeout: 5000 });
+    await p.click("#gear"); await p.waitForTimeout(150);
+    const see = () => p.evaluate(() => ({ v: document.querySelector("#cfg-sellpct").value, f: window.FILE.s.sellpct, m: window.FILE.s.tgtmargin, line: document.querySelector("#bidsync").textContent, bad: document.querySelector("#bidsync").className, gear: document.querySelector("#gear").textContent.trim(), eg: document.querySelector("#dialeg").textContent, bid: bidForMargin(100, 0.1, { cond: "NM", lang: "jp", game: "pkmn" }) }));
+    const s0 = await see(); ok(s0.v === "100" && s0.f === 100 && /Saved/.test(s0.line), `dial: starts at 100% of market, no shared file yet -> this desktop's settings become it (${s0.line})`);
+    for (let i = 0; i < 3; i++) await p.click("#dialdn"); await p.waitForTimeout(1000); const s1 = await see();
+    ok(s1.v === "97" && s1.f === 97 && s1.bid < s0.bid && /97%/.test(s1.gear) && s1.eg !== s0.eg, `dial: three taps on - bid at 97%, saved for the phone, shown on the settings button (${s1.gear}; ${s1.eg})`);
+    await p.fill("#cfg-sellpct", "250"); await p.press("#cfg-sellpct", "Enter"); await p.waitForTimeout(1000); const s2 = await see(); ok(s2.v === "110" && s2.f === 110, "dial: a typed 250 is held to 110");
+    // another screen changed it: comes in on the next read, but never under his typing
+    await p.evaluate(() => { window.FILE = { v: 1, at: new Date(Date.now() + 5000).toISOString(), s: Object.assign({}, window.FILE.s, { sellpct: 95, tgtmargin: 12 }) }; });
+    await p.focus("#cfg-sellpct"); await p.evaluate(() => bidsetGet()); await p.waitForTimeout(200); const s3 = await see();
+    await p.evaluate(() => { document.activeElement.blur(); bidsetGet(); }); await p.waitForTimeout(200); const s4 = await see();
+    ok(s3.v === "110" && s4.v === "95" && await p.evaluate(() => getNum("tgtmargin")) === 12, "dial: a change from another screen comes in, not while a settings box is being typed in");
+    await p.evaluate(() => { window.DOWN = true; }); await p.click("#dialup"); await p.waitForTimeout(1000); const s5 = await see();
+    ok(s5.bad === "bad" && /may not match: GitHub 500/.test(s5.line) && s5.v === "96", `dial: a failed save is said in red (${s5.line})`);
+    await p.evaluate(() => { window.DOWN = false; bidsetGet(); }); await p.waitForTimeout(400); const s6 = await see(); ok(s6.f === 96 && !s6.bad, "dial: saved by itself once the connection is back");
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    ok(!errs.length, `dial: no page errors (${errs.join("; ")})`); await p.context().close();
+  };
+  await Promise.all([dial(), run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true)]);
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} failed` : "\nall ok"); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
