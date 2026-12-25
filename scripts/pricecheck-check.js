@@ -224,13 +224,15 @@ async function main() {
   // the page's own requests are reads (the Live / Staged exports) and the Pull Sheet POST; writes to TCGplayer happen only inside the
   // Pricing page through update-tcg.js (scripts/priceupdate-check.js), never from here
   const page = fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "update.js"), "utf8");
-  assert.strictEqual((page.match(/fetch\(/g) || []).length, 5); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
+  assert.strictEqual((page.match(/fetch\(/g) || []).length, 6); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
   assert(/fetch\(url, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert.deepStrictEqual([...page.matchAll(/readText\((\w+),/g)].map((m) => m[1]).filter((x) => x !== "url").sort(), ["EXPORT_URL", "STAGED_URL", "STAGED_URL"]);
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: reads only (Live and Staged exports, GET), the Pull Sheet POST, text only");
   assert(/const APPROVED_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-review\/approved\.json\?ref=main";/.test(page));
   assert(/fetch\(APPROVED_URL, \{ headers: \{ Authorization: "Bearer " \+ tok, Accept: "application\/vnd\.github\.raw" \}, cache: "no-store", signal: ac\.signal \}\)/.test(page)); ok("reviewed prices: one read of one private file, never written from here");
   assert(/const CURVE_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-curve\/curve\.json\?ref=main";/.test(page));
   assert(/fetch\(CURVE_URL, \{ headers: \{ Authorization: "Bearer " \+ tok, Accept: "application\/vnd\.github\.raw" \}, cache: "no-store", signal: ac\.signal \}\)/.test(page)); ok("new-card curve: one read of one private file, never written from here");
+  assert(/const BUMP_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-curve\/bump\.json";/.test(page)); assert.strictEqual((page.match(/method: "PUT"/g) || []).length, 1);
+  assert.strictEqual((page.match(/fetch\(BUMP_URL/g) || []).length, 1); ok("adjust per price range: one private file, the only one this page's own code writes");
   // reviewed prices
   const T0 = Date.parse("2026-12-22T20:00:00Z"), ap = (rows, v) => PU.puApproved({ v: v === undefined ? 1 : v, rows }, T0);
   assert.deepStrictEqual(ap([["11", 44.93, 73.87, "2026-12-22"], ["12", 5, 6, "2026-11-01"]]), { 11: { p: 44.93, was: 73.87, day: "2026-12-22" }, 12: { p: 5, was: 6, day: "2026-11-01", old: true } });
