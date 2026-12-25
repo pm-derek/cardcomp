@@ -284,8 +284,13 @@ body.cc .mix .mb:hover:not(:disabled) { color: var(--ink); text-decoration: unde
 .mix .mc .s { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
 .mix .d { font: 600 11.5px var(--mono); color: var(--faint); white-space: nowrap; } .mix .d.dn { color: var(--amber); } .mix .d.up { color: var(--green); }
 .mix .v.none, .mix .few .v { color: var(--faint); }
-.mix .bump { min-height: 44px; } .mix .bump .mc { align-items: center; gap: 6px; color: var(--faint); font-size: 12px; white-space: normal; line-height: 1.25; }
-body.cc .mix .bump button { width: 30px; height: 30px; min-height: 0; padding: 0; font: 600 16px var(--mono); } .mix .bump b { min-width: 38px; text-align: center; font: 600 14px var(--mono); color: var(--dim); } .mix .bump b.on { color: var(--gold); }
+.mix .la { border-top: 1px solid var(--line); margin-top: 14px; min-width: 860px; } .mix .la .mr { min-height: 40px; } .mix .la .lhd { border-top: 0; min-height: 44px; }
+.mix .lhd > .mh { color: var(--ink) !important; font-weight: 600; } .mix .lhd .lsay { grid-column: 2 / -1; display: flex; align-items: center; gap: 14px; color: var(--faint); font-size: 12px; }
+.mix .lhd .bnote { margin-left: auto; padding: 0; } body.cc .mix .lhd button { min-height: 0; height: 28px; padding: 0 14px; font: 600 12.5px var(--body); }
+.mix .lrow .mc { align-items: center; gap: 5px; } .mix .lrow .p { color: var(--faint); font: 12px var(--mono); } .mix .lrow .u { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
+body.cc .mix .lrow input { width: 52px; height: 30px; min-height: 0; padding: 0 8px; text-align: right; font: 600 15px var(--mono); color: var(--ink); background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 7px; }
+body.cc .mix .lrow input:hover:not(:disabled) { border-color: var(--dim); } body.cc .mix .lrow input:focus { outline: 2px solid var(--gold); outline-offset: 0; } body.cc .mix .lrow input.on { color: var(--gold); border-color: var(--gold); } body.cc .mix .lrow input.bad { color: var(--red, #e66767); border-color: var(--red, #e66767); } body.cc .mix .lrow input:disabled { opacity: .5; }
+.mix .la .lft { min-height: 26px; font-size: 11px; color: var(--faint); } .mix .lft .mc { white-space: normal; line-height: 1.25; }
 .mix .bnote { padding: 2px 0 0; color: var(--dim); font-size: 12px; } .mix .bnote.warn { color: var(--amber); white-space: normal; }
-@media (max-width: 1000px) { .mix .mk { display: none; } .mix .mr { grid-template-columns: 124px repeat(5, minmax(108px, 1fr)); min-width: 664px; } .mix .mr > div { padding-left: 8px; padding-right: 6px; } .mix .mr > .mh { padding-left: 0; } .mix .mhd > .mh { visibility: hidden; } }
+@media (max-width: 1000px) { .mix .mk { display: none; } .mix .la { min-width: 664px; } .mix .lrow .u { display: none; } .mix .mr { grid-template-columns: 124px repeat(5, minmax(108px, 1fr)); min-width: 664px; } .mix .mr > div { padding-left: 8px; padding-right: 6px; } .mix .mr > .mh { padding-left: 0; } .mix .mhd > .mh { visibility: hidden; } }
 @media (max-height: 740px) { .mix .mt { position: static; } }

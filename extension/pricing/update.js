@@ -810,63 +810,93 @@
     return end("sent " + r.sent.length.toLocaleString("en-US") + " price changes, " + held.length.toLocaleString("en-US") + " wait for you" + (rvN ? ", " + rvN + " reviewed left alone" : "")), true;
   }
 
-  // ---------------- The bump: one price range up or down (Derek, 2026-12-25). + and - in the strip only set what the next "Get today's prices" asks for: it is saved to the private repo
-  // (price-curve/bump.json) then, the pricing rules work the list out with it, and a list made with another one is refused.
-  const BUMP_URL = "https://api.github.com/repos/pm-derek/cardcomp-data/contents/price-curve/bump.json";
-  const BU = { saved: null, want: null, sha: "", why: "" };   // points per price range; want = what the buttons say
-  const bumpSame = (a, b) => PU_BUMP.keys.every((k) => (a && a[k] || 0) === (b && b[k] || 0));
-  const bumpText = (b) => PU_BUMP.keys.filter((k) => b[k]).map((k) => (k === "5" ? "$5 to $25 " : "$25 to $75 ") + (b[k] > 0 ? "+" : "") + b[k] + "%").join(", ") || "none";
-  async function bumpCall(opt, q) {
+  // ---------------- The List at table (Derek, 2026-12-25: "I can go in there and manually update a field. Once that field is updated, it updates the listing
+  // logic ... for that specific category"). Boxes under the grid: what a typical card of each kind starts at. Saved to the private repo (price-curve/list-at.json) by its own button or
+  // by "Get today's prices"; the daily prices and the Pull Sheet's new uploads both read it there. A list made with other numbers is refused.
+  const LIST_URL = "https://api.github.com/repos/pm-derek/cardcomp-data/contents/price-curve/list-at.json";
+  const LA = { saved: null, want: null, sha: "", why: "", busy: false };   // saved = { base, typed }; want = what the boxes say, by "low5": a number, or null when it can't be used
+  const laEach = (f) => PU_LIST.rows.forEach((r) => PU_LIST.cols.forEach((c) => f(r, c, r + c)));
+  const laWant = (t) => { const o = {}; laEach((r, c, k) => { o[k] = t.typed[r][c]; }); return o; };
+  const laChanged = () => { let n = 0; if (LA.saved && LA.want) laEach((r, c, k) => { if (LA.want[k] !== LA.saved.typed[r][c]) n++; }); return n; };
+  const laBad = () => { let b = ""; if (LA.saved && LA.want) laEach((r, c, k) => { if (!b && !puListIn(LA.saved.base[r][c], LA.want[k])) b = k; }); return b; };
+  const laName = (r, c) => MIX_ROWS.find((x) => x[0] === r)[1] + ", " + MIX_COLS.find((x) => x[0] === "p" + c)[1];
+  const laRange = (b) => [Math.ceil(b * (1 - PU_LIST.max) - 1e-9), Math.floor(b * (1 + PU_LIST.max) + 1e-9)];
+  async function listCall(opt, q) {
     const tok = (await get(["ghToken"])).ghToken; if (!tok) throw new Error("no GitHub key saved on the Home page");
     const ac = new AbortController(), stop = setTimeout(() => ac.abort(), 15000);
-    try { return await fetch(BUMP_URL + (q || ""), Object.assign({ cache: "no-store", signal: ac.signal }, opt, { headers: Object.assign({ Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" }, opt && opt.body ? { "Content-Type": "application/json" } : {}) })); }
+    try { return await fetch(LIST_URL + (q || ""), Object.assign({ cache: "no-store", signal: ac.signal }, opt, { headers: Object.assign({ Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" }, opt && opt.body ? { "Content-Type": "application/json" } : {}) })); }
     catch (e) { throw new Error(e.name === "AbortError" ? "no answer in 15 s" : e.message); } finally { clearTimeout(stop); }
   }
-  /** Reads the saved bump. BU.want stays when you have already changed it on this page. */
-  async function bumpRead() {
-    const mine = BU.want && BU.saved && !bumpSame(BU.want, BU.saved);
+  /** Reads the saved table. Numbers you have typed and not saved yet stay. */
+  async function listRead() {
+    const old = LA.saved, mine = laChanged() > 0; let clash = false;
     try {
-      const r = await bumpCall(null, "?ref=main"); let v = { "5": 0, "25": 0 }, sha = "";
-      if (r.ok) { const j = await r.json(); v = puBump(JSON.parse(atob(String(j.content || "").replace(/\s/g, "")))); sha = String(j.sha || ""); if (!v) throw new Error("the saved adjustment can't be right"); }
-      else if (r.status !== 404) throw new Error("GitHub answered " + r.status);
-      Object.assign(BU, { saved: v, sha, why: "" }); if (!mine) BU.want = Object.assign({}, v);
-    } catch (e) { BU.saved = null; BU.want = null; BU.why = e.message; }
+      const r = await listCall(null, "?ref=main"); if (!r.ok) throw new Error("GitHub answered " + r.status);
+      const j = await r.json(), t = puListAt(JSON.parse(atob(String(j.content || "").replace(/\s/g, "")))); if (!t) throw new Error("the saved table can't be right");
+      const w = laWant(t); clash = false;
+      if (mine) laEach((r, c, k) => {   // only the boxes typed here: another tab's stay. The same box in both: the saved one shows
+        if (LA.want[k] === old.typed[r][c]) return;
+        if (t.typed[r][c] !== old.typed[r][c]) clash = true; else { w[k] = LA.want[k]; w[k + "t"] = LA.want[k + "t"]; }
+      });
+      Object.assign(LA, { saved: t, want: w, sha: String(j.sha || ""), why: "" });
+    } catch (e) { LA.saved = null; LA.why = e.message; if (!mine) LA.want = null; }
     if (self.MIX) MIX.paint();
+    return !clash;
   }
-  /** Saves what the buttons say, if it changed. Throws when it can't: then nothing is read and no list is made. */
-  async function bumpSave() {
-    if (!BU.saved || !BU.want || bumpSame(BU.want, BU.saved)) return false;
-    const to = puBump({ v: 1, pct: BU.want }); if (!to) throw new Error("the adjustment can't be right");
-    const body = { message: "Price adjust by range: " + bumpText(to), branch: "main", content: btoa(JSON.stringify({ v: 1, pct: to, at: new Date().toISOString() })) }; if (BU.sha) body.sha = BU.sha;
-    const r = await bumpCall({ method: "PUT", body: JSON.stringify(body) });
-    if (r.status === 409 || r.status === 422) { BU.want = null; await bumpRead(); throw new Error("the adjustment was changed somewhere else: look at it at the top of the page, then press the button again"); }
-    if (!r.ok) throw new Error("your adjustment couldn't be saved (GitHub answered " + r.status + ")");
-    BU.sha = String(((await r.json()).content || {}).sha || ""); BU.saved = to; WANT = null;   // a list still being worked out is from before it
+  /** Saves what the boxes say, if it changed. Throws when it can't: then nothing is read and no list is made. */
+  async function listSave() {
+    if (!laChanged()) return false;
+    const bad = laBad(); if (bad) throw new Error("one of your List at numbers can't be used: fix the red box at the top of the page");
+    const to = { base: LA.saved.base, typed: {} }, said = []; laEach((r, c, k) => { (to.typed[r] = to.typed[r] || {})[c] = LA.want[k]; if (LA.want[k] !== LA.saved.typed[r][c]) said.push(laName(r, c) + " " + LA.want[k] + "%"); });
+    const t = puListAt(to); if (!t) throw new Error("the List at numbers can't be right");
+    const r = await listCall({ method: "PUT", body: JSON.stringify({ message: "List at: " + said.join("; ").slice(0, 300), branch: "main", sha: LA.sha, content: btoa(JSON.stringify({ v: 1, base: t.base, typed: t.typed, at: new Date().toISOString() })) }) });
+    if (r.status === 409 || r.status === 422) { LA.want = null; LA.saved = null; await listRead(); throw new Error("the List at numbers were changed somewhere else: look at them at the top of the page, then try again"); }
+    if (!r.ok) throw new Error("your List at numbers couldn't be saved (GitHub answered " + r.status + ")");
+    LA.sha = String(((await r.json()).content || {}).sha || ""); LA.saved = t; WANT = null;   // a list still being worked out is from before them
     if (self.MIX) MIX.paint();
     return true;
   }
-  /** Throws unless this list was made with the saved adjustment: prices never go out on another one than the page shows. */
-  function bumpFits(c) {
-    if (!BU.saved) throw new Error("your price adjustment can't be read (" + (BU.why || "not read yet") + "), so it isn't clear which one these prices use: try again");
-    if (!c.list || c.list.why || bumpSame(c.list.bump, BU.saved)) return;   // a list with a reason of its own to stop says that one
-    throw new Error("the list was made with another adjustment (" + bumpText(c.list.bump) + ") than the saved one (" + bumpText(BU.saved) + "): press Get today's prices for a new one");
+  /** Throws unless this list was made with the saved numbers: prices never go out on others than the page shows. */
+  function listFits(c) {
+    if (!LA.saved) throw new Error("your List at numbers can't be read (" + (LA.why || "not read yet") + "), so it isn't clear which ones these prices use: try again");
+    if (!c.list || c.list.why || (c.list.listAt !== "odd" && puListSame(c.list.listAt, LA.saved, PU_LIST.daily))) return;   // a list with a reason of its own to stop says that one
+    throw new Error("the list was made with other List at numbers than the saved ones: press Get today's prices for a new one");
   }
-  function bumpRow() {
-    const row = el("div", "mr bump"), h = el("div", "mh", "Adjust"); h.title = "Moves the prices of one range together, on top of the pricing rules. Your floors and limits stay, and together with the Pull Sheet's Price adjust it is 5% at most."; row.append(h);
-    const cell = (cls, ...x) => { const d = el("div", "mc" + cls); d.append(...x); row.append(d); };
-    const ready = !!BU.want, note = el("span", "bnote" + (BU.why ? " warn" : ""));
-    note.textContent = BU.why ? "Can't adjust now: " + BU.why : !ready ? "" : !bumpSame(BU.want, BU.saved) ? "Not used yet: press Get today's prices" : !bumpSame(BU.want, {}) ? "In use until you set it back" : "";
-    note.setAttribute("role", "status"); cell(" top", note); cell("", "Set by the Pull Sheet");
-    PU_BUMP.keys.forEach((k) => {
-      const v = ready ? BU.want[k] : 0, name = k === "5" ? "$5 to $25" : "$25 to $75";
-      const b = (t, by) => { const x = el("button", "", t); x.type = "button"; x.dataset.b = "bump" + k + (by > 0 ? "u" : "d"); x.disabled = !ready || S.busy || Math.abs(v + by) > PU_BUMP.max;
-        x.setAttribute("aria-label", name + (by > 0 ? " up 1%" : " down 1%"));
-        x.onclick = () => { if (S.busy || !BU.want) return; BU.want[k] = v + by; if (S.cv) { S.cv = null; paintCurve(); $("cvnote").textContent = "You changed the adjustment. Get the prices again to see what it does."; } MIX.paint(); }; return x; };
-      cell("", b("−", -1), el("b", v ? "on" : "", !ready ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%"), b("+", 1));
+  /** A changed number: the list on screen was made with the old ones, so it goes. */
+  function listStale() { if (S.cv) { S.cv = null; paintCurve(); $("cvnote").textContent = "You changed your List at numbers. Get the prices again to see what they do."; } }
+  function listNote(note, save) {
+    const n = laChanged(), bad = laBad();
+    note.className = "bnote" + (LA.why || bad || /^Not/.test(LA.said || "") ? " warn" : "");
+    if (bad) { const r = PU_LIST.rows.find((x) => bad.startsWith(x)), c = bad.slice(r.length), g = laRange(LA.saved.base[r][c]); note.textContent = laName(r, c) + ": a whole number from " + g[0] + " to " + g[1]; }
+    else note.textContent = LA.why ? "Can't change these now: " + LA.why : LA.busy ? "Saving…" : n ? n + (n === 1 ? " number" : " numbers") + " not saved yet" : LA.said || "";
+    save.hidden = !n; save.disabled = !!bad || LA.busy || S.busy;
+  }
+  function listTable() {
+    const out = el("div", "la"), ready = !!(LA.saved && LA.want);
+    const hd = el("div", "mr lhd"), h = el("div", "mh", "List at"), note = el("span", "bnote"), save = el("button", "", "Save"); note.setAttribute("role", "status");
+    h.title = "What a typical card of each kind starts at. Every card in the box moves by the same share, so older sets and duplicates keep their extra. Your floors, $4.99, $49.99 and 1 cent under another seller's Direct price still come after it. It never moves your bids.";
+    save.type = "button"; save.dataset.b = "lasave"; save.onclick = async () => {
+      if (LA.busy || S.busy) return; LA.busy = true; LA.said = ""; listNote(note, save);
+      try { if (await listSave()) LA.said = "Saved as starting prices. New uploads and your next daily prices use them; cards still come down after 30 days without a sale."; } catch (e) { LA.said = "Not saved: " + e.message; }
+      LA.busy = false; MIX.paint(); };
+    const say = el("div", "lsay"); say.append(el("span", "", "What a typical card starts at. Type a new % to change it."), note, save); hd.append(h, say); out.append(hd);
+    PU_LIST.rows.forEach((r) => {
+      const row = el("div", "mr lrow"); row.append(el("div", "mh", MIX_ROWS.find((x) => x[0] === r)[1]), el("div", "mc top"));
+      PU_LIST.cols.forEach((c) => {
+        const d = el("div", "mc"), k = r + c, base = ready ? LA.saved.base[r][c] : 0, x = el("input"); x.type = "text"; x.inputMode = "numeric"; x.maxLength = 3; x.dataset.b = "la" + k; x.disabled = !ready || LA.busy || S.busy;
+        x.value = ready ? (LA.want[k] == null ? LA.want[k + "t"] || "" : LA.want[k]) : ""; x.setAttribute("aria-label", "List at, " + laName(r, c) + ", % of market");
+        const mark = () => { const v = LA.want[k]; x.classList.toggle("bad", !puListIn(base, v)); x.classList.toggle("on", v !== base); x.setAttribute("aria-invalid", String(!puListIn(base, v))); u.textContent = v !== base ? "usual " + base : ""; };
+        const u = el("span", "u"); d.append(x, el("span", "p", "%"), u);
+        if (ready) { mark(); x.title = "Usual: " + base + "%" + (PU_LIST.daily.includes(c) ? "" : ". New uploads only: after that, " + (c === "1" ? "the Pull Sheet prices these." : "these cards come to you one by one."));
+          x.oninput = () => { if (S.busy || LA.busy) return MIX.paint(); const t = x.value.trim(); LA.want[k] = /^\d{1,3}$/.test(t) ? Number(t) : null; LA.want[k + "t"] = t; LA.said = ""; mark(); listNote(note, save); if (PU_LIST.daily.includes(c)) listStale(); };
+          x.onkeydown = (e) => { if (e.key === "Enter" && !save.hidden && !save.disabled) save.click(); }; }
+        row.append(d);
+      }); out.append(row);
     });
-    cell("", "Reviewed one by one"); return row;
+    const ft = el("div", "mr lft"); ft.append(el("div", "mh", ""), el("div", "mc top")); ["New uploads only", "Daily prices and new uploads", "Daily prices and new uploads", "New uploads only"].forEach((t) => ft.append(el("div", "mc", t))); out.append(ft);
+    listNote(note, save); return out;
   }
-  if (self.MIX) MIX.foot("daily", bumpRow);
+  if (self.MIX) MIX.foot("daily", listTable);
 
   // ---------------- New-card price curve (Derek, 2026-12-23: "try it out on the next cohort of cards and see how it behaves") ----
   // The private repo works the steps out (price-curve/); this page checks each one against Live as read now (puCurvePlan) and
@@ -951,10 +981,10 @@
         if (late.length && Date.now() - Date.parse(p.at) < 3600e3) throw new Error("your last send hasn't all shown on Live yet: try again in a few minutes");
         if (left.length) log(left.length + " price" + (left.length > 1 ? "s" : "") + " from your last send never showed on Live (changed or sold since, or TCGplayer kept the old one). Today's list looks at them again.", "warn");
       }
-      if (!BU.saved) await bumpRead();
-      if (BU.want && !bumpSame(BU.want, BU.saved)) { say("Saving your adjustment…"); await bumpSave(); }
+      if (!await listRead()) throw new Error("the List at numbers were changed somewhere else: look at them at the top of the page, then try again");
+      if (laChanged()) { say("Saving your List at numbers…"); await listSave(); }
       const got = await freshList(say);
-      bumpFits(got);
+      listFits(got);
       say("3 of 3: checking each price against Live…");
       S.cv = await curveLook(got);
     } catch (e) { S.cv = { send: [], skip: [], stop: e.message, at: Date.now() }; } finally { lockUI(false); fillApproved(); paint(); paintCurve(); }
@@ -962,7 +992,11 @@
   $("cvgo").onclick = () => {
     const cv = S.cv; if (!CD && (!cv || !cv.send.length || S.busy || Date.now() - cv.at > CV_FRESH)) { paintCurve(); return; }
     place(true); if (!CD && cvBusy()) return;
-    countdown($("cvgo"), $("cvgo").textContent, async () => { S.cv = null; await applyRun(cv.send, null, false, false, curvePlan(cv)); paintCurve(); });
+    countdown($("cvgo"), $("cvgo").textContent, async () => {
+      // the numbers can have changed in another tab since this list was made
+      try { await listRead(); if (laChanged()) throw new Error("a List at number isn't saved yet: get the prices again"); listFits(S.curve); }
+      catch (e) { S.cv = null; paintCurve(); log("Stopped, nothing was sent: " + e.message, "err"); return; }
+      S.cv = null; await applyRun(cv.send, null, false, false, curvePlan(cv)); paintCurve(); });
   };
   $("cvundo").onclick = () => {
     const u = undoGet(true); if (!u || (S.busy && !CD)) return;
@@ -990,9 +1024,12 @@
         await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lk) => { if (lk) { lockUI(true); try { await logTaken(await readLive()); } finally { lockUI(false); } } });
         if (pendGet()) return stop("the last round isn't finished (press Check Live again)");
       }
-      await bumpRead(); const cv = await curveLook();
+      await listRead(); let cv = await curveLook(), old = "";
+      // numbers saved since the last read: that list is from before them, so a new one is made first
+      try { if (S.curve && S.curve.list && !S.curve.list.why) listFits(S.curve); } catch (e) { old = e.message; }
+      if (old && LA.saved) { lockUI(true); try { const got = await freshList((t) => { $("cvnote").textContent = t; }); listFits(got); cv = await curveLook(got); } finally { lockUI(false); } }
       if (cv.stop) return cv.quiet ? end("nothing to change") : stop(cv.stop);
-      bumpFits(S.curve);
+      listFits(S.curve);
       // counted with the full rounds by themselves: together at most 8% off the listed value in 7 days
       const down = r2(cv.send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0));
       const sum = ((await get(["puAutoSum"])).puAutoSum || []).filter((r) => Array.isArray(r) && Date.now() - r[0] < 7 * 864e5 && r[1] >= 0);
@@ -1053,7 +1090,7 @@
     $("setup").hidden = true; $("review").hidden = false;
     try { S.last = JSON.parse(localStorage.getItem("puLast") || "null"); } catch (_) { S.last = null; }
     pickLoad(); S.filter = "";
-    bumpRead();
+    listRead();
     S.curve = await readCurve(); S.appr = await readApproved(); fillApproved();
     // a round applied with 0.9.51-0.9.52 that Live didn't show in time was never logged: its undo record (no v) lists it
     const u = undoGet();
