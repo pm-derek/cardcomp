@@ -1168,7 +1168,7 @@ async function main() {
     assert.strictEqual(MX.mixOf([I(8, 10), I(12, 10)]).cats.all.pct, 1); assert(MX.mixOf([I(11, 10, 10, { was: 10 })]).cats.low); assert(MX.mixOf([I(11, 10, 10, { was: 12 })]).cats.beat);
     ok("the middle copy per kind of card; photo listings, other games, sold out and no-market cards are left out"); }
   const mixTxt = (c) => page.$eval("#mix ." + c, (e) => e.textContent), rowsN = () => page.$$eval("#mix .mr", (r) => r.length);
-  CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.evaluate(() => { const s = JSON.parse(sessionStorage.getItem("__cs") || "{}"); delete s.pcMix; delete s.pcMixSent; sessionStorage.setItem("__cs", JSON.stringify(s)); localStorage.removeItem("mixOpen"); });
+  CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.evaluate(() => { const s = window.__store; delete s.pcMix; delete s.pcMixSent; sessionStorage.setItem("__cs", JSON.stringify(s)); localStorage.removeItem("mixOpen"); history.replaceState(null, "", location.pathname); });   // from the page's own copy (its next save would write an earlier section's send back), and off #auto, where the strip leaves Live alone
   await page.reload(); await page.waitForFunction(() => /100%8 cards/.test((document.querySelector("#mix .now") || {}).textContent || "")); assert.strictEqual(await rowsN(), 2); assert.deepStrictEqual(writes(), []);
   ok("nothing saved yet: reads Live once by itself, shows Live now, writes nothing to TCGplayer");
   await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert(/About to send2 daily/.test(await mixTxt("next")), await mixTxt("next")); assert(/now 100%/.test(await mixTxt("next")));
