@@ -148,7 +148,9 @@ const CHROME = `(() => {
 })();`;
 
 let APPR = null;   // approved.json as the private repo would answer it
-let CURVE = null, BUMP = null;  // price-curve/curve.json, the same way
+const LA0 = () => ({ low: { 1: 120, 5: 110, 25: 110, 75: 104 }, beat: { 1: 120, 5: 105, 25: 105, 75: 100 }, none: { 1: 120, 5: 105, 25: 105, 75: 100 } });
+const laF = (f) => { const j = { v: 1, base: LA0(), typed: LA0() }; if (f) f(j.typed, j); return j; };   // made-up numbers
+let CURVE = null, LIST = { v: laF(), sha: "a" };  // price-curve/curve.json, the same way
 async function main() {
   const browser = await chromium.launch();
   const ctx = await browser.newContext(process.env.SHOT ? { deviceScaleFactor: 2, viewport: { width: 1100, height: 900 } } : {});   // SHOT=<file>: a picture of the Intake page after a send
@@ -191,17 +193,18 @@ async function main() {
   await ctx.route("https://api.github.com/**", async (route) => {   // the reviewed prices (private repo)
     const rq = route.request(), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (rq.method() === "OPTIONS") return route.fulfill({ status: 200, headers: h, body: "" });
-    if (/\/price-curve\/bump\.json/.test(rq.url())) {   // the bump by price range: { v, sha }, or none saved yet
+    if (/\/price-curve\/list-at\.json/.test(rq.url())) {   // the List at table: { v, sha }, or { fail }
       const put = rq.method() === "PUT", sj = (status, o) => route.fulfill({ status, contentType: "application/json", headers: h, body: JSON.stringify(o) });
-      if (BUMP && BUMP.fail) return sj(500, {});
-      if (!put) return BUMP ? sj(200, { content: Buffer.from(typeof BUMP.v === "string" ? BUMP.v : JSON.stringify(BUMP.v)).toString("base64").replace(/(.{20})/g, "$1\n"), sha: BUMP.sha }) : sj(404, {});
-      const b = JSON.parse(rq.postData()); M.bumpPuts = (M.bumpPuts || []).concat(b);
-      if ((b.sha || "") !== (BUMP ? BUMP.sha : "")) return sj(409, {});
-      BUMP = { v: JSON.parse(Buffer.from(b.content, "base64").toString()), sha: "s" + M.bumpPuts.length }; if (CURVE && !BUMP.stale && !CURVE.stale) CURVE.bump = { "5": BUMP.v.pct["5"] / 100, "25": BUMP.v.pct["25"] / 100 };
-      return sj(200, { content: { sha: BUMP.sha } });
+      if (LIST.fail) return sj(500, {});
+      if (!put) return sj(200, { content: Buffer.from(typeof LIST.v === "string" ? LIST.v : JSON.stringify(LIST.v)).toString("base64").replace(/(.{20})/g, "$1\n"), sha: LIST.sha });
+      const b = JSON.parse(rq.postData()); M.listPuts = (M.listPuts || []).concat(b);
+      if ((b.sha || "") !== LIST.sha) return sj(409, {});
+      LIST = { v: JSON.parse(Buffer.from(b.content, "base64").toString()), sha: "s" + M.listPuts.length }; if (CURVE && !CURVE.stale) CURVE.list = { base: LIST.v.base, typed: LIST.v.typed };
+      return sj(200, { content: { sha: LIST.sha } });
     }
     if (/\/price-curve\/curve\.json/.test(rq.url())) {
       M.ghCurve = (M.ghCurve || []).concat(rq.method() + " " + rq.url());
+      if (CURVE && CURVE.next && CURVE.seen++) CURVE.list = CURVE.next;   // the first look finds the old list, the next one the new
       return CURVE && !CURVE.fail ? route.fulfill({ status: 200, contentType: "application/json", headers: h, body: JSON.stringify(CURVE) }) : route.fulfill({ status: CURVE ? 500 : 404, headers: h, body: "{}" });
     }
     if (APPR && APPR.hold) await APPR.hold;
@@ -1182,39 +1185,46 @@ async function main() {
   const cellN = (row, col) => page.$eval("#mix .mr." + row + " > div:nth-child(" + (col + 2) + ")", (e) => e.textContent);
   const mixTxt = (c) => page.$eval("#mix ." + c, (e) => e.textContent), rowsN = () => page.$$eval("#mix .mr", (r) => r.length);
   CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.evaluate(() => { const s = window.__store; delete s.pcMix; delete s.pcMixSent; sessionStorage.setItem("__cs", JSON.stringify(s)); localStorage.removeItem("mixOpen"); history.replaceState(null, "", location.pathname); });   // from the page's own copy (its next save would write an earlier section's send back), and off #auto, where the strip leaves Live alone
-  await page.reload(); await page.waitForFunction(() => /^100%8$/.test((document.querySelector("#mix .mr.all > div:nth-child(2)") || {}).textContent || "")); assert.strictEqual(await rowsN(), 6);
+  await page.reload(); await page.waitForFunction(() => /^100%8$/.test((document.querySelector("#mix .mr.all > div:nth-child(2)") || {}).textContent || "")); assert.strictEqual(await rowsN(), 10);
   assert.deepStrictEqual([await cellN("all", 2), await cellN("all", 4), await cellN("low", 2), await cellN("beat", 0)], ["100%7", "100%1", "100%1", "–"]); assert.deepStrictEqual(writes(), []);
   ok("nothing saved yet: reads Live once by itself, shows Live now, writes nothing to TCGplayer");
   await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert(/About to send 2 daily prices → 100%/.test(await mixTxt("next")), await mixTxt("next")); assert.strictEqual(await cellN("low", 2), "100%→ 125%1");
   await page.click("#tab-round"); assert(!(await page.$("#mix .next")) || !/daily/.test(await mixTxt("next"))); await page.click("#tab-daily"); assert(/daily/.test(await mixTxt("next"))); ok("each cell shows where Live would be after what the open tab is about to send");
-  await page.click("#mix .mb:last-child"); assert.strictEqual(await rowsN(), 0); assert(/Live now 100%/.test(await mixTxt("ms"))); await page.reload(); await page.waitForSelector("#mix .ms"); assert.strictEqual(await rowsN(), 0); await page.click("#mix .mb:last-child"); assert.strictEqual(await rowsN(), 6); ok("Hide folds it to one line and is remembered");
+  await page.click("#mix .mb:last-child"); assert.strictEqual(await rowsN(), 0); assert(/Live now 100%/.test(await mixTxt("ms"))); await page.reload(); await page.waitForSelector("#mix .ms"); assert.strictEqual(await rowsN(), 0); await page.click("#mix .mb:last-child"); assert.strictEqual(await rowsN(), 10); ok("Hide folds it to one line and is remembered");
   await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); await page.evaluate(() => { const el = document.getElementById("mix"); el.replaceChildren = () => { throw new Error("strip broke"); }; });
   await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("7001"), 9, await logText()); assert.strictEqual(price("7004"), 12.5);
   assert.strictEqual((await stored("pcMixSent")).n, 2); await page.reload(); await page.waitForSelector("#mix .last"); assert(/Last sent/.test(await mixTxt("last"))); ok("a strip that breaks never stops a send, and what went shows as Last sent after a reload");
-  assert(/was 100%/.test(await mixTxt("last"))); await page.waitForFunction(() => /125%/.test((document.querySelector("#mix .mr.beat > div:nth-child(4)") || {}).textContent || "")); await page.focus("#mix .mb:last-child"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter"); assert.strictEqual(await rowsN(), 6);
+  assert(/was 100%/.test(await mixTxt("last"))); await page.waitForFunction(() => /125%/.test((document.querySelector("#mix .mr.beat > div:nth-child(4)") || {}).textContent || "")); await page.focus("#mix .mb:last-child"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter"); assert.strictEqual(await rowsN(), 10);
   await press("#cvundo"); await waitLog(/old prices are Live|prices are Live|Stopped/, 60000); await page.waitForFunction(() => !document.querySelector("#mix .last")); ok("the row says what the prices were; Put back takes it away; the keyboard keeps its place");
   await open({}); await page.click("#tab-round"); assert(/About to send/.test(await mixTxt("next"))); await page.click("#go"); await waitLog(/new prices are Live|Stopped/, 60000); assert(!(await page.$("#mix .next")) && /round/.test(await mixTxt("last")), await logText());
   await page.reload(); await page.click("#tab-round"); await page.waitForSelector("#mix .last"); assert(!(await page.$("#mix .next"))); ok("a full round that went Live is Last sent, not About to send, also after a reload");
 
-  // ---- 15: the bump, one price range up or down (Derek, 2026-12-25) ----
-  console.log("15. bump: + and - only ask; Get today's prices saves it, and a list made with another bump is never sent");
-  assert.deepStrictEqual([{ v: 1, pct: { "5": 0, "25": 2 } }, { v: 1, pct: { "5": 0, "25": 6 } }, { v: 1, pct: { "5": 0, "25": 1.5 } }, { v: 1, pct: { "5": 0, "25": "2" } }, { v: 1, pct: { "25": 2 } }, { v: 1, pct: { "5": 0, "25": 2, "75": 9 } }, { v: 2, pct: { "5": 0, "25": 2 } }, null].map((x) => !!PU.puBump(x)), [true, false, false, false, false, false, false, false]);
-  assert.deepStrictEqual([PU.puCurve(CL(), Date.now()).bump, PU.puCurve(Object.assign(CL(), { bump: { "5": -0.03, "25": 0.02 } }), Date.now()).bump], [{ "5": 0, "25": 0 }, { "5": -3, "25": 2 }]); ok("only whole points from -5 to 5 on the two ranges count; a list says which bump it was made with");
-  const bv = (k) => page.$eval("#mix .bump", (e, k) => e.children[k].querySelector("b").textContent, k), bnote = () => page.$eval("#mix .bnote", (e) => e.textContent), tap = (b) => page.click("#mix [data-b=" + b + "]"), ready = () => page.waitForFunction(() => { const b = document.querySelector("#mix [data-b=bump25u]"); return b && !b.disabled; });
-  const go15 = async (bump, list) => { BUMP = bump; CURVE = Object.assign(CL(), list); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.evaluate(() => history.replaceState(null, "", location.pathname)); await page.reload(); };
-  await go15(null); await ready(); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert(!(M.bumpPuts || []).length); ok("untouched: nothing is saved");
-  await tap("bump25u"); await tap("bump25u"); assert.strictEqual(await bv(4), "+2%"); assert.strictEqual(await bv(3), "0%"); assert(/Not used yet/.test(await bnote())); assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); assert(!(M.bumpPuts || []).length); assert.deepStrictEqual(writes(), []);
-  ok("+ twice says +2%, takes the old list off the screen, saves and sends nothing");
-  await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert.strictEqual(M.bumpPuts.length, 1); assert.deepStrictEqual(BUMP.v.pct, { "5": 0, "25": 2 }); assert.strictEqual(M.bumpPuts[0].branch, "main"); assert(/In use/.test(await bnote())); assert.deepStrictEqual(writes(), []); ok("Get today's prices saves it once, then shows the list made with it");
-  for (let i = 0; i < 3; i++) await tap("bump25u"); assert.strictEqual(await bv(4), "+5%"); assert.strictEqual(await page.$eval("#mix [data-b=bump25u]", (e) => e.disabled), true); for (let i = 0; i < 5; i++) await tap("bump5d"); assert.strictEqual(await bv(3), "−5%"); assert.strictEqual(await page.$eval("#mix [data-b=bump5d]", (e) => e.disabled), true); ok("stops at 5 points either way");
-  await go15({ v: { v: 1, pct: { "5": 0, "25": 2 } }, sha: "a" }, { bump: { "5": 0, "25": 0 }, stale: true }); await ready(); assert.strictEqual(await bv(4), "+2%"); await press("#cvsee"); await page.waitForFunction(() => /made with another adjustment/.test(document.getElementById("cvnote").textContent)); assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); assert.deepStrictEqual(writes(), []); ok("a list made with another bump: stops, no Send");
-  await go15({ v: { v: 1, pct: { "5": 0, "25": 1 } }, sha: "a" }, { bump: { "5": 0, "25": 0.01 } }); await ready(); BUMP.sha = "b"; BUMP.v.pct["25"] = -1; await tap("bump25u"); await press("#cvsee"); await page.waitForFunction(() => /changed somewhere else/.test(document.getElementById("cvnote").textContent)); assert.strictEqual(await bv(4), "−1%"); assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); ok("changed in another tab: not overwritten, the buttons show the saved one");
-  for (const bad of ["{oops", { v: 1, pct: { "5": 0, "25": 40 } }]) { await go15({ v: bad, sha: "a" }); await page.waitForFunction(() => /Can't adjust now/.test((document.querySelector("#mix .bnote") || {}).textContent || "")); assert.strictEqual(await page.$eval("#mix [data-b=bump25u]", (e) => e.disabled), true); }
-  await go15({ fail: true }); await page.waitForFunction(() => /Can't adjust now: GitHub answered 500/.test((document.querySelector("#mix .bnote") || {}).textContent || "")); await page.click("#tab-round"); assert(!(await page.$("#mix .bump"))); ok("a saved bump that can't be read turns the buttons off and says why; the row is on Daily prices only");
-  await page.click("#tab-daily"); await press("#cvsee"); await page.waitForFunction(() => /adjustment can't be read/.test(document.getElementById("cvnote").textContent)); assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); ok("...and no list is offered then, since the page can't say which bump it was made with");
-  BUMP = { v: { v: 1, pct: { "5": 0, "25": 0 } }, sha: "a" }; CURVE = Object.assign(CL(), { bump: { "5": 0, "25": 0.05 } }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*another adjustment/); assert.deepStrictEqual(writes(), []);
-  BUMP = { fail: true }; CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*can't be read/); assert.deepStrictEqual(writes(), []); ok("the run by itself: a list made with another bump, or a bump it can't read, sends nothing");
-  BUMP = null; CURVE = null;
+  // ---- 15: the List at table (Derek, 2026-12-25: "I can go in there and manually update a field") ----
+  console.log("15. List at: typed boxes, saved by Save or Get today's prices; a list made with other numbers is never sent");
+  { const good = (f) => !!PU.puListAt(laF(f));
+    assert.deepStrictEqual([undefined, (t) => { t.none[5] = 109; }, (t) => { t.none[5] = 118; }, (t) => { t.none[5] = 107.5; }, (t) => { t.none[5] = "109"; }, (t) => { delete t.low; }, (t, j) => { j.v = 2; }, (t, j) => { j.base = null; }].map(good), [true, true, false, false, false, false, false, false]);
+    assert(PU.puListSame(null, PU.puListAt(laF())) && !PU.puListSame(null, PU.puListAt(laF((t) => { t.none[5] = 109; }))) && PU.puListSame(null, PU.puListAt(laF((t) => { t.none[75] = 104; })), PU.PU_LIST.daily));
+    assert.strictEqual(PU.puCurve(Object.assign(CL(), { list: { base: LA0(), typed: 3 } }), Date.now()).listAt, "odd"); ok("whole numbers within 10% of usual only; a list without the table counts as usual; $75+ alone never makes a daily list stale"); }
+  const bx = (k) => "#mix [data-b=la" + k + "]", bv = (k) => page.$eval(bx(k), (e) => e.value), bnote = () => page.$eval("#mix .bnote", (e) => e.textContent), ready = () => page.waitForFunction(() => { const b = document.querySelector("#mix [data-b=lanone5]"); return b && !b.disabled; });
+  const cvn = (rx) => page.waitForFunction((r) => new RegExp(r).test(document.getElementById("cvnote").textContent), rx), noGo = async () => assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true), LV = (f) => { const j = laF(f); return { base: j.base, typed: j.typed }; };
+  const go15 = async (list, curve) => { LIST = list || { v: laF(), sha: "a" }; CURVE = Object.assign(CL(), curve); await auto({ live: L7(), sheet: SH7, appr: AP7() }, {}); await page.evaluate(() => history.replaceState(null, "", location.pathname)); await page.reload(); };
+  await go15(); await ready(); assert.strictEqual(await bv("none5"), "105"); assert.strictEqual(await page.$$eval("#mix .lrow input", (e) => e.length), 12); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert(!(M.listPuts || []).length); ok("12 boxes with the saved numbers; untouched: nothing is saved");
+  await page.click(bx("none5")); await page.keyboard.press("End"); await page.keyboard.press("Backspace"); await page.keyboard.type("9"); assert.strictEqual(await bv("none5"), "109"); assert(/1 number not saved yet/.test(await bnote())); await noGo(); assert(!(M.listPuts || []).length); assert.deepStrictEqual(writes(), []); ok("typing keeps the cursor, takes the old list off the screen and saves nothing");
+  await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert.strictEqual(M.listPuts.length, 1); assert.deepStrictEqual(LIST.v.typed, laF((t) => { t.none[5] = 109; }).typed); assert.deepStrictEqual(LIST.v.base, LA0()); assert.strictEqual(M.listPuts[0].branch, "main"); assert.deepStrictEqual(writes(), []); ok("Get today's prices saves it once, the usual numbers untouched, then shows the list made with it");
+  await page.fill(bx("low75"), "112"); assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), false); await page.click("#mix [data-b=lasave]"); await page.waitForFunction(() => /^Saved/.test(document.querySelector("#mix .bnote").textContent)); assert.strictEqual(LIST.v.typed.low[75], 112); assert.strictEqual(await page.$eval("#mix [data-b=lasave]", (e) => e.hidden), true); ok("a new-uploads-only box: Save saves it, today's list stays");
+  for (const x of ["130", "", "9x", "1"]) { await page.fill(bx("none25"), x); assert(/No Direct price, \$25 to \$75: a whole number from 95 to 115/.test(await bnote()), x); assert.strictEqual(await page.$eval("#mix [data-b=lasave]", (e) => e.disabled), true); }
+  await press("#cvsee"); await cvn("fix the red box"); assert.strictEqual(M.listPuts.length, 2); await noGo(); ok("a number out of reach, blank or not a number: named, can't be saved, no list");
+  await go15({ v: laF((t) => { t.none[5] = 109; }), sha: "a" }, { list: LV(), stale: true }); await ready(); await press("#cvsee"); await cvn("made with other List at"); await noGo(); assert.deepStrictEqual(writes(), []); ok("a list made with other numbers: stops, no Send");
+  await go15(null, { list: LV() }); await ready(); LIST = { v: laF((t) => { t.none[5] = 104; }), sha: "b" }; await page.fill(bx("none5"), "110"); await press("#cvsee"); await cvn("changed somewhere else"); assert.strictEqual(await bv("none5"), "104"); assert.strictEqual(LIST.v.typed.none[5], 104); await noGo(); ok("changed in another tab: not overwritten, the boxes show the saved numbers");
+  await go15(null, { list: LV((t) => { t.none[5] = 104; t.low[5] = 112; }) }); await ready(); LIST = { v: laF((t) => { t.none[5] = 104; }), sha: "b" }; await page.fill(bx("low5"), "112"); await press("#cvsee"); await page.waitForSelector("#cvgo:not([hidden])"); assert.deepStrictEqual(LIST.v.typed, laF((t) => { t.none[5] = 104; t.low[5] = 112; }).typed); ok("another box changed in another tab: both changes are kept");
+  LIST = { v: laF((t) => { t.none[5] = 109; }), sha: "c" }; const wr = writes().length; await press("#cvgo"); await page.waitForFunction(() => /Stopped, nothing was sent: .*other List at/.test(document.getElementById("alog").textContent), null, { timeout: 15000 }); assert.strictEqual(writes().length, wr); ok("changed in another tab after the list came up: Send stops before anything goes out");
+  for (const bad of ["{oops", laF((t) => { t.none[5] = 160; })]) { await go15({ v: bad, sha: "a" }); await page.waitForFunction(() => /Can't change these now/.test((document.querySelector("#mix .bnote") || {}).textContent || "")); assert.strictEqual(await page.$eval(bx("none5"), (e) => e.disabled), true); }
+  await go15({ fail: true }); await page.waitForFunction(() => /Can't change these now: GitHub answered 500/.test((document.querySelector("#mix .bnote") || {}).textContent || "")); await page.click("#tab-round"); assert(!(await page.$("#mix .la"))); ok("a table that can't be read turns the boxes off and says why; they are on Daily prices only");
+  await page.click("#tab-daily"); await press("#cvsee"); await cvn("List at numbers can't be read"); await noGo(); ok("...and no list is offered then");
+  LIST = { v: laF(), sha: "a" }; CURVE = Object.assign(CL(), { list: LV((t) => { t.none[25] = 110; }), stale: true }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*other List at/); assert.deepStrictEqual(writes(), []);
+  CURVE = Object.assign(CL(), { list: LV((t) => { t.none[25] = 110; }), next: LV(), seen: 0, at: new Date(Date.now() + 60e3).toISOString() }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent \d/); assert(writes().length > 0); ok("the run by itself after numbers were saved: gets a new list first, then sends");
+  LIST = { fail: true }; CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*can't be read/); assert.deepStrictEqual(writes(), []); ok("the run by itself: a list made with other numbers, or a table it can't read, sends nothing");
+  LIST = { v: laF(), sha: "a" }; CURVE = null;
   await browser.close();
   console.log(n + " checks passed");
 }

@@ -1364,12 +1364,14 @@ Live. Under 3 cards a number is faint. `pcMix` / `pcMixSent` carry `v:2`; an old
 page or the 3-hourly price check makes, "Refresh", or 3 minutes after a send, and on load when 3 hours old. Every call swallows
 its own errors, so the strip can never stop or change a send.
 
-Bump (Derek, 2026-12-25: a high-level way to move one price range, not the Pricing tab): the Adjust row, Daily prices tab only
-(`MIX.foot`, `bumpRow` in update.js): - / + by 1 point, 5 at most either way, on $5 to $25 and $25 to $75. A tap only asks: it takes
-the list off the screen; "Get today's prices" saves it (`price-curve/bump.json` in the PRIVATE cardcomp-data repo, sha checked, so
-a change made in another tab is never overwritten), and the pricing there works the list out with it, inside every limit it already
-has. The list says which bump it was made with; any other, or a bump that can't be read = no list, no Send,
-for the run by itself too. It moves the daily prices only: not intake's first price, the full round or bids. Extension 0.9.86; priceupdate-check 14 / 15.
+List at table (Derek, 2026-12-25: "I can go in there and manually update a field. Once that field is updated, it updates the listing
+logic"; it replaces the + / - of 0.9.86): `listTable` in update.js under the strip, Daily prices tab only (`MIX.foot`): a starting % of
+market per Direct position x price range. A typed number moves the whole box by typed / usual, 10% at most (`PU_LIST`, `puListIn`).
+"Save" or "Get today's prices" writes `price-curve/list-at.json` in the PRIVATE cardcomp-data repo (sha checked, so a change made
+in another tab is never overwritten); the pricing there and the Pull Sheet at Get Staged read it. The list says which table it was made
+with; any other in the daily columns ($5 to $75), or a table that can't be read = no list, no Send, for the run by itself too. $1 to $5
+and $75+ act on new uploads only. Never the full round or bids. How a price is worked out from it is not in this repo. Extension 0.9.88;
+priceupdate-check 14 / 15.
 
 ## Intake, Part 1 (extension/pricing/intake.*)
 

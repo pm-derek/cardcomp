@@ -231,8 +231,8 @@ async function main() {
   assert(/fetch\(APPROVED_URL, \{ headers: \{ Authorization: "Bearer " \+ tok, Accept: "application\/vnd\.github\.raw" \}, cache: "no-store", signal: ac\.signal \}\)/.test(page)); ok("reviewed prices: one read of one private file, never written from here");
   assert(/const CURVE_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-curve\/curve\.json\?ref=main";/.test(page));
   assert(/fetch\(CURVE_URL, \{ headers: \{ Authorization: "Bearer " \+ tok, Accept: "application\/vnd\.github\.raw" \}, cache: "no-store", signal: ac\.signal \}\)/.test(page)); ok("new-card curve: one read of one private file, never written from here");
-  assert(/const BUMP_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-curve\/bump\.json";/.test(page)); assert.strictEqual((page.match(/method: "PUT"/g) || []).length, 1);
-  assert.strictEqual((page.match(/fetch\(BUMP_URL/g) || []).length, 1); ok("adjust per price range: one private file, the only one this page's own code writes");
+  assert(/const LIST_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-curve\/list-at\.json";/.test(page)); assert.strictEqual((page.match(/method: "PUT"/g) || []).length, 1);
+  assert.strictEqual((page.match(/fetch\(LIST_URL/g) || []).length, 1); ok("List at table: one private file, the only one this page's own code writes");
   // reviewed prices
   const T0 = Date.parse("2026-12-22T20:00:00Z"), ap = (rows, v) => PU.puApproved({ v: v === undefined ? 1 : v, rows }, T0);
   assert.deepStrictEqual(ap([["11", 44.93, 73.87, "2026-12-22"], ["12", 5, 6, "2026-11-01"]]), { 11: { p: 44.93, was: 73.87, day: "2026-12-22" }, 12: { p: 5, was: 6, day: "2026-11-01", old: true } });

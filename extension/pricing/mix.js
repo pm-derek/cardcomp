@@ -45,7 +45,7 @@
     return d;
   }
   const paint = safe(() => {
-    const had = box.contains(document.activeElement) ? document.activeElement.dataset.b : "";
+    const was = document.activeElement, had = box.contains(was) ? was.dataset.b : "", caret = had && was.tagName === "INPUT" ? was.selectionStart : -1;
     const L = okMix(M.live) ? M.live : null, two = second(), old = !!(L && M.last && L.at < M.last.at);
     const bar = el("div", "mt"); bar.append(el("span", "mk", "Your price as % of market"));
     const s = el("span", "ms"), t = L && L.cats[TOP]; s.append("Live now ", el("b", "", t ? pctOf(t.pct) + "%" : "–")); s.title = "Your Pokemon cards with a market price of $5 or more" + (L ? ", read " + when(L.at) : ""); bar.append(s);
@@ -71,7 +71,7 @@
       out.push(g);
     }
     box.replaceChildren(...out);
-    if (had) { const b = box.querySelector("[data-b=" + had + "]"); if (b && !b.disabled) b.focus({ preventScroll: true }); }
+    if (had) { const b = box.querySelector("[data-b=" + had + "]"); if (b && !b.disabled) { b.focus({ preventScroll: true }); if (caret >= 0) b.setSelectionRange(caret, caret); } }
     // what the page scrolls to must land under the strip, whatever its height
     document.documentElement.style.scrollPaddingTop = (getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0) + 64 + "px";
   });
