@@ -1099,8 +1099,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const nw = await page.evaluate(async () => {
       const rel0 = REL, wait = (n) => new Promise((f) => setTimeout(f, n)), look = async () => { run(document.querySelector("#q").value || "pikachu"); __phone.paint && __phone.paint(); await wait(700); const c = document.querySelector("#phonecard"), t = c.querySelector(".nws"), b = c.querySelector('.pb[data-c="NM"] b'), sub = document.querySelector("#results .card.open .nws");
         return { tag: t ? t.textContent : "", cut: !!t && (t.scrollWidth > t.clientWidth || !t.offsetHeight || t.parentNode.className !== "pimg"), bid: b ? +b.textContent.replace(/[^0-9.]/g, "") : 0, h: c.offsetHeight, open: sub ? sub.textContent : "" }; };
+      REL = { en: {}, jp: {} };   // the day's top Pikachu can itself be from a new set
       const a = await look(), day = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10), rel = { en: {}, jp: {} }; for (const c of CARDS) rel[c.lang || "en"][c.s] = day;
-      REL = rel; const b = await look(); REL = rel0; const e = await look(); return { a, b, e };
+      REL = rel; const b = await look(); REL = { en: {}, jp: {} }; const e = await look(); REL = rel0; return { a, b, e };
     });
     ok(!nw.a.tag && !nw.e.tag && /^NEW (50|70|75)%$/.test(nw.b.tag) && !nw.b.cut && nw.b.bid <= nw.a.bid && nw.b.h === nw.a.h && /new set: bids at/.test(nw.b.open), "a new set's card is marked and bids lower, with no added height (" + JSON.stringify(nw) + ")");
     // the settings come from the shared file: the phone asks, checks every field, and bids from them
@@ -1137,12 +1138,38 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       LIVE[lpK].ss = [[127, now - 5 * d]]; cp = nm(450); out.floorOnly = cp[0].atc;
       LIVE[lpK].ss = undefined; cp = nm(450); out.noSales = cp[0].atc;
       const vk = pid + "|" + key, vkeep = VOL[vk];
-      VOL[vk] = { at: now, n: 1, seen: 60, lim: 100, oldest: now - 60 * d }; const lo = speedOf(c, 150, "NM", key);
-      VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }; const hi = speedOf(c, 150, "NM", key);
-      VOL[vk] = undefined; const none = speedOf(c, 150, "NM", key), noneS = speedOf(c, 40, "NM", key);
-      VOL[vk] = { at: now, n: 4, seen: 25, lim: 25, oldest: now - 30 * d }; const mid = speedOf(c, 150, "NM", key), midS = speedOf(c, 40, "LP", key);
-      const hiS = (VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }, speedOf(c, 40, "NM", key)), jp = speedOf(Object.assign({}, c, { lang: "jp" }), 150, "NM", key);
-      const ex = speedExplain(hi, 150);
+      VOL[vk] = { at: now, n: 1, seen: 60, lim: 100, oldest: now - 60 * d }; const lo = speedOf(c, 120, "NM", key);
+      VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }; const hi = speedOf(c, 120, "NM", key);
+      VOL[vk] = undefined; const none = speedOf(c, 120, "NM", key), noneS = speedOf(c, 40, "NM", key);
+      VOL[vk] = { at: now, n: 4, seen: 25, lim: 25, oldest: now - 30 * d }; const mid = speedOf(c, 120, "NM", key), midS = speedOf(c, 40, "LP", key);
+      const hiS = (VOL[vk] = { at: now, n: 40, seen: 100, lim: 100, oldest: now - 30 * d }, speedOf(c, 40, "NM", key)), jp = speedOf(Object.assign({}, c, { lang: "jp" }), 120, "NM", key);
+      const ex = speedExplain(hi, 120);
+      // the profit minimum at every price (Derek, 2026-12-25): dollars or percent, whichever is more; a stop from $150
+      const setVol = (n) => { VOL[vk] = n == null ? undefined : { at: now, n, seen: 100, lim: 100, oldest: now - 30 * d }; };
+      const minAt = (n, m, cond, o) => {
+        setVol(n); const k = Object.assign({}, c, { s: "x", y: 2020 }, o), s = speedOf(k, m, cond || "NM", key), x = saleCtx(k, cond || "NM"), so = saleOf(m, x), b = bidForMargin(m, s.margin, x);
+        return { whole: wholeBid(b, so.net), b, net: so.net, list: so.list, s, say: speedExplain(s, m).replace(/<[^>]+>/g, "") };
+      };
+      const mins = { fast: [20, 75, 120, 200, 310, 400, 1000, 1500].map((m) => minAt(40, m).whole), mid: [20, 75, 120, 200, 310, 400, 1000, 1500].map((m) => minAt(4, m).whole),
+        slow: minAt(1, 200).s.margin, none: [minAt(null, 200).s.margin, minAt(null, 1500)].map((x) => x.b ? x.b / x.list : x), say: [minAt(40, 200).say, minAt(40, 1500).say, minAt(4, 300).say], bad: [] };
+      const relKeep = REL; REL = { en: { hvnew: new Date(now - 45 * d).toISOString().slice(0, 10) }, jp: {} };
+      for (const [lab, o] of [["en", {}], ["jp", { lang: "jp" }], ["new", { s: "hvnew" }]]) for (const cond of ["NM", "MP"]) for (const n of [40, 4]) {
+        let last = 0;
+        for (let m = 1.5; m < 2200; m *= 1.013) { const x = minAt(n, m, cond, o), q = x.s, want = Math.max(q.usd, 0.25, q.pct * x.b), at = lab + " " + cond + " " + n + "/mo $" + m.toFixed(2) + ": ";
+          if (x.b < last - 0.01) mins.bad.push(at + "bids less than a cheaper card");
+          if (q.by !== "hold" && x.b > 0 && x.net - x.b < want - 0.01) mins.bad.push(at + "leaves $" + (x.net - x.b).toFixed(2) + ", not $" + want.toFixed(2));
+          if (q.by !== "hold" && q.stop && x.b > q.stop * x.list + 0.01) mins.bad.push(at + "over the stop");
+          if (x.net - x.b < 0.24) mins.bad.push(at + "no profit"); last = x.b; }
+      }
+      { // a crowded listing sells for less than its price, so it must not take the bid held at the step below (review, 2026-12-25)
+        const dial = document.querySelector("#cfg-sellpct"), was = dial.value, ck = pid + "|" + key + "|NM", cw = CROWD_AT.get(ck);
+        for (const dv of ["100", "105", "110"]) { dial.value = dv; for (const m of [151, 301.63, 310, 501.08, 520, 1010]) { CROWD_AT.set(ck, { m, at: m, top: 1.4 * m });
+          setVol(40); const s = speedOf(c, m, "NM", key), x = saleCtx(c, "NM"), left = npOf(m, x) - bidForMargin(m, s.margin, x); if (left < s.usd * 0.7) mins.bad.push("crowded, dial " + dv + ", $" + m + ": leaves $" + left.toFixed(2)); } }
+        dial.value = was; if (cw) CROWD_AT.set(ck, cw); else CROWD_AT.delete(ck);
+        setVol(1); const cs = { id: c.id, n: c.n, s: c.s, y: c.y, printing: key }; mins.cart = speedOf(BY_ID.get(cs.id) || cs, 200, "NM", key).margin; }
+      mins.young = minAt(40, 160, "NM", { s: "hvnew" }).s.usd; REL = relKeep;
+      { const box = document.querySelector("#cfg-tgtmargin"), was = box.value; box.value = "20"; mins.set20 = [minAt(40, 40).s.margin, minAt(4, 40).s.margin]; box.value = was;
+        const sw = document.querySelector("#cfg-speed"), on = sw.checked; sw.checked = false; mins.off = minAt(40, 200).s.margin; sw.checked = on; }
       // by condition (Derek, 2026-12-15: "show volume by condition, this will help influence bids"): NM 30 a month, LP 3, MP none
       VOL[vk] = { at: now, n: 33, seen: 100, lim: 100, oldest: now - 30 * d, cn: { NM: 30, LP: 3, MP: 0, HP: 0, DMG: 0 } };
       const cNM = speedOf(c, 40, "NM", key), cLP = speedOf(c, 40, "LP", key), cMP = speedOf(c, 40, "MP", key);
@@ -1152,7 +1179,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       VOL[vk] = { at: now, n: 33, seen: 100, lim: 100, oldest: now - 30 * d, cn: { NM: 30, LP: 3, MP: 0, HP: 0, DMG: 0 } };
       const url = tcgProductUrl((c.px[key] && c.px[key].p) || c.pid, key), vhtml = volHTML(url), vtag = volTag(url, "LP"), exLP = speedExplain(cLP, 40);
       VOL[vk] = vkeep; LIVE[nmK] = keep.nm; LIVE[lpK] = keep.lp;
-      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin, noneS: noneS.margin, mid: mid.margin, midS: midS.margin, hiS: hiS.margin, jp: jp.margin, ex, byC: [cNM.margin, cLP.margin, cMP.margin, cMP.tier], cap: [capNM.margin, capNM.tier, capLP.margin, capLP.why], vhtml, vtag, exLP });
+      return Object.assign(out, { lo: [lo.margin, lo.tier, lo.why], hi: [hi.margin, hi.tier], none: none.margin, noneS: noneS.margin, mid: mid.margin, midS: midS.margin, hiS: hiS.margin, jp: jp.margin, ex, mins, byC: [cNM.margin, cLP.margin, cMP.margin, cMP.tier], cap: [capNM.margin, capNM.tier, capLP.margin, capLP.why], vhtml, vtag, exLP });
     });
     if (!r) ok(false, "no Reverse Holo card over $50 in the catalog");
     else {
@@ -1162,9 +1189,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(Math.abs(r.floorOnly - 169.33) < 0.01, `one LP sale $127: $127 / 0.75 = $${r.floorOnly.toFixed(2)}`);
       ok(Math.abs(r.noSales - Math.min(r.base, 450)) < 0.01, `no played sales read: unchanged ($${r.noSales.toFixed(2)})`);
       ok(r.lo[0] === 0.25 && r.lo[1] === "slow" && /low volume/.test(r.lo[2]), "under 2 sales a month: 25% margin, slow (" + r.lo.join(" ") + ")");
-      ok(r.hi[0] === 0.08 && r.hi[1] === "fast" && r.hiS === 0.1 && r.jp === 0.08, `6+ a month: $150 ${r.hi[0]} (JP too ${r.jp}), $40 ${r.hiS} (Derek, 2026-12-16, volume bands)`);
-      ok(r.mid === 0.15 && r.midS === 0.15, `2-5 a month: 15% ($150 ${r.mid}, $40 LP ${r.midS})`);
-      ok(r.none === 0.15 && r.noneS === 0.1, `no volume read: $150 ${r.none}, $40 ${r.noneS}`);
+      ok(r.mins.fast.join() === "14,53,90,156,237,311,800,1200" && r.mins.mid.join() === "14,51,84,149,225,299,750,1125", `the bids Derek approved at $20, 75, 120, 200, 310, 400, 1,000, 1,500: fast ${r.mins.fast.join(" ")}, normal ${r.mins.mid.join(" ")}`);
+      ok(!r.mins.bad.length, "$1.50 to $2,200, English, Japanese and new sets, NM and MP: every bid leaves its minimum, stays under the stop and never drops as the price rises" + (r.mins.bad.length ? ": " + r.mins.bad.slice(0, 4).join("; ") : ""));
+      ok(r.mins.slow === 0.25 && r.mins.cart === 0.25 && Math.abs(r.mins.none[0] - 0.15) < 1e-6 && Math.abs(r.mins.none[1] - 0.75) < 1e-4, "slow stays at 25%; no sales read: 15% as before, stopping at 75% of the sale");
+      ok(r.mins.young === 7, "a new set counts on its lower price first: $160 at day 45 uses the $100 row");
+      ok(Math.abs(r.mins.set20[0] - 0.2) < 1e-6 && Math.abs(r.mins.set20[1] - 0.2) < 1e-6 && r.mins.off === 0.1, "a higher target in settings still counts, and the volume switch off is the flat target");
+      ok(/leave \$9 or 6% of the bid, whichever is more/.test(r.mins.say[0]) && /stops at 80%/.test(r.mins.say[1]) && /holds at the cheaper/.test(r.mins.say[2]), "the hover says what set the bid: " + r.mins.say[0]);
+      ok(Math.abs(r.hi[0] - 0.08) < 1e-9 && r.hi[1] === "fast" && r.hiS === 0.1 && Math.abs(r.jp - 0.08) < 1e-9, `6+ a month: $120 ${r.hi[0]} (JP too ${r.jp}), $40 ${r.hiS} (Derek, 2026-12-16, volume bands)`);
+      ok(r.mid === 0.15 && r.midS === 0.15, `2-5 a month: 15% ($120 ${r.mid}, $40 LP ${r.midS})`);
+      ok(r.none === 0.15 && r.noneS === 0.1, `no volume read: $120 ${r.none}, $40 ${r.noneS}`);
       ok(/40 sales a month/.test(r.ex) && /8% margin/.test(r.ex), "the hover says why: " + r.ex.replace(/<[^>]+>/g, ""));
       ok(r.byC[0] === 0.1 && r.byC[1] === 0.15 && r.byC[2] === 0.25 && r.byC[3] === "slow", "each condition bids by its own volume: NM 30/mo " + r.byC[0] + ", LP 3/mo " + r.byC[1] + ", MP none " + r.byC[2]);
       ok(r.cap[0] === 0.1 && r.cap[1] === "fast" && r.cap[2] === 0.1 && /no volume/.test(r.cap[3]), "only the 5 newest sales back (signed out): NM 5 in 4 days bids at " + r.cap[0] + " (" + r.cap[1] + "), LP none of the 5 is unknown: " + r.cap[2]);

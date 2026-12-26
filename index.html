@@ -435,7 +435,7 @@
     <div id="bidsync"></div>
     <div class="sgrid">
       <label>target return % (margin)<input id="cfg-tgtmargin" type="number" value="10"></label>
-      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 8% at $100+; 2-5: 15%; under 2: 25%)</label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 2-5: 15%; under 2: 25%). From $100 the target changes with the price, with a least profit in $ and a stop at 80% / 75% of market from $150</label>
       <label>target profit $ (break-even = 0)<input id="cfg-tgtprofit" type="number" value="0"></label>
       <label>min profit per card $ (cheap cards: the bid always leaves this)<input id="cfg-minprofit" type="number" value="0.25" step="0.25" min="0"></label>
       <label>refunds and cancellations % (lost on every sale)<input id="cfg-losspct" type="number" value="1" step="0.5" min="0" max="10"></label>
@@ -2034,7 +2034,28 @@ function bidForMargin(market, mf, ctx){ const np=npOf(market, ctx); return np>0 
 // cards that move fast we can target 8%.. but varies based on volume"). Replaces the price-band months model (bandMonths,
 // fast traits, JP x1.8), which put most $50+ cards at 20-25%. Volume = this printing's TCGplayer sales a month from the
 // last fast read (VOL); none read yet = the price alone decides.
-const SPEED_CAP = 0.25, BIG_FAST = 0.08, MID_VOL_M = 0.15, BIG_AT = 100, LOW_VOL = 2, HIGH_VOL = 6;
+const SPEED_CAP = 0.25, MID_VOL_M = 0.15, BIG_AT = 100, LOW_VOL = 2, HIGH_VOL = 6;
+// The profit a bid must leave at market, in dollars AND as a share of the bid: the larger one counts (Derek, 2026-12-25: "$2 on $150
+// doesn't feel like a good gamble", "why not have it for every single card range", "go up to the $1,500 range"). By what the card is
+// expected to sell for: [from $, 6+ sales a month: $ and share, 2 to 5 a month: $ and share]. 0 = the settings box (min profit, target).
+const MINS = [[0, 0, 0, 0, 0.15], [5, 0.5, 0, 0.5, 0.15], [50, 4, 0, 5, 0.15], [100, 7, 0.08, 10, 0.15], [150, 9, 0.06, 16, 0.10], [300, 18, 0.07, 30, 0.11], [500, 30, 0.08, 45, 0.12], [1000, 75, 0.10, 110, 0.15]];
+// From $150 a bid also stops at this share of the sale: TCGplayer's commission tops out at $75 a card, so bids climbed to 84% of market.
+const STOP_AT = 150, STOP_FAST = 0.80, STOP_MID = 0.75;
+const minsPct = (row, mid, floor) => mid ? Math.max(floor, row[4]) : row[2] ? Math.min(floor, row[2]) : floor;
+function minsBid(card, price, cond, mid, floor){   // the highest bid that leaves the minimum: {margin, by: what set it, usd, pct, stop}
+  const C=saleCtx(card, cond), k=newShare(C, price)*Math.min(1, sellPct()), e=price*k;   // a new set, or a dial under 100%, counts lower
+  const at=(m, row)=>{
+    const o=saleOf(m, C), pct=minsPct(row, mid, floor), usd=row[mid?3:1], share=o.net*pct/(1+pct), stop=row[0]>=STOP_AT ? (mid?STOP_MID:STOP_FAST) : 0;
+    const x={net:o.net, bid:o.net-Math.max(usd, share), by:usd>share?"usd":"pct", usd, pct, stop};
+    if(stop && stop*o.list<x.bid){ x.bid=stop*o.list; x.by="stop"; }
+    return x;
+  };
+  let i=0; while(i+1<MINS.length && e>=MINS[i+1][0]) i++;
+  const x=at(price, MINS[i]);
+  for(let j=1; j<=i; j++){ const y=at(Math.min(price, MINS[j][0]/k*(1-1e-9)), MINS[j-1]); if(y.net<=x.net+1e-6 && y.bid>x.bid+1e-6){ x.bid=y.bid; x.by="hold"; } }   // just over a step: a pricier card never bids less than a cheaper one (not when this one sells for less: a crowded listing)
+  x.margin = x.by==="pct" ? x.pct : x.bid>0 ? Math.max(0, x.net/x.bid-1)+1e-9 : 99;   // the hair under keeps $360.00 from rounding up to $361
+  return x;
+}
 function speedOn(){ const el=$("#cfg-speed"); return el ? !!el.checked : true; }
 // card: {y, lang, game, r, sealed, px}; price: this row's market; cond: NM/LP/MP/HP/DMG; key: printing
 function speedOf(card, price, cond, key){
@@ -2042,10 +2063,16 @@ function speedOf(card, price, cond, key){
   const flat = {tier:"", margin:floor, vol:null, why:""};
   if(!speedOn() || !card || card.sealed || (card.game||"pkmn")!=="pkmn" || !(price>0)) return flat;
   const big = price>=BIG_AT, vr = volFor(card, key, cond);
-  if(vr==null) return {tier:"", margin: big ? Math.max(floor, MID_VOL_M) : floor, vol:null, cond, why: big ? "no volume read, $100+" : "no volume read"};
+  if(vr==null){   // no sales read: the price alone decides, with the normal seller's stop
+    let m = big ? Math.max(floor, MID_VOL_M) : floor;
+    const C=saleCtx(card, cond), o=price>=STOP_AT ? saleOf(price, C) : null;
+    let by=""; const top=o && o.list>0 && price*newShare(C, price)*Math.min(1, sellPct())>=STOP_AT ? o.net/(STOP_MID*o.list)-1+1e-9 : 0;
+    if(top>m){ m=top; by="stop"; }
+    return {tier:"", margin:m, by, stop:STOP_MID, vol:null, cond, why: big ? "no volume read, $100+" : "no volume read"};
+  }
   if(vr<LOW_VOL) return {tier:"slow", margin:Math.max(floor, SPEED_CAP), vol:vr, cond, why:"low volume"};
-  if(vr<HIGH_VOL) return {tier:"", margin:Math.max(floor, MID_VOL_M), vol:vr, cond, why:"some volume"};
-  return {tier:"fast", margin: big ? Math.min(floor, BIG_FAST) : floor, vol:vr, cond, why: big ? "high volume, $100+" : "high volume"};
+  const mid=vr<HIGH_VOL, x=minsBid(card, price, cond, mid, floor);
+  return {tier: mid?"":"fast", margin:x.margin, by:x.by, usd:x.usd, pct:x.pct, stop:x.stop, vol:vr, cond, why: mid ? "some volume" : "high volume"};
 }
 function volFor(card, key, cond){   // this printing's TCGplayer sales a month (of that condition when given) from the last fast read, or null (not read this session)
   if(!card || !card.px || typeof VOL==="undefined") return null;
@@ -2060,16 +2087,19 @@ function speedExplain(sp, price){
   const m=Math.round(sp.margin*100)===Math.round(floor*100) ? `margin stays at your ${pct(floor)}` : `${pct(sp.margin)} margin (your setting ${pct(floor)})`;
   const per = sp.vol==null ? "" : sp.vol<1 ? "under 1 sale a month" : `~${Math.round(sp.vol)} sales a month`;
   const lab = sp.tier==="fast" ? `<b style="color:var(--green)">Fast seller.</b> ` : sp.tier==="slow" ? `<b style="color:var(--gold)">Slow seller.</b> ` : "";
-  if(sp.vol==null) return price>=BIG_AT ? `No sales volume read yet: a $100+ card bids at ${m} until a TCGplayer read shows it sells ${HIGH_VOL}+ a month.` : `No sales volume read yet: ${m}.`;
+  const stops=` It stops at ${pct(sp.stop)} of what the card should sell for.`;
+  if(sp.vol==null) return price>=BIG_AT ? `No sales volume read yet: a $100+ card bids at ${m} until a TCGplayer read shows how often it sells.${sp.by==="stop"?stops:""}` : `No sales volume read yet: ${m}.`;
   const of=` of this printing${sp.cond?" in "+sp.cond:""}`;
   if(sp.vol<LOW_VOL) return `${lab}Low volume, ${per}${of}: ${m}.`;
-  if(sp.vol<HIGH_VOL) return `${lab}${per[0].toUpperCase()+per.slice(1)}${of} (${LOW_VOL}-${HIGH_VOL-1}): ${m}.`;
-  return `${lab}${per[0].toUpperCase()+per.slice(1)}${of}${price>=BIG_AT?", $100+":""}: ${m}.`;
+  const usd=Math.max(sp.usd||0, minProfit()), least=`$${usd%1?usd.toFixed(2):usd} or ${pct(sp.pct)} of the bid`;
+  const M=m[0].toUpperCase()+m.slice(1), head=`${lab}${per[0].toUpperCase()+per.slice(1)}${of}: `;
+  if(sp.by==="hold") return `${head}just over a price step, so the bid holds at the cheaper card's level until ${least} fits. ${M}.`;
+  return `${head}the bid aims to leave ${least}, whichever is more. ${M}.${sp.by==="stop"?stops:""}`;
 }
 function speedReason(sp){ return `${sp.tier||"normal"}: ${sp.why}${sp.vol!=null?", ~"+Math.round(sp.vol)+"/mo":""}, ${Math.round(sp.margin*100)}% margin`; }
 function flatBidTag(sp, mkt, ctx){   // the bid at your flat settings margin, shown only when speed lowered the bid
   const floor=getNum("tgtmargin",10)/100;
-  if(!sp || !(sp.margin>floor+1e-9) || !(mkt>0)) return "";
+  if(!sp || !(sp.margin>floor+1e-9) || !(mkt>0) || (sp.by && sp.by!=="pct")) return "";   // never offers a way past the $ minimum or the stop
   const fb=bidForMargin(mkt, floor, ctx), wf=wholeBid(fb, npOf(mkt, ctx)), w=wf>=1?String(wf):fb.toFixed(2);
   if(fb-bidForMargin(mkt, sp.margin, ctx) < 1) return "";   // under a dollar apart: not worth the space
   return `<span class="blab">flat</span><b class="cpy flat" data-bid="${w}" title="flat ${Math.round(floor*100)}% bid, ignores speed · tap to copy">$${w}</b>`;
@@ -2286,7 +2316,7 @@ function sendToWhatnot(s, el, show, labelOnly){
       LAST_TAP=Object.assign(cardFields(LAST_TAP), { bid:+s, at:Date.now() }); name=LAST_TAP.n||"";
     } else if(ds.cart){   // cart total: one lot holding several cards; label it with all of them
       const cards=CART.map(it=>{ const r=CARDS.find(x=>x.id===it.id), cond=it.sealed?"sealed":(it.cond||"NM"), atc=it.sealed?it.market:it.market*condMult(cond, it.y, it.market);
-        return Object.assign(cardSnap(r, cond, it.printing, atc, it.n), {bid:+bidForMargin(atc, it.sealed?getNum("tgtmargin",10)/100:speedOf(it, atc, cond, it.printing).margin, it.sealed?saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M")}):saleCtx(it, cond)).toFixed(2)}); });
+        return Object.assign(cardSnap(r, cond, it.printing, atc, it.n), {bid:+bidForMargin(atc, it.sealed?getNum("tgtmargin",10)/100:speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, it.sealed?saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M")}):saleCtx(it, cond)).toFixed(2)}); });
       name=`${cards.length} cards`;
       LAST_TAP=Object.assign({ id:"", n:cartName(cards), multi:true, cards, cond:"" }, { bid:+s, at:Date.now() });   // named by its cards (Derek, 2026-11-16)
     } else {
@@ -5694,7 +5724,7 @@ function renderPrices(host, data, prices, src){
     // one short line: margin + speed reason, flat bid only when it's $1+ higher, low listing, data warning
     const fl=getNum("tgtmargin",10)/100, fb=bidForMargin(nm, fl, nc);
     const spdTxt = "";   // the why now gets its own sentence below (speedExplain)
-    const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
+    const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1 && (!sp.by || sp.by==="pct")) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
     const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
     const sub=[`NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
@@ -5881,7 +5911,7 @@ function renderCart(){
     const cond = sealed ? "sealed" : (it.cond||"NM");
     const atc = sealed ? it.market : it.market*condMult(cond, it.y, it.market);
     const tiers = sealed ? buildSealedFeeTiers(it.wtier||"M") : undefined;   // sealed uses its picked weight postage
-    const sc=sealed ? saleCtx(it, "sealed", {tiers}) : saleCtx(it, cond), bid=bidForMargin(atc, sealed ? mf : speedOf(it, atc, cond, it.printing).margin, sc); totMkt+=atc; totBid+=bid; totNp+=npOf(atc, sc);
+    const sc=sealed ? saleCtx(it, "sealed", {tiers}) : saleCtx(it, cond), bid=bidForMargin(atc, sealed ? mf : speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, sc); totMkt+=atc; totBid+=bid; totNp+=npOf(atc, sc);
     const pk = (it.game||"pkmn")==="pkmn";
     const badge = pk ? ((it.lang==="jp") ? '<span style="color:var(--gold);font-weight:700">JP</span> ' : '<span style="color:var(--faint)">EN</span> ') : "";
     return `<div class="citem" data-i="${i}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer">
@@ -6542,7 +6572,7 @@ function render(res, literal, newestFirst){
     const tc = saleCtx(r, "NM"), mb = best>0 ? bidForMargin(best, sp.margin, tc) : null;
     const pb = best>0 ? bidForProfit(best, getNum("tgtprofit",0), tc) : null;
     const bidHTML = best>0 ? `<div class="bids">
-        <div class="brow bm"><span class="blab">margin</span><b class="cpy exact" data-bid="${wholeBid(mb,npOf(best, tc))>=1?wholeBid(mb,npOf(best, tc)):mb.toFixed(2)}" title="${cpTitle()}">$${mb.toFixed(2)}</b><b class="cpy rounded" data-bid="${wholeBid(mb,npOf(best, tc))>=1?wholeBid(mb,npOf(best, tc)):mb.toFixed(2)}" title="whole dollars (rounded up when that keeps 75%+ of the profit) · tap to copy">${wholeBid(mb,npOf(best, tc))>=1?`$${wholeBid(mb,npOf(best, tc))}`:`$${mb.toFixed(2)}`}</b>${(o=>o?`<span class="bpc" title="the $${mb.toFixed(2)} bid: ${o.pm}% of the $${best.toFixed(2)} market, nets ${nmTxt(o)} after fees">${o.pm}%</span>`:`<span class="bpc">${pctMkt(mb,best)}</span>`)(bidRead(mb, best, npOf(best, tc)))}</div>${speedRow(sp,best)}
+        <div class="brow bm"><span class="blab">margin</span><b class="cpy exact" data-bid="${wholeBid(mb,npOf(best, tc))>=1?wholeBid(mb,npOf(best, tc)):mb.toFixed(2)}" title="${cpTitle()}">$${mb.toFixed(2)}</b><b class="cpy rounded" data-bid="${wholeBid(mb,npOf(best, tc))>=1?wholeBid(mb,npOf(best, tc)):mb.toFixed(2)}" title="whole dollars (rounded up when that keeps 75%+ of the profit) · tap to copy">${wholeBid(mb,npOf(best, tc))>=1?`$${wholeBid(mb,npOf(best, tc))}`:`$${mb.toFixed(2)}`}</b>${(o=>o?`<span class="bpc" title="the $${mb.toFixed(2)} bid: ${o.pm}% of the $${best.toFixed(2)} market, nets ${nmTxt(o)} after fees">${o.pm}%</span>`:`<span class="bpc">${pctMkt(mb,best)}</span>`)(bidRead(mb, best, npOf(best, tc)))}</div>${speedRow(sp,best,tc)}
         <div class="brow bp"><span class="blab">${getNum("tgtprofit",0)===0?"b/e":"profit"}</span><b class="cpy" data-bid="${pb.toFixed(2)}" title="${cpTitle()}">$${pb.toFixed(2)}</b><span class="bpc">${pctMkt(pb,best)}</span></div>
       </div>` : "";
     el.innerHTML = `
