@@ -1535,6 +1535,9 @@ and white, Sheet2's columns and shading). The packing slips open as TCGplayer's 
   maintaining a good font size"): both columns are gone (`PL_DROP` also drops them from an older script's answer). `plFit` (pull-core.js)
   measures the text: short columns get their longest value, Product Name and Set share the rest in the split with the fewest lines, then
   the largest of 9.5 to 11.5 pt that adds no page. Page count shown = what prints. On four real December pulls: 10 pages before, 7 after.
+- Ink (Derek, 2026-12-26: "the gray background is burning a lot of ink"): printed bands are grey behind Batch and Seq only (whole-row grey was 44% of the
+  sheet's ink on four real pulls; this saves about 36%), and print uses a light color scheme: with Chrome's "Background graphics" ticked the dark one
+  printed a near-black frame round every page. The screen keeps whole-row bands. Extension 0.9.89.
 - Pirate Ship (same ask, "merge the pirate ship generation"): the sheet's answer carries `ship`, the rows its own Ship 1b menu makes
   ($50+, one label an address, slip number on the label); `plShip` turns them into files to download, made in the tab, nothing saved. A
   label with no full address or weight makes no file. He uploads and buys on Pirate Ship. An older script sends none: the page says to use

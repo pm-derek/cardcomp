@@ -124,14 +124,14 @@ console.log("1. rules (pull-core.js)");
     await pg.emulateMedia({ media: "print" });
     const pr = await pg.evaluate(() => { const vis = (e) => !!e && getComputedStyle(e).display !== "none"; const p = document.getElementById("pull");
       return { nav: vis(document.querySelector(".ccnav")), btn: vis(document.getElementById("prt")) && document.getElementById("prt").offsetParent !== null, head: getComputedStyle(p.tHead).display, col: getComputedStyle(p.tBodies[0].rows[0].cells[4]).color,
-        band: getComputedStyle(p.tBodies[0].rows[16].cells[0]).backgroundColor, bold: getComputedStyle(p.tBodies[0].rows[0].cells[3]).fontWeight, wide: p.scrollWidth > p.clientWidth + 1 }; });
+        band: [0, 1, 2, 8].map((i) => getComputedStyle(p.tBodies[0].rows[16].cells[i]).backgroundColor).join(" "), scheme: getComputedStyle(document.documentElement).colorScheme, bold: getComputedStyle(p.tBodies[0].rows[0].cells[3]).fontWeight, wide: p.scrollWidth > p.clientWidth + 1 }; });
     // on paper no batch, quantity, number, rarity or profit breaks onto a second line or runs into the next column
     await pg.setViewportSize({ width: Math.round(7.8 * 96), height: 1000 });
     const broke = await pg.evaluate(() => [...document.querySelectorAll("#pull th, #pull td")].filter((c) => { const i = c.cellIndex, r = document.createRange(); if (!c.firstChild || (c.tagName === "TD" && ![0, 2, 3, 5, 6, 7].includes(i))) return false;
       r.selectNodeContents(c); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1 || c.scrollWidth > c.clientWidth + 1; }).map((c) => c.textContent));
     assert.deepStrictEqual(broke, [], "cells that break on paper"); await pg.setViewportSize({ width: 1200, height: 900 });
-    assert.deepStrictEqual(pr, { nav: false, btn: false, head: "table-header-group", col: "rgb(0, 0, 0)", band: "rgb(228, 228, 228)", bold: "700", wide: false });
-    await pg.emulateMedia({ media: "screen" }); ok("printed: only the pull sheet, black on white, light grey bands, column names on every page");
+    assert.deepStrictEqual(pr, { nav: false, btn: false, head: "table-header-group", col: "rgb(0, 0, 0)", band: "rgb(228, 228, 228) rgb(228, 228, 228) rgb(255, 255, 255) rgb(255, 255, 255)", scheme: "light", bold: "700", wide: false });
+    await pg.emulateMedia({ media: "screen" }); ok("printed: only the pull sheet, black on white, grey bands behind Batch and Seq only, no dark page frame, column names on every page");
     const [slip] = await Promise.all([ctx.waitForEvent("page"), pg.click("#slp")]); assert(/^blob:chrome-extension:/.test(slip.url()) || slip.url() === "about:blank" || slip.url() === ""); await slip.close(); ok("the packing slips open in their own tab");
 
     let asked = 0;

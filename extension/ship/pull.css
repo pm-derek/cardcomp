@@ -1,4 +1,4 @@
-/* Pull sheet page: on screen it is one more table; printed, only the pull sheet, black on white with light grey bands,
+/* Pull sheet page: on screen it is one more table; printed, only the pull sheet, black on white with light grey bands behind Batch and Seq,
    the same columns and shading as Sheet2. */
 body.cc #ptitle { display: none; }
 body.cc #pull td, body.cc #pull th { white-space: normal; padding: 7px 10px; }
@@ -10,6 +10,7 @@ body.cc a.btn:hover { border-color: var(--faint); background: #222932; text-deco
 body.cc .note.warn { color: var(--amber); }
 @media print {
   @page { size: letter portrait; margin: .35in; }
+  :root { color-scheme: light !important; } /* dark here prints a near-black frame round every page when Chrome's "Background graphics" is ticked */
   html, body.cc { background: #fff !important; color: #000 !important; }
   .ccnav, body.cc main > *:not(#flow), body.cc #flow > .step:not(#s2), body.cc #s2 > *:not(#paper) { display: none !important; }
   body.cc main { max-width: none; padding: 0; margin: 0; }
@@ -23,5 +24,7 @@ body.cc .note.warn { color: var(--amber); }
   body.cc #pull td, body.cc #pull td:last-child { color: #000; padding: 2.5pt 2pt; border: 0; min-width: 0; overflow-wrap: break-word; font: inherit; }
   body.cc #pull td.b { font-weight: 700; }
   body.cc #pull tr { break-inside: avoid; }
-  body.cc #pull tr.band td { background: #e4e4e4 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Derek, 2026-12-26: grey behind Batch and Seq only, a third less ink than the whole row */
+  body.cc #pull tr.band td { background: #fff !important; }
+  body.cc #pull tr.band td:nth-child(-n+2) { background: #e4e4e4 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
