@@ -16,7 +16,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const usd = (v) => "$" + (Number(v) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  let S = { cfg: null, tab: null, batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, bins: {}, busy: false };
+  let S = { cfg: null, tab: null, batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, bins: {}, busy: false, mixOpen: {} };
 
   document.querySelectorAll("button.q").forEach((b) => {
     b.setAttribute("aria-expanded", "false");
@@ -224,9 +224,24 @@
     S.batch = b;
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
+    S.mixOpen = {};
     $("fix").href = PORTAL + "/batch/" + b.id;
     read();
   }
+  // The question a kind of mix-up asks: [what the scan says, the question, order]. Scanned AS the special version first (few cards, the
+  // price is the special's), then "could it be the special?". Display only: which cards get which kind is the Pull Sheet's call.
+  const MIXQ = {
+    first: ["Scanned as 1st Edition", "1st Edition stamp on each?", 1], shadowless: ["Scanned as Shadowless", "No shadow right of the picture?", 1],
+    classic: ["Scanned as a Classic Collection reprint", "25th / 30th stamp on each?", 1], ball: ["Scanned with a Ball pattern", "Right pattern on each (Master Ball or Poke Ball)?", 1],
+    wc: ["World Championship deck card", "Different back and printed signature?", 1], stamp: ["Scanned as a stamped or special version", "Does each really have it?", 1],
+    set: ["Same card printed in more than one set", "Set symbol matches the set?", 2], twin: ["A promo and a set card look the same", "Card number and promo star match?", 2],
+    nofirst: ["Scanned as Unlimited", "No 1st Edition stamp on any?", 3], shadow: ["Base Set, scanned as the regular print", "Shadow right of the picture on each? (none = Shadowless)", 3],
+    classicalt: ["Scanned as the original", "No 25th / 30th stamp on any? (a stamped reprint exists)", 3], ballalt: ["Scanned as plain reverse holo", "No Poke Ball or Master Ball pattern on any?", 3],
+    variant: ["A special version of the card exists", "Is each the plain one? (the special is named on the card)", 3], other: ["Often scanned as a look-alike", "Compare each with the real card", 4],
+  };
+  const MIX_SHOW = 6;
+  const mixGet = () => { let m = null; try { m = JSON.parse(localStorage.getItem("inMixOk") || "{}")[S.batch && S.batch.id]; } catch (_) { /* none */ } m = m && typeof m === "object" ? m : {}; return { ok: m.ok && typeof m.ok === "object" ? m.ok : {}, fix: m.fix && typeof m.fix === "object" ? m.fix : {} }; };
+  const mixPut = (m) => { try { const all = JSON.parse(localStorage.getItem("inMixOk") || "{}"); const ids = Object.keys(all); if (ids.length > 40) delete all[ids[0]]; all[S.batch.id] = m; localStorage.setItem("inMixOk", JSON.stringify(all)); } catch (_) { /* a note only */ } };
   const binsSave = () => { try { const all = JSON.parse(localStorage.getItem("inBins") || "{}"); all[S.batch.id] = S.bins; localStorage.setItem("inBins", JSON.stringify(all)); } catch (_) { /* kept until the tab closes */ } };
 
   // ---- step 2: read + check ----
@@ -236,7 +251,7 @@
     $("rst").textContent = "Reading batch " + S.batch.name + "…"; $("rst").className = "dim";
     // what's on screen always belongs to S.batch: a read that fails leaves nothing of the batch before it
     Object.assign(S, { csv: "", cards: [], flags: [], unid: 0, at: 0, cardsFor: null });
-    $("b3").tBodies[0].replaceChildren(); $("flags").tBodies[0].replaceChildren(); $("b3wrap").hidden = true;
+    $("b3").tBodies[0].replaceChildren(); $("flags").replaceChildren(); $("mxg").replaceChildren(); $("mxwrap").hidden = true; $("b3wrap").hidden = true;
     try {
       const id = S.batch.id;
       const info = json(await ql("GET", "batch/" + id), "the batch");
@@ -289,24 +304,61 @@
       tb3.append(tr);
     }
 
-    // common mix-ups first (Derek, 2026-12-26), then the other checks. The sheet decides which is which (f.mix); an older script sends none.
-    // four columns so nothing scrolls sideways (Derek, 2026-12-27): where it is, the card, its price, what to check
-    const row = (f, why, also) => {
-      const c = by[f.seq], bin = inBin(c, S.bins), tr = el("tr"), td = el("td", "warn why", why);
-      if (also) td.append(el("div", "", "also: " + also));   // its other flags stay as loud as the check
-      const where = el("td", "fwh"), card = el("td", "fcd");
-      where.append(el("b", "", pos[c.seq] ? "#" + pos[c.seq] : "–"), el("div", bin ? "dim" : "warn", bin ? "Bin " + bin : "Bin 3 (choose)"), el("div", "dim", "scan " + c.seq));
-      card.append(el("b", "", c.name), el("div", "dim", [c.set + " · " + c.num, c.printing, c.cond].filter(Boolean).join(" · ")));
-      tr.dataset.seq = c.seq; tr.dataset.bin = bin ? "Bin " + bin : "Bin 3 (choose)"; tr.dataset.pos = pos[c.seq] ? "#" + pos[c.seq] : "";
-      tr.append(where, card, el("td", "n", c.price ? usd(c.price) : "none"), td);
-      return tr;
+    // Common mix-ups, then the other checks (Derek, 2026-12-26). Redrawn 2026-12-27 ("way too text-heavy ... too hard to skim", "the
+    // overflagging for base and unlimited seems like it will be a problem"): one question a KIND of check with its cards under it, so 12
+    // Unlimited cards are one question and one tap, not 12 rows of sentences. The sheet says which kind (f.mk); a script without it gives
+    // one group with its sentences. Ticks are a note for Derek only (localStorage inMixOk): nothing here changes a card or blocks a step.
+    const cardRow = (f, note, tags) => {
+      const c = by[f.seq], bin = inBin(c, S.bins), r = el("div", "cr");
+      const where = el("div", "crw"), card = el("div", "crc");
+      where.append(el("b", "", pos[c.seq] ? "#" + pos[c.seq] : "–"), el("span", bin ? "" : "warn", bin ? "Bin " + bin : "Bin 3"));
+      where.title = "from the front of its bin · scan " + c.seq;
+      card.append(el("b", "", c.name), el("span", "dim", [c.set + " " + c.num, c.printing, c.cond].filter(Boolean).join(" · ")));
+      if (note) card.append(el("span", "crn", note));
+      (tags || []).forEach((t) => card.append(el("span", "tag", t)));
+      r.dataset.seq = c.seq; r.dataset.bin = bin ? "Bin " + bin : "Bin 3 (choose)"; r.dataset.pos = pos[c.seq] ? "#" + pos[c.seq] : "";
+      r.append(where, card, el("div", "crp", c.price ? usd(c.price) : "no price"));
+      return r;
     };
     const mixes = flags.filter((f) => f.mix), rest = flags.filter((f) => !f.mix);
-    $("mxwrap").hidden = !mixes.length; $("mxn").textContent = "(" + mixes.length + ")";
-    $("mxt").tBodies[0].replaceChildren(...mixes.map((f) => row(f, String(f.mix).split("; ").join("\n"), f.rest || "")));
+    const groups = {};
+    for (const f of mixes) {
+      const mk = Array.isArray(f.mk) && f.mk.length ? f.mk : [["other", String(f.mix).split("; ").join(" · ")]];
+      for (const m of mk) { const k = MIXQ[m[0]] ? m[0] : "other"; (groups[k] = groups[k] || []).push({ f, note: String(m[1] || "") }); }
+    }
+    const price = (x) => (by[x.f.seq] || {}).price || 0;
+    const keys = Object.keys(groups).sort((a, b) => (MIXQ[a][2] - MIXQ[b][2]) || (Math.max(...groups[b].map(price)) - Math.max(...groups[a].map(price))));
+    const mo = mixGet();
+    const nfix = mixes.filter((f) => mo.fix[f.seq]).length, nok = keys.filter((k) => mo.ok[k]).length;
+    $("mxwrap").hidden = !mixes.length; $("mxn").textContent = "(" + keys.length + (keys.length === 1 ? " check, " : " checks, ") + mixes.length + (mixes.length === 1 ? " card)" : " cards)");
+    $("mxsum").textContent = (nok ? nok + " of " + keys.length + " checked. " : "One question a check: look at the cards, then tick it. ") +
+      (nfix ? nfix + " card(s) marked wrong: fix them in Scan & Identify, then Read again." : "Tap a card that is wrong to mark it. Nothing is changed for you.");
+    $("mxsum").className = "note" + (nfix ? " warn" : "");
+    $("mxg").replaceChildren(...keys.map((k) => {
+      const g = groups[k].slice().sort((a, b) => price(b) - price(a)), q = MIXQ[k], box = el("div", "mxg" + (mo.ok[k] ? " done" : "")), head = el("div", "mxh"), ttl = el("div", "mxq");
+      const wrong = g.filter((x) => mo.fix[x.f.seq]).length;
+      box.dataset.k = k;
+      ttl.append(el("b", "", q[1]), el("span", "dim", q[0] + " · " + g.length + (g.length === 1 ? " card" : " cards") + (wrong ? " · " + wrong + " marked wrong" : "")));
+      const btn = el("button", "sm mxok", mo.ok[k] ? "✓ Checked · undo" : (wrong ? "The rest look right" : (g.length === 1 ? "Looks right" : "All look right")));
+      btn.onclick = () => { const m = mixGet(); if (m.ok[k]) delete m.ok[k]; else m.ok[k] = 1; mixPut(m); paint(); };
+      head.append(ttl, btn); box.append(head);
+      if (mo.ok[k] && !wrong) return box;
+      const open = S.mixOpen[k] || g.length <= MIX_SHOW + 1, list = el("div", "crl");
+      (open ? g : g.slice(0, MIX_SHOW)).forEach((x) => {
+        const r = cardRow(x.f, x.note, x.f.rest ? String(x.f.rest).split("; ") : []);
+        if (mo.fix[x.f.seq]) { r.classList.add("fix"); r.querySelector(".crp").append(el("span", "tag bad", "wrong")); }
+        r.tabIndex = 0; r.setAttribute("role", "button"); r.title = "Tap if this card was scanned wrong";
+        const tog = () => { const m = mixGet(); if (m.fix[x.f.seq]) delete m.fix[x.f.seq]; else m.fix[x.f.seq] = 1; mixPut(m); paint(); };
+        r.onclick = tog; r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tog(); } };
+        list.append(r);
+      });
+      box.append(list);
+      if (!open) { const more = el("button", "sm", "show " + (g.length - MIX_SHOW) + " more"); more.onclick = () => { S.mixOpen[k] = 1; paint(); }; box.append(more); }
+      return box;
+    }));
     $("fln").textContent = "(" + rest.length + ")";
-    const tf = $("flags").tBodies[0]; tf.replaceChildren(...rest.map((f) => row(f, f.why, "")));
-    if (!rest.length) { const tr = el("tr"), td = el("td", "dim", "Nothing to look at."); td.colSpan = 4; tr.append(td); tf.append(tr); }
+    $("flags").replaceChildren(...rest.map((f) => cardRow(f, "", String(f.rest || f.why || "").split("; ").filter(Boolean))));
+    if (!rest.length) $("flags").append(el("div", "dim", "Nothing to look at."));
 
     // step 3
     $("s3").hidden = false;
