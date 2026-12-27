@@ -168,6 +168,12 @@
           if (S.busy || CD) {   // never switch batches under a running step or a countdown, and say so (Derek, 2026-12-21: a tap during "Checking Live" did nothing and the old batch's messages stayed)
             $("lst").textContent = ""; $("lst").append(el("span", "warn", "Still working on batch " + (S.batch ? S.batch.name : "") + " (see the step below): wait for it to finish, then tap the batch again."));
             return; }
+          { const u = unsentGet();
+            if (u && Number(b.id) !== u.id && !(SWAP && SWAP.id === Number(b.id) && Date.now() - SWAP.at < 15000)) {
+              SWAP = { id: Number(b.id), at: Date.now() };
+              $("lst").textContent = ""; $("lst").append(el("span", "err", "Batch " + (u.name || "") + " is filed but NOT sent to TCGplayer yet (red box above). Send it first, or tap this batch again to switch anyway."));
+              $("unsentbox").scrollIntoView({ block: "center" }); return; }
+            SWAP = null; }
           $("lst").textContent = "Batch " + String(b.name || b.id) + ".";
           [...tb.rows].forEach((x) => x.classList.remove("on")); tr.classList.add("on"); pick({ id: Number(b.id), name: String(b.name || b.id) }); };
         tb.append(tr);
@@ -177,6 +183,33 @@
     } catch (e) { $("lst").textContent = ""; $("lst").append(el("span", "err", e.message)); }
     $("list").disabled = false;
   };
+
+  // A batch filed in the Pull Sheet but not sent yet (Derek, 2026-12-27: "i forgot to send to tcgplayer and then i
+  // proceeded to try and do a new intake"). Remembered in localStorage inUnsent {id, name, as, at} from "filed" until
+  // Send reaches the sheet's "moving" mark (from there the Live check owns it) or the sheet says it was sent. While it
+  // stands: a box on this page and Home, a "Leave site?" question on closing or leaving, and another batch needs a
+  // second tap. Display and a question only: it never sends, files or clears anything.
+  const unsentGet = () => { try { const u = JSON.parse(localStorage.getItem("inUnsent") || "null"); return u && typeof u === "object" && u.at ? u : null; } catch (_) { return null; } };
+  const unsentPut = (as) => { try { localStorage.setItem("inUnsent", JSON.stringify({ id: S.batch ? Number(S.batch.id) || 0 : 0, name: S.batch ? String(S.batch.name).slice(0, 80) : "", as: String(as || "").slice(0, 40), at: Date.now() })); } catch (_) { /* the page still asks while it is open (S.up) */ } unsentPaint(); };
+  const unsentDrop = () => { try { localStorage.removeItem("inUnsent"); } catch (_) { /* shown until dismissed */ } unsentPaint(); };
+  let SWAP = null;   // {id, at}: the other batch tapped once while one waits to be sent
+  function unsentPaint() {
+    const box = $("unsentbox"); if (!box) return;
+    const u = unsentGet(); box.replaceChildren(); box.hidden = !u; if (!u) return;
+    box.append(el("b", "", "Batch " + (u.name || "(no name)") + " is filed" + (u.as ? " as batch " + u.as : "") + " but NOT sent to TCGplayer."),
+      el("span", "", " Its cards are not for sale yet. Finish it before starting another batch."));
+    const bar = el("div", "bar lb");
+    const go = el("button", "primary", "Finish it: read the upload"), no = el("button", "", "It's handled, hide this");
+    go.onclick = () => {
+      if (S.busy || CD) return;
+      if (!S.batch && u.id) { S.batch = { id: u.id, name: u.name }; document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + u.name; }); }
+      $("rdup").scrollIntoView({ block: "center" }); $("rdup").click();
+    };
+    no.onclick = unsentDrop;
+    bar.append(go, no); box.append(bar);
+  }
+  window.addEventListener("storage", (e) => { if (e.key === "inUnsent") unsentPaint(); });
+  window.addEventListener("beforeunload", (e) => { if (unsentGet() || S.up) { e.preventDefault(); e.returnValue = ""; } });
 
   // Steps 4-6 belong to one batch: picking another one forgets what they read (the sheet checks the batch again too).
   function resetLater() {
@@ -538,6 +571,7 @@
     if (r.state === "filed") {
       $("fst").className = "ok"; $("fst").textContent = "✓ " + (r.again ? "Already filed" : "Filed") + " as batch " + String(r.as).replace(/^0+(?=\d)/, "") + ". Reading the upload…";
       if (r.again) (r.where || []).forEach((l) => flog(l));
+      unsentPut(String(r.as).replace(/^0+(?=\d)/, ""));
       $("rdup").click();
       return;
     }
@@ -582,6 +616,7 @@
       $("mvw").hidden = true; $("mvchk").checked = false; $("mvgo").disabled = true; S.mvPrint = "";
       const r = await sheet({ op: "intakeupload" });
       if (!r.ok && r.moving && r.print) { S.mvPrint = String(r.print); S.mvIds = Array.isArray(r.ids) ? r.ids.map(String) : []; $("mvw").hidden = false; }
+      if (!r.ok && r.sent) unsentDrop();   // the sheet has this batch as sent or moving: nothing is waiting for Send
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
       if (!r.print) throw new Error("your Pull Sheet's script is older than this page: paste the newest script and deploy a New version.");
       const st = await readStaged();
@@ -788,7 +823,7 @@
       ulog("Moving to Live…");
       // From here that Staged file must never be imported again, and nothing may say "nothing went Live": the upload is
       // in Staged or on its way to Live, even if the Pricing tab closes or this page dies before the answer.
-      moved = true;
+      moved = true; unsentDrop();   // from here the sheet's mark and the Live check own this batch
       try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }
       paintUp();
       // the Live check is owed from here: saved before the move, so a tab closed during the move still leaves it open
@@ -833,7 +868,7 @@
 
   $("updry").onclick = () => { if (!S.busy && S.up) sendRun(true); };
   if (costsDue() && Date.now() - costsDue() > 20 * 60e3) setTimeout(() => { if (!S.busy && !S.sending) costsRun(); }, 4000);
-  livePaint();
+  livePaint(); unsentPaint();
   $("upgo").onclick = () => {
     if (CD) { clearInterval(CD.t); $("upgo").textContent = "Send to TCGplayer"; CD = null; lockUp(false); ulog("Cancelled. Nothing was sent."); return; }
     if (S.busy || !S.up || (S.up.flags.length && !$("looked").checked)) return;

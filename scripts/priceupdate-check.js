@@ -824,6 +824,25 @@ async function main() {
   assert.strictEqual(runs().pop().answers.prompts["Intake batch"], "");   // the batch answer goes along with the pairings
   if (process.env.SHOT3) await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT3, fullPage: true });
   ok("a card that doesn't match Staged is paired on the page (text only), then filed");
+  // a batch filed but not sent is remembered: box here and on a second Intake tab, another batch needs a second tap
+  {
+    const u = await page.evaluate(() => JSON.parse(localStorage.getItem("inUnsent") || "null"));
+    assert(u && u.as === "82" && u.name && u.at, JSON.stringify(u));
+    assert(/is filed as batch 82 but NOT sent to TCGplayer/.test(await page.$eval("#unsentbox", (e) => (e.hidden ? "" : e.textContent))));
+    const other = await page.evaluate((id) => { const r = [...document.querySelectorAll("#batches tbody tr")]; return r.length; }, u.id);
+    if (other > 1) {
+      const idx = await page.evaluate((nm) => [...document.querySelectorAll("#batches tbody tr")].findIndex((tr) => tr.cells[0].textContent !== nm) + 1, u.name);
+      const before = await page.$eval(".bname", (e) => e.textContent);
+      await page.click("#batches tbody tr:nth-child(" + idx + ")");
+      assert(/filed but NOT sent to TCGplayer yet/.test(await page.$eval("#lst", (e) => e.textContent)));
+      assert.strictEqual(await page.$eval(".bname", (e) => e.textContent), before);   // not switched on the first tap
+    }
+    const pgU = await ctx.newPage(); await pgU.goto(ORIGIN + "/intake.html"); await pgU.waitForFunction(() => !document.getElementById("unsentbox").hidden);
+    await pgU.click("#unsentbox .lb button:nth-child(2)"); await pgU.waitForFunction(() => document.getElementById("unsentbox").hidden); await pgU.close();
+    await page.waitForFunction(() => document.getElementById("unsentbox").hidden);   // the other tab hid it: this one follows
+    assert.strictEqual(await page.evaluate(() => localStorage.getItem("inUnsent")), null);
+    ok("a batch filed but not sent stays on screen (and in a new tab) until it is sent or dismissed; another batch needs a second tap");
+  }
 
   console.log("11. One button: save, push to Staged (only when empty), Get Staged, File");
   {

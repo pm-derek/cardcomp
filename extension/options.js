@@ -75,3 +75,14 @@ const livePaint = async () => {
 };
 livePaint(); window.addEventListener("storage", (e) => { if (e.key === "inLiveLog") livePaint(); });
 window.addEventListener("focus", livePaint); setInterval(livePaint, 15000);
+
+// A batch filed in the Pull Sheet but not sent to TCGplayer (Intake page, localStorage inUnsent): say so here too. Read only.
+const unsentPaint = () => {
+  const box = document.getElementById("unsentbox"); if (!box) return;
+  let u = null; try { u = JSON.parse(localStorage.getItem("inUnsent") || "null"); } catch (_) {}
+  const on = !!(u && typeof u === "object" && u.at);
+  box.hidden = !on;
+  box.textContent = on ? "Batch " + String(u.name || "") + " is filed but NOT sent to TCGplayer: its cards are not for sale yet. Open Intake to finish it →" : "";
+};
+unsentPaint(); window.addEventListener("storage", (e) => { if (e.key === "inUnsent") unsentPaint(); });
+window.addEventListener("focus", unsentPaint);
