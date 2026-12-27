@@ -35,6 +35,8 @@
       <div class="help" id="h2" hidden>
         <p>Reads the batch export and runs your sheet's Check Misreads rules on it (same settings as the menu). Nothing is written.</p>
         <ul>
+          <li><b>Common mix-ups</b>: cards with a look-alike (another set's reprint, a stamp, 1st Edition, Shadowless, a Classic Collection
+            reprint, a promo with the same art, a Ball pattern or another holo kind). Each says what to check on the card.</li>
           <li><b>To look at</b>: cards worth a second look, priciest first, with where to find them in the stack. Fix a misread in
             Scan &amp; Identify (link below), then press <b>Read again</b>.</li>
           <li><b>Bin 3</b>: the cards the scanner set aside. Choose Bin 1 or Bin 2 to keep one (what you used to type in Batch Import),
@@ -51,8 +53,13 @@
         <div class="bar"><span class="dim">All to:</span><button class="sm" data-all="1">Bin 1</button><button class="sm" data-all="2">Bin 2</button><button class="sm" data-all="out">Leave out</button></div>
         <div class="wrap"><table id="b3"><thead><tr><th class="n">Scan #</th><th>Card</th><th>Set · #</th><th>Condition</th><th class="n">Price</th><th>Keep in</th></tr></thead><tbody></tbody></table></div>
       </div>
+      <div id="mxwrap" hidden>
+        <h3>Common mix-ups <span class="dim" id="mxn"></span></h3>
+        <p class="note">Cards that are often scanned as a look-alike. Compare each with the real card. Nothing is changed for you.</p>
+        <div class="wrap"><table id="mxt"><thead><tr><th>From front</th><th>Card</th><th class="n">Price</th><th>Check</th></tr></thead><tbody></tbody></table></div>
+      </div>
       <h3>To look at <span class="dim" id="fln"></span></h3>
-      <div class="wrap"><table id="flags"><thead><tr><th class="n">Price</th><th>Bin</th><th class="n"># from front</th><th class="n">Scan #</th><th>Card</th><th>Set · #</th><th>Printing</th><th>Condition</th><th>Why</th></tr></thead><tbody></tbody></table></div>
+      <div class="wrap"><table id="flags"><thead><tr><th>From front</th><th>Card</th><th class="n">Price</th><th>Why</th></tr></thead><tbody></tbody></table></div>
     </li>
 
     <li class="step" id="s3" data-status="sst" data-ok="fst" hidden>

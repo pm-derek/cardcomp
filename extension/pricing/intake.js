@@ -233,7 +233,8 @@
     const flags = S.flags.filter((f) => by[f.seq] && inBin(by[f.seq], S.bins) !== "out");   // undecided bin 3 cards show, to help decide
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); return t; };
     $("tiles").replaceChildren(tile("Cards kept", String(tot.cards)), tile("Listing value", usd(tot.value)),
-      tile("To look at", String(flags.length)), tile("Bin 3", String(b3.length)), tile("Not identified", String(S.unid)));
+      tile("Common mix-ups", String(flags.filter((f) => f.mix).length)), tile("To look at", String(flags.filter((f) => !f.mix).length)),
+      tile("Bin 3", String(b3.length)), tile("Not identified", String(S.unid)));
     const blk = inBlock(C, S.bins, S.unid);
     $("block").hidden = !blk; $("block").className = "callout" + (S.unid ? " stop" : ""); $("block").textContent = blk;
 
@@ -255,18 +256,24 @@
       tb3.append(tr);
     }
 
-    // to look at
-    $("fln").textContent = "(" + flags.length + ")";
-    const tf = $("flags").tBodies[0]; tf.replaceChildren();
-    for (const f of flags) {
-      const c = by[f.seq], bin = inBin(c, S.bins);
-      const tr = el("tr");
-      tr.append(el("td", "n", c.price ? usd(c.price) : "none"), el("td", bin ? "" : "warn", bin ? "Bin " + bin : "Bin 3 (choose)"), el("td", "n", pos[c.seq] ? "#" + pos[c.seq] : ""),
-        el("td", "n", String(c.seq)), el("td", "", c.name), el("td", "", c.set + " · " + c.num), el("td", "", c.printing), el("td", "", c.cond),
-        el("td", "warn", f.why));
-      tf.append(tr);
-    }
-    if (!flags.length) { const tr = el("tr"), td = el("td", "dim", "Nothing to look at."); td.colSpan = 9; tr.append(td); tf.append(tr); }
+    // common mix-ups first (Derek, 2026-12-26), then the other checks. The sheet decides which is which (f.mix); an older script sends none.
+    // four columns so nothing scrolls sideways (Derek, 2026-12-27): where it is, the card, its price, what to check
+    const row = (f, why, also) => {
+      const c = by[f.seq], bin = inBin(c, S.bins), tr = el("tr"), td = el("td", "warn why", why);
+      if (also) td.append(el("div", "dim", "also: " + also));
+      const where = el("td", "fwh"), card = el("td", "fcd");
+      where.append(el("b", "", pos[c.seq] ? "#" + pos[c.seq] : "–"), el("div", bin ? "dim" : "warn", bin ? "Bin " + bin : "Bin 3 (choose)"), el("div", "dim", "scan " + c.seq));
+      card.append(el("b", "", c.name), el("div", "dim", [c.set + " · " + c.num, c.printing, c.cond].filter(Boolean).join(" · ")));
+      tr.dataset.seq = c.seq; tr.dataset.bin = bin ? "Bin " + bin : "Bin 3 (choose)"; tr.dataset.pos = pos[c.seq] ? "#" + pos[c.seq] : "";
+      tr.append(where, card, el("td", "n", c.price ? usd(c.price) : "none"), td);
+      return tr;
+    };
+    const mixes = flags.filter((f) => f.mix), rest = flags.filter((f) => !f.mix);
+    $("mxwrap").hidden = !mixes.length; $("mxn").textContent = "(" + mixes.length + ")";
+    $("mxt").tBodies[0].replaceChildren(...mixes.map((f) => row(f, String(f.mix).split("; ").join("\n"), f.rest || "")));
+    $("fln").textContent = "(" + rest.length + ")";
+    const tf = $("flags").tBodies[0]; tf.replaceChildren(...rest.map((f) => row(f, f.why, "")));
+    if (!rest.length) { const tr = el("tr"), td = el("td", "dim", "Nothing to look at."); td.colSpan = 4; tr.append(td); tf.append(tr); }
 
     // step 3
     $("s3").hidden = false;

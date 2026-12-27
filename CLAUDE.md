@@ -1391,6 +1391,14 @@ priceupdate-check section 8. Extension 0.9.55. Unknown for the first live run: w
 (the sanitized capture strips any Authorization header); a refusal says so. First live run 2026-12-21: it read batch and saved
 Batch Import (cookie login works).
 
+Common mix-ups (Derek, 2026-12-26: "flag these common mistakes a little bit differently than our current checks, just so I get
+to look at those more quickly"; 12-27: "I have to scroll left and right to see everything"). The sheet's `batchcheck` answer marks
+a look-alike flag with `mix` (what to check) and `rest` (its other flags); `why` still holds both for an older page. The page lists
+those under "Common mix-ups" above "To look at" (`#mxt`, `#mxwrap`; `#mix` is the % of market strip), one check a line. Both lists
+are four columns (from front + bin + scan, card with set / printing / condition under it, price, why) and wrap, so nothing scrolls
+sideways. Which cards are mix-ups is decided in the Pull Sheet (its README, "COMMON MIX-UPS"); the page only shows them and
+changes no card. An older script sends no `mix`: everything stays under "To look at". Extension 0.9.90; priceupdate-check section 8.
+
 Part 2 (2026-12-21, Derek: "time for part 2?"; clearing Staged was put to him on a decision card, built on the recommended
 "Yes, with the guards"). Derek still pushes the batch to Staged in Scan & Identify (his click). Step 4 "Get Staged": reads the
 Staged export, `inStagedCheck` against the batch read in step 1 (copies per TCGplayer Id of bins 1 / 2 and kept bin 3; a copy

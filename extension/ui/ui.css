@@ -294,3 +294,10 @@ body.cc .mix .lrow input:hover:not(:disabled) { border-color: var(--dim); } body
 .mix .bnote { padding: 2px 0 0; color: var(--dim); font-size: 12px; } .mix .bnote.warn { color: var(--amber); white-space: normal; }
 @media (max-width: 1000px) { .mix .mk { display: none; } .mix .la { min-width: 664px; } .mix .lrow .u { display: none; } .mix .mr { grid-template-columns: 124px repeat(5, minmax(108px, 1fr)); min-width: 664px; } .mix .mr > div { padding-left: 8px; padding-right: 6px; } .mix .mr > .mh { padding-left: 0; } .mix .mhd > .mh { visibility: hidden; } }
 @media (max-height: 740px) { .mix .mt { position: static; } }
+body.cc #flags, body.cc #mxt { width: 100%; table-layout: auto; }
+body.cc #flags td, body.cc #mxt td { white-space: normal; overflow-wrap: anywhere; }
+body.cc #flags td.fwh, body.cc #mxt td.fwh, body.cc #flags td.n, body.cc #mxt td.n { white-space: nowrap; width: 1%; }
+body.cc #flags td.fwh b, body.cc #mxt td.fwh b { font-size: 15px; }
+body.cc #flags td.fcd, body.cc #mxt td.fcd { width: 38%; }
+body.cc #flags td.why, body.cc #mxt td.why { min-width: 0; }
+body.cc #mxt td.why { white-space: pre-line; }
