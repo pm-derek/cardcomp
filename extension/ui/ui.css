@@ -321,3 +321,4 @@ body.cc .res[data-st=stop] { border-color: var(--red); background: rgba(230, 103
 body.cc details.fold { margin: 4px 0; } body.cc details.fold > summary { cursor: pointer; font-size: 12.5px; color: var(--faint); }
 body.cc details.fold:not(:has(li)):not(:has(p:not([hidden]))) { display: none; }
 body.cc ul.sentl { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; } body.cc ul.sentl li { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 13.5px; }
+body.cc #b3 td { white-space: normal; } body.cc #b3 td.n, body.cc #b3 td:last-child { white-space: nowrap; }
