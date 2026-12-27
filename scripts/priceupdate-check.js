@@ -630,6 +630,16 @@ async function main() {
   await page.waitForFunction(() => /All 4 cards are Live/.test(document.getElementById("livebg").textContent), null, { timeout: 60000 });
   lt = await page.$eval("#livebg", (e) => e.textContent); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
   ok("Send ends once the batch is moved and the sheet knows; the Live readout finishes below, by itself");
+  if (!process.env.SHOT) {
+    await page.click("#snext");
+    await page.waitForFunction(() => document.getElementById("s2").hidden && document.getElementById("sres").hidden && !document.getElementById("ulog").children.length && /Tap your batch|No batches/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
+    assert(/All 4 cards are Live/.test(await page.$eval("#livebg", (e) => e.textContent)) && !(await page.$$eval(".bname", (b) => b.some((x) => x.textContent))));
+    ok("Start the next batch: a clean page with nothing of the last batch but its one sent line");
+    await page.evaluate(() => { localStorage.setItem("inMixOk", JSON.stringify({ 81001: { ok: { "first+set": "9" }, fix: {} } })); });
+    await page.click("#batches tbody tr"); await page.waitForFunction(() => /Read /.test(document.getElementById("rst").textContent), null, { timeout: 20000 });
+    assert(!(await page.$eval("#s2", (e) => e.hidden)) && await page.$eval("#mxg .mxg", (e) => !e.classList.contains("done") && !!e.querySelector(".cr")));
+    ok("a tick given for other cards does not fold a group: its cards show again");
+  }
   assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
   const L = (id) => M.live.find((x) => x[0] === String(id));
   assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);

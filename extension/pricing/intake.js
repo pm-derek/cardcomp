@@ -79,7 +79,7 @@
       if (e) e.textContent = "Costs matched in the background (" + dur(Date.now() - t0) + "). " + costsText(r.costs);
       return;
     }
-    if (e) { e.className = "note warn"; e.textContent = "Costs not matched yet (" + String(r && r.why || "no answer").slice(0, 200) + "). Nothing else is affected: it runs again with your next batch, or use Costs & sales > Fill everything in the Pull Sheet."; }
+    if (e) { if ($("tdet")) $("tdet").open = true; e.className = "note warn"; e.textContent = "Costs not matched yet (" + String(r && r.why || "no answer").slice(0, 200) + "). Nothing else is affected: it runs again with your next batch, or use Costs & sales > Fill everything in the Pull Sheet."; }
   }
   async function tcgTimed(f) { const t0 = Date.now(); try { return await f(); } finally { TM.tcg += Date.now() - t0; tmPaint(); } }
 
@@ -202,7 +202,8 @@
     const go = el("button", "primary", "Finish it: read the upload"), no = el("button", "", "It's handled, hide this");
     go.onclick = () => {
       if (S.busy || CD) return;
-      if (!S.batch && u.id) { S.batch = { id: u.id, name: u.name }; document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + u.name; }); }
+      if (S.batch && u.id && Number(S.batch.id) !== Number(u.id)) { $("lst").textContent = ""; $("lst").append(el("span", "err", "Tap batch " + (u.name || "") + " in the list first: the page is on another batch.")); $("lst").scrollIntoView({ block: "center" }); return; }
+      if (!S.batch && u.id) { $("s2").hidden = true; S.batch = { id: u.id, name: u.name }; document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + u.name; }); }
       $("rdup").scrollIntoView({ block: "center" }); $("rdup").click();
     };
     no.onclick = unsentDrop;
@@ -221,7 +222,7 @@
   }
   function pick(b) {
     if (S.batch && S.batch.id !== b.id) { resetLater(); tmReset(); }
-    S.batch = b;
+    S.batch = b; $("s2").hidden = false;
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
     S.mixOpen = {};
@@ -274,6 +275,7 @@
   $("again").onclick = () => S.batch && read();
 
   function paint() {
+    if (!S.batch) { $("s2").hidden = true; $("s3").hidden = true; return; }   // "Start the next batch": nothing picked yet
     const C = S.cards, by = {}; C.forEach((c) => { by[c.seq] = c; });
     $("bname").textContent = "Batch " + S.batch.name + " · " + C.length + " scans";
     const pos = inPositions(C, S.bins), tot = inTotals(C, S.bins);
@@ -320,19 +322,22 @@
       r.append(where, card, el("div", "crp", c.price ? usd(c.price) : "no price"));
       return r;
     };
-    const mixes = flags.filter((f) => f.mix), rest = flags.filter((f) => !f.mix);
+    const mixes = flags.filter((f) => f.mix && by[f.seq]), rest = flags.filter((f) => !f.mix && by[f.seq]);
     // a card sits in ONE group: the cards that share the same set of checks (a Base Set Unlimited holo asks three things; asking them
     // in three lists showed it three times). The group asks its questions once, the cards follow.
-    const groups = {};
+    const groups = Object.create(null);
     for (const f of mixes) {
-      const mk = (Array.isArray(f.mk) && f.mk.length ? f.mk : [["other", String(f.mix).split("; ").join(" · ")]]).map((m) => [MIXQ[m[0]] ? m[0] : "other", String(m[1] || "")]);
+      if (!by[f.seq]) continue;
+      const mk0 = Array.isArray(f.mk) ? f.mk.filter((m) => Array.isArray(m) && typeof m[0] === "string").slice(0, 8) : [];
+      const mk = (mk0.length ? mk0 : [["other", String(f.mix).split("; ").join(" · ")]]).map((m) => [Object.hasOwn(MIXQ, m[0]) ? m[0] : "other", String(m[1] || "").slice(0, 160)]);
       mk.sort((x, y) => MIXQ[x[0]][2] - MIXQ[y[0]][2] || (x[0] < y[0] ? -1 : 1));
       const k = [...new Set(mk.map((m) => m[0]))].join("+");
       (groups[k] = groups[k] || { kinds: k.split("+"), cards: [] }).cards.push({ f, note: mk.map((m) => m[1]).filter(Boolean).join(" · ") });
     }
     const price = (x) => (by[x.f.seq] || {}).price || 0, ord = (k) => Math.min(...groups[k].kinds.map((q) => MIXQ[q][2]));
     const keys = Object.keys(groups).sort((a, b) => (ord(a) - ord(b)) || (Math.max(...groups[b].cards.map(price)) - Math.max(...groups[a].cards.map(price))));
-    const mo = mixGet();
+    const mo = mixGet(), sig = (k) => groups[k].cards.map((x) => x.f.seq).sort((a, b) => a - b).join(",");
+    Object.keys(mo.ok).forEach((k) => { if (!groups[k] || mo.ok[k] !== sig(k)) delete mo.ok[k]; });   // a tick covers the cards it was given for: a new card in the group asks again
     const nfix = mixes.filter((f) => mo.fix[f.seq]).length, nok = keys.filter((k) => mo.ok[k]).length;
     $("mxwrap").hidden = !mixes.length; $("mxn").textContent = "(" + mixes.length + (mixes.length === 1 ? " card" : " cards") + " in " + keys.length + (keys.length === 1 ? " group)" : " groups)");
     $("mxsum").textContent = (nok ? nok + " of " + keys.length + " groups checked. " : "Cards that share the same checks are one group: look at them, then tick the group. ") +
@@ -345,7 +350,7 @@
       G.kinds.forEach((q) => ttl.append(el("b", "", MIXQ[q][1])));
       ttl.append(el("span", "dim", (G.kinds.length === 1 ? MIXQ[G.kinds[0]][0] + " · " : "") + g.length + (g.length === 1 ? " card" : " cards") + (same ? " · " + g[0].note : "") + (wrong ? " · " + wrong + " marked wrong" : "")));
       const btn = el("button", "sm mxok", mo.ok[k] ? "✓ Checked · undo" : (wrong ? "The rest look right" : (g.length === 1 ? "Looks right" : "All look right")));
-      btn.onclick = () => { const m = mixGet(); if (m.ok[k]) delete m.ok[k]; else m.ok[k] = 1; mixPut(m); paint(); };
+      btn.onclick = () => { const m = mixGet(); if (m.ok[k] === sig(k)) delete m.ok[k]; else m.ok[k] = sig(k); mixPut(m); paint(); };
       head.append(ttl, btn); box.append(head);
       if (mo.ok[k]) g.splice(0, g.length, ...g.filter((x) => mo.fix[x.f.seq]));   // checked: only the cards marked wrong stay in sight
       if (!g.length) return box;
@@ -650,19 +655,22 @@
   let CD = null;
   // Step 6 says one plain thing first (Derek, 2026-12-27: "it feels like a console log that a human wouldn't read"): what is happening, or
   // how it ended and whether anything is his to do. Every line still goes to #ulog, folded under it. A stop stays up until the next run.
-  let RES = "";
+  let RES = "", RWARN = [];
   function resPaint(t, cls) {
-    const nm = S.batch ? "Batch " + S.batch.name : "This batch", set = (st, h, x) => { RES = st; $("sres").hidden = false; $("sres").dataset.st = st; $("sresh").textContent = h; $("srest").textContent = x; $("snext").hidden = st !== "done"; };
+    const nm = S.batch ? "Batch " + S.batch.name : "This batch", set = (st, h, x) => { RES = st; $("sres").hidden = false; $("sres").dataset.st = st; $("sresh").textContent = h; $("srest").textContent = x; $("snext").hidden = st !== "done" && st !== "sentwarn"; };
     if (cls === "err") return set("stop", "Stopped", String(t).replace(/^Stopped( before Move to Live was asked)?: /, ""));
     if (RES === "stop") return;
-    if (cls === "warn") return set(RES === "done" ? "done" : "warn", $("sresh").textContent || "Look at this", t);
-    if (/^Done here/.test(t)) return set("done", nm + " is sent", "TCGplayer took it. Nothing more for you to do: the line at the top of the page turns to a ✓ once Live shows the cards (a few minutes).");
+    if (cls === "warn") { RWARN.push(String(t)); $("udet").open = true; if (RES === "done" || RES === "sentwarn") set("sentwarn", nm + " is sent, but look at this", RWARN.join(" ")); else set("warn", "Look at this", RWARN.join(" ")); return; }
+    if (/^Done here/.test(t)) {
+      if (RWARN.length) return set("sentwarn", nm + " is sent, but look at this", RWARN.join(" "));   // a warning during the run is never folded under a green "sent"
+      return set("done", nm + " is sent", "TCGplayer took it. Nothing more for you to do: the line at the top of the page turns to a ✓ once Live shows the cards (a few minutes).");
+    }
     if (/^Check only: nothing was sent/.test(t)) return set("ok", "Check passed. Nothing was sent.", "TCGplayer reads every card and copy exactly as the upload. Press Send when you are ready.");
     if (/^Cancelled/.test(t)) return set("ok", "Cancelled", "Nothing was sent.");
-    if (RES === "done") return;
+    if (RES === "done" || RES === "sentwarn" || RES === "warn") return;
     set("work", S.sending ? "Sending " + nm.replace(/^B/, "b") + "…" : "Checking…", String(t).replace(/…$/, ""));
   }
-  function ulogClear() { $("ulog").replaceChildren(); RES = ""; $("sres").hidden = true; $("snext").hidden = true; $("udet").open = false; }
+  function ulogClear() { $("ulog").replaceChildren(); RES = ""; RWARN = []; $("sres").hidden = true; $("sresh").textContent = ""; $("srest").textContent = ""; $("snext").hidden = true; $("udet").open = false; }
   function ulog(t, cls) { $("ulog").append(el("li", cls || "", t)); resPaint(t, cls); }
   // "Start the next batch": a clean page (Derek: "some information from the previous intake still persists"). The sent batch stays as its
   // one line at the top; its Live check runs on. Nothing is read or sent by this.
@@ -906,7 +914,7 @@
       ulog("Moving to Live…");
       // From here that Staged file must never be imported again, and nothing may say "nothing went Live": the upload is
       // in Staged or on its way to Live, even if the Pricing tab closes or this page dies before the answer.
-      moved = true; unsentDrop();   // from here the sheet's mark and the Live check own this batch
+      const unsent0 = unsentGet(); moved = true; unsentDrop();   // from here the sheet's mark and the Live check own this batch
       try { localStorage.removeItem("inStagedBak"); } catch (_) { /* stays */ }
       paintUp();
       // the Live check is owed from here: saved before the move, so a tab closed during the move still leaves it open
@@ -918,6 +926,7 @@
         // The page's own checks stopped it before it asked TCGplayer anything: the upload is still in Staged, not moving.
         const un = await sheet({ op: "intakesent", print: U.print, state: "notsent" }).catch(() => ({ ok: false }));
         S.up = null; paintUp(); liveDrop(lk); lk = 0;   // nothing was moved: no Live check is owed
+        if (unsent0) { try { localStorage.setItem("inUnsent", JSON.stringify(unsent0)); } catch (_) { /* the stop below says it */ } unsentPaint(); }   // still filed, still not sent
         ulog("Stopped before Move to Live was asked: " + mv.why + ". The priced batch is in Staged (upload " + stagedId + ") and nothing went Live. " + (un.ok ? "Press Read the upload, then Send again." : "Press Read the upload: this page will check Live before it lets this batch be sent again."), "err");
         return;
       }

@@ -316,7 +316,7 @@ body.cc .mxg .cr { cursor: pointer; } body.cc .mxg .cr:hover { border-color: var
 body.cc .res { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0 6px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); }
 body.cc .res > div { display: grid; gap: 2px; min-width: 0; } body.cc .res b { font-size: 16px; } body.cc .res span { font-size: 13.5px; color: var(--dim); overflow-wrap: anywhere; }
 body.cc .res[data-st=done] { border-color: var(--green); } body.cc .res[data-st=done] b { color: var(--green); }
-body.cc .res[data-st=ok] b { color: var(--green); } body.cc .res[data-st=warn] { border-color: var(--amber); } body.cc .res[data-st=warn] span { color: var(--amber); }
+body.cc .res[data-st=ok] b { color: var(--green); } body.cc .res[data-st=warn], body.cc .res[data-st=sentwarn] { border-color: var(--amber); } body.cc .res[data-st=warn] span, body.cc .res[data-st=sentwarn] span { color: var(--amber); }
 body.cc .res[data-st=stop] { border-color: var(--red); background: rgba(230, 103, 103, .08); } body.cc .res[data-st=stop] b { color: var(--red); } body.cc .res[data-st=stop] span { color: var(--ink); }
 body.cc details.fold { margin: 4px 0; } body.cc details.fold > summary { cursor: pointer; font-size: 12.5px; color: var(--faint); }
 body.cc details.fold:not(:has(li)):not(:has(p:not([hidden]))) { display: none; }
