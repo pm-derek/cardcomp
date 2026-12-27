@@ -18,6 +18,7 @@
     <p>Connect your Pull Sheet first, on the <a href="update.html">Price update</a> page (same web app and key).</p>
   </div>
 
+  <ul id="livebg" class="note sentl" hidden></ul>
   <ol class="steps" id="flow" hidden>
     <li class="step" data-status="lst" data-done="#batches tr.on">
       <div class="sh"><span class="num">1</span><b>Pick the batch</b>
@@ -157,12 +158,14 @@
       <p class="note" id="upplan"></p>
       <div class="bar"><button id="updry" disabled>Check only (changes nothing)</button><button id="upgo" class="main" disabled>Send to TCGplayer</button>
         <button id="bakdl" hidden>Download what Staged held</button></div>
-      <ul id="ulog" class="note"></ul>
+      <div id="sres" class="res" hidden><div><b id="sresh"></b><span id="srest"></span></div><button id="snext" class="sm" hidden>Start the next batch</button></div>
+      <details id="udet" class="fold"><summary>Every step of this run</summary><ul id="ulog" class="note"></ul></details>
     </li>
   </ol>
-  <ul id="livebg" class="note" hidden></ul>
-  <p id="costs" class="note dim" hidden></p>
-  <p id="took" class="note dim" hidden></p>
+  <details id="tdet" class="fold"><summary>Timings and costs (for troubleshooting)</summary>
+    <p id="costs" class="note dim" hidden></p>
+    <p id="took" class="note dim" hidden></p>
+  </details>
 </main>
 <script src="../ui/ui.js"></script>
 <script src="update-core.js"></script>

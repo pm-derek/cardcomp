@@ -541,26 +541,25 @@ async function main() {
   const rowsOf = (sel) => page.$$eval(sel, (rs) => rs.map((r) => ["", r.dataset.bin, r.dataset.pos, r.dataset.seq, "", "", "", "", r.textContent]));
   const flagRows = () => rowsOf("#flags .cr"), mixRows = () => rowsOf("#mxg .cr");
   let fr = await flagRows(); assert.strictEqual(fr.length, 2); assert.deepStrictEqual(fr.map((r) => r[3]), ["6", "2"]); assert.strictEqual(fr[1][1], "Bin 3 (choose)");
-  let mr = await mixRows(); assert.deepStrictEqual(mr.map((r) => r[3]), ["4", "4"]);   // one card, two kinds of check: once under each question
-  assert.deepStrictEqual(await page.$$eval("#mxg .mxg", (g) => g.map((x) => x.dataset.k)), ["first", "set"]);
-  assert(/1st Edition stamp on each\?/.test(await page.$eval("#mxg .mxg[data-k=first] .mxq", (e) => e.textContent)));
-  assert(/Base Set = no symbol; also in Base Set 2/.test(mr[1][8]) && /high value/.test(mr[1][8]), mr[1][8]);
+  let mr = await mixRows(); assert.deepStrictEqual(mr.map((r) => r[3]), ["4"]);   // one card, two kinds of check: once, in the group that asks both
+  assert.deepStrictEqual(await page.$$eval("#mxg .mxg", (g) => g.map((x) => x.dataset.k)), ["first+set"]);
+  assert(/1st Edition stamp on each\?Set symbol matches the set\?/.test(await page.$eval("#mxg .mxg .mxq", (e) => e.textContent)));
+  assert(/Base Set = no symbol; also in Base Set 2/.test(mr[0][8]) && /high value/.test(mr[0][8]), mr[0][8]);
   assert(!(await page.$eval("#mxwrap", (e) => e.hidden))); assert(/Common mix-ups\s*1/.test(await page.$eval("#tiles", (e) => e.textContent.replace(/(\D)(\d)/g, "$1 $2"))));
-  ok("common mix-ups show above the other checks as one question a kind of check, the cards under it, with their other flag");
-  await page.click("#mxg .mxg[data-k=first] .mxok");
-  assert(await page.$eval("#mxg .mxg[data-k=first]", (e) => e.classList.contains("done") && !e.querySelector(".cr")));
-  assert(/1 of 2 checked/.test(await page.$eval("#mxsum", (e) => e.textContent)));
-  await page.click("#mxg .mxg[data-k=set] .cr"); assert(await page.$eval("#mxg .mxg[data-k=set] .cr", (e) => e.classList.contains("fix")));
+  ok("common mix-ups show above the other checks: a card once, under the questions it shares with others, with its other flag");
+  await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg .cr", (e) => e.classList.contains("fix")));
   assert(/1 card\(s\) marked wrong: fix them in Scan & Identify/.test(await page.$eval("#mxsum", (e) => e.textContent)));
-  assert(!(await page.$eval("#save", (e) => e.disabled)) || /bin 3/.test(await page.$eval("#block", (e) => e.textContent)));   // a note only: ticks block nothing
-  await page.click("#mxg .mxg[data-k=set] .cr"); await page.click("#mxg .mxg[data-k=first] .mxok");
-  assert.strictEqual((await mixRows()).length, 2); ok("a question ticked folds to one line, a card tapped is marked wrong; both are notes that block nothing");
+  await page.click("#mxg .mxg .mxok"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && e.querySelectorAll(".cr.fix").length === 1));
+  assert(/1 of 1 groups checked/.test(await page.$eval("#mxsum", (e) => e.textContent)));
+  await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && !e.querySelector(".cr")));
+  await page.click("#mxg .mxg .mxok"); assert.strictEqual((await mixRows()).length, 1);
+  ok("a group ticked folds to one line (cards marked wrong stay in sight); both are notes that block nothing");
   await page.setViewportSize({ width: 900, height: 800 });
   assert(await page.$$eval("#flags, #mxg", (ts) => ts.every((t) => t.scrollWidth <= t.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1)), "a list scrolls sideways at 900 px");
   ok("both lists fit a 900 px window with no sideways scrolling");
   assert.strictEqual(fr[0][2], "#1"); ok("flags priciest first, with # from front; an undecided bin 3 card shows its flag");
   await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
-  fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6"]); assert.deepStrictEqual((await mixRows()).map((r) => r[3]), ["4", "4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
+  fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6"]); assert.deepStrictEqual((await mixRows()).map((r) => r[3]), ["4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
   assert(/Saves 5 card\(s\).*1 bin 3 left out/.test(await page.$eval("#savesum", (e) => e.textContent)));
   ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
   await page.click("#save"); await page.waitForFunction(() => /Batch Import holds/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
@@ -618,6 +617,9 @@ async function main() {
   await page.click("#upgo");
   await page.waitForFunction(() => /Done here|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
   lt = await logTxt(); assert(/Done here\. The check that Live shows it runs below/.test(lt), lt);
+  assert.strictEqual(await page.$eval("#sres", (e) => e.dataset.st + "|" + e.hidden), "done|false"); assert(/is sent/.test(await page.$eval("#sresh", (e) => e.textContent)));
+  assert(!(await page.$eval("#udet", (e) => e.open)) && !(await page.$eval("#snext", (e) => e.hidden)));
+  ok("Send ends on one plain line (sent, nothing more to do), the run's lines folded under it");
   await page.waitForFunction(() => /Costs matched in the background/.test(document.getElementById("costs").textContent), null, { timeout: 20000 });
   const ct = await page.$eval("#costs", (e) => e.textContent + "|" + e.children.length);
   assert(/Costs matched in the background \(\d+ s\)\. Costs: Matched now: 3 card\(s\), \$12\.00 of cost\. Left blank: 2 \(Cost Review tab\)\. <b>x<\/b>\|0$/.test(ct), ct);

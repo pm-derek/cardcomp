@@ -305,9 +305,19 @@ body.cc .tag { font: 500 11.5px var(--body); color: var(--amber); border: 1px so
 body.cc .tag.bad { color: var(--red); border-color: var(--red); }
 body.cc .mxg { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 10px 0; background: var(--well); }
 body.cc .mxg .mxh { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
-body.cc .mxg .mxq { display: grid; min-width: 0; } body.cc .mxg .mxq b { font-size: 15.5px; } body.cc .mxg .mxq span { font-size: 12.5px; }
+body.cc .mxg .mxq { display: grid; min-width: 0; } body.cc .mxg .mxq b { font-size: 15px; font-weight: 600; } body.cc .mxg .mxq b + b::before, body.cc .mxg .mxq b:not(:only-of-type):first-child::before { content: ''; } body.cc .mxg .mxq span { margin-top: 2px; } body.cc .mxg .mxq span { font-size: 12.5px; }
 body.cc .mxg button.mxok { flex: none; height: 32px; color: var(--ink); border-color: var(--line2); background: var(--panel2); font-weight: 600; }
 body.cc .mxg.done { background: transparent; padding: 8px 14px; } body.cc .mxg.done .mxq b { color: var(--green); font-size: 14px; font-weight: 600; }
 body.cc .mxg.done button.mxok { color: var(--dim); background: transparent; border-color: transparent; font-weight: 500; }
 body.cc .mxg .cr { cursor: pointer; } body.cc .mxg .cr:hover { border-color: var(--line2); } body.cc .mxg .cr.fix { border-color: var(--red); }
 @media (max-width: 620px) { body.cc .cr { grid-template-columns: 52px minmax(0, 1fr); } body.cc .cr .crp { grid-column: 2; justify-items: start; text-align: left; } }
+
+/* Intake step 6 (2026-12-27): one plain result, the run's lines folded under it; sent batches are one line each at the top */
+body.cc .res { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0 6px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); }
+body.cc .res > div { display: grid; gap: 2px; min-width: 0; } body.cc .res b { font-size: 16px; } body.cc .res span { font-size: 13.5px; color: var(--dim); overflow-wrap: anywhere; }
+body.cc .res[data-st=done] { border-color: var(--green); } body.cc .res[data-st=done] b { color: var(--green); }
+body.cc .res[data-st=ok] b { color: var(--green); } body.cc .res[data-st=warn] { border-color: var(--amber); } body.cc .res[data-st=warn] span { color: var(--amber); }
+body.cc .res[data-st=stop] { border-color: var(--red); background: rgba(230, 103, 103, .08); } body.cc .res[data-st=stop] b { color: var(--red); } body.cc .res[data-st=stop] span { color: var(--ink); }
+body.cc details.fold { margin: 4px 0; } body.cc details.fold > summary { cursor: pointer; font-size: 12.5px; color: var(--faint); }
+body.cc details.fold:not(:has(li)):not(:has(p:not([hidden]))) { display: none; }
+body.cc ul.sentl { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; } body.cc ul.sentl li { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 13.5px; }
