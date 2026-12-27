@@ -234,6 +234,22 @@
     return { took, all: Object.keys(expect).length, off, over };
   }
 
+  // ---- pictures (Derek, 2026-12-27: "pull in the scanned photos next to the assumed photos, side by side") ----
+  /** Scan & Identify's own scan list -> { seq: { scan, cat } }. Every address is built here from numbers: the scan's
+   *  only when the list's own imageUrl is exactly that address, the catalog picture from the product's number.
+   *  Pictures are for looking: nothing reads them, and a scan with no usable numbers simply has none. */
+  function inPics(batchId, items) {
+    const out = {}, b = Number(batchId);
+    if (!Number.isSafeInteger(b) || b <= 0 || !Array.isArray(items)) return out;
+    for (const it of items.slice(0, 3000)) {
+      const seq = Number(it && it.sequenceId), id = Number(it && it.batchItemId), leg = Number(it && it.legacyId);
+      if (!Number.isInteger(seq) || seq <= 0 || !Number.isInteger(id) || id <= 0 || out[seq]) continue;
+      const scan = "https://ql-api.tcgplayer.com/images/" + b + "/" + id + "/thumb.jpg";
+      out[seq] = { scan: it.imageUrl === scan ? scan : "", cat: Number.isInteger(leg) && leg > 0 ? "https://product-images.tcgplayer.com/fit-in/437x437/" + leg + ".jpg" : "" };
+    }
+    return out;
+  }
+
   // ---- one button (2026-12-22): which scans to push, and whether the push did exactly that ----
   /** The batch as reviewed (cards from its export, your bin choices) against Scan & Identify's own list of its scans
    *  (matched-items). -> { ids, copies, cards } to push (bins 1 and 2 and bin 3 kept), or { why }; pushed:true when a scan
@@ -278,7 +294,7 @@
     return "";
   }
 
-  const api = { IN_HEAD, QL, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
+  const api = { IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

@@ -35,11 +35,11 @@ const INTAKE_CSV = "Card Name,Card #,Condition,Printing,Language,Rarity,Listing 
   "Delta,7/102,Damaged,1st Edition Holofoil,English,Holo Rare,11.31,1,4,Bin2,Set B,1004\r\n" +
   "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,5,Bin2,Set B,1003\r\n" +
   "\"Epsilon, the \"\"big\"\" one\",100/108,Damaged,Holofoil,English,Ultra Rare,35.90,1,6,Bin2,Set C,1006\r\n";
-let QL = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
+let QL = [], PICS = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
 // one button (section 11): Scan & Identify's own list of the batch's scans, and its push to Staged
 let QLP = {};
 const scanItems = () => INTAKE_CSV.trim().split("\r\n").slice(1).map((l) => { const m = l.match(/,1,(\d+),Bin\d,[^,]+,(\d+)$/); const seq = Number(m[1]);
-  return { batchItemId: 9000 + seq, sequenceId: seq, productConditionId: QLP.changed === seq ? 4242 : Number(m[2]), isPushed: !!QLP.pushed, pushStatus: null, batchPushedAt: null, bin: "Bin2" }; });
+  return { batchItemId: 9000 + seq, legacyId: 500 + seq, imageUrl: seq === 6 ? "https://evil.example/x.jpg" : "https://ql-api.tcgplayer.com/images/81001/" + (9000 + seq) + "/thumb.jpg", sequenceId: seq, productConditionId: QLP.changed === seq ? 4242 : Number(m[2]), isPushed: !!QLP.pushed, pushStatus: null, batchPushedAt: null, bin: "Bin2" }; });
 function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
@@ -213,8 +213,11 @@ async function main() {
     return route.fulfill({ status: 200, contentType: "application/json", headers: h, body: JSON.stringify(APPR) });
   });
   await ctx.route("https://sellerportal.tcgplayer.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scan & Identify</title>" }));
+  const PNG1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await ctx.route("https://product-images.tcgplayer.com/**", (route) => { PICS.push(route.request().url()); return /\/506\.jpg$/.test(route.request().url()) ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); });
   await ctx.route("https://ql-api.tcgplayer.com/**", (route) => {
     const req = route.request(), u = new URL(req.url());
+    if (u.pathname.startsWith("/images/")) { PICS.push(req.url()); return route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); }
     const cors = { "access-control-allow-origin": "https://sellerportal.tcgplayer.com", "access-control-allow-credentials": "true",
       "access-control-allow-headers": "Authorization, Cache-Control, Content-Type", "access-control-allow-methods": "POST,GET,OPTIONS" };
     if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
@@ -568,8 +571,26 @@ async function main() {
   assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
   assert(/1 bin 3 kept, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
-  assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items\/export)$/.test(x)), QL.join(" | "));
-  ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export");
+  assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items(\/export)?)$/.test(x)), QL.join(" | "));
+  ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export, scan list");
+  {
+    const pics = await page.$$eval("#mxg .cr, #flags .cr", (rs) => rs.map((r) => [r.dataset.seq, [...r.querySelectorAll(".crpic img")].map((i) => i.alt + " " + i.src)]));
+    const of = (q) => (pics.find((x) => x[0] === String(q)) || [0, []])[1];
+    assert.deepStrictEqual(of(4), ["scan https://ql-api.tcgplayer.com/images/81001/9004/thumb.jpg", "matched https://product-images.tcgplayer.com/fit-in/437x437/504.jpg"], JSON.stringify(pics));
+    assert(!PICS.some((u) => /9006|evil/.test(u)), "an image address that is not Scan & Identify's own is never loaded: " + PICS.join(" "));
+    assert(PICS.length && PICS.every((u) => /^https:\/\/(ql-api\.tcgplayer\.com\/images\/81001\/90\d\d\/thumb\.jpg|product-images\.tcgplayer\.com\/fit-in\/437x437\/50\d\.jpg)$/.test(u)), PICS.join(" "));
+    await page.$eval('#flags .cr[data-seq="6"]', (r) => r.scrollIntoView({ block: "center" }));
+    await page.waitForFunction(() => { const r = document.querySelector('#flags .cr[data-seq="6"]'); return r && !r.querySelector(".crpic"); }, null, { timeout: 15000 });
+    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.keyboard.press("Enter");
+    assert(await page.$("#picov") && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))), "Enter on the picture opens it and marks nothing");
+    await page.keyboard.press("Escape");
+    assert.strictEqual(QL.filter((x) => /\/matched-items$/.test(x)).length, 2, "one scan-list read (2 pages in the mock) for the pictures");
+    await page.click('#mxg .cr[data-seq="4"] .crpic');
+    assert(await page.$eval("#picov", (o) => o.querySelectorAll("img").length === 2 && /Delta/.test(o.textContent)) && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))));
+    await page.keyboard.press("Escape"); assert(!(await page.$("#picov")));
+    assert(await page.evaluate(() => [...document.querySelectorAll("#flags, #mxg")].every((e) => e.scrollWidth <= e.clientWidth + 1)));
+    ok("review rows show the scan beside the matched card's picture: built addresses only, a row whose pictures fail goes back to text, a click enlarges and marks nothing");
+  }
   for (const [m, u, want] of [["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged", true], ["GET", "https://ql-api.tcgplayer.com/batch/81001/push/staged", false],
     ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/live", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged?x=1", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged/x", false],
     ["POST", "https://evil.test/batch/81001/push/staged", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/delete-items", false]]) assert.strictEqual(IN.inPushAllowed(m, u), want, m + " " + u);

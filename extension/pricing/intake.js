@@ -251,7 +251,7 @@
     $("s2").hidden = false; $("s3").hidden = true; $("again").disabled = true; $("save").disabled = true; $("go").disabled = true;
     $("rst").textContent = "Reading batch " + S.batch.name + "…"; $("rst").className = "dim";
     // what's on screen always belongs to S.batch: a read that fails leaves nothing of the batch before it
-    Object.assign(S, { csv: "", cards: [], flags: [], unid: 0, at: 0, cardsFor: null });
+    Object.assign(S, { csv: "", cards: [], flags: [], unid: 0, at: 0, cardsFor: null, pics: {} });
     $("b3").tBodies[0].replaceChildren(); $("flags").replaceChildren(); $("mxg").replaceChildren(); $("mxwrap").hidden = true; $("b3wrap").hidden = true;
     try {
       const id = S.batch.id;
@@ -262,6 +262,10 @@
       $("rst").textContent = "Checking it in your Pull Sheet…";
       const r = await sheet({ op: "batchcheck", csv: text });
       if (!r.ok) throw new Error("the Pull Sheet: " + r.why);
+      // pictures for the review lists: one more read of the scan list. Looking only: a failure leaves the rows as text.
+      let pics = {};
+      if ((r.flags || []).length) { try { pics = inPics(id, await Promise.race([matchedAll(id), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 8000))])); } catch (_) { pics = {}; } }
+      S.pics = pics;
       Object.assign(S, { csv: text, cards: p.cards, flags: r.flags || [], unid: Number(info.unidentifiedCount) || 0, at: Date.now(), cardsFor: id });
       // a bin choice for a card that is no longer bin 3 (or gone) is dropped
       const b3 = new Set(p.cards.filter((c) => c.bin === "3").map((c) => String(c.seq)));
@@ -274,6 +278,21 @@
   }
   $("again").onclick = () => S.batch && read();
 
+  // the two pictures large, side by side; a click anywhere or Esc closes it
+  function picShow(c, box) {
+    picHide();
+    const ov = el("div", "picov"); ov.id = "picov";
+    const cap = el("div", "picc"); cap.append(el("b", "", c.name), el("span", "", [c.set + " " + c.num, c.printing, c.cond].filter(Boolean).join(" · ")));
+    const row = el("div", "picr");
+    box.querySelectorAll("figure").forEach((f) => {
+      const fg = el("figure", ""), im = document.createElement("img"), src = f.querySelector("img");
+      im.referrerPolicy = "no-referrer"; im.alt = src.alt; im.src = src.src;
+      fg.append(im, el("figcaption", "", src.alt === "scan" ? "Your scan" : "Matched to (TCGplayer's picture)")); row.append(fg);
+    });
+    ov.append(cap, row); ov.onclick = picHide; document.body.append(ov);
+  }
+  function picHide() { const o = document.getElementById("picov"); if (o) o.remove(); }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
   function paint() {
     if (!S.batch) { $("s2").hidden = true; $("s3").hidden = true; return; }   // "Start the next batch": nothing picked yet
     const C = S.cards, by = {}; C.forEach((c) => { by[c.seq] = c; });
@@ -319,7 +338,22 @@
       if (note) card.append(el("span", "crn", note));
       (tags || []).forEach((t) => card.append(el("span", "tag", t)));
       r.dataset.seq = c.seq; r.dataset.bin = bin ? "Bin " + bin : "Bin 3 (choose)"; r.dataset.pos = pos[c.seq] ? "#" + pos[c.seq] : "";
-      r.append(where, card, el("div", "crp", c.price ? usd(c.price) : "no price"));
+      r.append(where);
+      const pc = (S.pics || {})[c.seq];
+      if (pc && (pc.scan || pc.cat)) {
+        // your scan beside TCGplayer's picture of the card it was matched to; a picture that won't load is taken out
+        const box = el("button", "crpic"); box.type = "button"; box.title = "Your scan · the card it was matched to. Click to enlarge.";
+        [[pc.scan, "scan"], [pc.cat, "matched"]].forEach(([u, lab]) => {
+          if (!u) return;
+          const fg = el("figure", ""), im = document.createElement("img");
+          im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.alt = lab; im.src = u;
+          im.onerror = () => { fg.remove(); if (!box.querySelector("img")) { box.remove(); r.classList.remove("haspic"); } };
+          fg.append(im, el("figcaption", "", lab)); box.append(fg);
+        });
+        box.onclick = (e) => { e.stopPropagation(); picShow(c, box); };
+        r.append(box); r.classList.add("haspic");
+      }
+      r.append(card, el("div", "crp", c.price ? usd(c.price) : "no price"));
       return r;
     };
     const mixes = flags.filter((f) => f.mix && by[f.seq]), rest = flags.filter((f) => !f.mix && by[f.seq]);
@@ -360,7 +394,7 @@
         if (mo.fix[x.f.seq]) { r.classList.add("fix"); r.querySelector(".crp").append(el("span", "tag bad", "wrong")); }
         r.tabIndex = 0; r.setAttribute("role", "button"); r.title = "Tap if this card was scanned wrong";
         const tog = () => { const m = mixGet(); if (m.fix[x.f.seq]) delete m.fix[x.f.seq]; else m.fix[x.f.seq] = 1; mixPut(m); paint(); };
-        r.onclick = tog; r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tog(); } };
+        r.onclick = tog; r.onkeydown = (e) => { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tog(); } };
         list.append(r);
       });
       box.append(list);
