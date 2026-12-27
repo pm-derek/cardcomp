@@ -260,7 +260,7 @@
     // four columns so nothing scrolls sideways (Derek, 2026-12-27): where it is, the card, its price, what to check
     const row = (f, why, also) => {
       const c = by[f.seq], bin = inBin(c, S.bins), tr = el("tr"), td = el("td", "warn why", why);
-      if (also) td.append(el("div", "dim", "also: " + also));
+      if (also) td.append(el("div", "", "also: " + also));   // its other flags stay as loud as the check
       const where = el("td", "fwh"), card = el("td", "fcd");
       where.append(el("b", "", pos[c.seq] ? "#" + pos[c.seq] : "–"), el("div", bin ? "dim" : "warn", bin ? "Bin " + bin : "Bin 3 (choose)"), el("div", "dim", "scan " + c.seq));
       card.append(el("b", "", c.name), el("div", "dim", [c.set + " · " + c.num, c.printing, c.cond].filter(Boolean).join(" · ")));
