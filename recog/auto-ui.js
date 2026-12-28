@@ -56,14 +56,33 @@
     const modes = [["off", "off", "no reading"], ["manual", "manual", "reads only when you press read / right-click"], ["auto", "auto", "reads every lot by itself, plus read now"]];
     el.innerHTML = `<span class="modes" id="automodes">${modes.map(([m, l, t]) => `<span data-m="${m}" class="${STATE.mode === m ? "on" : ""}" title="${t}">${l}</span>`).join("")}</span>${STATE.on ? sel : ""}<span id="automsg">${msg}</span>${w}`;
     el.querySelectorAll("#automodes span").forEach((b) => b.onclick = () => { if (b.dataset.m !== STATE.mode) post({ type: "cardcomp-auto-config", mode: b.dataset.m }); });
+    { // the red tag and ring last only while the first card on screen is not Japanese (show Claude's, the JP button and a new search end them)
+      const mis = el.querySelector(".langbig.mis"), f = document.querySelector("#results .card"), fc = f && typeof BY_ID !== "undefined" && BY_ID ? (BY_ID.get ? BY_ID.get(f.dataset.id) : BY_ID[f.dataset.id]) : null;
+      if (mis && fc && fc.lang === "jp") { mis.className = "langbig"; mis.textContent = "JAPANESE"; }
+      document.body.classList.toggle("langmis", !!el.querySelector(".langbig.mis"));
+    }
     paintRead();
     const zb = $("#autoline .zhauto"); if (zb && ZH_SHOWN && typeof window.zhWire === "function") window.zhWire(zb, ZH_SHOWN);
     const ms = $("#automodel"); if (ms) ms.onchange = () => post({ type: "cardcomp-auto-config", model: ms.value });
-    const cl = $("#autoclaude"); if (cl && VS_FILL) cl.onclick = () => { TOUCH = ENGAGED = Date.now(); fill(VS_FILL.m, VS_FILL.r); };   // Derek's tap only
+    const cl = $("#autoclaude"); if (cl && VS_FILL) cl.onclick = () => { TOUCH = ENGAGED = Date.now(); fill(VS_FILL.m, VS_FILL.r); paint(); };   // Derek's tap only
     const sh = $("#autoshow"); if (sh && SHOW) sh.onclick = () => { fill(SHOW.m, SHOW.r); const a = Object.values(AUTO).find((x) => x.best && x.best.m === SHOW.m); if (a) zhBadges(a.zh); };
   }
 
   const queryText = (r) => [window.recogDropLevel ? window.recogDropLevel(r.name) : r.name, r.number ? r.number + (r.total ? "/" + r.total : "") : ""].filter(Boolean).join(" ");
+  // Loud language (Derek, 2026-12-28, a Japanese Mewtwo VSTAR shown and bid as the English one: "at the very least make it super
+  // loud if the language is jp"): a filled JAPANESE tag leads the line whenever a reader says Japanese; red and pulsing, with a red
+  // ring round the results, while the card shown first is not a Japanese one.
+  const VS_LANG = { en: "English", jp: "Japanese", zh: "Chinese", ko: "Korean" };
+  const vsLang = (r) => { const l = String((r || {}).language || (r || {}).lang || "").toLowerCase().slice(0, 2); return l === "ja" ? "jp" : VS_LANG[l] ? l : "en"; };
+  function langTag(m, r, d) {
+    const a = AUTO[ADOPT[d.key] || d.key], alt = a && a.best && a.best.d === d && a.altM && a.altM.r;
+    if (vsLang(r) !== "jp" && !(alt && vsLang(alt) === "jp")) return "";
+    const c = (m.suggestion && m.cards.find((x) => x.id === m.suggestion)) || m.cards[0];
+    if (c && (c.lang || "en") !== "jp" && m.swapped) return '<span class="langbig">JAPANESE?</span> ';   // number and total exist only in the other language: likely a misread language
+    if (c && (c.lang || "en") !== "jp") return `<span class="langbig mis">&#9888; JAPANESE CARD &middot; these are ${esc((VS_LANG[c.lang || "en"] || "other").toUpperCase())} prices</span> `;
+    return '<span class="langbig">JAPANESE</span> ';
+  }
+  document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("#langbtn")) setTimeout(paint, 200); });   // switching to JP ends the red ring
   function describe(m, r, d) {
     const read = esc(queryText(r)) + (r.rarity ? ` <span style="color:var(--faint)">${esc(r.rarity)}${r.stamp ? " · " + esc(r.stamp) : ""}</span>` : "");
     const sug = m.suggestion && m.cards.find((c) => c.id === m.suggestion);
@@ -82,13 +101,16 @@
       if (top && top !== m.printing) what += ` <span class="bad">&middot; tile bid is ${esc(top)} $${pm(top).toFixed(2)}, read ${esc(m.printing)} $${pm(m.printing).toFixed(2)}: open the card</span>`;
     }
     const t = `${d.src === "cardsight" ? "CardSight" : MODELS[Object.keys(MODELS).find((k) => (d.model || "").includes(k))] || d.model || ""} ${((d.ms || 0) / 1000).toFixed(1)}s`;
-    return `${d.pre ? "before start: " : d.manual ? "read now: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
+    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
   }
   // The read button (Derek, 2026-10: "read now" was too small a target, and he presses it every lot because he is
   // faster than the automatic trigger). A tall button left of the search box, in the sticky row, so it never moves.
   // Backtick (the key under Esc) does the same from anywhere in CardComp, even while typing in the search box: no card
   // name has a backtick. Ctrl+Shift+Y does it from anywhere in Chrome (extension shortcut).
   let READING = 0;
+  css.textContent += ".langbig{display:inline-block;background:#8e44d6;color:#fff;font:800 13px/1.2 inherit;letter-spacing:.05em;padding:2px 8px;border-radius:5px;margin-right:4px}" +
+    ".langbig.mis{background:#e23b3b;animation:langpulse .6s ease-in-out infinite alternate}@keyframes langpulse{from{opacity:1}to{opacity:.6}}" +
+    "body.langmis #results{box-shadow:0 0 0 3px #e23b3b;border-radius:8px}";
   css.textContent += "#readbig{flex:none;align-self:stretch;width:66px;max-height:56px;overflow:hidden;border-radius:9px;border:2px solid var(--gold);background:rgba(245,179,1,.12);" +
     "color:var(--gold);font:700 12px/1 'JetBrains Mono',monospace;cursor:pointer;display:none;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:2px}" +
     "#readbig .ico{font-size:15px;line-height:1}#readbig .k{font-size:8px;font-weight:400;color:var(--dim)}#readbig:active{transform:scale(.96)}" +
@@ -215,6 +237,8 @@
     else if (cs && cl === cs) { a.vs = { v: "agree" }; if (b.m.csSure && b.m.strength !== "strong") b.m = Object.assign({}, b.m, { strength: "strong" }); }
     else if (cl && cl !== cs) a.vs = { v: "disagree", sug: sum.sug, m: c.m, r: c.r };
     else if (cs && !(sum.ids || []).includes(cs) && c.r && nameKey(c.r.name) !== nameKey((b.r || {}).name)) a.vs = { v: "disagree", name: c.r.name, m: c.m, r: c.r };
+    // same name, another language (Derek, 2026-12-28: CardSight showed the English Mewtwo VSTAR GG44, Claude read the Japanese 223/172; he overbid on English prices with no flag)
+    else if (cs && !(sum.ids || []).includes(cs) && c.r && vsLang(c.r) !== vsLang(b.r)) a.vs = { v: "disagree", name: c.r.name + " in " + VS_LANG[vsLang(c.r)], m: c.m, r: c.r };
     else a.vs = { v: "unsure" };
     return was !== a.vs.v;
   }
