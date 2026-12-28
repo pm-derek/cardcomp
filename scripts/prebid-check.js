@@ -116,11 +116,19 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     ok(await cc.evaluate(() => !TAPS_THIS_LOT.some((t) => t.pre) && !LAST_TAP), "opened and cancelled: the next lot is not labeled with that card");
     await tap(); await wn.waitForTimeout(100); const rd = await W(() => [...document.documentElement.children].some((e) => /% mkt/.test(e.textContent) && e.style.display === "block")); ok(rd, "% of market and net show on the pre-bid box");
 
+    // 4c. second skeptic pass
+    await wn.click("#cx"); await W(() => shop(["Made Up Slabs #1", "Made Up Slabs #2"])); await W(() => window.lot({ t: "Made Up Slabs #1", b: 2, sold: 1, lead: "x_y" })); await cc.waitForTimeout(2800); await tap();
+    ok((await box()).open, "a listing with a number in its name opens"); await W(() => window.lot({ t: "Made Up Slabs #2", b: 0 })); ok(await go() === 0, "and is not taken for its neighbor");
+    await sold(134); await cc.waitForTimeout(2800); await reset(); await tap(); await W(() => { document.querySelector("#portal .n").textContent += "2"; }); ok(await go() === 0, "the box switching to a longer listing name: stopped");
+    await reset(); await tap(); await W(() => { const b = document.querySelector("#shop button"); b.textContent = "Bid"; b.disabled = true; }); ok(await go() === 0, "Whatnot's button changed in place: stopped");
+    await reset(); await W(() => { document.getElementById("tm").textContent = "00:20"; }); await wn.waitForTimeout(3200); await tap(); ok((await box()).open, "a clock standing still under \"Awaiting next item\" is not a live auction");
+    await wn.click("#cx"); await sold(134); await wn.waitForTimeout(1500);
+
     // 5. over break-even needs a second click; then it is placed and followed
     await reset(); await tap();
     await wn.fill("#amt", "9000"); await wn.click("#go"); b = await box();
     ok(!b.conf.length && /over break-even/.test(await toast()), "over break-even: the first click is held, with the number");
-    await wn.fill("#amt", "9500"); await wn.click("#go"); ok(!(await box()).conf.length, "a changed amount is held again, not covered by the first click");
+    await wn.fill("#amt", "9500"); await wn.dblclick("#go"); ok(!(await box()).conf.length, "a changed amount is held again, and a double-click does not count as the second click");
     await wn.fill("#amt", String(rec)); await wn.click("#go"); await wn.waitForTimeout(600);
     b = await box(); ok(b.conf.length === 1 && b.conf[0] === rec, "your own click on Confirm goes through once");
     await cc.waitForTimeout(200);
@@ -130,9 +138,9 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await W(() => window.lot({ t: "Made Up Slabs L001 #4", b: 1, c: 1, tm: "00:20" })); await wn.waitForTimeout(700);
     ok(/another listing.*still waits/.test(await toast()), "a lot from another listing: it says the pre-bid still waits");
     await W(() => window.lot({ t: "Made Up Slabs L001 #4", b: 1, c: 1, sold: 1, lead: "someone_else" })); await wn.waitForTimeout(500);
-    await live(121); await wn.waitForTimeout(700); await sold(121); await cc.waitForTimeout(900);
+    await live(135); await wn.waitForTimeout(700); await sold(135); await cc.waitForTimeout(900);
     const recs = await cc.evaluate(() => __log.map((r) => [r.title, r.prebid, r.placedMax]));
-    const slab = recs.find((r) => /Slabs/.test(r[0])), mine = recs.find((r) => /#121/.test(r[0]));
+    const slab = recs.find((r) => /Slabs/.test(r[0])), mine = recs.find((r) => /#135/.test(r[0]));
     ok(slab && slab[1] === null && slab[2] === null && mine && mine[1] === rec && mine[2] === rec, `only the lot that used it is logged with it (${JSON.stringify(recs)})`);
     ok(await cc.evaluate(() => !(LOT.prebids || []).length), "and the strip lets go of it");
 
@@ -140,7 +148,7 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await cc.waitForTimeout(2600);
     ok(/just sold. again/.test(await tap1()) && !(await box()).open, "the card that just sold asks for a second tap");
     await tap1(); ok((await box()).open, "the second tap opens it"); 
-    await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #122", b: 0, c: 1, tm: "00:20" }); }); await wn.waitForTimeout(700);
+    await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #136", b: 0, c: 1, tm: "00:20" }); }); await wn.waitForTimeout(700);
     await cc.evaluate(() => document.querySelector(".card.open .ovrsend").click()); await wn.waitForTimeout(1500);
     ok(await W((r) => (document.getElementById("mx") || {}).value === String(r) && !document.getElementById("amt"), rec), "send still fills the normal Custom box, never the pre-bid one");
     await W(() => { document.getElementById("portal").innerHTML = ""; box("Made Up Singles | Starts L001"); }); // a pre-bid box he opened himself, a normal bid armed
@@ -155,10 +163,12 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await wn.reload(); await wn.waitForTimeout(2500); ok(await cc.evaluate(() => (LOT.prebids || []).length) === 2, "and survive a reload of the stream");
     await W(() => { history.pushState(0, "", "/live/another-show"); window.lot({ t: "Other #1", b: 1, sold: 1, lead: "x_y" }); }); await wn.waitForTimeout(900);
     ok(await cc.evaluate(() => !(LOT.prebids || []).length), "another stream shows none");
+    await W(() => { history.pushState(0, "", "/live/made-up-show"); }); await live(149); await wn.waitForTimeout(900);
+    ok(/probably used while you were away/.test(await toast()), "back nine lots later: says it was probably used, puts it on no lot");
     await W(() => { sessionStorage.clear(); history.pushState(0, "", "/live/made-up-show"); }); await wn.reload(); await wn.waitForTimeout(500);
 
     // the label goes with the pre-bid, not to the lot in between
-    const sv = await cc.evaluate(() => __save), s4 = sv.find((r) => /Slabs/.test(r[0])), s121 = sv.find((r) => /#121/.test(r[0]));
+    const sv = await cc.evaluate(() => __save), s4 = sv.find((r) => /Slabs/.test(r[0])), s121 = sv.find((r) => /#135/.test(r[0]));
     ok(s4 && !s4[1] && s121 && /Umbreon/.test(s121[1]) && s121[2] === rec, `the card label goes to the lot that used the pre-bid (${JSON.stringify([s4, s121])})`);
 
     // 7. never confirms anywhere in the code

@@ -19,15 +19,22 @@ const PB_CONFIRM = /^confirm\s*(?:&|and)\s*bid\b/i;
 
 const pbNorm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
 const pbBase = (title) => pbNorm(title).replace(/\s*#\s*\d+$/, "");   // "Singles L001 #119" -> "singles l001"
+const pbNum = (title) => { const m = /#\s*(\d+)$/.exec(pbNorm(title)); return m ? +m[1] : null; };
+// a lot belongs to a listing when its title, with or without the "#119", is that listing's whole name ("Slabs #1" is not "Slabs #2")
+const pbSame = (title, listing) => pbNorm(title) === listing || pbBase(title) === listing;
 const pbMoney = (s) => { const m = /\$\s*([\d,]+(?:\.\d+)?)/.exec(s || ""); return m ? +m[1].replace(/,/g, "") : null; };
 const pbCards = (p) => "$" + p.amt + (p.name ? " for " + p.name + (p.cond ? " " + p.cond : "") : "");
 
 // An auction is on: anything that looks live counts, so a doubtful screen means no pre-bid. A running clock or a next bid wins
 // over "Sold" / "X won!": that popup can still be up when the next auction starts.
+// Whatnot can show a clock standing still before the start: with "Awaiting next item" and no next bid, 2.5 s unchanged is idle.
+let pbClock = { t: "", at: 0 };
 function pbRunning(st) {
   if (!st) return false;
+  if (st.timer !== pbClock.t) pbClock = { t: st.timer, at: Date.now() };
+  if (st.waiting && st.next == null && Date.now() - pbClock.at > 2500) return false;
   if (st.next != null || (st.timer && !(st.ended && secs(st.timer) === 0))) return true;
-  return !st.ended && !st.waiting && !!(st.timer || st.lead || st.me);
+  return !st.ended && !st.waiting && !!(st.timer || st.lead || st.me || st.bids > 0);
 }
 
 // Shop tiles whose whole name is the lot's name (with or without its "#119"), with their Pre-bid button.
@@ -40,6 +47,9 @@ function pbTiles(title) {
     return { el, name, btn };
   }).filter((t) => t.name && want.has(pbNorm(t.name)));
 }
+const pbLive = (t) => !!t.btn && t.btn.isConnected && !t.btn.disabled && visible(t.btn) && /^\s*pre-?bid\s*$/i.test(t.btn.textContent || "");
+// the box names the listing: one element's whole text, so "L001" is never taken for "L0012"
+const pbNames = (box, listing) => [...box.el.querySelectorAll("*")].some((el) => pbNorm(el.textContent) === listing);
 // Whatnot's pre-bid box: the smallest block holding "Confirm & bid", Cancel and an amount field.
 function pbBox() {
   for (const ok of document.querySelectorAll("button")) {
@@ -82,10 +92,10 @@ function pbStop(p) {
   let st = null; try { st = readLot(); } catch (_) {}
   if (!st) return "the lot could not be read";
   if (pbRunning(st)) return "the auction started, use the normal bid";
-  if (st.title && pbBase(st.title) !== p.base) return "another listing is on stream now";
-  if (st.title && st.ended && pbNorm(st.title) !== pbNorm(p.title)) return "another lot has sold since, so the card may have changed";
-  if (!p.tile.el.isConnected || !p.tile.btn.isConnected) {   // Whatnot takes the button away while that listing is running
-    const t = pbTiles(p.title); if (t.length === 1 && t[0].btn) p.tile = t[0]; else return "Whatnot took the pre-bid button away, the auction may have started";
+  if (st.title && !pbSame(st.title, p.base)) return "another listing is on stream now";
+  if (st.title && st.ended && st.bids > 0 && pbNorm(st.title) !== pbNorm(p.title)) return "another lot has sold since, so the card may have changed";
+  if (!pbLive(p.tile)) {   // Whatnot takes the button away while that listing is running
+    const t = pbTiles(p.title); if (t.length === 1 && pbLive(t[0])) p.tile = t[0]; else return "Whatnot took the pre-bid button away, the auction may have started";
   }
   return "";
 }
@@ -108,7 +118,7 @@ async function pbOpen(msg) {
   if (!tiles[0].btn) return no("no pre-bid here", "Whatnot shows no Pre-bid button on this listing right now.");
   if (pbBox()) return no("box already open", "a pre-bid box is already open. Close it and tap again.");
   pending = null;   // an armed normal bid must never land in this box
-  const p = { phase: "open", id: String(msg.id || "").slice(0, 40), misses: 0, sentAt: 0, amt, np, name: String(msg.name || "").slice(0, 60), cond: String(msg.cond || "").slice(0, 8), title, base: pbBase(title), listing: tiles[0].name, tile: tiles[0], path: location.pathname, at: Date.now(), overAt: 0, overV: 0 };
+  const p = { phase: "open", id: String(msg.id || "").slice(0, 40), misses: 0, sentAt: 0, amt, np, name: String(msg.name || "").slice(0, 60), cond: String(msg.cond || "").slice(0, 8), title, base: pbNorm(tiles[0].name), listing: tiles[0].name, tile: tiles[0], path: location.pathname, at: Date.now(), overAt: 0, overV: 0 };
   p.tile.btn.click();
   const box = await waitFor(pbBox, 2500);
   if (!box) {   // one that opens late would sit there empty and unguarded: shut it
@@ -118,7 +128,7 @@ async function pbOpen(msg) {
   p.inp = box.inp; PB = p; box.inp.dataset.cardcompPrebid = p.id || "1";
   const bad = (why, txt) => { PB = null; pbCancel(); toast("Pre-bid not entered: " + txt, "bad"); return { ok: false, why }; };
   const txt = box.el.textContent.replace(/\s+/g, " ");
-  if (!pbNorm(txt).includes(pbNorm(p.listing))) return bad("other listing", "Whatnot's box is for another listing.");
+  if (!pbNames(box, p.base)) return bad("other listing", "Whatnot's box is for another listing.");
   const mine = pbMoney((/current max bid of\s*(\$\s*[\d,]+(?:\.\d+)?)/i.exec(txt) || [])[1]);
   if (mine != null && amt <= mine) return bad("already $" + mine, `your $${mine} pre-bid on this listing still stands. Whatnot does not let you lower it.`);
   const min = pbMoney((/enter an amount of\s*(\$\s*[\d,]+(?:\.\d+)?)\s*or more/i.exec(txt) || [])[1]);
@@ -162,7 +172,7 @@ function pbPlaced(p, got) {
   let st = null; try { st = readLot(); } catch (_) {}
   if (pbRunning(st)) { toast(`$${got} went in just as an auction started. It may be on this card or on the next one: check before you bid again.`, "bad", true); pbTell("unsure", p); return; }
   PB_SETS = PB_SETS.filter((s) => !(s.base === p.base && s.path === p.path));   // a raise replaces the one before it
-  PB_SETS.push({ id: p.id, amt: got, name: p.name, cond: p.cond, base: p.base, path: p.path, at: Date.now() }); pbSave();
+  PB_SETS.push({ id: p.id, amt: got, name: p.name, cond: p.cond, base: p.base, path: p.path, last: pbNorm(p.title), n: pbNum(p.title), at: Date.now() }); pbSave();
   toast(`Pre-bid $${got} placed${p.name ? " for " + p.name : ""}. It works on the next lot from this listing.`, "ok");
   pbTell("set", p, { amount: got, base: p.base });
 }
@@ -177,10 +187,10 @@ function pbGuard(e) {
   if (!p) { eat(); box.cancel.click(); toast("That pre-bid box was out of date. Closed it, nothing placed. Tap pre-bid again.", "bad", true); return; }
   if (p.phase === "sent") { eat(); return; }   // one click at a time
   const stop = pbStop(p); if (stop) { eat(); pbClose(stop); return; }
-  if (!pbNorm(box.el.textContent).includes(pbNorm(p.listing))) { eat(); pbClose("Whatnot's box is for another listing"); return; }
+  if (!pbNames(box, p.base)) { eat(); pbClose("Whatnot's box is for another listing"); return; }
   const v = pbMoney(box.ok.textContent);
   if (v == null || v !== +box.inp.value.replace(/[^0-9.]/g, "")) { eat(); toast("The button and the box show different amounts. Nothing placed.", "bad", true); return; }
-  if (v > p.amt && !(p.overV === v && Date.now() - p.overAt < PB_OVER_MS)) {   // edited above the max: a second click on that same amount
+  if (v > p.amt && !(p.overV === v && Date.now() - p.overAt < PB_OVER_MS && Date.now() - p.overAt > 700)) {   // edited above the max: a second click on that same amount, not a double-click
     p.overAt = Date.now(); p.overV = v; eat();
     toast(`$${v} is over ${v > p.np ? "break-even ($" + p.np.toFixed(2) + ")" : "your max ($" + p.amt + ")"}. Press Confirm & bid again to place it anyway.`, "bad", true); return;
   }
@@ -193,9 +203,16 @@ window.addEventListener("keydown", pbGuard, true);
 // still waiting on this stream, for CardComp's strip.
 function pbLot(st, lot) {
   const here = PB_SETS.filter((s) => s.path === location.pathname && Date.now() - s.at < 24 * 3600e3);
-  if (here.length && lot && !lot.ended && pbRunning(st)) {
-    const s = here.find((x) => x.base === pbBase(lot.title));
-    if (s) {
+  const on = pbRunning(st);
+  if (PB_SETS.some((s) => !s.away && s.path !== location.pathname)) { PB_SETS.forEach((s) => { if (s.path !== location.pathname) s.away = true; }); pbSave(); }
+  if (here.length && lot && on && st.title) {
+    // lot.ended: a leftover "X won!" can end a lot as it starts; the lot sold before the pre-bid is never its lot
+    const s = here.find((x) => pbSame(lot.title, x.base) && (!lot.ended || pbNorm(lot.title) !== x.last)), n = s && pbNum(lot.title);
+    if (s) pbTold = lot;   // one message a lot
+    if (s && (n != null && s.n != null ? n < s.n || n > s.n + 1 : s.away)) {   // lots went by unseen: it was probably used then
+      PB_SETS = PB_SETS.filter((x) => x !== s); here.splice(here.indexOf(s), 1); pbSave();
+      toast(`Your $${s.amt} pre-bid was probably used while you were away. Check your orders.`, "bad", true); pbTell("unsure", s);
+    } else if (s) {
       PB_SETS = PB_SETS.filter((x) => x !== s); here.splice(here.indexOf(s), 1); pbSave();
       lot.prebid = s.amt; if (lot.placedMax == null) lot.placedMax = s.amt;
       const over = lot.start != null && lot.start > s.amt;

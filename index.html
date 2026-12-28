@@ -2388,6 +2388,7 @@ window.addEventListener("message", e=>{
     const tp=d.id && TAPS_THIS_LOT.find(t=>t.pre===d.id), drop=f=>{ TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>!f(t)); };
     if(tp && d.state==="set"){ drop(t=>t!==tp && t.pre && t.preBase===d.base); tp.lot="prebid"; tp.preBase=d.base; tp.bid=+d.amount; if(tp.snap) tp.snap.bid=+d.amount; }
     if(tp && d.state==="used"){ drop(t=>t===tp); tp.lot=d.lotStart; tp.t=Date.now(); TAPS_THIS_LOT.push(tp); if(tp.snap) LAST_TAP=Object.assign({}, tp.snap, { at:Date.now(), pre:tp.pre }); }
+    if(tp && d.state==="unsure" && tp.lot==="prebid") drop(t=>t===tp);
     if(tp && d.state==="closed" && !d.keep){ drop(t=>t===tp); if(LAST_TAP && LAST_TAP.pre===d.id) LAST_TAP=null; }
     paintLot();
   }
@@ -5730,8 +5731,8 @@ function renderPrices(host, data, prices, src){
   const ovrMkt=()=>{ const c=ovrIn.dataset.cond||"NM", r=cgEl.querySelector(`.bd.cpy[data-cond="${c}"]`); return { cond:c, mkt:r?+r.dataset.mkt:0, rec:r?+r.dataset.bid:0 }; };
   const preB=host.querySelector(".ovrpre");
   const preOf=()=>{   // the pre-bid: your bid, never above the recommended max of that condition; null when there is nothing to pre-bid
-    const v=parseInt(ovrIn.value,10)||0, {cond,mkt,rec}=ovrMkt(), amt=Math.min(v||rec, Math.floor(rec)), l=host.querySelector(".lgb.on");
-    if(!(mkt>0) || !(amt>=1) || (l && (l.dataset.l==="zh" || l.dataset.l==="ko"))) return null;   // a Chinese / Korean copy is not worth this price
+    const v=parseInt(ovrIn.value,10)||0, {cond,mkt,rec}=ovrMkt(), amt=Math.min(v||rec, Math.floor(rec)), l=host.querySelector('.lgb.on[data-l="zh"],.lgb.on[data-l="ko"]');
+    if(!(mkt>0) || !(amt>=1) || l) return null;   // a Chinese / Korean copy is not worth this price
     return { amt, cond, mkt, np:npOf(mkt, saleCtx(card, cond)) };
   };
   const prePaint=()=>{
@@ -5743,7 +5744,7 @@ function renderPrices(host, data, prices, src){
     preB.title=o ? `Opens Whatnot's pre-bid box for the listing on stream and fills $${o.amt}. You press Confirm & bid. It buys the NEXT lot from that listing, whatever card that is, and can't be cancelled. Never above your recommended max.` : "no pre-bid here: no price, a max under $1, or a Chinese / Korean copy";
   };
   preB.addEventListener("prepaint", prePaint);
-  host.addEventListener("click", e=>{ if(e.target.closest(".lgb")) setTimeout(prePaint, 0); });   // the Chinese / Korean view switches it off
+  host.addEventListener("click", e=>{ if(e.target.closest(".lgb")) setTimeout(prePaint, 0); }, true);   // the Chinese / Korean view switches it off
   preB.onclick=(e)=>{ e.stopPropagation(); const o=preOf(); if(o) preBid(preB, card, sel, o); };
   const ovrUpd=()=>{
     prePaint();
