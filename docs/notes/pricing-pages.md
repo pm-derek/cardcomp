@@ -1,0 +1,268 @@
+# Payments, price check, price update, price curve, photo prices, review facts
+
+Read before touching: extension/pricing/ (except intake) or extension/payments/, extension/ui/. Dated notes, moved word for word from CLAUDE.md on 2026-12-28; later entries win over
+earlier ones. The rules that always apply are in CLAUDE.md. Add new notes here, not there.
+
+## TCGplayer payments -> cash forecast (extension/payments/)
+
+Derek, 2026-12-01: the Sales Tracker's Cash tab forecasts the business checking account against the Amex, and TCGplayer's
+payout schedule was the one input he had to copy by hand ("I'd rather not copy and paste it manually"). `payments-bg.js`
+(imported by bg.js, hook tagged `PAYMENTS`) runs `payCheck` on an hourly alarm (`pay-check`, first run 2 min after the
+worker starts): with Derek's Seller Portal login (`credentials:"include"`, no tab) it reads
+`store.tcgplayer.com/admin/payment/loadpendingpayments` (the fragment the Payments page loads with `$.get`: Estimated
+Future Payments, one row per scheduled payment plus "Not Scheduled", then a `totals-row`) and
+`/admin/payment/sellerpayment` (Past Payment History, first 25 rows, server-rendered; the date sits in a `<span>`).
+`payTable(html, title)` parses with regexes (no DOMParser in a worker): columns Estimated Transfer Arrival, Payment
+Initiated On, Orders, Total Sales, Total Fees, Refunded Orders, Refunded Fees, Adjustments ("-" = 0), Payment.
+It writes `payments.json` ({fetchedAt, source, future, past}) to the PRIVATE repo `pm-derek/cardcomp-data` (branch main,
+same token as the log; payout amounts never go in this public repo) only when the numbers changed or the last write is
+6 h old (`payState` in chrome.storage.local keeps the signature, the time and the last error). No table = signed out:
+nothing written. The tracker reads the file hourly (Apps Script, `contents/payments.json`). Observed on Derek's bank:
+payments land 2 business days after "Payment Initiated On", not TCGplayer's 4. `node scripts/payments-check.js` (mock
+page with made-up numbers, mocked GitHub). Checked once against Derek's saved page locally (not committed).
+Extension 0.9.23.
+
+Late Direct RIs (Derek, 2026-12-22: an RI came back to San Francisco, "it's only by luck that I found this"). `ri-bg.js` (same
+folder, alarm `ri-check`, hourly) reads `store.tcgplayer.com/admin/ro` (RI list: number, created, status; server-rendered) and, for
+an RI not received yet, `/admin/ro/details/<ri>` (tracking, value, count; again while it has no tracking, or once it left the
+14-day list), and writes `ri.json` {v:1, readAt, rows:[{ri, created, status, trk, value, cards, url}]} to the PRIVATE repo
+cardcomp-data when it changes or every 6 h. GET only, never with filter parameters and never `rolistclearfilters` (TCGplayer
+remembers filters, Derek would see them). Signed out, a filtered list or rows it cannot read: nothing written, the reason in
+`riState.lastError`. The Sales Tracker (east-bay-scripts `v_ri.gs`) decides and emails: 6 and 8 business days after creation (it must
+ARRIVE within 10), a newer one received first, or no read for 4 days. No USPS scans are read. payments-check section 3.
+Extension 0.9.67.
+
+## Price check and reprice alarm (extension/pricing/)
+
+Derek, 2026-12-01: "can pulling the Live export be automated, so I can be alerted to big % differences?", then "tell me loudly
+HEY UPDATE PRICES because something is spiking, or my Direct price is close to Direct Low and I should update to beat them by
+1c". The Pricing page's Export From Live button is a plain download (main-built.31401.js `exportFromLive`):
+`/Admin/Pricing/DownloadMyExportCSV?type=Pricing` (Staged: `DownloadStagedInventoryExportCSV`), the Pull Sheet's
+`EXPORT_HEADERS`. `pricing-bg.js` (hook lines in bg.js tagged `PRICECHECK`) `pcCheck` reads it with Derek's Seller Portal
+login on an alarm every 3 h (at most every 2.5 h; "Check now" on `pricing/drift.html` forces one), only while Chrome runs.
+It works out no prices and makes no write call to TCGplayer; the Pull Sheet stays the only thing that sets prices.
+- Market moves (`pcCompare`): per listed SKU `pcBase` keeps [price, market when that price was first seen, day]; flags a move
+  of `thr` (15%, page setting 5-50%) worth $0.50+ across the copies, and listings 2%+ under market; "check first" on a
+  30%+ move or a market 40%+ from the cheapest listing (the market price follows a few sales and can be pushed).
+- Direct, mirroring the Pull Sheet's rules (pull-sheet/README.md 2026-11-17 / 11-27; `PC_DIRECT`, drift page only): NM / LP
+  rows with a Direct Low and market $2.50+. Undercut = another seller's Direct Low under your price and 1 cent under it is
+  still >= market x1.02 (Follow Direct Low down, Pricing AE70 = 1.02; Derek, 2026-12-01: "I'd rather sell the card and have
+  more cash and throughput than save that 3%"; era premium left out, so vintage may stop higher). Room to raise = Direct Low
+  above you, target 1 cent under it capped at market x1.5 + $2, $0.25+ a copy. Direct Low equal to your price = yours.
+- Out: `pricecheck.json` v2 in the PRIVATE repo cardcomp-data (same token and helper shape as payments.json): every listed SKU
+  as a compact row (`pcTrackerRows`: sku, qty, price, market, Direct Low, low, market when the price was set, day first seen
+  at that price, name, set, number, condition, product line, rarity; text capped, at most `PC_MAX_ROWS`). The extension decides no alarm (the first
+  cut did, with guessed thresholds that would have fired nearly every read; Derek: "high signal, not something I'll ignore").
+  The Sales Tracker (`i_prices.gs`, Reprice tab) applies the rules with editable settings: loud (red Today banner + one email)
+  only for copies listed under market, $ below market (check-first markets and Clear-season markdowns left out); yellow
+  "price round worth it" when raises + under-market $ reach about an hour of time ($60); Hold season (to Dec 12, Cyber
+  Weekend credit still spending: undercuts only on $15+ cards) and Clear season (every undercut, "sitting unsold" first,
+  joined to the Pull Sheet's Locations by SKU / Old SKU and Intake Date). Email: sheet owner only, once a day, 8 am-9 pm,
+  a read under 6 h old, none before Dec 8 (quiet first week). Reprice Log tab: one line per read and whether a price round
+  followed within a day. Derek chose email + banner, no Chrome pop-up (0.9.25 dropped the notifications permission).
+- Hardening (Derek: "be extra critical; no doorway for an outsider to influence my prices; slow and safe over fast"):
+  `pcHandle` answers only the extension's own `pricing/drift.html` (`pcFromPage`: sender id + page URL); the relays never
+  forward `cardcomp-pc-*`; threshold only 5-50%; rendered with textContent. Push-to-Staged recommended against (any write
+  path makes every hop of the CSV a way to set prices); if a safety net is wanted, a read-only "Staged audit" before Move
+  to Live fits instead.
+`node scripts/pricecheck-check.js` (made-up export, mocked fetch and GitHub, 29 checks). Extension 0.9.25.
+
+Listed copies on the open card (Derek, 2026-12-09, from the next-gen ideas list: "inventory-aware bids"). `pcCheck` also keeps
+`pcInv` {at, rows: [name, set, number, condition, qty, price, line]} (Pokemon / Pokemon Japan / One Piece / Lorcana only,
+`pcInvRows`); `invHandle` answers `cardcomp-inv-get` read-only (relayed by cardcomp.js / panel.js as `-ack`; the
+`cardcomp-pc-*` hardening is untouched); with no list yet the first ask runs one forced check (at most every 10 min). The phone
+bridge answers the same message from `pricecheck.json` in cardcomp-data with the app's GitHub key (`invGet`, 10 min cache).
+The app asks on hello and every 30 min, keeps the list in localStorage `cardcomp_inv`, and matches rows to cards with
+`invIndex` (between `//INV-BEGIN` / `//INV-END` in index.html): set + de-padded number + the same name words (numbers aside),
+several cards under one number -> the one named, else none. TCGplayer set names that differ ("EX Crystal Guardians",
+"SM - Burning Shadows", "Base Set" vs "Base") come from `grp` in data.json (ingest.js: catalog set -> TCGplayer group names;
+present after the first ingest run with it) and from aliases learned per run (3+ rows of a group agreeing on one set by name,
+number and printed size, 80%+). Pokemon "(Secret)" / "(Full Art)" / "(Alternate Art Secret)" qualifiers are dropped on a
+second try; an English "(Master Ball Pattern)" / "(Poke Ball Pattern)" product goes onto the card only when it carries that
+printing (`pat`). One Piece keeps "(Alternate Art)" (another printing under the code). On 2026-12-09's export: 1,683 of 4,641
+rows onto 1,358 cards, $22.9k of $28.6k listed value; no wrong matches found by hand or by price (the misses are false
+negatives: vintage JP without numbers, promos, a few set names). Built when idle (~0.15 s desktop), nothing shown until then.
+Open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Whatnot, last Nov 12 $14" (`invLine`; wins from
+`loadLots`, 120 days, Chinese copies left out; "(as of Dec 8)" when the list is 36 h+ old); tiles and the phone's small card
+"📦 3" (`invTag`, bridge `invQ`). Information only: bids unchanged. pricecheck-check section 5. Extension 0.9.29, bridge 0.16.7.
+
+## Price update, propose only (extension/pricing/update.*)
+
+Derek, 2026-12-19: "I'd like my TCGplayer repricing automated through the CardComp extension" (5 manual steps: export Live,
+import to the Pull Sheet, run the price script, export the upload, import it back); picked plan A, phase 1: the Pull Sheet
+stays the only pricing engine, nothing is written to TCGplayer. `pricing/update.html` (Options page and Price check link):
+"Read Live and price it" fetches the Live export (same URL as the price check, Seller Portal login) from the page itself
+(a Pull Sheet run takes minutes; a worker can be stopped), POSTs it with the key to the Pull Sheet's web app (cardcomp-data
+pull-sheet, `doPost` / `puPropose_`: deployed Execute as me / Only myself; Calculate! filled as the import does, Listing
+History recorded, Pricing!S read, Build upload's own checks via `planUpload_`; refuses an intake in progress, "Price as of",
+a busy sheet). The page joins the answer (`update-core.js`: `puJoin`, `puSummary`, `puFilter`, `puBlock`, `puUploadCSV`):
+tiles up / down ($ across copies) / unchanged / listed value / changes with a Direct Low (the sheet's Why never names Direct, so it is the export's Direct Low column) / big moves (25%+ and $1+, or $5+), filter chips,
+the 400 biggest rows, and "Download upload file" (the export's rows and order, price column replaced, like the Upload tab;
+refused when the sheet stopped, a card has no price, or the sheet's current price differs from the export). Web app URL + key
+in chrome.storage.local (`puUrl` / `puKey`, set on the page, `PU_URL_RX` only script.google.com), the last result in the
+page's localStorage `puLast`. Hosts script.google.com / script.googleusercontent.com. pricecheck-check section 6. Extension
+0.9.50. First live run 2026-12-19 matched Build upload (counts and every price checked by hand).
+
+Phase 2, apply (Derek, 2026-12-19, decision card: "Do both after my approval": stage AND Move to Live). "Apply to TCGplayer" on the
+same page (extension 0.9.51, new permission `scripting`), only from its buttons (no message listener), after a 5 s countdown (a
+second tap cancels). Order, each step stopping the run: Live re-read (`puRecheck`: a card whose Live price is no longer the reviewed
+one is skipped) -> Staged export must be empty (Move to Live takes all of Staged) -> a background Pricing tab, where
+`update-tcg.js` runs inside the page (world MAIN) with TCGplayer's own Papa Parse and converter (`/admin/scripts/pricing/
+pricing-web-worker.js`) -> `puCheckConverted`: same cards, same cents, valid, no quantity -> ("Check only" ends here) -> old prices
+saved (`puUndo`, "Put back" / "Download undo file") -> initializeexportcsv, uploadexportcsv 750 a batch one at a time,
+finalizeexportcsv; a shortfall is only accepted for cards TCGplayer names ("<id> does not match product details"), any other
+rolls back (rollbackexportcsv) -> Staged must hold exactly the update (`puStagedMatch`) -> movetolive scope 3 (this upload, through
+the page's SignalR hub like its own dialog) -> Live re-read (`puVerifyLive`). What goes (`puPlan`): changed cards only, big moves only
+when ticked, custom listings ("C-" ids) left out and named (Derek's full upload, 2026-12-19: TCGplayer's import counted none of
+its 48), nothing over 2 h old or $0. Calls come from TCGplayer's main-built.31401.js and Derek's two captures (2 cards; 10,341
+rows, 14 batches, 10,292 moved). `node scripts/priceupdate-check.js`: the page against a mock Seller Portal (check only, Staged
+not empty, converter misread, cancel, skip / refuse / hold / custom, undo, unexplained shortfall rolls back, Move to Live fails);
+the rules (no listener, only the three injected functions, only those 5 addresses, never Clear Staged / Live) also in
+pricecheck-check section 6. Sanity pass (Derek, 2026-12-19: "think of ways I could make a terrible pricing update"): photo listings (Photo URL set: Chinese / Korean copies, special conditions, priced by hand) are never sent, even ticked; held until ticked ("apply anyway", Held back chip): big moves, the sheet's "check:" rows, and a raise that only follows the cheapest listing while that listing is Derek's own copy (TCG Low = his price: each round ratcheted it, Gengar Skyridge LP $663.99 -> $1,065.99 on a flat $569 market); circuit breaker (`PU_BREAK`, first guesses): no run that takes 8%+ off listed value or moves 40%+ of cards down (his real round: 15% of cards down). After the Live re-read the page posts op "applied" {done: [[sku, old, new]], undo} to the Pull Sheet (`puApplied_`), which writes the Price Log, Price History (only those cards) and Direct Ceilings, as Build upload does for a hand upload; before, an applied round left no record there. Tracking (Derek, 2026-12-20: "improve tracking ... think about version 2, version 3"): the "applied" call also carries `holds` ([sku, old, proposed, reason, "held" | "applied anyway"]) and `run` counts (skipped, refused, not taken, held, forced, photo, custom); the Pull Sheet writes a "Price Holds" tab (card, condition and market from Calculate!, reasons from a fixed list) and a numbers-only Price Log note, and Price History gains Route / Why / Qty / Source after column L (every build: Build upload, intake, CardComp extension). The data a scheduled run's hold thresholds are tuned from. Extension 0.9.52. First live apply (2026-12-20): 3,504 moved ("3,504 updated"), but the Live export 8 s later still showed every old price, so nothing was logged. Live is now read for up to 5 minutes (`LIVE_WAIT`); what hasn't shown waits in localStorage `puPend` and "Check Live again" (`#recheck`, `logTaken`) logs cards to the Pull Sheet as they appear (holds and run counts with the first log); a 0.9.52 round's undo record (no `v`) seeds it once. Extension 0.9.53. Readability and your own prices (Derek, 2026-12-20: "is held back the big changes? ... maybe I want to apply a custom change ... does Apply send only what I ticked?"; extension 0.9.54): the page is three numbered steps (price, look it over, send), each with a "?" that opens a plain explanation; it opens on Held back with a callout of how many wait; each held card picks Keep (default) / Sheet / My price, and any other change can get "my price" (`puMineCheck`: a typed price, over 2x or under half of market (else today's price) counts only after a "yes" tick; equal to today's = kept). Picks are kept per proposal in localStorage `puPick`. Step 3 says exactly what Apply sends (as the sheet priced, held you approved, at your price) and what it leaves (kept, photo, custom). Only cards in stock are held (Derek: "only focus on cards with qty >= 1"): a sold-out card goes as the sheet priced it. A typed price goes to the sheet as `[sku, old, new, "y"]`: Price History Route "your price", Price Holds decision "your price", Price Log note counts them. The download file stays the sheet's prices for every card. priceupdate-check 5b / 5c. Unknowns for the first live run: the extension reaching an "Only myself" web app with his Google login
+(several signed-in Google accounts can break it), and a full inventory inside Google's 6-minute limit.
+
+Reviewed prices (Derek, 2026-12-21: "AI, an agent, in the loop" for low-volume cards; 2026-12-22, first review approved). Prices he approved in a
+review with Claude sit in `price-review/approved.json` in the PRIVATE cardcomp-data repo ({v:1, rows:[[sku, price, price it was approved from,
+day]]}, max 100, 30 days; clear it with `rows:[]`, never by deleting the file). The page reads it (`readApproved`, read only, the log's
+GitHub key) on load, on each new price and again when Apply is pressed (a changed list stops Apply and is shown first), and fills each one in
+as "my price", so the far-from-market tick and the circuit breaker apply (`puReviewed`: fill = Live still shows the price it was approved from;
+live; moved = not filled in; old = over 30 days, the sheet's again but still listed). The "AI reviewed" chip lists every reviewed card with
+how long ago (Derek: "i might not be able to remember all the cards that have been ai managed"). A reviewed card never goes at the sheet's price unless "Sheet" is picked. Keep, Sheet, a typed price or Put back
+turns that approval down for good (localStorage `puApprNo`; Sheet only once it went Live). List unreadable and no copy: Apply waits ("Go on without them" waives it). "My
+price" now also works on cards the sheet leaves alone. How the prices are worked out is not in this repo. Apply is locked while a new price
+update runs. priceupdate-check 5d. Extension 0.9.63.
+Look (Derek, 2026-12-22: "feeling a bit heavy and busy, hard to follow"): one summary line instead of six tiles; tabs only for Held back / AI reviewed / All
+changes, every other filter in "More filters" (`#flt`); five columns, New is always what Apply would leave on TCGplayer (a held card shows today's price
+until you decide); per card one choice bar (Keep / Sheet / My price) and one small line; "not sent" folds. Amber only for what needs you.
+
+Failed log (Derek, 2026-12-22: 4,003 prices Live, then "The Pull Sheet didn't log these ... press the button again"; "Does this mean I should click Apply
+again?"). `logTaken` dropped the pending rows even when the sheet refused, so nothing could be resent and Price History / Price Holds got nothing. Now a
+record the sheet didn't take stays in `puPend.tolog` (with its holds and run counts), the line says "Your prices are Live and correct: do NOT press Apply
+again", and `#recheck` reads "Log this round in the Pull Sheet (N prices)" and sends only the record. `sheet()` times the call: a page from Google after
+240 s+ is its run limit, a sign-in page is named as one. priceupdate-check 12.
+
+A round by itself (Derek, 2026-12-22: "autonomously make that update without my intervention but if there's any risk tag me in"). Off until he turns on
+"Run by itself once a day" on the Price update page (`puAuto {on, hour}`). `pricing/auto-bg.js`: a 30-minute alarm, once a day after the hour, writes a
+3-minute ticket (`puAutoGo`) and opens `update.html#auto` in a background tab; it has no message listener and calls nothing on TCGplayer. The page
+(`autoRound`) needs the switch and a fresh ticket, prices Live through the Pull Sheet as a click does, and sends only what `puAutoPlan` (update-core.js)
+lets through: never a held card, a reviewed card, a typed price, an in-stock cut of 15%+ and $1+, or a cut of $0.50+ to under 90% of market; it stops
+whole on any Apply block, on 4% off listed value or 20% of cards down (`PU_AUTO`, half the manual breaker), when the last round is not logged, or when
+the approved list cannot be read. Every Apply check (Staged empty, converter, Staged equals the update, Live re-read) runs as on a click. Each round, by
+hand or not, is saved as `price-rounds/<time>[-auto].json` + `latest.json` in the PRIVATE cardcomp-data repo (`paClean`: digits-only ids, prices, capped
+text; one odd row refuses the record): what went, what waits and why. Extension 0.9.64; priceupdate-check 12.
+Review round (separate reviewer, same day): a 7-day limit across rounds (`puAutoSum`, 8% of listed value with this round, `PU_AUTO.week`), never two
+rounds within 20 hours, under-market test across copies, a sold-out card cut in half waits, the ticket is taken under a lock, the outcome and the record
+to log are kept the moment the move goes through, Apply and Put back wait while a record is unlogged (`unlogged()`), and every "applied" call names its
+round (`round` = the record's time) so the Pull Sheet can skip one it already has (sheet side not built yet).
+
+Price curve (Derek, 2026-12-23: "automatic price curve. I would try it out on the next cohort of cards and see how it behaves"). A
+trial: cards that came into stock since it started, and from 2026-12-24 older cards with a known intake date, get price steps worked out in the PRIVATE cardcomp-data repo
+(`price-curve/`, after each pricecheck read; the schedule is not in this repo). The page only reads `curve.json` ({v:1, at, why,
+on:[sku], rows:[[sku, new, was, days listed, lowest share of market]]}, `puCurve`, one bad row refuses it) and checks every step
+against Live as read now (`puCurvePlan`: Live still at `was`, floor against today's market, 15% cut limit, a raise of 15% at most
+(more only as the lowest Direct price), never over 1.3x market or $150, never a reviewed, photo or put-back card, list under 24 h old). "Show today's steps" / "Send" by hand, or once a day
+with its own switch (`puAuto.curve`, off until Derek turns it on; same ticket and alarm as a round by itself, 4% a day and 8% in 7 days
+off listed value). Same run as Apply, own Put back (`puUndoCurve`; those cards then stay off: `puCurveBack`), filed as
+`price-rounds/<time>-curve[-auto].json`, not logged in the Pull Sheet. Cards on the curve (`onCurve`) keep their price in every other
+round; when the list can't be read Apply waits ("Go on without checking") and a round by itself stops. priceupdate-check 13. Extension 0.9.80.
+Raises (Derek, 2026-12-24: one lever for margin or volume that everything follows): the list may carry small raises on any card, so
+the page takes them up to 15% (before 0.9.82 only as the lowest Direct price).
+One stream (Derek, 2026-12-24: "We should have a single stream ... I'm confused by why I went to price check"): the Price update page opens
+on "Get today's prices": one press reads Live (`cardcomp-pc-run`, the price check's own read, allowed from update.html for a run only),
+waits for `curve.json` made from that very read (`freshList`: its `at` at or after the read; up to 3 minutes, an older list is never shown as
+today's), checks each price against Live, then one Send. A second press goes on waiting for the same read. A run's lines show
+beside the button pressed (`place`). Price check stays for alerts only. Extension 0.9.83.
+Layout (Derek, same day: "sub-navigation ... to show different workflows", "steps should be minimizable", "tables be sortable ... a column for
+dollar difference and a column for percent difference"): three tabs, one shown at a time (`showTab`): Daily prices (`#curve`, opens first), Full price
+round (`#full`, the Pull Sheet's), Automatic (`#autos`, both switches; "!" when a run by itself stopped). Steps of the full round fold (`fold`), step 1 by
+itself once priced, with a one-line summary; "Go to Send" in step 2. Both tables sort by a click on a head (`sortHead`, `sorted`); a sort never
+changes what is sent, and typing a price never moves a row (`ORDER`). An undecided held card shows the change "if Sheet", dimmed. Display only.
+Extension 0.9.84.
+
+## % of market strip (extension/pricing/mix.js, mix-core.js)
+
+Derek, 2026-12-24: "a global top-of-the-screen callout for what the current live percentages are ... as I'm pushing something else
+out, I can compare that"; 2026-12-25: Direct position as rows, "dimensionalized against different columns of price ranges". Under
+the top bar on Price update and Intake (`#mix`): a line that stays in sight ("Live now", "About to send ... →") over a grid that scrolls away: rows All cards / Lowest Direct / Beaten on Direct / No Direct price (`MIX_ROWS`), columns
+All $5+ / $1 to $5 / $5 to $25 / $25 to $75 / $75+ (`MIX_COLS`), each the price of the middle copy as % of TCGplayer market with
+how many cards (Pokemon and Pokemon Japan, in stock; photo listings and cards with no market price left out). Gold in a cell: on
+Price update, where Live would be after the changes on screen (`mixAfter`); on Intake, the batch's own % with the points against
+Live. Under 3 cards a number is faint. `pcMix` / `pcMixSent` carry `v:2`; an older copy is read again. Read from any Live read a
+page or the 3-hourly price check makes, "Refresh", or 3 minutes after a send, and on load when 3 hours old. Every call swallows
+its own errors, so the strip can never stop or change a send.
+
+List at table (Derek, 2026-12-25: "I can go in there and manually update a field. Once that field is updated, it updates the listing
+logic"; it replaces the + / - of 0.9.86): `listTable` in update.js under the strip, Daily prices tab only (`MIX.foot`): a starting % of
+market per Direct position x price range. A typed number moves the whole box by typed / usual, 10% at most (`PU_LIST`, `puListIn`).
+"Save" or "Get today's prices" writes `price-curve/list-at.json` in the PRIVATE cardcomp-data repo (sha checked, so a change made
+in another tab is never overwritten); the pricing there and the Pull Sheet at Get Staged read it. The list says which table it was made
+with; any other in the daily columns ($5 to $75), or a table that can't be read = no list, no Send, for the run by itself too. $1 to $5
+and $75+ act on new uploads only. Never the full round or bids. How a price is worked out from it is not in this repo. Extension 0.9.88;
+priceupdate-check 14 / 15.
+
+## Chinese / Korean prices, approve then apply (extension/pricing/photo.*)
+
+Derek, 2026-12-23: "I feel like we can automate that. I don't need to do that by hand. You know what the cards are when we export; it's
+all labeled." `pricing/photo.html` ("CN / KR" tab): his photo listings ("C-" ids) whose own title says Chinese or Korean (`ptLang`; graded,
+boxes, errors or both = left out), in stock, from the Live export, with the suggested price from `price-review/photo-prices.json` in the PRIVATE
+cardcomp-data repo (made there after each photo-bg.js read; the rule is not in this repo). Per card Keep / List / My price; a review row, a
+raise, a cut over 30%, a price that changed since the list was made or one he typed in the last 14 days starts on Keep; a list over 2 days old fills nothing in; one bad row
+refuses the list.
+- TCGplayer's CSV import skips "C-" listings, so `photo-tcg.js` (injected in a background Pricing tab, world MAIN) saves the way that
+  page's own Save does: `productsearch` (ListingType 1) to read, `updateinventory` one listing a call. TRAP: that save also carries the
+  listing's QUANTITY. So the listing is read again right before each save and its own number goes back; more copies than reviewed, a
+  changed title or price, or something in Staged = skipped. What stays: a copy that sells in the moment between that read and the save.
+- Apply: 5 s countdown (second tap cancels), the `pu-apply` lock shared with Price update and Intake, smallest listing alone, then read on
+  TCGplayer until it shows the new price with the same copies (gone, fewer, more, or not showing = stop), then the rest, then all of them.
+  `ptUndo` / `ptRun` (localStorage) are written BEFORE each save: a
+  dead tab says "may or may not have changed", never "nothing was sent", and the next open files the record. Each run goes to `photo-applied.json` (private).
+- Look (Derek, 2026-12-23: "beautify it, make it simple and elegant to use"; `photo.css`): three tabs (Ready / Need you / No change; a picked card
+  stays in its tab), a row = his own photo of the copy (the export's Photo URL, only `static.tcgplayer.com`), the clean name, cheapest other copy,
+  recent sales, and one bar whose options are the prices themselves (today / suggested / type). The reason that matters most shows, the rest open
+  on "more". One bar at the bottom says what goes, sends, and shows the run. Typing never redraws a row.
+- Only from its own buttons: no message listener, never Staged, Clear or Move to Live. `node scripts/photoprice-check.js`. Not yet tried
+  on a real listing. Extension 0.9.73.
+- Both pages (Derek, 2026-12-23: a row showed $69.45 from the Japanese page while his listing's page said $70.00; then "useful to see it
+  on both the Japanese and the English page"): `pages` on a list row = each page's cheapest other copy and recent sales, his own page first
+  and large; the suggested price follows his page, the other only when nobody else lists one there (`away`). Checked, shown only.
+- Same day: the card's name and picture open its photo listings on TCGplayer (`ptLink`; `ListingType=custom` is a guess, not confirmed on
+  the site, and tcgplayer.js reports no price from such a page: they are Chinese and Korean copies). Pictures: the export's Photo URL is
+  only a name, the file is `static.tcgplayer.com/55x75/<name>.jpg` as TCGplayer's Pricing page builds it, else the catalog picture. The
+  bottom bar folds to a small button; a warning or a stop opens it again. Extension 0.9.79.
+
+## Extension pages, one look (extension/ui/)
+
+Derek, 2026-12-21: "put on our UI/UX hat ... improve with our options menu and these new features we just built. Right now, it
+looks like a 1990s website". The extension's own pages share `ui/ui.css` (the app's dark palette and fonts, bundled as woff2 with
+their OFL texts: no page loads anything from the network), `ui/nav.css` + `ui/ui.js` (a top bar on every page: Home, Intake, Price
+update, Price check, Customers; Customers keeps its own look and takes only the bar). Options is the Home page: tool cards first
+(each says whether it is read only or acts on a click), then Connections and About you with a Connected / Saved / Not set chip per
+row (`chipPaint` in options.js, storage reads only). Intake and Price update are a numbered rail; a step's number turns into a
+green tick, a spinner, amber or red from its own status line (`data-status`, `data-ok`, `data-done`; ui.js sets `data-state` from
+a MutationObserver and calls nothing). Gold marks the next click only: a finished step's button and a disabled one are grey. A
+stop message is a full-width red box. While a step is working, a click on the bar opens the other page in a new tab. Looks only:
+every id, step number and message of 0.9.60 is unchanged. Extension 0.9.61; priceupdate-check serves `/ui/`.
+
+## Price review facts (extension/pricing/review-bg.js)
+
+Derek, 2026-12-21: hard, low-volume cards get a review by Claude (he approves, edits or skips each price), beside the one-click
+update for the rest. This file only gathers facts: the card list is `price-review/watch.json` in the PRIVATE cardcomp-data repo
+({v:1, built, rows:[{sku, pid, printing}]}, max 60), and per card every condition's market, up to 100 listings and the recent
+sales of that printing go to `price-review/evidence.json` there. Which cards are hard and how they are priced never goes in this
+public repo. The SKU must belong to the product and printing, else that row is an error with no facts. No listing titles,
+descriptions or seller names are kept (other people's text, read by an AI); sellers are numbers per card. Once a day, or when the
+list's `built` changes; hourly alarm, no page message can start it; TCGplayer's public data services only, no Seller Portal.
+`salesCut` = TCGplayer gave only the 5 newest sales. pricecheck-check section 7. Extension 0.9.58.
+Photo listings (Derek, 2026-12-23: "we should look at lowest listed for that condition with no photo"): `tcgPhoto` in tcgfast.js
+leaves them out of the cheapest listing, the counts and `low3`, here and in the fast read the bids use (they are often Chinese or
+Korean copies far under the real cheapest); `photos` counts them, a sale's 5th field marks a photo sale (still kept). The
+Seller Portal export's low price already leaves them out (6 of 6 cards with a cheaper photo listing). Extension 0.9.75. Photo
+sales are left out of the fast read too (last sales, counts, sales a month), so bids can move either way on cards with them. Extension 0.9.76.
+
+Chinese / Korean photo listings (`pricing/photo-bg.js`, Derek, 2026-12-23: "look through the pages and find the lowest listed
+listings and price aggressively against them"). Same shape: `price-review/photo-watch.json` ({v:1, built, pids, mine}) in,
+`price-review/photo-evidence.json` out, both private. Per product: every photo listing as [language, card number, condition,
+price, shipping, qty, seller number, mine, flags] and its Chinese / Korean sales. The language is read off the title (else the
+description, flag d); both named = unknown. No title, description or seller name is kept. Own alarm, once a day or on a new
+list; reads only. The price rule stays private. TCGplayer's import skips "C-" listings, so Derek changes those prices by hand.
+pricecheck-check section 8. Extension 0.9.70.

@@ -1,0 +1,45 @@
+# Desktop layout and small UI notes
+
+Read before touching: the desktop page or side panel layout. Dated notes, moved word for word from CLAUDE.md on 2026-12-28; later entries win over
+earlier ones. The rules that always apply are in CLAUDE.md. Add new notes here, not there.
+
+## Desktop layout (body.desk / body.wide in index.html)
+
+Derek, 2026-12-22: "let's get 5x better in how readable and useful the entire UI is ... start with browser" (the buttons had
+jumped when the sales chip loaded). Desktop only, from 600 px and never `body.phone`; `layoutMode()` sets the classes and moves
+`#filterbar`, `#status`, `#read`, `#sug` into `#toolrow` (and back under 600 px). Rules the layout follows:
+- The five max bids are the page: straight under the picture, all in sight in a 900 px window at 660 px wide. The live lot's
+  condition (seller's line) is the filled button (`markLotCond`, class `lot`).
+- Nothing that loads late moves them: fixed columns and row heights; what grows sits below the grid.
+- One number per question: price, max bid, break-even (`.be.cpy`, `npOf` at the row's price, sends on a tap), what you keep.
+  The rest is one grey line a row (`condDetail`: `.cs` short on desktop, `.cl` long on the phone and in the hover). No jargon
+  tags: "estimated at 60% of NM", "estimated from the MP price".
+- Wide window (1,120 px+, stats closed): results stay on the left, the open card is a pane on the right (`.card.open.w`, one
+  at a time); stats open = back in place under its result.
+- `.detail` holds `.ohd` (picture, name `.onm`, set line `.otg`, ✕) and `.dh` (the detail itself); `.ohd` never uses `.nm` /
+  `.tags`, which the phone bridge and the checks read as result rows.
+- Warnings are never cut: the margin line always has two lines of room, a row's reason comes first on its grey line, a tile's set
+  name gives way before a ⚠ or the 30d move, and tile names get two lines ("GameStop Exclusive" vs "EBGames Exclusive").
+- Pick mode ("change" on a win): its row of conditions sits above the bid buttons, which still send bids.
+- QA caught (PR 221): that row had slid under the bids, and the desktop picture size leaked into the phone's full view.
+- Larger picture on mouseover (Derek, 2026-12-22: "mouseover on images in browser should bring up a larger image, without
+  covering up price buttons"): `#hov`, `hovSpot` measures the page and takes the largest spot (up to 560 px high) that touches
+  nothing in `HOV_KEEP` (bids, break-even, condition grid, live lot strip, card reader line, stats, live now, cart), nor a
+  printing chip (`HOV_CHIPS`, covered only when no other spot exists); no clearly larger spot = no picture. A new priced button goes in `HOV_KEEP`. Shown only on a real mouse move (130 ms rest), so results landing under a
+  resting mouse show nothing; hidden on a key, scroll, click or redraw; takes no clicks; never in the phone app. `bigImg`
+  = the large copy (pokemontcg.io `_hires`, TCGplayer `_in_1000x1000`), also used by the click-to-zoom.
+Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
+
+Phone pass (same request, 2026-12-22, bridge 0.16.35, no APK): with the panel dragged shorter than the card, a last-sold line or an
+alert that landed late raised the shrink level and moved or shrank the bids (measured: 26 of 104 cases). `fitLevel` now picks the
+level from the card alone (`.core` hides the late lines), then `.x1`..`.x7` fit those lines into the room left, never touching the
+bids; a hidden "market over its sales" leaves a ⚠ before the name, and
+an alert becomes one line beside the name (its button first and whole; red warnings too, so they do not move the bids either).
+`fitBids` also fits the market line, chips and badges (nothing ends in "…"); b/e from $100 is whole dollars rounded down. The 48 px
+panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids first, the small card's copy hidden. phone-check 20a.
+
+## Other UI notes
+
+- **Stale-price banner**: if `data.json`'s `updated` is > 2 days old, a warning shows (the daily ingest may have stalled).
+- **Cart**: tap-to-add per condition; tapping a cart row reopens that card expanded. Uses margin-driven bids.
+- The app uses `localStorage` for game, settings, and cart — that's fine on GitHub Pages (it is only forbidden inside claude.ai artifact sandboxes).
