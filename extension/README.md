@@ -224,6 +224,7 @@ means tapping a bid will only copy; `store: no token` means click-outs are not b
 
 ## What it does and does not do
 
+- Pre-bid ("pre-bid $24 NM" beside send): between lots, opens Whatnot's pre-bid box for the listing on stream and fills it. You press Confirm & bid. It buys the next lot from that listing, whatever card that is, and Whatnot does not let you cancel it.
 - Only ever types the amount. It clicks Whatnot's "Custom" button to open the box when it is closed. It never clicks Place bid, Bid, or Buy.
 - Fills one tab: the active Whatnot tab, else the one you touched last.
 - Whole dollars, floored, same as the clipboard copy.

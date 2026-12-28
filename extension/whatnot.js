@@ -71,7 +71,7 @@ async function take(p) {
 document.addEventListener("focusin", (e) => {
   if (!pending || Date.now() - pending.at > ARM_MS) return;
   const el = e.target;
-  if (!(el instanceof HTMLInputElement) || isChat(el)) return;
+  if (!(el instanceof HTMLInputElement) || isChat(el) || pbInput(el)) return;
   if (el.dataset.cardcompFilled === pending.amt) return;
   const p = pending; setTimeout(() => { if (pending === p) fill(el, p); }, 0);   // the fill that focused the box already cleared it
 }, true);
@@ -86,8 +86,10 @@ function visible(el) {
 function text(el) { return ((el.getAttribute("aria-label") || "") + " " + (el.placeholder || "") + " " + (el.name || "") + " " + (el.id || "")).toLowerCase(); }
 function isChat(el) { return /chat|message|comment|search|say something|email|password|code/i.test(text(el)); }
 
+const pbInput = (el) => typeof pbOwns === "function" && pbOwns(el);   // Whatnot's pre-bid box (prebid.js): a normal bid never goes there
+
 function findBidInput() {
-  const inputs = [...document.querySelectorAll("input")].filter((el) => visible(el) && !el.disabled && !el.readOnly && !isChat(el));
+  const inputs = [...document.querySelectorAll("input")].filter((el) => visible(el) && !el.disabled && !el.readOnly && !isChat(el) && !pbInput(el));
   let best = null, bestScore = 0;
   for (const el of inputs) {
     const t = text(el), type = (el.type || "text").toLowerCase(), im = (el.inputMode || "").toLowerCase();
@@ -153,7 +155,7 @@ function readOf(v, e) {
   return { pm, net, nm, txt: `${pm}% of mkt, ${nm > 0 ? "+" : nm < 0 ? "−" : ""}${Math.abs(nm)}% net` };
 }
 let rdBox = null, rdState = null, rdTimer = null;
-function readShow(el, e) {
+function readShow(el, e, pre) {   // pre: a pre-bid box, open between lots
   if (!rdBox) {
     rdBox = document.createElement("div");
     rdBox.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;padding:3px 8px;border-radius:6px;background:rgba(11,13,16,.92);" +
@@ -161,7 +163,7 @@ function readShow(el, e) {
     document.documentElement.appendChild(rdBox);
   }
   if (rdState && rdState.el !== el) rdState.el.removeEventListener("input", readPaint);
-  rdState = { el, e, lot };
+  rdState = { el, e, lot, pre };
   el.addEventListener("input", readPaint);
   clearInterval(rdTimer); rdTimer = setInterval(readPaint, 400);   // follows the box when the sheet moves, hides when it closes
   readPaint();
@@ -170,7 +172,7 @@ function readHide() { if (rdBox) rdBox.style.display = "none"; if (rdState) rdSt
 function readPaint() {
   const s = rdState; if (!s) return readHide();
   const st = lotLastState;
-  if (!s.el.isConnected || !visible(s.el) || s.lot !== lot || (lot && lot.ended) || (st && (st.ended || st.waiting))) return readHide();
+  if (!s.el.isConnected || !visible(s.el) || (!s.pre && (s.lot !== lot || (lot && lot.ended) || (st && (st.ended || st.waiting))))) return readHide();
   const o = readOf(parseFloat(String(s.el.value).replace(/[^0-9.]/g, "")), s.e);
   if (!o) { rdBox.style.display = "none"; return; }
   rdBox.textContent = "";
@@ -439,6 +441,7 @@ function endLot(st) {
     sold: !!st.ended,                                     // saw "Sold" / "won!" (false: the lot rolled over without an end screen)
     iLed: lot.iLed,                                       // Derek was the leader at some point: proof he actually bid, not just tapped
     placedMax: lot.placedMax != null ? lot.placedMax : null,   // from "Max bid added $13": the max really set in Whatnot (may differ from what CardComp sent)
+    prebid: lot.prebid != null ? lot.prebid : null,       // a pre-bid placed before this lot started (prebid.js); placedMax carries it too
     leaders: [...lot.leaders], hist: lot.hist,            // hist: every lead change {t: s since lot start, u: user, a: amount}
     ship: st.ship, seller: st.seller, url: st.url, viewers: st.viewers, viewers0: lot.viewers0, giveaway: st.giveaway,
     room: roomSnapshot(), startedAt: lot.startedAt, at: Date.now(), hour: new Date().getHours(), dow: new Date().getDay()
@@ -483,6 +486,7 @@ function lotTick() {
     if (h.length > 400) h.shift();
   }
   if (lot && st.sold && !lot.ended) endLot(st);
+  if (typeof pbLot === "function") try { pbLot(st, lot); } catch (_) {}   // a waiting pre-bid is used by this lot
   st.endSent = !!(lot && lot.ended);   // this lot's end was already sent: a "Sold" on screen now is not a missed sale
   st.lotStart = lot ? lot.startedAt : null;   // the lot's id (its lot-end carries the same startedAt): a bid tapped now belongs to it
   lotLastState = st;

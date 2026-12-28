@@ -54,6 +54,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | D7 | Your bid / profit buttons | Open card, under the condition rows | −/+ steps, send, "+$N → $bid" buttons |
 | D8 | EN / JP / 中 / 한 | Open card, language row | The twin card, or the Chinese / Korean copy price with its sales and listings |
 | D9 | Bid into Whatnot | Any bid tap with the extension | Chip says "Whatnot $X"; "under next $N" in red when priced out; never presses Place bid |
+| D9b | Pre-bid | Open card, beside "send", desktop with the extension | "pre-bid $24 NM": your bid, never above the recommended max. Between lots it opens Whatnot's pre-bid box for the listing on stream and fills it; Confirm & bid is always Derek's click. "lot is live, use send" during an auction; the strip says "pre-bid $24 waiting" until a lot uses it |
 | D10 | Lot strip | Sticky row above the results during a stream | Live lot, your max, leader, haul for this stream; under it the title on the left, "logging: <card>" and clear on the right. "⚠ weak room" in red after 15 active min under $10/hr there |
 | D11 | Header chips | Top right | Goal chip (profit this month; spent of the target for this Amex statement, rolling over by itself after the close), sourcing timer (today / week, $/hr), stats, dashboard, ◉ live N |
 | D12 | Stats sheet | "stats" | Verdict (soft / even / hot), tiles, dot strip, lot table, leaderboard |

@@ -38,13 +38,13 @@ window.addEventListener("message", (e) => {
     send(d, (r) => { if (!chrome.runtime.lastError && r) cc.contentWindow.postMessage({ type: "cardcomp-status-ack", whatnot: !!r.whatnot, store: !!r.store }, "*"); });
     return;
   }
-  if (d.type !== "cardcomp-bid") return;
+  if (d.type !== "cardcomp-bid" && d.type !== "cardcomp-prebid") return;
   send(d, (r) => {
     const err = chrome.runtime.lastError;
-    cc.contentWindow.postMessage({ type: "cardcomp-bid-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why) }, "*");
+    cc.contentWindow.postMessage({ type: d.type + "-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why) }, "*");
   });
 });
 
 cc.addEventListener("load", () => cc.contentWindow.postMessage({ type: "cardcomp-ext-ready" }, "*"));
-chrome.runtime.onMessage.addListener((msg, sender) => { if (msg && /^cardcomp-(tcg-price|lot|lot-end)$/.test(msg.type) && mine(msg, sender)) cc.contentWindow.postMessage(msg, "*"); });
+chrome.runtime.onMessage.addListener((msg, sender) => { if (msg && /^cardcomp-(tcg-price|lot|lot-end|prebid-state)$/.test(msg.type) && mine(msg, sender)) cc.contentWindow.postMessage(msg, "*"); });
 chrome.runtime.onMessage.addListener((msg, sender) => { if (msg && /^cardcomp-auto(-state|-adopt|-watch|-readack)?$/.test(msg.type) && mine(msg, sender)) cc.contentWindow.postMessage(msg, "*"); });   // RECOG extension -> app

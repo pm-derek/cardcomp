@@ -53,6 +53,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/recog-check.js
         if: success() || failure()
+      - run: node scripts/prebid-check.js
+        if: success() || failure()
       - run: node scripts/scout-check.js
         if: success() || failure()
       - run: node scripts/feedback-check.js
