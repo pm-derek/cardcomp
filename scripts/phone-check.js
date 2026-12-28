@@ -734,6 +734,25 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     pill: (document.querySelector('#phonebar .pb[data-c="NM"] b') || {}).textContent, grid: (document.querySelector("#results .card.open .condgrid .bd.cpy[data-cond='NM']") || {}).dataset.bid }));
   await page.screenshot({ path: path.join(OUT, "phone-printing-chips.png") });
   ok(/^Poké Ball/.test(pc1.on) && /Pok/.test(pc1.open) && pc1.pill === "$" + pc1.grid, `tap Poké Ball: the open card switches and the NM pill reprices ($${pc1.grid}, ${pc1.open})`);
+  // a tapped printing stays when the card is drawn fresh (Derek, 2026-12-27, Erika's Clefable Gym Heroes: "I can go back to
+  // First Edition but I can't go back to Unlimited"): a redraw fell back to the priciest printing (1st Edition)
+  if (await page.evaluate(() => !!CARDS.find((c) => c.id === "gym1-3"))) {
+    const redo = () => page.evaluate(() => { const q = document.querySelector("#q"); q.value = "erika clefable 3/132"; run("erika clefable 3/132"); window.__phone.setMode("card"); });
+    const onK = () => page.evaluate(() => ({ bar: (document.querySelector("#phonebar .pq.on") || {}).dataset?.k || "", open: (document.querySelector("#results .card.open .pchips .pchip.on") || {}).dataset?.k || "" }));
+    const tapK = (re) => page.evaluate((re) => { const x = [...document.querySelectorAll("#phonebar .pq")].find((x) => new RegExp(re).test(x.dataset.k)); if (x) x.click(); return !!x; }, re);
+    await redo(); await page.waitForTimeout(900);
+    const seen = [];
+    for (const want of ["^Unlimited", "^1st Edition", "^Unlimited"]) {
+      await tapK(want); await page.waitForTimeout(400);
+      await redo(); await page.waitForTimeout(900);   // the results drawn again, as a scan or a refresh does
+      const o = await onK(); seen.push(o.bar + " / " + o.open);
+      ok(new RegExp(want).test(o.bar) && new RegExp(want).test(o.open), `tap ${want.slice(1)}, results drawn again: still ${want.slice(1)} (${o.bar} / ${o.open})`);
+    }
+    await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "erika clefable"; run("erika clefable"); window.__phone.setMode("card"); }); await page.waitForTimeout(900);
+    const o2 = await onK();
+    ok(/^1st Edition/.test(o2.open) || o2.open === "", "a new search starts on the usual printing again: " + (o2.open || "(no open card)"));
+    await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "sylveon 040/131"; run("sylveon 040/131"); window.__phone.setMode("card"); }); await page.waitForTimeout(900);
+  } else ok(true, "(Erika's Clefable gym1-3 not in this data.json: printing redraw check skipped)");
   console.log("8. zoom (Derek's screenshots: the page stayed magnified after the panel's width changed)");
   await page.evaluate(() => window.__phone.setMode("list")); await fit(560);
   await page.evaluate(() => window.__phone.setMode("card")); await fit();

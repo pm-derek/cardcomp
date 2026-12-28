@@ -1694,6 +1694,11 @@ let MODE = "";   // "" | "fa" | "bulk" | "val25" | "val50" | "promo" | "sealed" 
 let ERA = "";    // "" | "vintage" | "mid" | "modern" — orthogonal era axis, combines with MODE
 let GAME = "pkmn";
 let PRINT_HINT = "";
+// The printing chip Derek tapped, per card, until the next search (Derek, 2026-12-27, phone: "I tap to Unlimited from
+// First Edition ... I can go back to First Edition but I can't go back to Unlimited"). A card drawn fresh (closed and
+// opened again, results redrawn by a scan or a refresh) started on the search's printing hint or the priciest printing,
+// which is 1st Edition, so a tap on a cheaper printing did not stay. His tap now wins until he searches something else.
+let PRINT_PICK = {}, PRINT_PICK_Q = null;
 // "list" = dense rows, "grid" = art tiles (easier to identify a card in split-screen). Both sticky.
 // COLS is separate because the useful density depends on how tall the split is, which only Derek knows.
 let VIEW = "list", COLS = 3;
@@ -5650,6 +5655,7 @@ function renderPrices(host, data, prices, src){
   const keys=Object.keys(prices).sort((a,b)=>((prices[b].market??prices[b].mid??0)-(prices[a].market??prices[a].mid??0)));
   let sel=keys[0];
   if(PRINT_HINT){ const pk=keys.find(k=>k.toLowerCase()===PRINT_HINT)||keys.find(k=>k.toLowerCase().includes(PRINT_HINT)); if(pk) sel=pk; }
+  const pick0=data.card && PRINT_PICK[data.card.id]; if(pick0 && keys.includes(pick0)) sel=pick0;   // the chip he tapped on this card wins
   const upd=(data.tcgplayer&&data.tcgplayer.updatedAt)||"";
   const pid=data.pid||null;
   const fallbackUrl=(data.tcgplayer&&data.tcgplayer.url)||"";
@@ -5763,7 +5769,7 @@ function renderPrices(host, data, prices, src){
     [mbEl,cgEl].forEach(scope=>scope.querySelectorAll(".cpy").forEach(el=>el.onclick=(e)=>{ e.stopPropagation(); ovrIn.dataset.cond=(scope===cgEl && el.dataset.cond)||"NM"; copyAmt(el.dataset.bid, el); }));
   };
   chipsEl.innerHTML=keys.map(k=>`<span class="pchip${k===sel?' on':''}" data-k="${k}">${prettyPrinting(k)} $${(prices[k].market??prices[k].mid??0).toFixed(2)}</span>`).join("");
-  chipsEl.querySelectorAll(".pchip").forEach(ch=>ch.onclick=(e)=>{ e.stopPropagation(); sel=ch.dataset.k; chipsEl.querySelectorAll(".pchip").forEach(x=>x.classList.toggle("on",x===ch)); draw(); });
+  chipsEl.querySelectorAll(".pchip").forEach(ch=>ch.onclick=(e)=>{ e.stopPropagation(); sel=ch.dataset.k; if(card) PRINT_PICK[card.id]=sel; chipsEl.querySelectorAll(".pchip").forEach(x=>x.classList.toggle("on",x===ch)); draw(); });
   draw();
 }
 const SEALED_WLABEL = { S:"S · ≤1lb", M:"M · ETB/box", L:"L · 2ETB/3box", XL:"XL · case" };
@@ -6515,6 +6521,7 @@ function run(raw){
 
   const S=searchCards({q,qFull,f});
   PRINT_HINT = f.printing || "";
+  if(PRINT_PICK_Q!==qFull){ PRINT_PICK={}; PRINT_PICK_Q=qFull; }   // a new search: the printing hint and the default lead again
   render(S.res, S.literal, S.newestFirst);
 }
 
