@@ -156,6 +156,10 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await cc.waitForTimeout(3500); await cc.evaluate(() => document.querySelector(".card.open .ovrsend").click()); await wn.waitForTimeout(900); await wn.focus("#amt"); await wn.waitForTimeout(300);
     ok((await box()).v === "", "a normal bid is never typed into a pre-bid box you opened yourself");
 
+    // 5a. a skipped number while he watches is still his lot
+    await reset(); await sold(136); await cc.waitForTimeout(2900); await tap(); await go(); await wn.waitForTimeout(1900); await live(138); await wn.waitForTimeout(700);
+    ok(/is on this lot/.test(await toast()), "a skipped lot number while watching: still on this lot, not \"used while you were away\"");
+
     // 5b. two listings, a reload, another stream
     await cc.waitForTimeout(2700); await reset();
     for (const [n, name] of [[140, "Singles | Starts L001"], [5, "Slabs L001"]]) { await W(([n, name]) => window.lot({ t: "Made Up " + name + " #" + n, b: 1, sold: 1, lead: "someone_else" }), [n, name]); await cc.waitForTimeout(2900); await tap(); await go(); await wn.waitForTimeout(1900); }

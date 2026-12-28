@@ -10,7 +10,7 @@
 //     checked again, and an amount over break-even needs a second click
 let PB = null;        // the open box: {phase:"open"|"sent", amt, name, cond, np, inp, base, tile, path, at, sentAt, overAt}
 let PB_SETS = [];     // pre-bids Whatnot took and no lot has used yet, one per listing: {id, amt, name, cond, base, path, at}
-try { PB_SETS = JSON.parse(sessionStorage.getItem("cardcomp_prebids") || "[]").filter((s) => s && s.amt > 0 && s.base && s.path && s.at); } catch (_) {}   // survives a reload of this tab
+try { PB_SETS = JSON.parse(sessionStorage.getItem("cardcomp_prebids") || "[]").filter((s) => s && s.amt > 0 && s.base && s.path && s.at).map((s) => Object.assign(s, { away: true })); } catch (_) {}   // survives a reload of this tab (lots may have gone by meanwhile: away)
 const pbSave = () => { try { sessionStorage.setItem("cardcomp_prebids", JSON.stringify(PB_SETS)); } catch (_) {} };
 let pbTold = null;
 let pbBusy = false;
@@ -172,7 +172,7 @@ function pbPlaced(p, got) {
   let st = null; try { st = readLot(); } catch (_) {}
   if (pbRunning(st)) { toast(`$${got} went in just as an auction started. It may be on this card or on the next one: check before you bid again.`, "bad", true); pbTell("unsure", p); return; }
   PB_SETS = PB_SETS.filter((s) => !(s.base === p.base && s.path === p.path));   // a raise replaces the one before it
-  PB_SETS.push({ id: p.id, amt: got, name: p.name, cond: p.cond, base: p.base, path: p.path, last: pbNorm(p.title), n: pbNum(p.title), at: Date.now() }); pbSave();
+  PB_SETS.push({ id: p.id, amt: got, name: p.name, cond: p.cond, base: p.base, path: p.path, last: st && st.ended && st.bids > 0 ? pbNorm(st.title) : "", n: pbNum(p.title), at: Date.now() }); pbSave();
   toast(`Pre-bid $${got} placed${p.name ? " for " + p.name : ""}. It works on the next lot from this listing.`, "ok");
   pbTell("set", p, { amount: got, base: p.base });
 }
@@ -209,7 +209,7 @@ function pbLot(st, lot) {
     // lot.ended: a leftover "X won!" can end a lot as it starts; the lot sold before the pre-bid is never its lot
     const s = here.find((x) => pbSame(lot.title, x.base) && (!lot.ended || pbNorm(lot.title) !== x.last)), n = s && pbNum(lot.title);
     if (s) pbTold = lot;   // one message a lot
-    if (s && (n != null && s.n != null ? n < s.n || n > s.n + 1 : s.away)) {   // lots went by unseen: it was probably used then
+    if (s && s.away && (n == null || s.n == null || n < s.n || n > s.n + 1)) {   // lots went by unseen: it was probably used then
       PB_SETS = PB_SETS.filter((x) => x !== s); here.splice(here.indexOf(s), 1); pbSave();
       toast(`Your $${s.amt} pre-bid was probably used while you were away. Check your orders.`, "bad", true); pbTell("unsure", s);
     } else if (s) {

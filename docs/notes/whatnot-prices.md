@@ -110,5 +110,8 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   Broken by the skeptic on the first version, each now a check (4b): the guard went off after the first Confirm click, or when the
   box was missing from one read; the listing on stream was not read again; a leftover "X won the auction!" hid a live auction (a
   running clock or next bid now counts as live whatever else shows); an over-break-even click covered any later amount.
+  After two skeptic passes: names match whole ("Slabs #1" is not "#2"), a clock standing still 2.5 s under "Awaiting next item" is
+  idle, the lot that sold just before a pre-bid never counts as its lot, and after a reload or another stream (`away`) a pre-bid
+  more than one lot number back is called "probably used while you were away" and goes on no lot.
   The box's markup comes from Whatnot's page code, read signed out: not yet tried signed in. `node scripts/prebid-check.js`
   (real extension, made-up stream). Extension 0.9.92.
