@@ -1573,7 +1573,7 @@
         }
       } else html += `<span class="g gb">spent <b>${K(G.spent)}</b><em class="gl"> · no target</em></span>`;
     }
-    if (WK) html += `<span class="g gs hi" title="${WK.why}"><b>⚠ weak${SB ? "" : " room"}</b>${SB ? ` · ${Math.round(SB.pct * 100)}%` : ""}</span>`;
+    if (WK) html += `<span class="g gs hi" title="${WK.why}"><b>⚠ weak${SB ? "" : " room"}</b>${SB ? ` · <em class="gw">buy </em>${Math.round(SB.pct * 100)}%` : ""}</span>`;
     else if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">buy <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}<em class="gw"> won</em></span>`;
     if (html === GOAL_SIG) return; GOAL_SIG = html;
     el.innerHTML = html; el.style.display = html ? "" : "none";
@@ -1641,6 +1641,7 @@
     try { if (napi() >= 11) A.idle(JSON.stringify(x)); } catch (_) {}
   }
   P.goalPaint = () => { GOAL_SIG = null; paintGoalLines(); };   // tests
+  P.alerts = () => paintAlerts();   // tests
   setInterval(() => { try { paintGoalLines(); } catch (_) {} }, 30e3);
   function paintBar() {
     try { paintGoalLines(); } catch (_) {}
@@ -1917,6 +1918,7 @@
     if (ls && ls.style.display !== "none") {
       for (const el of ls.querySelectorAll("span,div")) {
         const t = (el.childElementCount ? "" : el.textContent || "").replace(/\s+/g, " ").trim();
+        if (el.classList.contains("lsweak") && window.weakNow && window.weakNow()) continue;   // already on the goal line and READ
         if (/^⚠ /.test(t)) out.push(`<span class="na">${esc(t)}</span>`);
         else if (/^over your \$/.test(t) || /^priced out/.test(t)) out.push(`<span>${esc(t)}</span>`);
         else if (/^late tap/.test(t)) out.push(`<span class="na">late tap: counted for the card that just sold</span>`);

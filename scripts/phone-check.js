@@ -1418,10 +1418,16 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
         r.t = g.querySelector(".gs").textContent; r.col = getComputedStyle(g.querySelector(".gs b")).color; r.h = g.getBoundingClientRect().height; r.cut = cut(); r.idle = window.__idle.slice(-1)[0];
         window.streamBuyNow = () => null; window.__phone.goalPaint(); r.t0 = g.querySelector(".gs").textContent; r.cut0 = cut(); r.idle0 = window.__idle.slice(-1)[0]; return r; });
       if (process.env.SHOTS) await page.screenshot({ path: `/tmp/weak-${w}.png`, clip: { x: 0, y: 0, width: w, height: 260 } });
-      ok(wk.t === "⚠ weak · 66%" && wk.col === "rgb(255, 107, 107)" && wk.h <= 12 && !wk.cut && wk.t0 === "⚠ weak room" && !wk.cut0, `${w} px: a weak room shows in red on the goal line, no added height, nothing cut: ${wk.t} / ${wk.t0} (cut ${wk.cut}, ${wk.cut0})`);
+      ok(wk.t === "⚠ weak · buy 66%" && wk.col === "rgb(255, 107, 107)" && wk.h <= 12 && !wk.cut && wk.t0 === "⚠ weak room" && !wk.cut0, `${w} px: a weak room shows in red on the goal line, no added height, nothing cut: ${wk.t} / ${wk.t0} (cut ${wk.cut}, ${wk.cut0})`);
       ok(wk.idle.t === "+$2.40" && wk.idle.s === "⚠ WEAK ROOM · 18 MIN" && wk.idle0.t === "WEAK ROOM" && wk.idle0.s === "18 MIN · NO PRICED WINS", "READ at rest says weak room: " + JSON.stringify([wk.idle, wk.idle0]));
     }
     await page.setViewportSize({ width: 250, height: 600 });
+    // through the real strip: the tag is not copied under the card as well (QA, PR 261: the card grew 16 px)
+    const dbl = await page.evaluate(() => { const ls = document.querySelector("#lotstrip"), h = ls.innerHTML, d = ls.style.display;
+      ls.style.display = ""; ls.innerHTML = '<div><span class="lsweak">⚠ weak room</span></div>'; const W = window.weakNow; window.weakNow = () => ({ lvl: "red", min: 18, why: "x" });
+      window.__phone.alerts(); const a = document.querySelector("#phonealert").textContent; window.weakNow = () => null; window.__phone.alerts(); const b = document.querySelector("#phonealert").textContent;
+      window.weakNow = W; ls.innerHTML = h; ls.style.display = d; window.__phone.alerts(); return { a, b }; });
+    ok(!/weak room/.test(dbl.a) && /weak room/.test(dbl.b), "a weak room shows once on the phone, never again under the card: " + JSON.stringify(dbl));
     await page.evaluate(() => { window.weakNow = () => null; });
     await page.evaluate(() => { window.Android.api = () => 10; });
     await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });

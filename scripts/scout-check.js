@@ -168,15 +168,18 @@ async function appChecks(browser, base) {
   ok(!wk.early && wk.at15 && wk.at15.lvl === "red" && !wk.ok15, "nothing before 15 active min; under $10/hr at 15 min is red, over it says nothing (few $25+ cards still waits for 30 min)");
   ok(wk.loss && wk.loss.rate === "−$6/hr" && wk.slow.rate === "+$2/hr" && wk.none.rate === "no priced wins", "the hover names the rate, a loss with its minus: " + wk.loss.why);
   const wn = await page.evaluate(() => { const L = LOT, V = VERDICT, red = { lvl: "red", txt: "x" }, r = {};
-    LOT = { seller: "thin" }; VERDICT = { seller: "thin", weak: red }; r.on = !!weakNow(); VERDICT = { seller: "thin", weak: { lvl: "gold" } }; r.gold = weakNow();
-    VERDICT = { seller: "old", weak: red }; r.old = weakNow(); LOT = null; r.none = weakNow(); LOT = L; VERDICT = V; return r; });
-  ok(wn.on && !wn.gold && !wn.old && !wn.none, "the phone is told of a red tag for the stream on screen only");
+    const at = Date.now(); LOT = { seller: "thin" }; VERDICT = { seller: "thin", weak: red, at: at - 50 * 60000 }; r.over = weakNow(); VERDICT = { seller: "thin", weak: red, at }; r.on = !!weakNow(); VERDICT = { seller: "thin", weak: { lvl: "gold" }, at }; r.gold = weakNow();
+    VERDICT = { seller: "old", weak: red, at }; r.old = weakNow(); LOT = null; r.none = weakNow(); LOT = L; VERDICT = V; return r; });
+  ok(wn.on && !wn.over && !wn.gold && !wn.old && !wn.none, "the phone is told of a red tag for the stream on screen only, gone 45 min after its last lot");
+  const un = await page.evaluate(() => { const H = (n, priced) => ({ n, priced, hr: priced ? 3 : null, ms: 20 * 60000 }); return { none: scoutWeak([], H(5, 0)), some: scoutWeak([], H(5, 1)), most: scoutWeak([], H(4, 3)), zero: scoutWeak([], H(0, 0)) }; });
+  ok(!un.none && !un.some && un.most && un.zero, "wins it cannot price (no card, a Chinese copy): no red until 3 in 4 are priced; no win at all is red");
   ok(wk.cheap && wk.cheap.lvl === "gold" && /few \$25\+/.test(wk.cheap.txt), "a good rate but no $25+ cards: amber");
   ok(!wk.fine, "a good room: nothing");
-  const strip = await page.evaluate(() => { LOT = { seller: "thin", title: "$1 singles", cur: 3 }; VERDICT = { seller: "thin", txt: "", col: "", haul: null, weak: { lvl: "red", txt: "⚠ weak room", why: "test" } };
+  const strip = await page.evaluate(() => { LOT = { seller: "thin", title: "$1 singles", cur: 3 }; VERDICT = { seller: "thin", txt: "", col: "", haul: { n: 3, priced: 3, spent: 30, net: 1, ms: 1200000 }, at: Date.now(), weak: { lvl: "red", txt: "⚠ weak room", why: "test" } };
     paintLot(); const w = document.querySelector("#lotstrip .lsweak"); const h0 = $("#lotstrip").offsetHeight; if (w) w.click();
-    return { tag: w && w.textContent, open: getComputedStyle($("#livebox")).display !== "none", h0, lines: $("#lotstrip").children.length }; });
+    return { tag: w && w.textContent, first: !!w && !!(w.compareDocumentPosition([...$("#lotstrip").querySelectorAll("span")].find((x) => /^won 3/.test(x.textContent))) & 4), open: getComputedStyle($("#livebox")).display !== "none", h0, lines: $("#lotstrip").children.length }; });
   ok(strip.tag === "⚠ weak room" && strip.lines === 3, "the strip shows the tag on its live line (no extra line)");
+  ok(strip.first, "the tag sits before the haul, so a full line does not clip it");
   ok(strip.open, "tapping the tag opens Live now");
   await page.close();
 }
