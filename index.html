@@ -2847,10 +2847,11 @@ function paintLot(){
   if(tap && tap.bid<1) parts.push(`<span style="color:var(--dim)">your max under $1</span>`);
   else if(over && !d.me) parts.push(`<span style="color:var(--red)">over your $${tap.bid}</span>`); else if(tap && !(d.placedMax!=null && !d.ended && +d.placedMax===+tap.bid)) parts.push(`<span style="color:var(--dim)">your max $${tap.bid}${rdOf(tap.bid)?" "+rdOf(tap.bid):""}</span>`);
   if(d.placedMax!=null && !d.ended) parts.push(`<span style="color:var(--green)">max set $${d.placedMax}</span>${rdOf(d.placedMax)?` <span style="color:var(--dim)">${rdOf(d.placedMax)}</span>`:""}`);   // read from Whatnot's "Max bid added $13"; the read follows a max edited by hand
+  // before the haul, so a full line never clips it; gone with the sitting
+  if(VERDICT.weak && weakFresh()) parts.push(`<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>`);   // SCOUT
   const H=VERDICT.haul;   // this stream, from the stats store: "won 3 · $24 · +$4.20"
   if(H && H.n) parts.push(`<span style="color:var(--ink)" title="spent on wins + this stream's shipping, net after coupons and shipping${H.off?`; ${H.off} win${H.off===1?"":"s"} left out of net: under 40% of market, likely another printing`:""}${H.unl?`; ${H.unl} without a card`:""}">won ${H.n} · $${Math.round(H.spent)}${H.coupons>0?` <span style="color:var(--dim)">after $${H.coupons.toFixed(2)} coupons</span>`:""}${H.ship>0?` <span style="color:var(--dim)">+ $${H.ship.toFixed(2)} ship</span>`:""}${H.priced?` · <span style="color:${H.net>=0?"var(--green)":"var(--red)"}">${H.net>=0?"+":"−"}$${Math.abs(H.net).toFixed(2)}</span>`:""}${H.ms>=60000?` <span style="color:var(--dim)" title="time sourcing this stream (lots on screen, within 2 min of a scan, tap, card opened, lead or win)${H.hr!=null?`, net per hour`:""}">· ${durTxt(H.ms)}${H.hr!=null?` ${H.hr>=0?"":"−"}$${Math.abs(H.hr).toFixed(0)}/hr`:""}</span>`:""}</span>`);
   else if(LOT_N) parts.push(`<span style="color:var(--faint)">lots ${LOT_N} · won 0</span>`);
-  if(VERDICT.weak) parts.push(`<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>`);   // SCOUT
   if(herePart) parts.push(herePart);
   if(document.body.classList.contains("phone") || innerWidth<=600) parts.push(`<span class="lotstatbtn" style="cursor:pointer;color:var(--blue)">${LOTSTATS_OPEN?"hide stats":"stats"}${VERDICT.txt?` <span style="color:${VERDICT.col}">· ${VERDICT.txt}</span>`:""}</span>`);
   // Priced out (current bid at or past the max you sent, or Whatnot refused it): one tap bids the minimum,
@@ -3118,6 +3119,9 @@ function streamBuy(seller){
   return { pct:cost/mkt, n:P.length, net:S.winMargin, netD:S.winNet, seller };
 }
 window.streamBuy=streamBuy;
+// the phone's weak room line: this stream's red tag only, never one left over from the last seller
+const weakFresh=()=>Date.now()-(VERDICT.at||0)<STREAM_GAP;   // a new sitting starts after 45 min without a lot
+window.weakNow=()=>{ try{ const w=LOT&&LOT.seller&&VERDICT.seller===LOT.seller&&weakFresh()?VERDICT.weak:null; return w&&w.lvl==="red"?w:null; }catch(_){ return null; } };
 window.streamBuyNow=()=>{ try{ return streamBuy((LOT&&LOT.seller)||""); }catch(_){ return null; } };
 function winCheer(rec){
   const r=lotRow(rec); if(!r || !r.me) return;
@@ -3144,8 +3148,8 @@ function winCheer(rec){
 // - Live now (#livebtn / #livebox): the live shows the extension read off Whatnot pages Derek already has open
 //   (extension/scout/scout.js; nothing is fetched in the background). Revisit (sellers you know) then Try (new to you).
 //   One tap opens the stream (https://www.whatnot.com/live/<id>, built from the id).
-// - Weak room (strip): after 30 min sourcing in a stream, a tag when it is not paying (scoutWeak).
-const SCOUT_MIN_MS=30*60000, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10, SCOUT_K_COST=150, SCOUT_K_MS=3600e3;
+// - Weak room (strip, phone's goal line and READ bar): after 15 active min in a stream, a tag when it is not paying (scoutWeak).
+const SCOUT_MIN_MS=30*60000, SCOUT_WEAK_MS=15*60000, SCOUT_WEAK_HR=10, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10, SCOUT_K_COST=150, SCOUT_K_MS=3600e3;
 let SCOUT_AT=0, SCOUT_BASE=null, SCOUT_BASE_MG=null;
 function scoutList(rows){
   rows=rows||viewLots();
@@ -3323,11 +3327,17 @@ function paintLiveBox(){
 function liveToggle(){ LIVE_OPEN=!LIVE_OPEN; if(LIVE_OPEN) liveAsk(); paintLiveBox(); }
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && LIVE_OPEN){ LIVE_OPEN=false; paintLiveBox(); } });
 document.addEventListener("click", e=>{ if(!LIVE_OPEN) return; const t=e.target; if(t.closest && (t.closest("#livebox")||t.closest("#livebtn")||t.closest(".lsweak"))) return; LIVE_OPEN=false; paintLiveBox(); });
-// Weak room: this stream after 30+ min of sourcing. Your own rate there is the one signal that held up in the log.
+// Weak room: this stream after 15+ active min. Your own rate there is the one signal that held up in the log: worked out with
+// this file's own net and time over every logged sitting (2026-12-28, 120 rooms), under $10/hr at 15 min went on to pay about a
+// third of what the other rooms did, in Oct-Nov, early December and late December alike. It was $5/hr after 30 min.
 function scoutWeak(rows, H){
-  if(!H || !(H.ms>=SCOUT_MIN_MS)) return null;
+  if(!H || !(H.ms>=SCOUT_WEAK_MS)) return null;
+  // too many wins with no price to judge by (no card, likely another printing, a Chinese copy not priced yet): say nothing
+  if(H.n>0 && (H.n-(H.priced||0))*4>H.n) return null;
   const hr=H.hr!=null?H.hr:0, lab=rows.filter(r=>r.m>0 && r.f>0), hi=lab.filter(r=>r.m>=25).length, min=Math.round(H.ms/60000);
-  if(hr<5) return { lvl:"red", txt:"⚠ weak room", why:`${min} min here, ${H.priced?`+$${hr.toFixed(0)}/hr`:"no priced wins"}. In your log, rooms under $5/hr in the first 30 min paid ~$10/hr after; $25/hr+ starts paid ~$40/hr.` };
+  const rate=H.priced?`${hr<0?"−":"+"}$${Math.abs(hr).toFixed(0)}/hr`:"no priced wins";
+  if(hr<SCOUT_WEAK_HR) return { lvl:"red", txt:"⚠ weak room", rate, min, why:`${min} active min here, ${rate}. In your log, rooms under $${SCOUT_WEAK_HR}/hr after 15 min went on to pay about a third as much as the others.` };
+  if(H.ms<SCOUT_MIN_MS) return null;
   if(lab.length>=8 && hi/lab.length<0.1) return { lvl:"gold", txt:"⚠ few $25+ cards", why:`${hi} of ${lab.length} cards you read were $25+. Rooms under 10% paid ~$11/hr in your log, 30%+ ~$36/hr.` };
   return null;
 }
@@ -3500,7 +3510,7 @@ function haul(rows){
 function streamRows(seller){ return lotStats(seller, "stream").rows; }
 function refreshVerdict(seller){
   VERDICT={seller, txt:"", col:"", haul:null, weak:null};
-  try{ const rs=streamRows(seller); VERDICT.haul=haul(rs); VERDICT.weak=scoutWeak(rs, VERDICT.haul); }catch(_){ }   // SCOUT weak room
+  try{ const rs=streamRows(seller); VERDICT.haul=haul(rs); VERDICT.weak=scoutWeak(rs, VERDICT.haul); VERDICT.at=rs.length?rs[rs.length-1].at:0; }catch(_){ }   // SCOUT weak room
   try{ const S=lotStats(seller, "stream"); if(S.n>=5 && S.sold!=null && S.maxPct!=null){ const d=(S.sold-S.maxPct)*100, p=Math.round(S.sold*100)+"%";
     Object.assign(VERDICT, d<=-5 ? {txt:"soft "+p, col:"var(--green)"} : d<=5 ? {txt:"even "+p, col:"var(--gold)"} : {txt:"hot "+p, col:"var(--red)"}); } }catch(_){ }
 }

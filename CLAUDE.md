@@ -785,7 +785,9 @@ measure did not hold up.
   saved Pokémon page 4 of 42 were skipped (two $50M slab-and-sealed sellouts, a PSA show, a packs show) plus the slab-only
   title. Asks every 20 s while visible. Stale read (10 min+):
   the box says to open Whatnot's Following page in a tab.
-- Weak room (`scoutWeak`, set in `refreshVerdict`): after 30 min sourcing in this stream, red "⚠ weak room" under $5/hr (no
+- Weak room, since 2026-12-28 (roadmap, on Derek's log replayed through this page's own net and time, 120 rooms): red under $10/hr after 15 active
+  min (`SCOUT_WEAK_MS` / `SCOUT_WEAK_HR`), and on the phone too (`weakNow` -> goal line "⚠ weak · buy 66%", READ at rest "⚠ WEAK ROOM · 18 MIN"), silent while over a quarter of the wins have no price. Bridge 0.16.40.
+  Before: (`scoutWeak`, set in `refreshVerdict`): after 30 min sourcing in this stream, red "⚠ weak room" under $5/hr (no
   priced win counts as $0), else amber "⚠ few $25+ cards" when under 10% of 8+ cards read are $25+. On the strip's live line
   (no new line), hover gives the numbers, a tap opens Live now.
 - Sort and scan (Derek, 2026-12-15: "sorting logic to prioritize, a KPI or two, maybe three; make it really easy to identify

@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.39";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.40";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1550,7 +1550,8 @@
     // this stream's blended buy % (paid / market over your priced wins here): green at 65% or under (ideal), gold to 75%
     // (walk-away), red over; "· 9" = wins it counts. Only while a seller is on screen and you have a priced win there.
     let SB = null; try { SB = window.streamBuyNow && window.streamBuyNow(); } catch (_) {}
-    try { paintIdle(G, SB); } catch (_) {}
+    let WK = null; try { WK = window.weakNow && window.weakNow(); } catch (_) {}   // weak room (scoutWeak in index.html): this stream is not paying
+    try { paintIdle(G, SB, WK); } catch (_) {}
     if (G && (G.n || G.budget != null)) {
       const mn = new Date(G.mon + "-01T12:00").toLocaleString("en-US", { month: "short" }), tick = `<u style="left:${pc(G.pace)}"></u>`;
       const pf = G.goal > 0 ? G.profit / G.goal : 0;
@@ -1572,7 +1573,8 @@
         }
       } else html += `<span class="g gb">spent <b>${K(G.spent)}</b><em class="gl"> · no target</em></span>`;
     }
-    if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">buy <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}<em class="gw"> won</em></span>`;
+    if (WK) html += `<span class="g gs hi" title="${WK.why}"><b>⚠ weak${SB ? "" : " room"}</b>${SB ? ` · <em class="gw">buy </em>${Math.round(SB.pct * 100)}%` : ""}</span>`;
+    else if (SB) html += `<span class="g gs ${SB.pct <= 0.65 ? "lo" : SB.pct <= 0.75 ? "mid" : "hi"}">buy <b>${Math.round(SB.pct * 100)}%</b> · ${SB.n}<em class="gw"> won</em></span>`;
     if (html === GOAL_SIG) return; GOAL_SIG = html;
     el.innerHTML = html; el.style.display = html ? "" : "none";
     goalFit();
@@ -1617,8 +1619,10 @@
   // a priced win here, else the month's profit; nothing to show = "READ". Gold as before, so it still reads as the button.
   // Needs app API 11 (ReadButton.setIdle); older apps keep "READ".
   let IDLE_SIG = null, IDLE_LAST = { t: "", s: "" }; P.idleLast = () => IDLE_LAST;   // tests
-  function idleInfo(G, SB) {
+  function idleInfo(G, SB, WK) {
     const K = (v) => { try { return goalK(v); } catch (_) { return "$" + Math.round(v); } };
+    // a weak room says so in place of the stream's buy % (the net stays): time to look for another room
+    if (WK) return { t: SB && SB.netD != null ? (SB.netD < 0 ? "−" : "+") + winMoney(SB.netD) : "WEAK ROOM", s: SB && SB.netD != null ? "⚠ WEAK ROOM · " + WK.min + " MIN" : WK.min + " MIN · NO PRICED WINS" };
     if (SB && SB.netD != null) return { t: (SB.netD < 0 ? "−" : "+") + winMoney(SB.netD), s: "STREAM " + Math.round(SB.pct * 100) + "% · " + SB.n + " WON" };
     // no stream yet: spend vs the Amex-cycle target (Derek, 2026-12-20: "let's not do profit here, change to actual vs goal spend")
     if (G && G.roomCap > 0 && G.close && G.cycSpent != null) {
@@ -1631,12 +1635,13 @@
     }
     return { t: "", s: "" };
   }
-  function paintIdle(G, SB) {
-    const x = idleInfo(G, SB); IDLE_LAST = x;
+  function paintIdle(G, SB, WK) {
+    const x = idleInfo(G, SB, WK); IDLE_LAST = x;
     const sig = x.t + "|" + x.s; if (sig === IDLE_SIG) return; IDLE_SIG = sig;
     try { if (napi() >= 11) A.idle(JSON.stringify(x)); } catch (_) {}
   }
   P.goalPaint = () => { GOAL_SIG = null; paintGoalLines(); };   // tests
+  P.alerts = () => paintAlerts();   // tests
   setInterval(() => { try { paintGoalLines(); } catch (_) {} }, 30e3);
   function paintBar() {
     try { paintGoalLines(); } catch (_) {}
@@ -1913,6 +1918,7 @@
     if (ls && ls.style.display !== "none") {
       for (const el of ls.querySelectorAll("span,div")) {
         const t = (el.childElementCount ? "" : el.textContent || "").replace(/\s+/g, " ").trim();
+        if (el.classList.contains("lsweak") && window.weakNow && window.weakNow()) continue;   // already on the goal line and READ
         if (/^⚠ /.test(t)) out.push(`<span class="na">${esc(t)}</span>`);
         else if (/^over your \$/.test(t) || /^priced out/.test(t)) out.push(`<span>${esc(t)}</span>`);
         else if (/^late tap/.test(t)) out.push(`<span class="na">late tap: counted for the card that just sold</span>`);
