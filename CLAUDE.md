@@ -20,7 +20,7 @@ sure which file holds it.
 | Monthly goals, spend target, win celebrations, READ at rest | `docs/notes/goals.md` |
 | Confirm wins queue | `docs/notes/confirm-wins.md` |
 | Feedback thank-yous, issue replies, customers, the Orders page | `docs/notes/feedback.md` |
-| Payments, late RIs, price check, price update, price curve, photo prices, extension look | `docs/notes/pricing-pages.md` |
+| Payments, late RIs, price check, price update, Pricing page, price curve, photo prices, extension look | `docs/notes/pricing-pages.md` |
 | Batch intake | `docs/notes/intake.md` |
 | Pull sheet page (TCGplayer calls that mark orders shipped) | `docs/notes/pull-sheet-page.md` |
 | A check script, or how a change is reviewed | `docs/notes/testing.md`, `docs/qa-review.md` |
@@ -145,7 +145,7 @@ node scripts/rules-check.js
 ```
 
 Then the check for what you touched, `node scripts/<name>-check.js`: phone, desk, pricing, bidset, goals, scout, confirm, purchases, feedback,
-payments, pricecheck, priceupdate (also intake), photoprice, pullsheet. Long ones run in headless Chromium: run them side by side.
+payments, pricecheck, priceupdate (also intake), console (Pricing page), photoprice, pullsheet. Long ones run in headless Chromium: run them side by side.
 - Changed logic gets a check that fails on the old code. A display change is also rendered at 250 / 205 px (phone) or 660 / 1280 (desktop).
 - When Derek corrects something a machine can check, add it to `scripts/rules-check.js` with an error that says what to do instead.
 - A `KNOWN_...` switch marks a gap found but not fixed; set it to false when fixed.

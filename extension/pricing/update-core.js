@@ -283,6 +283,49 @@
     return out("");
   }
 
+  /**
+   * The list the Pricing page handed over (Derek, 2026-12-28: "accumulate changes and then create the price update").
+   * plan: { v:1, id, at, kind: "save" | "back", rows: [[sku, price it was worked out from, new price, market then, floor share, 1 = ticked one by one]], over: $ a card needs that tick from }.
+   * Every card is checked against Live as read now, whatever the page said. took: what its sends took off the listed value in the
+   * last 7 days, in $. recent: {sku: 1} moved in the last 6 days. A put back ("back") may raise a price as far as it was.
+   * -> { send, skip: [[item, why]], stop: "" | why nothing goes, before, down }
+   */
+  const PU_CON = { fresh: 30 * 60e3, cut: 0.15, up: 0.15, over: 1.3, under: 0.89, drift: 0.1, value: 0.08, week: 0.08, cards: 0.4, spare: 30 * 864e5 };
+  function puConsolePlan(rows, plan, reviewed, now, took, recent) {
+    const by = {}, send = [], skip = [], rv = reviewed || {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k), seen = {};
+    const okP = (p) => typeof p === "number" && p > 0 && p <= PU_APPLY.maxPrice && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
+    let before = 0, live = 0;
+    for (const r of rows) { by[String(r[0]).trim()] = r; const p = num(r[14]), q = num(r[12]) || 0; if (p > 0 && q > 0) { before += p * q; live++; } }
+    const out = (stop) => ({ send: stop ? [] : send, skip, before, stop: stop || "", down: r2(send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0)) });
+    if (!plan || plan.v !== 1 || !Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > PU_APPLY.maxRows || !/^(save|back)$/.test(plan.kind) || !(plan.at > 0))
+      return out("the list from the Pricing page can't be read: make it again there");
+    if (now - plan.at > PU_CON.fresh || plan.at > now + 60e3) return out("this list is over 30 minutes old: make it again on the Pricing page");
+    const back = plan.kind === "back";
+    for (const c of plan.rows) {
+      const sku = Array.isArray(c) ? String(c[0]) : "";
+      if (!/^\d{1,12}$/.test(sku) || seen[sku] || !okP(c[1]) || !okP(c[2]) || !(c[3] > 0) || !(c[4] >= PU_CON.under && c[4] <= 1)) return out("the list from the Pricing page has a row that can't be right");
+      seen[sku] = 1;
+    }
+    for (const c of plan.rows) {
+      const sku = String(c[0]), r = by[sku];
+      if (!r) { skip.push([{ sku, name: "card " + sku, cur: c[1], nw: c[2] }, "not on Live now"]); continue; }
+      const cur = num(r[14]), market = num(r[8]), dl = num(r[9]), qty = num(r[12]) || 0, nw = c[2];
+      const it = { sku, line: r[1], name: r[3], set: r[2], num: r[5], cond: r[7], market, dl, qty, cur, nw, hold: "", diff: r2(nw - (cur || 0)), usd: r2((nw - (cur || 0)) * qty), dir: nw > cur ? "up" : "down" };
+      const why = !(qty > 0) ? "sold out" : String(r[15] || "").trim() ? "photo listing" : priceKey(cur) === priceKey(nw) ? "already there" : priceKey(cur) !== priceKey(c[1]) ? "its price changed since"
+        : has(rv, sku) ? "reviewed price" : !(market > 0) ? "no market price now" : Math.abs(market / c[3] - 1) >= PU_CON.drift ? "its market moved 10% or more since"
+        : it.dir === "down" && nw < cur * (1 - PU_CON.cut) - 0.004 ? "cut over 15%" : it.dir === "down" && nw < market * c[4] - 0.011 ? "under your floor now"
+        : back ? "" : has(recent || {}, sku) ? "changed less than 6 days ago" : !(plan.over > 0) || (Math.max(market, cur) > plan.over && c[5] !== 1) ? "went over your one-by-one limit, tick it on the Pricing page"
+        : it.dir === "up" && nw > cur * (1 + PU_CON.up) + 0.011 ? "raise over 15%" : it.dir === "up" && nw > market * PU_CON.over + 0.011 ? "too far over market" : "";
+      if (why) skip.push([it, why]); else send.push(it);
+    }
+    if (!send.length) return out("none of these cards can change now");
+    const down = send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0), pc = (x) => Math.round(x / before * 100) + "%", big = (x) => "$" + Math.round(x).toLocaleString("en-US");
+    if (down > before * PU_CON.value) return out("this takes " + big(down) + " (" + pc(down) + ") off your listed value, more than one update may (" + Math.round(PU_CON.value * 100) + "%)");
+    if (down + (took > 0 ? took : 0) > before * PU_CON.week && down > 0) return out("with the last 7 days this takes " + big(down + took) + " (" + pc(down + took) + ") off your listed value, more than a week may (" + Math.round(PU_CON.week * 100) + "%)");
+    if (live >= 200 && send.filter((i) => i.dir === "down").length > live * PU_CON.cards) return out("more than " + Math.round(PU_CON.cards * 100) + "% of your cards would go down in one update");
+    return out("");
+  }
+
   /** Why the reviewed proposal can't be applied, or "". */
   function puApplyBlock(L, items, plan, now) {
     const b = puBlock(L && L.resp, items);
@@ -412,7 +455,7 @@
     return { ok, off };
   }
 
-  const api = { PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
