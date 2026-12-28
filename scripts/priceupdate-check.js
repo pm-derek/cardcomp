@@ -35,11 +35,11 @@ const INTAKE_CSV = "Card Name,Card #,Condition,Printing,Language,Rarity,Listing 
   "Delta,7/102,Damaged,1st Edition Holofoil,English,Holo Rare,11.31,1,4,Bin2,Set B,1004\r\n" +
   "Gamma,063/102,Heavily Played,Normal,English,Common,0.69,1,5,Bin2,Set B,1003\r\n" +
   "\"Epsilon, the \"\"big\"\" one\",100/108,Damaged,Holofoil,English,Ultra Rare,35.90,1,6,Bin2,Set C,1006\r\n";
-let QL = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
+let QL = [], PICS = [], QL_UNID = 1, QL_401 = false, QL_TWO = false;
 // one button (section 11): Scan & Identify's own list of the batch's scans, and its push to Staged
 let QLP = {};
 const scanItems = () => INTAKE_CSV.trim().split("\r\n").slice(1).map((l) => { const m = l.match(/,1,(\d+),Bin\d,[^,]+,(\d+)$/); const seq = Number(m[1]);
-  return { batchItemId: 9000 + seq, sequenceId: seq, productConditionId: QLP.changed === seq ? 4242 : Number(m[2]), isPushed: !!QLP.pushed, pushStatus: null, batchPushedAt: null, bin: "Bin2" }; });
+  return { batchItemId: 9000 + seq, legacyId: 500 + seq, imageUrl: seq === 6 ? "https://evil.example/x.jpg" : "https://ql-api.tcgplayer.com/images/81001/" + (9000 + seq) + "/thumb.jpg", sequenceId: seq, productConditionId: QLP.changed === seq ? 4242 : Number(m[2]), isPushed: !!QLP.pushed, pushStatus: null, batchPushedAt: null, bin: "Bin2" }; });
 function resetMock(o) { M = Object.assign({ live: freshLive(), staged: [], calls: [], sheetCalls: [], refuse: "", short: false, misread: false, failMove: false, extraStaged: false, batches: [], nextId: 900 }, o || {}); }
 const toCSV = (rows) => [PU.PU_HEAD].concat(rows).map((r) => r.map((c) => (/[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(",")).join("\r\n") + "\r\n";
 const WORKER = `onmessage = (e) => { const d = e.data; if (d.message !== "process") return;
@@ -161,7 +161,7 @@ async function main() {
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "propose" && M.propose) return sj(M.propose);
     if (b.op === "applied" && M.busyApplied) { M.busyApplied--; return sj({ ok: false, why: "the Pull Sheet is still busy after 2.5 minutes (another run is going). Nothing was changed: wait a minute, then press the button again" }); }
-    if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "1st Edition: check the stamp" }, { seq: 2, why: "special set (Blister Exclusives)" }] });
+    if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "MIX-UP: 1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol | high value", mix: "1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol", rest: "high value", mk: [["first", ""], ["set", "Base Set = no symbol; also in Base Set 2"]] }, { seq: 2, why: "special set (Blister Exclusives)" }] });
     if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj(M.stWhy ? { ok: false, why: M.stWhy } : { ok: true, rows: rs.length, copies: 5, idsOff: 0, batch: b.batch || "", note: M.stNote || "" }); }
     // the sheet's send marks, as inSent_ / stUpload_ keep them: moving before the move, live after, never handed over twice
     if (b.op === "intakesent") {
@@ -213,8 +213,11 @@ async function main() {
     return route.fulfill({ status: 200, contentType: "application/json", headers: h, body: JSON.stringify(APPR) });
   });
   await ctx.route("https://sellerportal.tcgplayer.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scan & Identify</title>" }));
+  const PNG1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await ctx.route("https://product-images.tcgplayer.com/**", (route) => { PICS.push(route.request().url()); return /\/506\.jpg$/.test(route.request().url()) ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); });
   await ctx.route("https://ql-api.tcgplayer.com/**", (route) => {
     const req = route.request(), u = new URL(req.url());
+    if (u.pathname.startsWith("/images/")) { PICS.push(req.url()); return route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); }
     const cors = { "access-control-allow-origin": "https://sellerportal.tcgplayer.com", "access-control-allow-credentials": "true",
       "access-control-allow-headers": "Authorization, Cache-Control, Content-Type", "access-control-allow-methods": "POST,GET,OPTIONS" };
     if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
@@ -538,11 +541,28 @@ async function main() {
   ok("a scan not identified blocks the save (the export leaves it out)");
   QL_UNID = 0; await page.click("#again"); await page.waitForFunction(() => /2 bin 3 card/.test(document.getElementById("block").textContent), null, { timeout: 20000 });
   assert(await page.$eval("#save", (e) => e.disabled)); ok("undecided bin 3 cards block the save");
-  const flagRows = () => page.$$eval("#flags tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
-  let fr = await flagRows(); assert.strictEqual(fr.length, 3); assert.deepStrictEqual(fr.map((r) => r[3]), ["6", "4", "2"]); assert.strictEqual(fr[2][1], "Bin 3 (choose)");
+  const rowsOf = (sel) => page.$$eval(sel, (rs) => rs.map((r) => ["", r.dataset.bin, r.dataset.pos, r.dataset.seq, "", "", "", "", r.textContent]));
+  const flagRows = () => rowsOf("#flags .cr"), mixRows = () => rowsOf("#mxg .cr");
+  let fr = await flagRows(); assert.strictEqual(fr.length, 2); assert.deepStrictEqual(fr.map((r) => r[3]), ["6", "2"]); assert.strictEqual(fr[1][1], "Bin 3 (choose)");
+  let mr = await mixRows(); assert.deepStrictEqual(mr.map((r) => r[3]), ["4"]);   // one card, two kinds of check: once, in the group that asks both
+  assert.deepStrictEqual(await page.$$eval("#mxg .mxg", (g) => g.map((x) => x.dataset.k)), ["first+set"]);
+  assert(/1st Edition stamp on each\?Set symbol matches the set\?/.test(await page.$eval("#mxg .mxg .mxq", (e) => e.textContent)));
+  assert(/Base Set = no symbol; also in Base Set 2/.test(mr[0][8]) && /high value/.test(mr[0][8]), mr[0][8]);
+  assert(!(await page.$eval("#mxwrap", (e) => e.hidden))); assert(/Common mix-ups\s*1/.test(await page.$eval("#tiles", (e) => e.textContent.replace(/(\D)(\d)/g, "$1 $2"))));
+  ok("common mix-ups show above the other checks: a card once, under the questions it shares with others, with its other flag");
+  await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg .cr", (e) => e.classList.contains("fix")));
+  assert(/1 card\(s\) marked wrong: fix them in Scan & Identify/.test(await page.$eval("#mxsum", (e) => e.textContent)));
+  await page.click("#mxg .mxg .mxok"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && e.querySelectorAll(".cr.fix").length === 1));
+  assert(/1 of 1 groups checked/.test(await page.$eval("#mxsum", (e) => e.textContent)));
+  await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && !e.querySelector(".cr")));
+  await page.click("#mxg .mxg .mxok"); assert.strictEqual((await mixRows()).length, 1);
+  ok("a group ticked folds to one line (cards marked wrong stay in sight); both are notes that block nothing");
+  await page.setViewportSize({ width: 900, height: 800 });
+  assert(await page.$$eval("#flags, #mxg", (ts) => ts.every((t) => t.scrollWidth <= t.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1)), "a list scrolls sideways at 900 px");
+  ok("both lists fit a 900 px window with no sideways scrolling");
   assert.strictEqual(fr[0][2], "#1"); ok("flags priciest first, with # from front; an undecided bin 3 card shows its flag");
   await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
-  fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6", "4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
+  fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6"]); assert.deepStrictEqual((await mixRows()).map((r) => r[3]), ["4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
   assert(/Saves 5 card\(s\).*1 bin 3 left out/.test(await page.$eval("#savesum", (e) => e.textContent)));
   ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
   await page.click("#save"); await page.waitForFunction(() => /Batch Import holds/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
@@ -551,8 +571,26 @@ async function main() {
   assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
   assert(/1 bin 3 kept, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
-  assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items\/export)$/.test(x)), QL.join(" | "));
-  ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export");
+  assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items(\/export)?)$/.test(x)), QL.join(" | "));
+  ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export, scan list");
+  {
+    const pics = await page.$$eval("#mxg .cr, #flags .cr", (rs) => rs.map((r) => [r.dataset.seq, [...r.querySelectorAll(".crpic img")].map((i) => i.alt + " " + i.src)]));
+    const of = (q) => (pics.find((x) => x[0] === String(q)) || [0, []])[1];
+    assert.deepStrictEqual(of(4), ["scan https://ql-api.tcgplayer.com/images/81001/9004/thumb.jpg", "matched https://product-images.tcgplayer.com/fit-in/437x437/504.jpg"], JSON.stringify(pics));
+    assert(!PICS.some((u) => /9006|evil/.test(u)), "an image address that is not Scan & Identify's own is never loaded: " + PICS.join(" "));
+    assert(PICS.length && PICS.every((u) => /^https:\/\/(ql-api\.tcgplayer\.com\/images\/81001\/90\d\d\/thumb\.jpg|product-images\.tcgplayer\.com\/fit-in\/437x437\/50\d\.jpg)$/.test(u)), PICS.join(" "));
+    await page.$eval('#flags .cr[data-seq="6"]', (r) => r.scrollIntoView({ block: "center" }));
+    await page.waitForFunction(() => { const r = document.querySelector('#flags .cr[data-seq="6"]'); return r && !r.querySelector(".crpic"); }, null, { timeout: 15000 });
+    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.keyboard.press("Enter");
+    assert(await page.$("#picov") && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))), "Enter on the picture opens it and marks nothing");
+    await page.keyboard.press("Escape");
+    assert.strictEqual(QL.filter((x) => /\/matched-items$/.test(x)).length, 2, "one scan-list read (2 pages in the mock) for the pictures");
+    await page.click('#mxg .cr[data-seq="4"] .crpic');
+    assert(await page.$eval("#picov", (o) => o.querySelectorAll("img").length === 2 && /Delta/.test(o.textContent)) && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))));
+    await page.keyboard.press("Escape"); assert(!(await page.$("#picov")));
+    assert(await page.evaluate(() => [...document.querySelectorAll("#flags, #mxg")].every((e) => e.scrollWidth <= e.clientWidth + 1)));
+    ok("review rows show the scan beside the matched card's picture: built addresses only, a row whose pictures fail goes back to text, a click enlarges and marks nothing");
+  }
   for (const [m, u, want] of [["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged", true], ["GET", "https://ql-api.tcgplayer.com/batch/81001/push/staged", false],
     ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/live", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged?x=1", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged/x", false],
     ["POST", "https://evil.test/batch/81001/push/staged", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/delete-items", false]]) assert.strictEqual(IN.inPushAllowed(m, u), want, m + " " + u);
@@ -600,6 +638,9 @@ async function main() {
   await page.click("#upgo");
   await page.waitForFunction(() => /Done here|Stopped/.test(document.getElementById("ulog").textContent), null, { timeout: 60000 });
   lt = await logTxt(); assert(/Done here\. The check that Live shows it runs below/.test(lt), lt);
+  assert.strictEqual(await page.$eval("#sres", (e) => e.dataset.st + "|" + e.hidden), "done|false"); assert(/is sent/.test(await page.$eval("#sresh", (e) => e.textContent)));
+  assert(!(await page.$eval("#udet", (e) => e.open)) && !(await page.$eval("#snext", (e) => e.hidden)));
+  ok("Send ends on one plain line (sent, nothing more to do), the run's lines folded under it");
   await page.waitForFunction(() => /Costs matched in the background/.test(document.getElementById("costs").textContent), null, { timeout: 20000 });
   const ct = await page.$eval("#costs", (e) => e.textContent + "|" + e.children.length);
   assert(/Costs matched in the background \(\d+ s\)\. Costs: Matched now: 3 card\(s\), \$12\.00 of cost\. Left blank: 2 \(Cost Review tab\)\. <b>x<\/b>\|0$/.test(ct), ct);
@@ -610,6 +651,16 @@ async function main() {
   await page.waitForFunction(() => /All 4 cards are Live/.test(document.getElementById("livebg").textContent), null, { timeout: 60000 });
   lt = await page.$eval("#livebg", (e) => e.textContent); assert(/All 4 cards are Live at their new price with their copies added/.test(lt), lt);
   ok("Send ends once the batch is moved and the sheet knows; the Live readout finishes below, by itself");
+  if (!process.env.SHOT) {
+    await page.click("#snext");
+    await page.waitForFunction(() => document.getElementById("s2").hidden && document.getElementById("sres").hidden && !document.getElementById("ulog").children.length && /Tap your batch|No batches/.test(document.getElementById("lst").textContent), null, { timeout: 20000 });
+    assert(/All 4 cards are Live/.test(await page.$eval("#livebg", (e) => e.textContent)) && !(await page.$$eval(".bname", (b) => b.some((x) => x.textContent))));
+    ok("Start the next batch: a clean page with nothing of the last batch but its one sent line");
+    await page.evaluate(() => { localStorage.setItem("inMixOk", JSON.stringify({ 81001: { ok: { "first+set": "9" }, fix: {} } })); });
+    await page.click("#batches tbody tr"); await page.waitForFunction(() => /Read /.test(document.getElementById("rst").textContent), null, { timeout: 20000 });
+    assert(!(await page.$eval("#s2", (e) => e.hidden)) && await page.$eval("#mxg .mxg", (e) => !e.classList.contains("done") && !!e.querySelector(".cr")));
+    ok("a tick given for other cards does not fold a group: its cards show again");
+  }
   assert.deepStrictEqual(M.calls.filter((c) => c !== "uploadexportcsv"), ["clearstagedinventory", "initializeexportcsv", "finalizeexportcsv", "movetolive"]);
   const L = (id) => M.live.find((x) => x[0] === String(id));
   assert.deepStrictEqual([L(1001)[14], L(1001)[12], L(1003)[14], L(1003)[12], L(1006)[14]], ["12.00", "1", "0.99", "3", "15.00"]);
@@ -817,6 +868,25 @@ async function main() {
   assert.strictEqual(runs().pop().answers.prompts["Intake batch"], "");   // the batch answer goes along with the pairings
   if (process.env.SHOT3) await page.evaluate(() => scrollTo(0, 0)), await page.screenshot({ path: process.env.SHOT3, fullPage: true });
   ok("a card that doesn't match Staged is paired on the page (text only), then filed");
+  // a batch filed but not sent is remembered: box here and on a second Intake tab, another batch needs a second tap
+  {
+    const u = await page.evaluate(() => JSON.parse(localStorage.getItem("inUnsent") || "null"));
+    assert(u && u.as === "82" && u.name && u.at, JSON.stringify(u));
+    assert(/is filed as batch 82 but NOT sent to TCGplayer/.test(await page.$eval("#unsentbox", (e) => (e.hidden ? "" : e.textContent))));
+    const other = await page.evaluate((id) => { const r = [...document.querySelectorAll("#batches tbody tr")]; return r.length; }, u.id);
+    if (other > 1) {
+      const idx = await page.evaluate((nm) => [...document.querySelectorAll("#batches tbody tr")].findIndex((tr) => tr.cells[0].textContent !== nm) + 1, u.name);
+      const before = await page.$eval(".bname", (e) => e.textContent);
+      await page.click("#batches tbody tr:nth-child(" + idx + ")");
+      assert(/filed but NOT sent to TCGplayer yet/.test(await page.$eval("#lst", (e) => e.textContent)));
+      assert.strictEqual(await page.$eval(".bname", (e) => e.textContent), before);   // not switched on the first tap
+    }
+    const pgU = await ctx.newPage(); await pgU.goto(ORIGIN + "/intake.html"); await pgU.waitForFunction(() => !document.getElementById("unsentbox").hidden);
+    await pgU.click("#unsentbox .lb button:nth-child(2)"); await pgU.waitForFunction(() => document.getElementById("unsentbox").hidden); await pgU.close();
+    await page.waitForFunction(() => document.getElementById("unsentbox").hidden);   // the other tab hid it: this one follows
+    assert.strictEqual(await page.evaluate(() => localStorage.getItem("inUnsent")), null);
+    ok("a batch filed but not sent stays on screen (and in a new tab) until it is sent or dismissed; another batch needs a second tap");
+  }
 
   console.log("11. One button: save, push to Staged (only when empty), Get Staged, File");
   {

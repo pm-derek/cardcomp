@@ -1391,6 +1391,34 @@ priceupdate-check section 8. Extension 0.9.55. Unknown for the first live run: w
 (the sanitized capture strips any Authorization header); a refusal says so. First live run 2026-12-21: it read batch and saved
 Batch Import (cookie login works).
 
+Common mix-ups (Derek, 2026-12-26: "flag these common mistakes a little bit differently than our current checks, just so I get
+to look at those more quickly"; 12-27: "I have to scroll left and right to see everything"). The sheet's `batchcheck` answer marks
+a look-alike flag with `mix` (what to check) and `rest` (its other flags); `why` still holds both for an older page. The page lists
+those under "Common mix-ups" above "To look at" (`#mxt`, `#mxwrap`; `#mix` is the % of market strip), one check a line. Both lists
+are four columns (from front + bin + scan, card with set / printing / condition under it, price, why) and wrap, so nothing scrolls
+sideways. Which cards are mix-ups is decided in the Pull Sheet (its README, "COMMON MIX-UPS"); the page only shows them and
+changes no card. An older script sends no `mix`: everything stays under "To look at". Extension 0.9.90; priceupdate-check section 8.
+
+Skim, not read (Derek, 2026-12-27: the lists were "way too text-heavy and information-dense", "the overflagging for base and unlimited
+seems like it will be a problem"; the Send step "feels like a console log"; "some information from the previous intake still persists";
+and he filed a batch, forgot Send and started the next). Same PR, display only, no check or request changed:
+- Mix-ups: the sheet sends each check's kind (`mk`), and a card shows ONCE, in a group with the cards that share its checks (`MIXQ`, a
+  Base Set Unlimited holo asks three things in one group). One tick a group ("All look right", folds to a line), a tap on a card marks
+  it wrong (red, stays in sight). Notes only (localStorage `inMixOk`), nothing blocks a step. No `mk`: one group with the sentences.
+  On his last 10 real batches: 18 flagged rows with 31 sentences became 5 groups on a 26-card vintage add.
+- Both lists are card rows (`cardRow`: place, card, short tags, price), no tables.
+- Filed, not sent: localStorage `inUnsent` from "filed" until the Send's "moving" mark; red box on Intake and Home (`#unsentbox`), the
+  browser's "Leave site?" question, and another batch needs a second tap within 15 s.
+- Step 6 says one plain thing (`#sres`, `resPaint`): working, "Check passed", "Batch X is sent", or Stopped with the reason (stays until
+  the next run). Every line still goes to `#ulog`, folded under it; `#took` and `#costs` fold at the bottom.
+- "Start the next batch" clears the page (the Live check runs on); sent batches are one line each at the top (`#livebg`).
+
+Scan beside the match (Derek, 2026-12-27: "pull in the scanned photos next to the assumed photos, side by side"): when the check flags cards, Read
+also reads Scan & Identify's scan list once (the allowed `matched-items` read, 8 s at most, a failure leaves text rows) and each review row
+shows the scan photo beside TCGplayer's picture of the card it was matched to (`inPics`, `.crpic`, click or Enter enlarges, `#picov`). Both
+addresses are built from numbers (ql-api `images/<batch>/<item>/thumb.jpg`, product-images `<product>.jpg`); a picture that fails is taken out.
+Looking only: nothing in push, file or Send reads `S.pics`. Not confirmed live: whether the scan photos load on the extension page with his login.
+
 Part 2 (2026-12-21, Derek: "time for part 2?"; clearing Staged was put to him on a decision card, built on the recommended
 "Yes, with the guards"). Derek still pushes the batch to Staged in Scan & Identify (his click). Step 4 "Get Staged": reads the
 Staged export, `inStagedCheck` against the batch read in step 1 (copies per TCGplayer Id of bins 1 / 2 and kept bin 3; a copy
