@@ -20,8 +20,9 @@ const MOCK = `<!doctype html><html><head><title>Whatnot</title></head><body><div
 <div class="grid">
   <div class="card"><a href="/live/aaaaaaaa-1111"><img alt=""><div class="t">$1 START SINGLES all night</div></a><a href="/user/GoodSeller"><span>GoodSeller</span></a><span>64 watching</span></div>
   <div class="card"><a href="/live/bbbbbbbb-2222"><div class="t">Vintage singles</div><div class="u">okseller</div></a><span>11 watching</span></div>
-  <div class="card"><a href="/live/cccccccc-3333"><div class="t">Breaks all night</div></a><a href="/user/someoneelse">someoneelse</a></div>
-  <div class="card"><a href="/live/dddddddd-4444"><div class="t">stranger with no link</div><div>unknownname</div></a></div>
+  <div class="card"><a href="/live/cccccccc-3333"><div class="t">Breaks all night</div></a><a href="/user/someoneelse">someoneelse</a><span>Live · 30</span></div>
+  <div class="card"><a href="/live/dddddddd-4444"><div class="t">stranger with no link</div><div>unknownname</div></a><span>Live · 7</span></div>
+  <div class="card"><a href="/live/ffffffff-6666"><span>novatcg</span><span>Today 5:45 PM</span><span>470</span><span>FREE BOOSTER BOXES</span><span>Pokémon Cards</span><span>•</span><span>$1 Starts</span></a><a href="/user/novatcg">novatcg</a></div>
   <div class="card"><a href="/live/eeeeeeee-5555"><img alt="edctcg"><span>edctcg</span><span>Live · 444</span><span>PRIME TIME POKEMON AUCTION PARTY</span><span>Pokémon Cards</span><span>•</span><span>$1 Starts, Pokemon 151, Graded Cards</span></a><a href="/user/edctcg">edctcg</a></div>
 </div></div></body></html>`;
 
@@ -196,12 +197,13 @@ function bgChecks() {
   let r = null;
   ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/x", shows: [{ id: "zzzzzzzz-9" }] }, { tab: { id: 9, url: "https://evil.example/whatnot.com/" } }, (x) => { r = x; });
   ok(r && r.ok === false && !store.scoutLive, "shows from a page that is not Whatnot are refused");
-  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/following", shows: [{ id: "aaaaaaaa-1", s: "one", viewers: 5 }, { id: "bbbbbbbb-2", s: "two" }] }, wn(1), () => {});
-  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/category/pokemon", shows: [{ id: "bbbbbbbb-2", s: "two", viewers: 40 }, { id: "cccccccc-3", s: "three" }] }, wn(2, "https://www.whatnot.com/category/pokemon"), () => {});
-  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/search", shows: [{ id: "dddddddd-4", s: "four" }] }, wn(2, "https://www.whatnot.com/search"), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/following", shows: [{ id: "aaaaaaaa-1", s: "one", viewers: 5, at: Date.now() }, { id: "bbbbbbbb-2", s: "two", at: Date.now() }] }, wn(1), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/category/pokemon", shows: [{ id: "bbbbbbbb-2", s: "two", viewers: 40, at: Date.now() }, { id: "cccccccc-3", s: "three", at: Date.now() }] }, wn(2, "https://www.whatnot.com/category/pokemon"), () => {});
+  ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/search", shows: [{ id: "dddddddd-4", s: "four", at: Date.now() }, { id: "gggggggg-7", s: "ended", at: Date.now() - 8 * 60000 }, { id: "hhhhhhhh-8", s: "old" }] }, wn(2, "https://www.whatnot.com/search"), () => {});
   ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
   const ids = r.shows.map((x) => x.id).sort().join(",");
   ok(ids === "aaaaaaaa-1,bbbbbbbb-2,dddddddd-4", `tab 2's newest page replaced its older one; one row per show (${ids})`);
+  ok(!r.shows.some((x) => /gggg|hhhh/.test(x.id)), "a show whose tile was not drawn or changed in 7 min is left out (may have ended), so is one with no draw time");
   ok(r.shows.every((x) => x.url === "https://www.whatnot.com/live/" + x.id) && r.checkedAt > 0, "each link rebuilt from the id, with when it was read");
   removed.forEach((f) => f(1));
   ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
@@ -230,13 +232,19 @@ async function pageChecks(browser, base) {
   await page.waitForTimeout(2600);
   const sent = await page.evaluate(() => window.__sent);
   const last = sent[sent.length - 1] || { shows: [] }, by = Object.fromEntries(last.shows.map((x) => [x.id, x]));
-  ok(last.type === "cardcomp-scout-live" && last.shows.length === 5, `four shows read (${last.shows.map((x) => x.id).join(", ")})`);
+  ok(last.type === "cardcomp-scout-live" && last.shows.length === 5, `five live shows read, the scheduled one ("Today 5:45 PM", no "Live · N") left out (${last.shows.map((x) => x.id).join(", ")})`);
+  ok(last.shows.every((x) => x.at > Date.now() - 60000), "each show carries when the page drew its tile");
   ok(by["aaaaaaaa-1111"].s === "GoodSeller" && by["aaaaaaaa-1111"].viewers === 64 && /\$1 START SINGLES/.test(by["aaaaaaaa-1111"].title), "seller by /user/ link, viewers, title");
   ok(by["bbbbbbbb-2222"].s === "okseller" && by["bbbbbbbb-2222"].viewers === 11, "seller by a known name as text");
   ok(by["dddddddd-4444"].s === "", "an unknown name with no link stays blank (never guessed)");
   const e = by["eeeeeeee-5555"] || {};
   ok(e.viewers === 444 && e.title === "PRIME TIME POKEMON AUCTION PARTY" && e.cat === "Pokémon Cards" && e.tags === "$1 Starts, Pokemon 151, Graded Cards", `Whatnot's tile layout: "Live · 444", title, category, tags (${JSON.stringify(e)})`);
   ok((await page.evaluate(() => document.body.innerHTML)) === before, "nothing on the page changed");
+  const at0 = by["bbbbbbbb-2222"].at, ae0 = by["aaaaaaaa-1111"].at;
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { document.querySelectorAll(".card")[1].lastElementChild.textContent = "15 watching"; });
+  const rd = await page.evaluate(() => Object.fromEntries(window.__ccScoutRead().map((x) => [x.id, x.at])));
+  ok(rd["bbbbbbbb-2222"] > at0 && rd["aaaaaaaa-1111"] === ae0, "a tile Whatnot updates counts as seen again; an unchanged one keeps its first draw time");
   await page.close();
   const p2 = await mk("/live/aaaaaaaa-1111");
   await p2.addScriptTag({ content: src });
@@ -261,7 +269,7 @@ async function pageChecks(browser, base) {
   <\/script></body>`;
   const feed = async (url) => {
     const pg = await browser.newPage({ viewport: { width: 1000, height: 800 } });
-    await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: FEEDHTML }));
+    await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: FEEDHTML }));
     await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); }, lastError: null },
       storage: { local: { get: (k, cb) => cb({}) }, onChanged: { addListener() {} } } }; });
     await pg.goto(url); await pg.evaluate((s) => { const t = document.createElement("script"); t.textContent = s; document.head.appendChild(t); }, src);
@@ -278,6 +286,10 @@ async function pageChecks(browser, base) {
   const r1 = await f1.evaluate(() => { const s = window.__sent, l = s[s.length - 1] || { shows: [] }; return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, y: scrollY, busy: window.__ccScoutAuto.busy() }; });
   ok(r1.tiles === 60 && r1.read === 60 && !r1.busy, `feed reached in place, tiles drawn late, more only when the grey placeholders show: scrolled until every show loaded and read them all (${r1.tiles} tiles, ${r1.read} read)`);
   ok(r1.y === 400, `then went back to where the page was (scrollY ${r1.y})`);
+  const rf = await f1.evaluate(() => { const t = Date.now() + 6 * 60000, vis = window.__ccScoutRefreshDue(t), soon = window.__ccScoutRefreshDue(Date.now() + 60000);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    return { vis, hidden: window.__ccScoutRefreshDue(t), soon: window.__ccScoutRefreshDue(Date.now() + 60000) }; });
+  ok(!rf.vis && rf.hidden && !rf.soon, `a feed tab reloads itself only in the background and once its tiles are 5+ min old (${JSON.stringify(rf)})`);
   await f1.close();
   const f2 = await feed("https://www.whatnot.com/?feedId=FOLLOWING_FEED");
   await f2.waitForFunction(() => window.__ccScoutAuto && window.__ccScoutAuto.busy(), null, { timeout: 12000 }).catch(() => {});
@@ -290,6 +302,7 @@ async function pageChecks(browser, base) {
   const f3 = await feed("https://www.whatnot.com/live/feed0000-0001");
   await f3.evaluate(() => { __draw(); });
   await f3.waitForTimeout(7000);
+  ok(await f3.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); return !window.__ccScoutRefreshDue(Date.now() + 6 * 60000); }), "a stream page never reloads itself");
   ok(await f3.evaluate(() => scrollY === 0 && document.querySelectorAll('a[href*="/live/"]').length === 20), "never scrolls a stream page (or any page that is not a feed)");
   await f3.close();
 }
