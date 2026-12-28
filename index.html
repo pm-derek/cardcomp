@@ -3118,6 +3118,8 @@ function streamBuy(seller){
   return { pct:cost/mkt, n:P.length, net:S.winMargin, netD:S.winNet, seller };
 }
 window.streamBuy=streamBuy;
+// the phone's weak room line: this stream's red tag only, never one left over from the last seller
+window.weakNow=()=>{ try{ const w=LOT&&LOT.seller&&VERDICT.seller===LOT.seller?VERDICT.weak:null; return w&&w.lvl==="red"?w:null; }catch(_){ return null; } };
 window.streamBuyNow=()=>{ try{ return streamBuy((LOT&&LOT.seller)||""); }catch(_){ return null; } };
 function winCheer(rec){
   const r=lotRow(rec); if(!r || !r.me) return;
@@ -3144,8 +3146,8 @@ function winCheer(rec){
 // - Live now (#livebtn / #livebox): the live shows the extension read off Whatnot pages Derek already has open
 //   (extension/scout/scout.js; nothing is fetched in the background). Revisit (sellers you know) then Try (new to you).
 //   One tap opens the stream (https://www.whatnot.com/live/<id>, built from the id).
-// - Weak room (strip): after 30 min sourcing in a stream, a tag when it is not paying (scoutWeak).
-const SCOUT_MIN_MS=30*60000, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10, SCOUT_K_COST=150, SCOUT_K_MS=3600e3;
+// - Weak room (strip, phone's goal line and READ bar): after 15 active min in a stream, a tag when it is not paying (scoutWeak).
+const SCOUT_MIN_MS=30*60000, SCOUT_WEAK_MS=15*60000, SCOUT_WEAK_HR=10, SCOUT_MIN_PRICED=5, SCOUT_FLOOR_HR=10, SCOUT_K_COST=150, SCOUT_K_MS=3600e3;
 let SCOUT_AT=0, SCOUT_BASE=null, SCOUT_BASE_MG=null;
 function scoutList(rows){
   rows=rows||viewLots();
@@ -3323,11 +3325,15 @@ function paintLiveBox(){
 function liveToggle(){ LIVE_OPEN=!LIVE_OPEN; if(LIVE_OPEN) liveAsk(); paintLiveBox(); }
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && LIVE_OPEN){ LIVE_OPEN=false; paintLiveBox(); } });
 document.addEventListener("click", e=>{ if(!LIVE_OPEN) return; const t=e.target; if(t.closest && (t.closest("#livebox")||t.closest("#livebtn")||t.closest(".lsweak"))) return; LIVE_OPEN=false; paintLiveBox(); });
-// Weak room: this stream after 30+ min of sourcing. Your own rate there is the one signal that held up in the log.
+// Weak room: this stream after 15+ active min. Your own rate there is the one signal that held up in the log: worked out with
+// this file's own net and time over every logged sitting (2026-12-28, 120 rooms), under $10/hr at 15 min went on to pay about a
+// third of what the other rooms did, in Oct-Nov, early December and late December alike. It was $5/hr after 30 min.
 function scoutWeak(rows, H){
-  if(!H || !(H.ms>=SCOUT_MIN_MS)) return null;
+  if(!H || !(H.ms>=SCOUT_WEAK_MS)) return null;
   const hr=H.hr!=null?H.hr:0, lab=rows.filter(r=>r.m>0 && r.f>0), hi=lab.filter(r=>r.m>=25).length, min=Math.round(H.ms/60000);
-  if(hr<5) return { lvl:"red", txt:"⚠ weak room", why:`${min} min here, ${H.priced?`+$${hr.toFixed(0)}/hr`:"no priced wins"}. In your log, rooms under $5/hr in the first 30 min paid ~$10/hr after; $25/hr+ starts paid ~$40/hr.` };
+  const rate=H.priced?`${hr<0?"−":"+"}$${Math.abs(hr).toFixed(0)}/hr`:"no priced wins";
+  if(hr<SCOUT_WEAK_HR) return { lvl:"red", txt:"⚠ weak room", rate, min, why:`${min} active min here, ${rate}. In your log, rooms under $${SCOUT_WEAK_HR}/hr after 15 min went on to pay about a third as much as the others.` };
+  if(H.ms<SCOUT_MIN_MS) return null;
   if(lab.length>=8 && hi/lab.length<0.1) return { lvl:"gold", txt:"⚠ few $25+ cards", why:`${hi} of ${lab.length} cards you read were $25+. Rooms under 10% paid ~$11/hr in your log, 30%+ ~$36/hr.` };
   return null;
 }

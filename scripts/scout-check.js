@@ -5,7 +5,7 @@
 //    and 5+ priced wins); scoutPush posts it once the extension is there; scoreShow ranks a tile ($1 starts, singles,
 //    viewers, your history, $25+ share) and skips breaks / spins / packs; the Live now box lists the shows from the
 //    extension's reply best first with a link straight into each stream, leaves out the stream you are in and groups the
-//    skipped ones; scoutWeak flags a stream under $5/hr after 30 min, or one with few $25+ cards; the strip shows the tag.
+//    skipped ones; scoutWeak flags a stream under $10/hr after 15 active min, or one with few $25+ cards; the strip shows the tag.
 // 2. scout-bg.js: the seller list and every show are checked field by field; shows only from a Whatnot tab; a tab's newest
 //    page replaces its older one; stale pages and closed tabs drop out; the link is rebuilt from the id.
 // 3. scout.js on a mock Whatnot browse page: reads each show (id, seller by /user/ link or by a known name, title,
@@ -162,10 +162,15 @@ async function appChecks(browser, base) {
   const wk = await page.evaluate(() => {
     const H = (hr, ms, priced) => ({ hr, ms, priced });
     const rows = (n, m) => Array.from({ length: n }, () => ({ m, f: 3 }));
-    return { slow: scoutWeak(rows(10, 30), H(2, 45 * 60000, 3)), none: scoutWeak([], H(null, 40 * 60000, 0)), early: scoutWeak([], H(0, 20 * 60000, 0)),
+    return { slow: scoutWeak(rows(10, 30), H(2, 45 * 60000, 3)), none: scoutWeak([], H(null, 40 * 60000, 0)), early: scoutWeak([], H(0, 14 * 60000, 0)), at15: scoutWeak(rows(10, 30), H(9.4, 15 * 60000, 2)), ok15: scoutWeak(rows(10, 4), H(10.5, 16 * 60000, 2)), loss: scoutWeak(rows(10, 30), H(-6, 20 * 60000, 2)),
       cheap: scoutWeak(rows(10, 4), H(30, 45 * 60000, 5)), fine: scoutWeak(rows(10, 40), H(30, 45 * 60000, 5)) }; });
-  ok(wk.slow && wk.slow.lvl === "red" && wk.none && wk.none.lvl === "red", "under $5/hr (or no priced win) after 30 min: red weak room");
-  ok(!wk.early, "nothing before 30 min");
+  ok(wk.slow && wk.slow.lvl === "red" && wk.none && wk.none.lvl === "red", "a poor rate (or no priced win): red weak room");
+  ok(!wk.early && wk.at15 && wk.at15.lvl === "red" && !wk.ok15, "nothing before 15 active min; under $10/hr at 15 min is red, over it says nothing (few $25+ cards still waits for 30 min)");
+  ok(wk.loss && wk.loss.rate === "−$6/hr" && wk.slow.rate === "+$2/hr" && wk.none.rate === "no priced wins", "the hover names the rate, a loss with its minus: " + wk.loss.why);
+  const wn = await page.evaluate(() => { const L = LOT, V = VERDICT, red = { lvl: "red", txt: "x" }, r = {};
+    LOT = { seller: "thin" }; VERDICT = { seller: "thin", weak: red }; r.on = !!weakNow(); VERDICT = { seller: "thin", weak: { lvl: "gold" } }; r.gold = weakNow();
+    VERDICT = { seller: "old", weak: red }; r.old = weakNow(); LOT = null; r.none = weakNow(); LOT = L; VERDICT = V; return r; });
+  ok(wn.on && !wn.gold && !wn.old && !wn.none, "the phone is told of a red tag for the stream on screen only");
   ok(wk.cheap && wk.cheap.lvl === "gold" && /few \$25\+/.test(wk.cheap.txt), "a good rate but no $25+ cards: amber");
   ok(!wk.fine, "a good room: nothing");
   const strip = await page.evaluate(() => { LOT = { seller: "thin", title: "$1 singles", cur: 3 }; VERDICT = { seller: "thin", txt: "", col: "", haul: null, weak: { lvl: "red", txt: "⚠ weak room", why: "test" } };

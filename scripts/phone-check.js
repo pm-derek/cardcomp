@@ -1408,6 +1408,21 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       window.streamBuyNow = () => null; window.__phone.goalPaint(); const b = window.__idle.slice(-1)[0]; return { a, b }; });
     ok(idl.a && idl.a.t === "+$42" && idl.a.s === "STREAM 66% · 9 WON", "READ at rest, in a stream with wins: the stream's net and buy %: " + JSON.stringify(idl.a));
     ok(idl.b && idl.b.t === "$1.8k" && /^OF \$3\.0K · (\d+D LEFT|CLOSES TODAY)$/.test(idl.b.s), "READ at rest, no stream wins: spend vs the Amex-cycle target, no profit: " + JSON.stringify(idl.b));
+    // weak room (Derek, 2026-12-28 roadmap): the stream part and READ at rest say so; no added height, nothing cut
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 });
+      const wk = await page.evaluate(async () => { const g = document.querySelector("#phonegoal"), W = { lvl: "red", min: 18, why: "18 active min here" }, r = {};
+        const cut = () => [...g.querySelectorAll(".g")].filter((x) => { const q = document.createRange(); q.selectNodeContents(x); return q.getBoundingClientRect().right > x.getBoundingClientRect().right + 0.25; }).length;
+        window.weakNow = () => W; window.streamBuyNow = () => ({ pct: 0.66, n: 9, net: 0.03, netD: 2.4 }); window.__phone.sizeNow(); window.__phone.goalPaint();
+        await new Promise((f) => setTimeout(f, 250)); window.__phone.goalPaint();
+        r.t = g.querySelector(".gs").textContent; r.col = getComputedStyle(g.querySelector(".gs b")).color; r.h = g.getBoundingClientRect().height; r.cut = cut(); r.idle = window.__idle.slice(-1)[0];
+        window.streamBuyNow = () => null; window.__phone.goalPaint(); r.t0 = g.querySelector(".gs").textContent; r.cut0 = cut(); r.idle0 = window.__idle.slice(-1)[0]; return r; });
+      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/weak-${w}.png`, clip: { x: 0, y: 0, width: w, height: 260 } });
+      ok(wk.t === "⚠ weak · 66%" && wk.col === "rgb(255, 107, 107)" && wk.h <= 12 && !wk.cut && wk.t0 === "⚠ weak room" && !wk.cut0, `${w} px: a weak room shows in red on the goal line, no added height, nothing cut: ${wk.t} / ${wk.t0} (cut ${wk.cut}, ${wk.cut0})`);
+      ok(wk.idle.t === "+$2.40" && wk.idle.s === "⚠ WEAK ROOM · 18 MIN" && wk.idle0.t === "WEAK ROOM" && wk.idle0.s === "18 MIN · NO PRICED WINS", "READ at rest says weak room: " + JSON.stringify([wk.idle, wk.idle0]));
+    }
+    await page.setViewportSize({ width: 250, height: 600 });
+    await page.evaluate(() => { window.weakNow = () => null; });
     await page.evaluate(() => { window.Android.api = () => 10; });
     await page.evaluate(() => { window.streamBuyNow = () => null; window.__phone.goalPaint(); });
     ok(!(await page.evaluate(() => document.querySelector("#phonegoal .gs"))), "no stream or no priced win there: no stream part");
