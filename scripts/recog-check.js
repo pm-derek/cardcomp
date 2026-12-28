@@ -759,6 +759,25 @@ async function appPage(browser, base, blockRecog) {
     ok(crec && crec.src === "cardsight" && crec.sug && crec.sug.id === "sv8-238" && crec.cs && crec.cs.req === "r9" && crec.alt && crec.alt.src === "claude" && crec.alt.read.name === "Honchkrow V" && crec.alt.sug && crec.alt.sug.id === "swsh9-162" && shm && shm.src === "claude",
       "side by side: the log row carries both answers (shown CardSight Pikachu ex, other Claude Honchkrow #162), the shadow match reported to the extension");
     ok(crec && crec.vs === "disagree", "the log row says Claude disagreed (vs)");
+    // same name, another language: flagged (Derek, 2026-12-28: an English Mewtwo VSTAR shown for a Japanese card, no flag, an overbid)
+    await lotEnd(); await ap.waitForTimeout(1600); const lk = Date.now() + 20;
+    await send({ type: "cardcomp-auto", key: lk, capAt: lk, n: 1, manual: true, src: "cardsight", model: "cardsight", ms: 400, short: 0, cs: null,
+      read: { card_visible: true, name: "Pikachu ex", number: "238", total: "191", language: "en", rarity: "Special Illustration Rare", confidence: 0.62, box: [] } });
+    await ap.waitForTimeout(250);
+    await send({ type: "cardcomp-auto", key: lk, capAt: lk, n: 1, manual: true, shadow: true, src: "claude", model: "claude-sonnet-5-5", ms: 1800, short: 1080,
+      read: { card_visible: true, name: "Pikachu ex", number: "", total: "", language: "jp", rarity: "Special Art Rare", confidence: 0.95 } });
+    await ap.waitForTimeout(250);
+    const lg = await ap.evaluate(() => ({ big: (document.querySelector("#results") || { dataset: {} }).dataset.langmis || "", top0: 0, ring: document.body.classList.contains("langmis"), first: (document.querySelector("#results .card") || {}).dataset.id, line: document.querySelector("#autoline").textContent, link: !!document.querySelector("#autoclaude") }));
+    const lgrec = await ap.evaluate((k) => { const rec = { startedAt: k, at: k + 20000, card: { id: "sv8-238", n: "Pikachu ex", label: "tap" }, final: 3, me: false }; window.recogLotDone(rec); return rec.recog; }, lk);
+    ok(/JAPANESE CARD/.test(lg.big) && /ENGLISH prices/.test(lg.big) && lg.ring, "and loud: a red JAPANESE CARD tag leads the line, red ring round the results (" + lg.big + ")");
+    await ap.evaluate(() => document.querySelector("#autoclaude").click()); await ap.waitForTimeout(300);
+    await ap.click("#q"); await ap.keyboard.type(" "); await ap.waitForTimeout(200);
+    ok(!(await ap.evaluate(() => document.body.classList.contains("langmis"))), "typing in the search box ends the red warning");
+    await ap.keyboard.press("Backspace"); await ap.waitForTimeout(700);
+    const lg2 = await ap.evaluate(() => ({ ring: document.body.classList.contains("langmis"), first: (document.querySelector("#results .card") || {}).dataset.id || "", tag: (document.querySelector("#autoline .langbig") || {}).textContent || "" }));
+    ok(!lg2.ring && /^jp:/.test(lg2.first), "show Claude's: Japanese cards fill and the red ring goes (" + lg2.first + " " + lg2.tag + ")");
+    ok(lg.first === "sv8-238" && /Claude reads Pikachu ex in Japanese/.test(lg.line) && lg.link && lgrec && lgrec.vs === "disagree",
+      "CardSight English, Claude Japanese, same name: flagged on the line with show Claude's, nothing swapped (" + lg.line.replace(/\s+/g, " ").slice(0, 140) + ")");
     // Claude agrees: the CardSight pick gets its sure mark
     await lotEnd(); await ap.waitForTimeout(1600); const ak2 = Date.now() + 20;
     await send({ type: "cardcomp-auto", key: ak2, capAt: ak2, n: 1, manual: true, src: "cardsight", model: "cardsight", ms: 400, short: 0, cs: null,

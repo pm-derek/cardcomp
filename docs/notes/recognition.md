@@ -108,6 +108,17 @@ Claude's", which fills Claude's match only on that tap (`VS_FILL`), plus a red "
 answer: "Claude: no answer". Results never change by themselves. The log row carries `recog.vs` (agree / disagree / unsure /
 none). CardSight still only on read-nows and lot-start reads, within its daily share; otherwise Claude alone, as before.
 Extension 0.9.32; recog-check section 6 (CardSight first, flag, show Claude's, agree).
+Language (Derek, 2026-12-28, a Japanese Mewtwo VSTAR SAR shown as the English Crown Zenith GG44, bid $179 off English prices, won at
+$92 on a $96 card: "at the very least make it super loud if the language is jp"). CardSight gave no language ("Low" confidence), the
+picture agreed (same art), and Claude's shadow read Japanese 223/172 at 0.95, but with the same name and no pick `judge` said "unsure",
+so nothing showed. Now `judge` also flags a different language when CardSight's card is not in Claude's list ("⚠ Claude reads Mewtwo
+VSTAR in Japanese", show Claude's). And whenever either reader says Japanese while the first card on screen is not Japanese, the
+results get a red ring with a red pulsing label on their top edge, "⚠ JAPANESE CARD · these are ENGLISH prices" (`body.langmis`,
+`#results::before`, out of flow so no bid button moves when Claude's read lands late; the open card's pane gets the ring in the wide
+layout); it ends on show Claude's, the JP button, typing a search or the next reading. With Japanese cards up the line leads with a
+purple "JAPANESE" tag (`langTag`); "JAPANESE?" when the number and total exist only in English (`m.swapped`). Nothing swaps by
+itself. December: 3 such lots of 247 CardSight reads. QA (PR 262): the first cut put the red tag in the line and moved the bids 17 px.
+Desktop only; no extension change. recog-check section 6.
 Slow spells (Derek, 2026-12-12: "scans this morning are really slow"): the phone's read journal showed the API itself
 slow (most reads 1.6-2.5 s, then 7.1 / 3.7 / 3.7 / 3.7 / 2.8 / 12.1 s in a row from 13:58 PST; median over the day 2.0 s,
 no slower than the week). `recogRead` (recog-read.js, phone and desktop) is now a hedge around `recogReadOnce`: a read
