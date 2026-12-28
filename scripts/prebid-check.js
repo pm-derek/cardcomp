@@ -101,14 +101,30 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await reset(); await W(() => { LIE = 7000; }); await tap(); await shut(/does not read/, "Whatnot's button shows another amount = closed");
     await reset(); await W(() => { DELAY = 4000; }); await tap(); await shut(/did not open/, "no box in time = said"); await wn.waitForTimeout(2000); await W(() => { DELAY = 0; });
 
+    // 4b. what the skeptic broke on the first version (2026-12-28)
+    const go = () => W(() => { const g = document.getElementById("go"); if (g) g.click(); return CONF.length; });
+    await reset(); await tap(); await W(() => { document.getElementById("go").onclick = () => {}; }); await go(); await W(() => { document.getElementById("go").onclick = () => CONF.push(1); });
+    await wn.waitForTimeout(3000); await live(130); ok(await go() === 0 && (await wn.waitForTimeout(500), !(await box()).open), "Whatnot ignored the first click: the box is still guarded when the auction starts");
+    await sold(130); await cc.waitForTimeout(2700); await reset(); await tap();
+    await W(() => { const d = document.querySelector("#portal>div"); d.style.display = "none"; setTimeout(() => { d.style.display = ""; }, 600); }); await wn.waitForTimeout(800); await live(131); ok(await go() === 0, "the box missing for a moment does not switch the guard off");
+    await sold(131); await cc.waitForTimeout(2700); await reset(); await tap();
+    await W(() => window.lot({ t: "Made Up Slabs L001 #4", b: 0 })); ok(await go() === 0, "another listing on stream before its timer: stopped");
+    await sold(131); await cc.waitForTimeout(400); await reset(); await tap(); await sold(132); ok(await go() === 0, "a lot sold that was never seen running: stopped");
+    await cc.waitForTimeout(2700); await reset(); await tap();
+    await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #133", b: 0, c: 1, tm: "00:20" }); document.getElementById("lead").innerHTML = "<span>someone_else won the auction!</span>"; }); ok(await go() === 0, "a leftover \"won the auction!\" does not hide a live auction");
+    await sold(133); await cc.waitForTimeout(2700); await reset(); await tap(); await wn.click("#cx"); await wn.waitForTimeout(1700);
+    ok(await cc.evaluate(() => !TAPS_THIS_LOT.some((t) => t.pre) && !LAST_TAP), "opened and cancelled: the next lot is not labeled with that card");
+    await tap(); await wn.waitForTimeout(100); const rd = await W(() => [...document.documentElement.children].some((e) => /% mkt/.test(e.textContent) && e.style.display === "block")); ok(rd, "% of market and net show on the pre-bid box");
+
     // 5. over break-even needs a second click; then it is placed and followed
     await reset(); await tap();
     await wn.fill("#amt", "9000"); await wn.click("#go"); b = await box();
     ok(!b.conf.length && /over break-even/.test(await toast()), "over break-even: the first click is held, with the number");
+    await wn.fill("#amt", "9500"); await wn.click("#go"); ok(!(await box()).conf.length, "a changed amount is held again, not covered by the first click");
     await wn.fill("#amt", String(rec)); await wn.click("#go"); await wn.waitForTimeout(600);
     b = await box(); ok(b.conf.length === 1 && b.conf[0] === rec, "your own click on Confirm goes through once");
     await cc.waitForTimeout(200);
-    ok(await cc.evaluate((r) => !!PRE && PRE.amount === r && new RegExp("pre-bid \\$" + r + " waiting").test(document.querySelector("#lotstrip").textContent), rec), "the strip says the pre-bid is waiting");
+    ok(await cc.evaluate((r) => (LOT.prebids || []).length === 1 && new RegExp("pre-bid \\$" + r + " waiting").test(document.querySelector("#lotstrip").textContent), rec), "the strip says the pre-bid is waiting");
     await cc.evaluate(() => { window.__save = []; window.addEventListener("message", (e) => { if (e.data && e.data.type === "cardcomp-log-save") __save.push([e.data.rec.title, e.data.rec.card ? e.data.rec.card.n : "", e.data.rec.card ? e.data.rec.card.myMax : null]); }); window.__log = []; window.addEventListener("message", (e) => { if (e.data && e.data.type === "cardcomp-lot-end") __log.push(e.data.rec); }); });
     await wn.waitForTimeout(1500);
     await W(() => window.lot({ t: "Made Up Slabs L001 #4", b: 1, c: 1, tm: "00:20" })); await wn.waitForTimeout(700);
@@ -118,7 +134,7 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     const recs = await cc.evaluate(() => __log.map((r) => [r.title, r.prebid, r.placedMax]));
     const slab = recs.find((r) => /Slabs/.test(r[0])), mine = recs.find((r) => /#121/.test(r[0]));
     ok(slab && slab[1] === null && slab[2] === null && mine && mine[1] === rec && mine[2] === rec, `only the lot that used it is logged with it (${JSON.stringify(recs)})`);
-    ok(await cc.evaluate(() => PRE === null), "and the strip lets go of it");
+    ok(await cc.evaluate(() => !(LOT.prebids || []).length), "and the strip lets go of it");
 
     // 6. the card that just sold, and the normal bid
     await cc.waitForTimeout(2600);
@@ -132,13 +148,22 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await cc.waitForTimeout(3500); await cc.evaluate(() => document.querySelector(".card.open .ovrsend").click()); await wn.waitForTimeout(900); await wn.focus("#amt"); await wn.waitForTimeout(300);
     ok((await box()).v === "", "a normal bid is never typed into a pre-bid box you opened yourself");
 
+    // 5b. two listings, a reload, another stream
+    await cc.waitForTimeout(2700); await reset();
+    for (const [n, name] of [[140, "Singles | Starts L001"], [5, "Slabs L001"]]) { await W(([n, name]) => window.lot({ t: "Made Up " + name + " #" + n, b: 1, sold: 1, lead: "someone_else" }), [n, name]); await cc.waitForTimeout(2900); await tap(); await go(); await wn.waitForTimeout(1900); }
+    ok(await cc.evaluate(() => (LOT.prebids || []).length) === 2, "pre-bids on two listings are both kept");
+    await wn.reload(); await wn.waitForTimeout(2500); ok(await cc.evaluate(() => (LOT.prebids || []).length) === 2, "and survive a reload of the stream");
+    await W(() => { history.pushState(0, "", "/live/another-show"); window.lot({ t: "Other #1", b: 1, sold: 1, lead: "x_y" }); }); await wn.waitForTimeout(900);
+    ok(await cc.evaluate(() => !(LOT.prebids || []).length), "another stream shows none");
+    await W(() => { sessionStorage.clear(); history.pushState(0, "", "/live/made-up-show"); }); await wn.reload(); await wn.waitForTimeout(500);
+
     // the label goes with the pre-bid, not to the lot in between
     const sv = await cc.evaluate(() => __save), s4 = sv.find((r) => /Slabs/.test(r[0])), s121 = sv.find((r) => /#121/.test(r[0]));
     ok(s4 && !s4[1] && s121 && /Umbreon/.test(s121[1]) && s121[2] === rec, `the card label goes to the lot that used the pre-bid (${JSON.stringify([s4, s121])})`);
 
     // 7. never confirms anywhere in the code
     const src = fs.readFileSync(path.join(EXT, "prebid.js"), "utf8");
-    ok(!/ok\.click\(|\.submit\(|requestSubmit|new MouseEvent|dispatchEvent\(new (Mouse|Pointer|Keyboard)/.test(src) && (src.match(/\.click\(\)/g) || []).length === 2, "prebid.js clicks two things only: Whatnot's Pre-bid button and Cancel");
+    ok(!/ok\.click\(|\.submit\(|requestSubmit|new MouseEvent|dispatchEvent\(new (Mouse|Pointer|Keyboard)/.test(src) && (src.match(/[\w.]+\.click\(\)/g) || []).every((c) => /^(p\.tile\.btn|(b|box)\.cancel)\.click/.test(c)), "prebid.js clicks two things only: Whatnot's Pre-bid button and Cancel");
     ok(!errs.length, "no page errors " + errs.slice(0, 2).join(" | "));
   } finally { await ctx.close(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   console.log(fails ? `\n${fails} check(s) FAILED` : "\nall checks passed"); process.exit(fails ? 1 : 0);

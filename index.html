@@ -2361,7 +2361,7 @@ window.addEventListener("message", e=>{
 // Pre-bid (Derek, 2026-12-28: "a separate tap that takes my max bid and puts it into the pre-bid ... with safeguards"): the
 // button beside send in the open card. Never more than the recommended max. extension/prebid.js opens Whatnot's pre-bid box
 // for the listing on stream, fills it and guards it; Confirm & bid stays Derek's click. Desktop with the extension only.
-let PRE_REQ=null, PRE=null, LAST_SOLD=null;   // PRE: the pre-bid Whatnot took, until a lot uses it. LAST_SOLD: the card the last lot was logged as
+let PRE_REQ=null, LAST_SOLD=null;   // LAST_SOLD: the card the last lot was logged as
 function preBid(btn, r, printing, o){   // o: {amt, cond, mkt, np}
   const say=(t, col)=>{ btn.textContent=t; btn.style.color=col||"var(--gold)"; clearTimeout(btn._tm); btn._tm=setTimeout(()=>{ btn._tm=0; btn.style.color="var(--ink)"; btn.dispatchEvent(new Event("prepaint")); }, 3500); };
   if(PRE_REQ && Date.now()-PRE_REQ.at<7000) return;
@@ -2370,9 +2370,9 @@ function preBid(btn, r, printing, o){   // o: {amt, cond, mkt, np}
   if(LAST_SOLD && LAST_SOLD.id===r.id && Date.now()-LAST_SOLD.at<LABEL_MAX_MS && !(btn._same && Date.now()-btn._same<4000)){ btn._same=Date.now(); say("this card just sold. again?"); return; }
   btn._same=0;
   btn.dataset.cond=o.cond; btn.dataset.mkt=o.mkt; btn.dataset.pr=printing;
-  const q=PRE_REQ={ at:Date.now(), say, btn, amt:o.amt };
+  const q=PRE_REQ={ id:Date.now().toString(36)+Math.random().toString(36).slice(2,7), at:Date.now(), say, btn, amt:o.amt };
   say("opening…"); setTimeout(()=>{ if(PRE_REQ===q){ PRE_REQ=null; say("no answer: reload extension", "var(--red)"); } }, 7000);
-  extPost({ type:"cardcomp-prebid", amount:o.amt, name:r.n, cond:o.cond, mkt:Math.round(o.mkt*100)/100, np:Math.round(o.np*100)/100 });
+  extPost({ type:"cardcomp-prebid", id:q.id, amount:o.amt, name:r.n, cond:o.cond, mkt:Math.round(o.mkt*100)/100, np:Math.round(o.np*100)/100 });
 }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || !lotFromExt(e)) return;
@@ -2381,17 +2381,14 @@ window.addEventListener("message", e=>{
     if(!d.ok){ q.say(String(d.why||"not entered").slice(0,40), "var(--red)"); return; }
     q.say("confirm in Whatnot", "var(--green)");
     sendToWhatnot(String(q.amt), q.btn, ()=>{}, true);   // labels the next lot with this card, like a bid tap; sends nothing
-    const t=TAPS_THIS_LOT[TAPS_THIS_LOT.length-1]; if(t) t.pre=true;
+    const t=TAPS_THIS_LOT[TAPS_THIS_LOT.length-1]; if(t){ t.pre=q.id; if(LAST_TAP) LAST_TAP.pre=q.id; }
   }
   if(d.type==="cardcomp-prebid-state"){
-    // the label follows the pre-bid: a lot from another listing in between must not take it
-    const tp=[...TAPS_THIS_LOT].reverse().find(t=>t.pre && (t.lot==="next" || t.lot==="prebid") && t.n===d.name);
-    if(tp && d.state==="set"){ TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t===tp || !(t.pre && t.lot==="next")); tp.lot="prebid"; tp.bid=+d.amount; if(tp.snap) tp.snap.bid=+d.amount; }
-    if(tp && d.state==="used"){
-      if(d.dropped) TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t!==tp);
-      else { tp.lot=d.lotStart; tp.t=Date.now(); if(tp.snap) LAST_TAP=Object.assign({}, tp.snap, { at:Date.now() }); }
-    }
-    PRE=d.state==="set" ? { amount:+d.amount||0, name:String(d.name||""), cond:String(d.cond||""), at:Date.now() } : d.state==="used"||d.state==="unsure" ? null : PRE;
+    // the label follows the pre-bid: a lot from another listing in between, or a pre-bid he opened and cancelled, must not take it
+    const tp=d.id && TAPS_THIS_LOT.find(t=>t.pre===d.id), drop=f=>{ TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>!f(t)); };
+    if(tp && d.state==="set"){ drop(t=>t!==tp && t.pre && t.preBase===d.base); tp.lot="prebid"; tp.preBase=d.base; tp.bid=+d.amount; if(tp.snap) tp.snap.bid=+d.amount; }
+    if(tp && d.state==="used"){ drop(t=>t===tp); tp.lot=d.lotStart; tp.t=Date.now(); TAPS_THIS_LOT.push(tp); if(tp.snap) LAST_TAP=Object.assign({}, tp.snap, { at:Date.now(), pre:tp.pre }); }
+    if(tp && d.state==="closed" && !d.keep){ drop(t=>t===tp); if(LAST_TAP && LAST_TAP.pre===d.id) LAST_TAP=null; }
     paintLot();
   }
 });
@@ -2884,7 +2881,7 @@ function paintLot(){
   if(tap && tap.bid<1) parts.push(`<span style="color:var(--dim)">your max under $1</span>`);
   else if(over && !d.me) parts.push(`<span style="color:var(--red)">over your $${tap.bid}</span>`); else if(tap && !(d.placedMax!=null && !d.ended && +d.placedMax===+tap.bid)) parts.push(`<span style="color:var(--dim)">your max $${tap.bid}${rdOf(tap.bid)?" "+rdOf(tap.bid):""}</span>`);
   if(d.placedMax!=null && !d.ended) parts.push(`<span style="color:var(--green)">max set $${d.placedMax}</span>${rdOf(d.placedMax)?` <span style="color:var(--dim)">${rdOf(d.placedMax)}</span>`:""}`);   // read from Whatnot's "Max bid added $13"; the read follows a max edited by hand
-  if(PRE && Date.now()-PRE.at<24*3600e3) parts.push(`<span style="color:var(--gold)" title="${escH(`Whatnot has your $${PRE.amount} pre-bid${PRE.name?` for ${PRE.name} ${PRE.cond}`:""}. The next lot from that listing uses it.`)}">pre-bid $${PRE.amount} waiting</span>`);
+  if((d.prebids||[]).length) parts.push(`<span style="color:var(--gold)" title="${escH(d.prebids.map(p=>`Whatnot has your $${+p.amount} pre-bid${p.name?` for ${p.name} ${p.cond}`:""}. The next lot from that listing uses it.`).join("\n"))}">pre-bid ${d.prebids.map(p=>"$"+(+p.amount)).join(", ")} waiting</span>`);
   // before the haul, so a full line never clips it; gone with the sitting
   if(VERDICT.weak && weakFresh()) parts.push(`<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>`);   // SCOUT
   const H=VERDICT.haul;   // this stream, from the stats store: "won 3 · $24 · +$4.20"
@@ -5712,7 +5709,7 @@ function renderPrices(host, data, prices, src){
   if(card && card.sealed){ return renderSealed(host, prices, card, pid); }
   const OVR_BTN="background:rgba(245,179,1,.12);border:1px solid var(--gold);border-radius:7px;color:var(--ink);cursor:pointer;font:inherit;font-size:13px;padding:7px 10px";
   host.innerHTML=`<div class="ohead"><div class="pchips"></div><div class="maxbid"></div><div class="volrow"></div></div><div class="obody">
-    <div class="ovr" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 9px"><span class="blab" style="color:var(--faint);font-size:10px">your bid $</span><button class="ovrdn" style="${OVR_BTN};padding:7px 9px">−1</button><input class="ovrin" type="text" inputmode="numeric" pattern="[0-9]*" style="width:52px;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);font:inherit;font-size:14px;padding:6px 6px"><button class="ovrup" style="${OVR_BTN};padding:7px 9px">+1</button><button class="ovrsend" style="${OVR_BTN}">send</button><button class="ovrpre" style="${OVR_BTN};display:none;background:var(--panel2);border-color:var(--line)"></button><span class="ovrnet" style="font-size:12px;white-space:nowrap"></span></div>
+    <div class="ovr" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 9px"><span class="blab" style="color:var(--faint);font-size:10px">your bid $</span><button class="ovrdn" style="${OVR_BTN};padding:7px 9px">−1</button><input class="ovrin" type="text" inputmode="numeric" pattern="[0-9]*" style="width:52px;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--ink);font:inherit;font-size:14px;padding:6px 6px"><button class="ovrup" style="${OVR_BTN};padding:7px 9px">+1</button><button class="ovrsend" style="${OVR_BTN}">send</button><button class="ovrpre" style="${OVR_BTN};display:none;flex:1 1 130px;max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--panel2);border-color:var(--line)"></button><span class="ovrnet" style="font-size:12px;white-space:nowrap"></span></div>
     <div class="ovrgo" style="display:none;flex-wrap:wrap;align-items:center;gap:6px;margin:-3px 0 9px"></div>
     <div class="condgrid"></div>
     <div class="livenote" style="display:none;font-size:11px;color:var(--gold);margin-top:7px"></div>
@@ -5739,12 +5736,14 @@ function renderPrices(host, data, prices, src){
   };
   const prePaint=()=>{
     preB.style.display=WN_EXT && !document.body.classList.contains("phone") ? "" : "none";
+    if(preB.style.display==="") netEl.style.flex="1 0 100%";   // its own line, so the button's words never move the row under it
     if(preB._tm) return;
     const o=preOf(); preB.disabled=!o; preB.style.opacity=o?"":".45";
     preB.textContent=o ? `pre-bid $${o.amt} ${o.cond}` : "pre-bid";
     preB.title=o ? `Opens Whatnot's pre-bid box for the listing on stream and fills $${o.amt}. You press Confirm & bid. It buys the NEXT lot from that listing, whatever card that is, and can't be cancelled. Never above your recommended max.` : "no pre-bid here: no price, a max under $1, or a Chinese / Korean copy";
   };
   preB.addEventListener("prepaint", prePaint);
+  host.addEventListener("click", e=>{ if(e.target.closest(".lgb")) setTimeout(prePaint, 0); });   // the Chinese / Korean view switches it off
   preB.onclick=(e)=>{ e.stopPropagation(); const o=preOf(); if(o) preBid(preB, card, sel, o); };
   const ovrUpd=()=>{
     prePaint();

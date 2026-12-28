@@ -101,9 +101,14 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   Pre-bid button and Cancel; "Confirm & bid" is Derek's. Rules: only between lots (`pbRunning`: a timer, a next bid or a leader = live);
   the last lot's title without "#119" must equal exactly one Shop listing (no near match); the box must name that listing and its
   button must read the amount; under the minimum or not above a standing pre-bid = closed. While open (90 s at most) it closes when
-  the auction starts, Whatnot takes the Pre-bid button away or the stream changes, and the same test runs again on the Confirm
-  click (`pbGuard`, capture phase); over break-even needs a second click; Enter places nothing. A normal bid never goes into that
-  box (`pbInput` in whatnot.js). After "Max Bid of $N Submitted!" `PB_SET` waits for the first live lot of that listing, which gets
-  `placedMax` and `prebid` on its log row; the card label follows it (`t.pre`), not a lot from another listing in between.
+  the auction starts, another listing shows, another lot sold, Whatnot takes the Pre-bid button away or the stream changes, and the
+  same test runs again on every Confirm click (`pbGuard`, capture phase); an amount edited above the max needs a second click on
+  that same amount; Enter places nothing. A normal bid never goes into that box (`pbInput` in whatnot.js).
+  After "Max Bid of $N Submitted!" it waits in `PB_SETS` (one per listing, sessionStorage, 24 h) for the first live lot of that
+  listing, which gets `placedMax` and `prebid` on its log row; the strip reads `prebids` from the lot message, and the card label
+  follows by id (`t.pre`), not a lot from another listing in between; opened and cancelled = no label.
+  Broken by the skeptic on the first version, each now a check (4b): the guard went off after the first Confirm click, or when the
+  box was missing from one read; the listing on stream was not read again; a leftover "X won the auction!" hid a live auction (a
+  running clock or next bid now counts as live whatever else shows); an over-break-even click covered any later amount.
   The box's markup comes from Whatnot's page code, read signed out: not yet tried signed in. `node scripts/prebid-check.js`
   (real extension, made-up stream). Extension 0.9.92.
