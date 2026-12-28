@@ -56,10 +56,13 @@
     const modes = [["off", "off", "no reading"], ["manual", "manual", "reads only when you press read / right-click"], ["auto", "auto", "reads every lot by itself, plus read now"]];
     el.innerHTML = `<span class="modes" id="automodes">${modes.map(([m, l, t]) => `<span data-m="${m}" class="${STATE.mode === m ? "on" : ""}" title="${t}">${l}</span>`).join("")}</span>${STATE.on ? sel : ""}<span id="automsg">${msg}</span>${w}`;
     el.querySelectorAll("#automodes span").forEach((b) => b.onclick = () => { if (b.dataset.m !== STATE.mode) post({ type: "cardcomp-auto-config", mode: b.dataset.m }); });
-    { // the red tag and ring last only while the first card on screen is not Japanese (show Claude's, the JP button and a new search end them)
-      const mis = el.querySelector(".langbig.mis"), f = document.querySelector("#results .card"), fc = f && typeof BY_ID !== "undefined" && BY_ID ? (BY_ID.get ? BY_ID.get(f.dataset.id) : BY_ID[f.dataset.id]) : null;
-      if (mis && fc && fc.lang === "jp") { mis.className = "langbig"; mis.textContent = "JAPANESE"; }
-      document.body.classList.toggle("langmis", !!el.querySelector(".langbig.mis"));
+    { // the red warning lasts only while the first card on screen is not Japanese (show Claude's, the JP button and a typed search end it)
+      const mis = el.querySelector(".langbig.mis"), rs = document.querySelector("#results"), f = rs && rs.querySelector(".card"), fc = f && typeof BY_ID !== "undefined" && BY_ID && BY_ID.get ? BY_ID.get(f.dataset.id) : null;
+      const phone = document.body.classList.contains("phone");
+      if (mis && fc && fc.lang === "jp" && !phone) { mis.className = "langbig"; mis.textContent = "JAPANESE"; }
+      const on = !!el.querySelector(".langbig.mis") && !LANG_OFF && !phone && !!f;
+      if (rs) { if (on) rs.dataset.langmis = mis.textContent; else delete rs.dataset.langmis; }
+      document.body.classList.toggle("langmis", on);
     }
     paintRead();
     const zb = $("#autoline .zhauto"); if (zb && ZH_SHOWN && typeof window.zhWire === "function") window.zhWire(zb, ZH_SHOWN);
@@ -74,15 +77,19 @@
   // ring round the results, while the card shown first is not a Japanese one.
   const VS_LANG = { en: "English", jp: "Japanese", zh: "Chinese", ko: "Korean" };
   const vsLang = (r) => { const l = String((r || {}).language || (r || {}).lang || "").toLowerCase().slice(0, 2); return l === "ja" ? "jp" : VS_LANG[l] ? l : "en"; };
+  let LANG_KEY = null, LANG_OFF = false;   // a search Derek types ends the warning until the next reading
   function langTag(m, r, d) {
+    if (document.body.classList.contains("phone")) return "";   // desktop only: the phone mirrors this line's text
+    const lk = d.key + "|" + (d.n || 1); if (lk !== LANG_KEY) { LANG_KEY = lk; LANG_OFF = false; }
     const a = AUTO[ADOPT[d.key] || d.key], alt = a && a.best && a.best.d === d && a.altM && a.altM.r;
     if (vsLang(r) !== "jp" && !(alt && vsLang(alt) === "jp")) return "";
     const c = (m.suggestion && m.cards.find((x) => x.id === m.suggestion)) || m.cards[0];
     if (c && (c.lang || "en") !== "jp" && m.swapped) return '<span class="langbig">JAPANESE?</span> ';   // number and total exist only in the other language: likely a misread language
-    if (c && (c.lang || "en") !== "jp") return `<span class="langbig mis">&#9888; JAPANESE CARD &middot; these are ${esc((VS_LANG[c.lang || "en"] || "other").toUpperCase())} prices</span> `;
+    if (c && (c.lang || "en") !== "jp") return `<span class="langbig mis">\u26a0 JAPANESE CARD \u00b7 these are ${esc((VS_LANG[c.lang || "en"] || "other").toUpperCase())} prices</span>`;
     return '<span class="langbig">JAPANESE</span> ';
   }
   document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("#langbtn")) setTimeout(paint, 200); });   // switching to JP ends the red ring
+  document.addEventListener("input", (e) => { if (e.isTrusted && e.target && e.target.id === "q" && !LANG_OFF) { LANG_OFF = true; paint(); } }, true);
   function describe(m, r, d) {
     const read = esc(queryText(r)) + (r.rarity ? ` <span style="color:var(--faint)">${esc(r.rarity)}${r.stamp ? " · " + esc(r.stamp) : ""}</span>` : "");
     const sug = m.suggestion && m.cards.find((c) => c.id === m.suggestion);
@@ -108,9 +115,11 @@
   // Backtick (the key under Esc) does the same from anywhere in CardComp, even while typing in the search box: no card
   // name has a backtick. Ctrl+Shift+Y does it from anywhere in Chrome (extension shortcut).
   let READING = 0;
+  // The red warning is drawn on the results' edge (out of flow), never in the line: a late shadow read must not move a bid button (QA, PR 262).
   css.textContent += ".langbig{display:inline-block;background:#8e44d6;color:#fff;font:800 13px/1.2 inherit;letter-spacing:.05em;padding:2px 8px;border-radius:5px;margin-right:4px}" +
-    ".langbig.mis{background:#e23b3b;animation:langpulse .6s ease-in-out infinite alternate}@keyframes langpulse{from{opacity:1}to{opacity:.6}}" +
-    "body.langmis #results{box-shadow:0 0 0 3px #e23b3b;border-radius:8px}";
+    ".langbig.mis{display:none}body.phone .langbig{display:none}@keyframes langpulse{from{background:#e23b3b}to{background:#ff6a5a}}" +
+    "body.langmis #results{position:relative;box-shadow:0 0 0 3px #e23b3b;border-radius:8px}body.langmis.wide #results .card.open .detail{border-color:#e23b3b;box-shadow:0 0 0 3px #e23b3b}" +
+    "body.langmis #results::before{content:attr(data-langmis);position:absolute;top:-3px;right:12px;z-index:6;pointer-events:none;background:#e23b3b;color:#fff;font:800 12px/1.2 inherit;letter-spacing:.05em;padding:2px 9px;border-radius:5px;animation:langpulse .6s ease-in-out infinite alternate;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;box-sizing:border-box}";
   css.textContent += "#readbig{flex:none;align-self:stretch;width:66px;max-height:56px;overflow:hidden;border-radius:9px;border:2px solid var(--gold);background:rgba(245,179,1,.12);" +
     "color:var(--gold);font:700 12px/1 'JetBrains Mono',monospace;cursor:pointer;display:none;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:2px}" +
     "#readbig .ico{font-size:15px;line-height:1}#readbig .k{font-size:8px;font-weight:400;color:var(--dim)}#readbig:active{transform:scale(.96)}" +
