@@ -26,18 +26,18 @@ window.addEventListener("message", (e) => {
     try { chrome.runtime.sendMessage(d, (r) => { if (!chrome.runtime.lastError && r) window.postMessage({ type: "cardcomp-status-ack", whatnot: !!r.whatnot, store: !!r.store }, location.origin); }); } catch (_) {}
     return;
   }
-  if (!d || d.type !== "cardcomp-bid") return;
+  if (!d || (d.type !== "cardcomp-bid" && d.type !== "cardcomp-prebid")) return;
   try {
     chrome.runtime.sendMessage(d, (r) => {
       const err = chrome.runtime.lastError;
-      window.postMessage({ type: "cardcomp-bid-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why) }, location.origin);
+      window.postMessage({ type: d.type + "-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why) }, location.origin);
     });
   } catch (_) {
-    window.postMessage({ type: "cardcomp-bid-ack", ok: false, why: "extension reloaded, refresh CardComp" }, location.origin);
+    window.postMessage({ type: d.type + "-ack", ok: false, why: "extension reloaded, refresh CardComp" }, location.origin);
   }
 });
 
 // Hello, so CardComp can label the bid chips "this bid goes into Whatnot".
 window.postMessage({ type: "cardcomp-ext-ready" }, location.origin);
-chrome.runtime.onMessage.addListener((msg) => { if (msg && /^cardcomp-(tcg-price|lot|lot-end)$/.test(msg.type)) window.postMessage(msg, location.origin); });
+chrome.runtime.onMessage.addListener((msg) => { if (msg && /^cardcomp-(tcg-price|lot|lot-end|prebid-state)$/.test(msg.type)) window.postMessage(msg, location.origin); });
 chrome.runtime.onMessage.addListener((msg) => { if (msg && /^cardcomp-auto(-state|-adopt|-watch|-readack)?$/.test(msg.type)) window.postMessage(msg, location.origin); });   // RECOG extension -> app

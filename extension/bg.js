@@ -18,7 +18,7 @@ importScripts("pricing/pricing-bg.js");   // PRICECHECK: daily Live pricing expo
 importScripts("pricing/review-bg.js");   // PRICECHECK: TCGplayer facts for the hard cards of a price review -> the private repo (no judging here)
 importScripts("pricing/photo-bg.js");   // PRICECHECK: Chinese / Korean photo listings on the products in a private list -> the private repo (after review-bg.js: shares its helpers)
 importScripts("scout/scout-bg.js");   // SCOUT: live shows read off open Whatnot pages -> CardComp's "Live now" list
-const TO_APP = new Set(["cardcomp-tcg-price", "cardcomp-lot", "cardcomp-lot-end"]);
+const TO_APP = new Set(["cardcomp-tcg-price", "cardcomp-lot", "cardcomp-lot-end", "cardcomp-prebid-state"]);
 if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 }
@@ -133,7 +133,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "cardcomp-log-read") { readLog(msg.since).then(reply, (e) => reply({ ok: false, why: e.message })); return true; }
   if (msg.type === "cardcomp-log-export") { readLog(msg.since, msg.until, msg.req).then(reply, (e) => reply({ ok: false, why: e.message, req: msg.req })); return true; }   // purchases export: the log in windows   // app load: log -> browser stats
   if (msg.type === "cardcomp-live-test") { test().then(reply); return true; }
-  if (msg.type !== "cardcomp-bid") return;
+  if (msg.type !== "cardcomp-bid" && msg.type !== "cardcomp-prebid") return;
   wnFor(winOf(msg, sender)).then((t) => {   // the stream in this CardComp's window (never another window's)
     if (!t) { reply({ ok: false, why: "no Whatnot tab" }); return; }
     chrome.tabs.sendMessage(t.id, msg)

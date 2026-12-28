@@ -71,7 +71,7 @@ async function take(p) {
 document.addEventListener("focusin", (e) => {
   if (!pending || Date.now() - pending.at > ARM_MS) return;
   const el = e.target;
-  if (!(el instanceof HTMLInputElement) || isChat(el)) return;
+  if (!(el instanceof HTMLInputElement) || isChat(el) || pbInput(el)) return;
   if (el.dataset.cardcompFilled === pending.amt) return;
   const p = pending; setTimeout(() => { if (pending === p) fill(el, p); }, 0);   // the fill that focused the box already cleared it
 }, true);
@@ -86,8 +86,10 @@ function visible(el) {
 function text(el) { return ((el.getAttribute("aria-label") || "") + " " + (el.placeholder || "") + " " + (el.name || "") + " " + (el.id || "")).toLowerCase(); }
 function isChat(el) { return /chat|message|comment|search|say something|email|password|code/i.test(text(el)); }
 
+const pbInput = (el) => typeof pbOwns === "function" && pbOwns(el);   // Whatnot's pre-bid box (prebid.js): a normal bid never goes there
+
 function findBidInput() {
-  const inputs = [...document.querySelectorAll("input")].filter((el) => visible(el) && !el.disabled && !el.readOnly && !isChat(el));
+  const inputs = [...document.querySelectorAll("input")].filter((el) => visible(el) && !el.disabled && !el.readOnly && !isChat(el) && !pbInput(el));
   let best = null, bestScore = 0;
   for (const el of inputs) {
     const t = text(el), type = (el.type || "text").toLowerCase(), im = (el.inputMode || "").toLowerCase();
@@ -439,6 +441,7 @@ function endLot(st) {
     sold: !!st.ended,                                     // saw "Sold" / "won!" (false: the lot rolled over without an end screen)
     iLed: lot.iLed,                                       // Derek was the leader at some point: proof he actually bid, not just tapped
     placedMax: lot.placedMax != null ? lot.placedMax : null,   // from "Max bid added $13": the max really set in Whatnot (may differ from what CardComp sent)
+    prebid: lot.prebid != null ? lot.prebid : null,       // a pre-bid placed before this lot started (prebid.js); placedMax carries it too
     leaders: [...lot.leaders], hist: lot.hist,            // hist: every lead change {t: s since lot start, u: user, a: amount}
     ship: st.ship, seller: st.seller, url: st.url, viewers: st.viewers, viewers0: lot.viewers0, giveaway: st.giveaway,
     room: roomSnapshot(), startedAt: lot.startedAt, at: Date.now(), hour: new Date().getHours(), dow: new Date().getDay()
@@ -472,6 +475,8 @@ function lotTick() {
     if (tSec != null) lot.lastSec = tSec;
     if (st.me) lot.iLed = true;
     if (st.placedMax != null) lot.placedMax = st.placedMax;
+    if (typeof pbLot === "function") try { pbLot(st, lot); } catch (_) {}   // a waiting pre-bid is used by this lot
+    if (lot.prebid != null) st.prebid = lot.prebid;
   }
   if (lot && st.lead) {
     lot.leaders.add(st.lead);
