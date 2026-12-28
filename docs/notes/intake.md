@@ -1,0 +1,101 @@
+# Batch intake page
+
+Read before touching: extension/pricing/intake.*. Dated notes, moved word for word from CLAUDE.md on 2026-12-28; later entries win over
+earlier ones. The rules that always apply are in CLAUDE.md. Add new notes here, not there.
+
+## Intake, Part 1 (extension/pricing/intake.*)
+
+Derek, 2026-12-20: batch intake is 14 hand steps ("it's starting to get on my nerves how manual it is"); plan approved: Part 1
+checks the batch and fills Batch Import, Part 2 does push check, Staged export, Intake batch and the apply. His
+capture of batch 81 (2026-12-21) showed Scan & Identify runs on ql-api.tcgplayer.com JSON (CORS from sellerportal, his login).
+`pricing/intake.html` (Options page link): "Show my batches" (search/batch/summaries) -> tap one -> GET batch/{id} (not
+identified count) + POST search/batch/{id}/matched-items/export (the batch CSV) -> the Pull Sheet web app op `batchcheck` (its
+Check batch rules, `checkRows_`, bin 3 included, writes nothing) -> flags priciest first with # from front (`inPositions`, same
+rule as the sheet), bin 3 cards each Bin 1 / Bin 2 / Leave out (no default; "All to" buttons; kept per batch in localStorage
+`inBins`) -> "Save to Batch Import" (op `batchsave`: Batch Import replaced as text, what it held copied to the hidden "Batch
+Import backup" tab). Save is refused while a scan is not identified (the export leaves those out), a bin 3 card is undecided,
+or the read is 15+ min old. The requests run in a background Seller Portal tab (world MAIN, as the page's own); `inAllowed`
+(intake-core.js) allows only those four reads: no push, fix, delete. Bins never change on TCGplayer (sheet only). 23 pushed
+cards became 22 upload rows in his capture (two identical cards = one row, qty 2): Part 2 counts copies, not rows.
+priceupdate-check section 8. Extension 0.9.55. Unknown for the first live run: whether ql-api takes his login cookie alone
+(the sanitized capture strips any Authorization header); a refusal says so. First live run 2026-12-21: it read batch and saved
+Batch Import (cookie login works).
+
+Common mix-ups (Derek, 2026-12-26: "flag these common mistakes a little bit differently than our current checks, just so I get
+to look at those more quickly"; 12-27: "I have to scroll left and right to see everything"). The sheet's `batchcheck` answer marks
+a look-alike flag with `mix` (what to check) and `rest` (its other flags); `why` still holds both for an older page. The page lists
+those under "Common mix-ups" above "To look at" (`#mxt`, `#mxwrap`; `#mix` is the % of market strip), one check a line. Both lists
+are four columns (from front + bin + scan, card with set / printing / condition under it, price, why) and wrap, so nothing scrolls
+sideways. Which cards are mix-ups is decided in the Pull Sheet (its README, "COMMON MIX-UPS"); the page only shows them and
+changes no card. An older script sends no `mix`: everything stays under "To look at". Extension 0.9.90; priceupdate-check section 8.
+
+Skim, not read (Derek, 2026-12-27: the lists were "way too text-heavy and information-dense", "the overflagging for base and unlimited
+seems like it will be a problem"; the Send step "feels like a console log"; "some information from the previous intake still persists";
+and he filed a batch, forgot Send and started the next). Same PR, display only, no check or request changed:
+- Mix-ups: the sheet sends each check's kind (`mk`), and a card shows ONCE, in a group with the cards that share its checks (`MIXQ`, a
+  Base Set Unlimited holo asks three things in one group). One tick a group ("All look right", folds to a line), a tap on a card marks
+  it wrong (red, stays in sight). Notes only (localStorage `inMixOk`), nothing blocks a step. No `mk`: one group with the sentences.
+  On his last 10 real batches: 18 flagged rows with 31 sentences became 5 groups on a 26-card vintage add.
+- Both lists are card rows (`cardRow`: place, card, short tags, price), no tables.
+- Filed, not sent: localStorage `inUnsent` from "filed" until the Send's "moving" mark; red box on Intake and Home (`#unsentbox`), the
+  browser's "Leave site?" question, and another batch needs a second tap within 15 s.
+- Step 6 says one plain thing (`#sres`, `resPaint`): working, "Check passed", "Batch X is sent", or Stopped with the reason (stays until
+  the next run). Every line still goes to `#ulog`, folded under it; `#took` and `#costs` fold at the bottom.
+- "Start the next batch" clears the page (the Live check runs on); sent batches are one line each at the top (`#livebg`).
+
+Scan beside the match (Derek, 2026-12-27: "pull in the scanned photos next to the assumed photos, side by side"): when the check flags cards, Read
+also reads Scan & Identify's scan list once (the allowed `matched-items` read, 8 s at most, a failure leaves text rows) and each review row
+shows the scan photo beside TCGplayer's picture of the card it was matched to (`inPics`, `.crpic`, click or Enter enlarges, `#picov`). Both
+addresses are built from numbers (ql-api `images/<batch>/<item>/thumb.jpg`, product-images `<product>.jpg`); a picture that fails is taken out.
+Looking only: nothing in push, file or Send reads `S.pics`. Not confirmed live: whether the scan photos load on the extension page with his login.
+
+Part 2 (2026-12-21, Derek: "time for part 2?"; clearing Staged was put to him on a decision card, built on the recommended
+"Yes, with the guards"). Derek still pushes the batch to Staged in Scan & Identify (his click). Step 4 "Get Staged": reads the
+Staged export, `inStagedCheck` against the batch read in step 1 (copies per TCGplayer Id of bins 1 / 2 and kept bin 3; a copy
+short, an extra card, a duplicate or a row adding no copies stops it and lists the cards), refused while a price round waits to
+be logged (`puPend`, it reads Calculate!), then the sheet op `stagedsave` (counts again against Batch Import, clears Calculate!
+A2:P, writes the export as text). Derek runs New batch ② in the sheet as before (batch number, boxes, Fix Intake). Step 5: "Read
+the upload" (op `intakeupload`: the "Upload batch N" tab, checked against Calculate!) -> `inUploadPlan` against Staged as read
+(same cards, same copies, a price over $0 and up to $50k each, never a photo listing); a price over 2x or under half of market
+needs "I've looked at these". "Check only" / "Send" (5 s countdown, tap cancels; shares the `pu-apply` lock with Price update):
+Staged re-read must equal the reviewed one (`inStagedSame`), Live read for the copies before, TCGplayer's converter must read
+every price and Add to Quantity exactly (`inCheckConverted`; Check only stops here) -> the Staged CSV saved (localStorage
+`inStagedBak`, "Download what Staged held") -> `inTcgClear` (intake-tcg.js, the only file allowed to clear Staged) -> Staged
+must read empty -> `puTcgUpload` (any refused card stops before the move and `inTcgRollback` takes the partial upload back
+out of Staged) -> Staged must equal the upload (`inStagedExact`) ->
+`puTcgMove` -> Live polled for the price and copies added (`inLiveCheck`). A stop after the clear says where the batch is (in
+Staged as upload N, or not: import the saved file). After a send Staged is empty, so the same upload can't go twice.
+The sheet also refuses Get Staged while a price update read in the last 2 h isn't applied (`puOpenAt`) or when more than a few
+Staged Ids aren't in Batch Import, and hands over only an upload tab built after Get Staged (`upBuiltAt` / `stSavedAt`).
+priceupdate-check section 9. Extension 0.9.56. Same version: the Price update page says where a round's time went (Derek,
+Phase 3, no sheet step (Derek, 2026-12-21: "i was hoping that i wouldnt have to do ANY of this spreadsheet work"). Step 5 "File
+this batch" (`fileRun`, sheet op `intakerun`) runs the Pull Sheet's New batch ② from the page; Send is step 6. The sheet answers
+`ask` (a question, nothing written yet: kind text = the batch number, only digits or blank sent; kind pick = Yes / No / Stop),
+`stopped` (its messages, and Fix Intake rows to pair: Use staged row / Remove from batch / Leave, a Staged row only from the
+sheet's own list) or `filed` (where to file the cards; the page then reads the upload by itself). Answers are kept only for one
+run (`ANS`); everything rendered with textContent. A script without the op says to paste the newest one. Nothing goes to
+TCGplayer in this step. priceupdate-check section 10. Extension 0.9.57.
+Batch switch (Derek, 2026-12-21: "I clicked a new batch, but everything below didn't change"): a batch tapped while a step runs (Checking Live after a Send) was ignored without a word; the page now says "Still working on batch X ... tap the batch again", a switch also clears step 3's saved line, and steps 4-5 name the batch (`.bname`). Extension 0.9.59 (0.9.58 is PR 218's).
+One button (Derek, 2026-12-21: "some of these steps don't require me ... couldn't 3, 4, and 5 be merged together?"; decision card "Yes, one button": the page may push the reviewed scan batch to Staged itself, only when Staged is empty; Send stays his click). Step 3 "Push to Staged and file" (`goRun`, inside the `pu-apply` lock): batch re-read (export must equal the one reviewed, none unidentified), `inPushPlan` (Scan & Identify's own scan list: every scan the card reviewed, kept bins only, none pushed before, qty 1), Staged read (empty, or exactly this batch = no push), sheet op `batchsave` with `push:true` (must answer `pushOk`: the sheet refuses a scan batch already Live or mid-Send, and an old script cannot answer it), no presale, Staged empty again, then the one write `qlPush` (`inPushAllowed`: POST ql-api batch/{id}/push/staged only; body built here, `overwritePrices:false`, `pricingOption:"listingPrice"`, as his own click sends), its report read until `inPushDone` (all in Staged, none Live, none refused). Then Get Staged (waits for Staged's export to show the batch) and File this batch run by themselves; the sheet's questions still come to him. After the push is asked for, any stop says not to push again, and the next press finds the batch in Staged and carries on. "Only save to Batch Import" and "read the upload again" are small fallback buttons. Review round (separate reviewer, same day): a push this page asked for is remembered 30 minutes per scan batch (localStorage `inPushAt`, written before the request), so a second press, a reload or another tab never pushes while Staged is still empty, whatever fields TCGplayer sets; the export is read once more right before the push; bins and step 3 are locked for the whole chain (`S.chain`, `locked()`), which uses the bins as they were at the press; after its own push Get Staged needs Staged to be exactly the batch (waits up to 30 s), and no stop message says to push or clear while a push may be landing; a failed read leaves nothing of the batch before it on screen (`S.cardsFor`). The sheet also refuses the page's push for a scan batch filed but never sent from the page, and for the same cards under a new scan batch id. priceupdate-check section 11. Extension 0.9.60.
+Listed once (Derek, 2026-12-21: "the worst-case scenario is we list cards more than once ... we get kicked out of the [Direct] program"; Cycle 3 (2026-12-22): Save to Batch Import sends the scan batch id (`sid`); the sheet knows a scan batch pushed again by that id whatever cards it shows, never files one twice (File this batch only rebuilds the upload) and its shared-card check no longer blocks normal batches. Check Live also sends Staged (`staged`): cleared only when Live shows none of the copies and the upload still sits in Staged, or an hour on. `moved` is set and the saved Staged file removed BEFORE `puTcgMove` is awaited (a closed tab once left "nothing went Live, Send again"); a move stopped by the page's own checks (`pre`) tells the sheet `notsent`. Cycle 4: the moving mark and Check Live's Staged read carry prices in cents (a batch pushed again while a Send waits holds scan prices, so it is not "the upload still in Staged"); first check from 10 minutes; the sheet stamps the scan batch id at Get Staged (`stSid`, survives Fix Intake) and refuses Get Staged with none.
+states he named: Staged not cleared, another batch picked midway, a price update during an intake and the reverse). The Pull Sheet keeps
+a fingerprint (TCGplayer Ids + copies) of each batch filed and each batch sent in the last 60 days. Send tells the sheet "moving"
+(op `intakesent`) before `puTcgMove` and "live" after; a mark that fails stops before the move. The sheet never hands a marked
+upload to the page again (`intakeupload` answers `sent`), refuses it at Get Staged and files nothing for it, so the same batch pushed
+to Staged a second time cannot be sent twice from the page. Any Move to Live failure (an error or no answer) stays "moving": an error page can come back while the move still
+runs, so only Live decides. The mark carries what Live held before and what the Send adds; from 15 minutes later (Live lags)
+"Check Live" (`#mvw`, a tick that nothing was done by hand) sends Live's copies now, and the sheet either marks the batch Live
+(any card gained copies: never sent again) or clears the mark (none did). Second review (same day): a batch pushed again with a
+card added or left out has a new fingerprint, so the sheet also keeps each batch's cards and refuses one that shares most of
+them with a batch filed, being sent or sent in the last 60 days (`inOverlap_`: 3+ shared cards making up half of either
+batch; 1-2 card batches only when identical); after a stopped Send and a second Get Staged, File this batch only rebuilds the
+upload (it never files again, and no message names New batch ②); the saved Staged file is removed as soon as the move is asked
+for; a refused Clear Staged that left Staged untouched no longer tells you to put anything back. Picking another batch drops steps 4-6
+(`resetLater`), never during a run or countdown; Get Staged sends the batch name, which must be the one saved to Batch Import. The
+saved Staged file (`inStagedBak`) is removed once the batch is Live, and every stop message gives one way back, never two. A page
+talking to a script without the marks will not send. Not covered: an upload or Move to Live done by hand on TCGplayer; a new batch
+that shares most of its cards with one from the last 60 days reads as that batch again (use the sheet's menu, which asks first). priceupdate-check section 9 (81 checks).
+2026-12-21: "other tools can run pricing changes 10x faster"): "Took 142 s: 3 s reading Live, 139 s in the Pull Sheet (128 s
+Intake timing (Derek, 2026-12-22: "the intake process is way too slow, make this less than a minute"): `#took` under the steps, "Waiting so far on this batch: 1 m 52 s. Pull Sheet 1 m 20 s in 5 calls (save 6 s, Get Staged 12 s, file 55 s, read upload 7 s) · TCGplayer 18 s." (`TM`, `sheet` / `tcgTimed` in intake.js; reset on a batch switch). Display only, the first step: the cuts follow what it shows. Extension 0.9.65. 0.9.68 adds the sheet's own steps ("Inside file: ..."); 0.9.72 adds them up over every filing call (one per question the sheet asks, each starting over), shows each call's length and "outside the steps" (call time the sheet did not tick): Derek's second line named 1 m 47 s of a 4 m 1 s file. Costs after Send (0.9.78): the filing call carries `costs:"later"`, so the sheet leaves its cost matching and Shipped Log fill (about 80 s; they change no price) and answers `costsDue`; the page keeps localStorage `inCostsDue` and calls the web op `intakecosts` right after the sheet's "live" mark, not awaited (`costsRun`, `#costs` line, text only), or on a page load 20 minutes later when no Send followed. A failure keeps it due; the sheet does it itself with the next filing after 12 hours. An older script ignores the flag and matches costs inside the filing as before.
+Send ends at the move (same ask, 2026-12-23): once Move to Live answered and the sheet has its "live" mark, the page is free ("Done here"); the Live readout (`liveWatch`, `#livebg`, one line a batch, kept across a batch switch) runs on by itself and keeps the `pu-apply` lock until it ends, and the next Send, Check only or "Push to Staged and file" waits for it (`liveBg`, `liveDone`), so no check was dropped or reordered. Extension 0.9.66; priceupdate-check section 9. A readout is never only on screen (Derek, 2026-12-22: "what if the safety check returns an error but I had already navigated away"): each one is saved before it starts and when it ends (localStorage `inLiveLog`: checking / ok / look, with the batch's before-copies and expected prices); one that gave up, found more copies than expected, failed, or never finished (tab closed) shows a red box on the Intake page and Home (`#livebox`) with "Check Live again" and "I've looked at it on TCGplayer", and Send (not Check only) is refused until it is cleared. Send also reads Staged and Live and opens the Pricing tab together (same checks, same order).
+of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.

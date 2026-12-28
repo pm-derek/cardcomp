@@ -231,7 +231,14 @@ async function logSizeCheck() {
   return total;
 }
 
+// 9. CLAUDE.md stays short: every session reads all of it, and it once grew to 281,000 characters of dated notes.
+{ const md = read("CLAUDE.md"), size = [...md].length;
+  if (size > 30000) fail(`CLAUDE.md is ${size} characters (limit 30,000)`, "CLAUDE.md", "move the detail into the area's file in docs/notes/; keep only rules that apply to every change.");
+  const named = new Set((md.match(/docs\/[\w./-]+\.md/g) || []));
+  for (const f of named) if (!fs.existsSync(path.join(ROOT, f))) fail(`CLAUDE.md points at ${f}, which does not exist`, "CLAUDE.md", "fix the path or restore the file.");
+  for (const f of fs.readdirSync(path.join(ROOT, "docs/notes"))) if (!named.has("docs/notes/" + f)) fail(`docs/notes/${f} is not in CLAUDE.md`, "CLAUDE.md, Where to read", "add a row saying when to read it, or nobody will."); }
+
 logSizeCheck().then((total) => {
   if (fails.length) { console.log(fails.join("\n\n")); console.log(`\n${fails.length} rule check(s) failed`); process.exit(1); }
-  console.log(`rules-check: 8 rules ok (log reads tested on a ${(total / 1048576).toFixed(0)} MB made-up log)`);
+  console.log(`rules-check: 9 rules ok (log reads tested on a ${(total / 1048576).toFixed(0)} MB made-up log)`);
 }, (e) => { console.log("rules-check crashed: " + e.stack); process.exit(1); });

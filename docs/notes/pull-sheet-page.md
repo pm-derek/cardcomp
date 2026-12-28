@@ -1,0 +1,40 @@
+# Pull sheet page
+
+Read before touching: extension/ship/ (TCGplayer endpoints that mark orders shipped). Dated notes, moved word for word from CLAUDE.md on 2026-12-28; later entries win over
+earlier ones. The rules that always apply are in CLAUDE.md. Add new notes here, not there.
+
+## Pull sheet page (extension/ship/)
+
+Derek, 2026-12-22: "automate the pull sheet process, grabbing all my ready-to-ship normal orders from my order page and then
+providing me with the pull sheet to print." `ship/pull.html` (Home card, "Pull sheet" tab). One click: a background Seller
+Portal tab makes three reads on `order-management-api.tcgplayer.com` (what the Orders page itself asks): the order search
+(Ready to Ship + Normal, last 3 months), the pull sheet export and the packing slips export for exactly those orders. The
+slips' text is read in the page with pdf.js (`vendor/pdfjs`, legacy build, Apache-2.0); the Pull Sheet web app (op `pullsheet`,
+same address + key as Price update) fills Sheet1 + Slip Text, runs Ship 1 Sort, and sends the sorted rows back to print (black
+and white, Sheet2's columns and shading). The packing slips open as TCGplayer's own PDF.
+- TRAP: TCGplayer's `packing-slips/export` with the formats `LeftWindowedEnvelopeIMb` / `FourBySixLabelIMb`, and
+  `documents/export`, mark every order shipped. `plReq` (pull-core.js) is the only place a request is built: three paths,
+  `format: "LeftWindowedEnvelope"` hard-coded (the untracked "#10 Left Window" slip he prints by hand; 0.9.69 to 0.9.80 sent "Default", whose
+  address missed his envelope window, Derek 2026-12-24). Never add status-updates, ship-no-tracking, tracking or buyer calls. Ship 2 Mark shipped and
+  marking orders on TCGplayer stay Derek's clicks.
+- It stops, and writes nothing, when a listed order is Direct or not Ready to Ship, the count is not TCGplayer's own total, or
+  the order list, the pull sheet file and the slip PDF are not the same orders (every PDF page read, pages complete).
+- Slip 1 = the last order in the PDF. The PDF does not always come in the pull sheet file's order (one of four real pulls in
+  December), so the page sends the PDF's order and the sheet numbers by it.
+- The sheet's questions (replace a pull not marked shipped, ...) come back to the page before anything is written; a run cut off halfway
+  says the sheet is not sorted yet, and pressing the button again finishes it.
+- Buyer names stay in the tab and the sheet: nothing saved or logged. Tests use made-up orders.
+`node scripts/pullsheet-check.js` loads the real extension against a local made-up Seller Portal. Extension 0.9.69.
+- Print (Derek, 2026-12-23: he deleted Profit and Also from every print and resized columns "so that I can have fewer pages printed while
+  maintaining a good font size"): both columns are gone (`PL_DROP` also drops them from an older script's answer). `plFit` (pull-core.js)
+  measures the text: short columns get their longest value, Product Name and Set share the rest in the split with the fewest lines, then
+  the largest of 9.5 to 11.5 pt that adds no page. Page count shown = what prints. On four real December pulls: 10 pages before, 7 after.
+- Ink (Derek, 2026-12-26: "the gray background is burning a lot of ink"): printed bands are grey behind Batch and Seq only (whole-row grey was 44% of the
+  sheet's ink on four real pulls; this saves about 36%), and print uses a light color scheme: with Chrome's "Background graphics" ticked the dark one
+  printed a near-black frame round every page. The screen keeps whole-row bands. Extension 0.9.89.
+- Pirate Ship (same ask, "merge the pirate ship generation"): the sheet's answer carries `ship`, the rows its own Ship 1b menu makes
+  ($50+, one label an address, slip number on the label); `plShip` turns them into files to download, made in the tab, nothing saved. A
+  label with no full address or weight makes no file. He uploads and buys on Pirate Ship. An older script sends none: the page says to use
+  the menu.
+- TCGplayer's tracked slips and 4x6 labels (Dec 2026) are free USPS tracking for US orders under $50, without postage, and making them marks
+  the orders shipped. Not used here. Extension 0.9.71.
