@@ -1167,14 +1167,14 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       const setVol = (n) => { VOL[vk] = n == null ? undefined : { at: now, n, seen: 100, lim: 100, oldest: now - 30 * d }; };
       const minAt = (n, m, cond, o) => {
         setVol(n); const k = Object.assign({}, c, { s: "x", y: 2020 }, o), s = speedOf(k, m, cond || "NM", key), x = saleCtx(k, cond || "NM"), so = saleOf(m, x), b = bidForMargin(m, s.margin, x);
-        return { whole: wholeBid(b, so.net), b, net: so.net, list: so.list, s, say: speedExplain(s, m).replace(/<[^>]+>/g, "") };
+        return { whole: wholeBid(b, so.net, leastProfit(m, x)), b, net: so.net, list: so.list, s, say: speedExplain(s, m).replace(/<[^>]+>/g, "") };
       };
       const mins = { fast: [20, 75, 120, 200, 310, 400, 1000, 1500].map((m) => minAt(40, m).whole), mid: [20, 75, 120, 200, 310, 400, 1000, 1500].map((m) => minAt(4, m).whole),
         slow: minAt(1, 200).s.margin, none: [minAt(null, 200).s.margin, minAt(null, 1500)].map((x) => x.b ? x.b / x.list : x), say: [minAt(40, 200).say, minAt(40, 1500).say, minAt(4, 300).say], bad: [] };
       const relKeep = REL; REL = { en: { hvnew: new Date(now - 45 * d).toISOString().slice(0, 10) }, jp: {} };
       for (const [lab, o] of [["en", {}], ["jp", { lang: "jp" }], ["new", { s: "hvnew" }]]) for (const cond of ["NM", "MP"]) for (const n of [40, 4]) {
         let last = 0;
-        for (let m = 1.5; m < 2200; m *= 1.013) { const x = minAt(n, m, cond, o), q = x.s, want = Math.max(q.usd, 0.25, q.pct * x.b), at = lab + " " + cond + " " + n + "/mo $" + m.toFixed(2) + ": ";
+        for (let m = 1.5; m < 2200; m *= 1.013) { const x = minAt(n, m, cond, o), q = x.s, want = Math.max(q.usd, m * newShare(saleCtx(Object.assign({}, c, { s: "x", y: 2020 }, o), cond), m) < 5 ? 1 : 0.5, q.pct * x.b), at = lab + " " + cond + " " + n + "/mo $" + m.toFixed(2) + ": ";
           if (x.b < last - 0.01) mins.bad.push(at + "bids less than a cheaper card");
           if (q.by !== "hold" && x.b > 0 && x.net - x.b < want - 0.01) mins.bad.push(at + "leaves $" + (x.net - x.b).toFixed(2) + ", not $" + want.toFixed(2));
           if (q.by !== "hold" && q.stop && x.b > q.stop * x.list + 0.01) mins.bad.push(at + "over the stop");
@@ -1186,6 +1186,11 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
           setVol(40); const s = speedOf(c, m, "NM", key), x = saleCtx(c, "NM"), left = npOf(m, x) - bidForMargin(m, s.margin, x); if (left < s.usd * 0.7) mins.bad.push("crowded, dial " + dv + ", $" + m + ": leaves $" + left.toFixed(2)); } }
         dial.value = was; if (cw) CROWD_AT.set(ck, cw); else CROWD_AT.delete(ck);
         setVol(1); const cs = { id: c.id, n: c.n, s: c.s, y: c.y, printing: key }; mins.cart = speedOf(BY_ID.get(cs.id) || cs, 200, "NM", key).margin; }
+      // cards that count under $5 leave $1 whatever their sales, played or not, sealed or a Chinese copy; from $5 the old numbers (Derek, 2026-12-28)
+      mins.cheap = []; mins.at = [3.2, 4, 4.99, 5, 6].map((m) => { const x = minAt(40, m); return x.whole + ":" + (x.net - x.b).toFixed(2); });
+      for (const n of [40, 4, 1, null]) for (const cond of ["NM", "LP", "DMG"]) for (let m = 0.5; m < 5; m += 0.07) { const x = minAt(n, m, cond); if (x.whole >= 1 && x.net - x.whole < 1 - 1e-6) mins.cheap.push(n + "/mo " + cond + " $" + m.toFixed(2) + " bids $" + x.whole + " of $" + x.net.toFixed(2)); }
+      for (const x of [{ zh: true, cond: "NM" }, { sealed: true, tiers: buildSealedFeeTiers("M") }]) for (let m = 0.5; m < 5; m += 0.07) { const np = npOf(m, x), w = wholeBid(bidForMargin(m, 0.1, x), np, leastProfit(m, x)); if (w >= 1 && np - w < 1 - 1e-6) mins.cheap.push("copy $" + m.toFixed(2)); }
+      mins.hist = leastProfit(3, { cond: "NM", hist: true });
       mins.young = minAt(40, 160, "NM", { s: "hvnew" }).s.usd; REL = relKeep;
       { const box = document.querySelector("#cfg-tgtmargin"), was = box.value; box.value = "20"; mins.set20 = [minAt(40, 40).s.margin, minAt(4, 40).s.margin]; box.value = was;
         const sw = document.querySelector("#cfg-speed"), on = sw.checked; sw.checked = false; mins.off = minAt(40, 200).s.margin; sw.checked = on; }
@@ -1209,6 +1214,8 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(Math.abs(r.noSales - Math.min(r.base, 450)) < 0.01, `no played sales read: unchanged ($${r.noSales.toFixed(2)})`);
       ok(r.lo[0] === 0.25 && r.lo[1] === "slow" && /low volume/.test(r.lo[2]), "under 2 sales a month: 25% margin, slow (" + r.lo.join(" ") + ")");
       ok(r.mins.fast.join() === "14,53,90,156,237,311,800,1200" && r.mins.mid.join() === "14,51,84,149,225,299,750,1125", `the bids Derek approved at $20, 75, 120, 200, 310, 400, 1,000, 1,500: fast ${r.mins.fast.join(" ")}, normal ${r.mins.mid.join(" ")}`);
+      ok(!r.mins.cheap.length, "under $5 every whole-dollar bid leaves $1 or more, at any sales volume, played, sealed or Chinese" + (r.mins.cheap.length ? ": " + r.mins.cheap.slice(0, 4).join("; ") : ""));
+      ok(/:1\.00$/.test(r.mins.at[1]) && /:1\.00$/.test(r.mins.at[2]) && /^2:0\.[2-5]/.test(r.mins.at[3]) && r.mins.hist === 0.25, "$1 stops at $5, a logged win is not rewritten: " + r.mins.at.join(" "));
       ok(!r.mins.bad.length, "$1.50 to $2,200, English, Japanese and new sets, NM and MP: every bid leaves its minimum, stays under the stop and never drops as the price rises" + (r.mins.bad.length ? ": " + r.mins.bad.slice(0, 4).join("; ") : ""));
       ok(r.mins.slow === 0.25 && r.mins.cart === 0.25 && Math.abs(r.mins.none[0] - 0.15) < 1e-6 && Math.abs(r.mins.none[1] - 0.75) < 1e-4, "slow stays at 25%; no sales read: 15% as before, stopping at 75% of the sale");
       ok(r.mins.young === 7, "a new set counts on its lower price first: $160 at day 45 uses the $100 row");

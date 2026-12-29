@@ -51,7 +51,8 @@ $4.99, $50-52 -> $49.99). Copies held 1, no cheapest listing, no Direct Low, no 
 so bids stay on the safe side. Nets: `netRegular` = the Shipped Log model (10.75% commission to $75, 2.5% processing on price
 + the buyer's $1.49 shipping under $5, x1.07 tax, + $0.30, envelope $0.97 / tracked $6.18 from $49.99 / +$4 signature from
 $250; sealed keeps its weight-tier postage `buildSealedFeeTiers`), `netDirect` = $1.12 + 8.95% (to $75) + 2.5% + ~$0.15 RI
-shipping and insurance a card (under $2.50 it pays 50%: those stay regular). Settings "sale channel" (`cfg-chan`, saved with
+shipping a card + 0.8% insurance (`DIR_INS`: 1% on about 80% of the value, Derek 2026-12-29; the $4 signature from $250 was already in)
+(under $2.50 it pays 50%: those stay regular). Settings "sale channel" (`cfg-chan`, saved with
 the other settings, now including selects): lower of the two (default, cautious), 2/3 Direct + 1/3 regular, or regular only.
 Under ~$8 Direct nets less; above it regular's tracked postage makes Direct the higher one. Settings feed: the sheet's
 published "CardComp Settings" tab (`PRICING_CSV`, CSV `group,key,value,what`; `pricingFromCSV`, `pricingOK` rejects a wrong
@@ -126,13 +127,20 @@ The price-band months model below (2026-10 to 2026-12-15) put most $50+ English 
 (`bandMonths`, fast traits, JP x1.8). Its notes are kept for the history. Pill: "fast" at 6+, "slow" under 2. Hover of "NM 11%"
 says why (`speedExplain`). phone-check 19.
 
+Cards that count under $5 leave $1, not $0.25 (2026-12-28, from the roadmap). `leastProfit(price, ctx)` is the one place: `CHEAP_LEAST`
+under `CHEAP_UNDER`, the settings box (`cfg-minprofit`, still $0.25) at any price. It covers slow cards, cards with no sales read,
+played copies, sealed, other games, and Chinese / Korean copies. Several cards in the cart are one lot, so they leave the $1 once
+(`ctx.lot`), not once a card. A logged win (`hist`) keeps the settings box, so past wins are not judged again. `wholeBid` takes the
+minimum as its third argument, so rounding up never goes under it. The open card says "leaves $1+" when that set the bid (`leastSets`).
+From $5 the $0.50 row is unchanged; a pricier card never bids less. phone-check 19.
+
 Profit minimum at every price (Derek, 2026-12-25: "$2 on $150 doesn't feel like a good gamble", "why not have it for every single
 card range", "go up to the $1,500 range", then his OK to build): a bid leaves the larger of a dollar amount and a share of the bid
 (`MINS`, `minsBid` in the BIDMODEL block), by the price the card counts at (after a new set's share and a dial under 100%):
 
 ```
               6+ sales/mo     2-5 sales/mo
-under $5      $0.25 / 10%     $0.25 / 15%
+under $5      $1              $1
 $5-50         $0.50 / 10%     $0.50 / 15%
 $50-100       $4 / 10%        $5 / 15%
 $100-150      $7 / 8%         $10 / 15%
@@ -143,7 +151,7 @@ $1,000+       $75 / 10%       $110 / 15%
 from $150     stops at 80%    stops at 75% of what it should sell for (no sales read: 75% too)
 ```
 
-10%, 15% and $0.25 are the settings and `MID_VOL_M`. Under 2 sales a month stays 25%. Just over a step the bid holds level (`by:
+10% and 15% are the settings and `MID_VOL_M`. Under 2 sales a month stays 25%. Just over a step the bid holds level (`by:
 "hold"`), so a pricier card never bids less than a cheaper one; there the profit can sit a little under the row's minimum. The result
 comes back as `speedOf(...).margin`, so every caller of `bidForMargin` follows. `BIG_FAST` is gone. Checked against English cards' 45-day
 price moves, Dec 2024 to Dec 2026: the expected profit is positive in every row even with price gains not counted.

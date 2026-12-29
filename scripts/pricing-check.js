@@ -26,9 +26,11 @@ const L = (m, cond, y) => A.sheetList(m, { cond, y, s: "x", lang: "en", game: "p
 const cases = [[0.35, "NM", 2024, 0.5], [1.8, "NM", 2024, 2.34], [4, "NM", 2024, 4.99], [20, "NM", 2000, 27.5], [20, "MP", 2000, 20.6], [42, "NM", 2024, 49.99]];
 for (const [m, c, y, w] of cases) ok(L(m, c, y) === w, `$${m} ${c} ${y}: lists $${L(m, c, y)} (spec $${w})`);
 // 3. nets by channel (spec section 3 table)
-for (const [s, r, d] of [[2.99, 2.77, 1.38], [3.99, 3.64, 2.26], [4.99, 4.5, 3.15]])
+for (const [s, r, d] of [[2.99, 2.77, 1.35], [3.99, 3.64, 2.23], [4.99, 4.5, 3.11]])
   ok(Math.abs(A.netRegular(s) - r) <= 0.011 && Math.abs(A.netDirect(s) - d) <= 0.011, `$${s}: regular $${A.netRegular(s).toFixed(2)} (spec ${r}), Direct $${A.netDirect(s).toFixed(2)} (spec ${d})`);
 const s8 = 7.99, s20 = 20; console.log(`     $7.99: regular $${A.netRegular(s8).toFixed(2)}, Direct $${A.netDirect(s8).toFixed(2)} · $20: regular $${A.netRegular(s20).toFixed(2)} Direct $${A.netDirect(s20).toFixed(2)} · $60: regular $${A.netRegular(60).toFixed(2)} Direct $${A.netDirect(60).toFixed(2)}`);
+// his two selling costs (Derek, 2026-12-29): $4 signature on a regular sale from $250, insurance 0.8% of a Direct sale
+ok(Math.abs((249.99 - A.netRegular(249.99)) - (250 - A.netRegular(250)) + 4) < 0.02 && Math.abs(A.netDirect(100) - (100 - 1.12 - 8.95 - 2.5 - 0.15 - 0.8)) < 1e-9, "a regular sale from $250 pays $4 for the signature; a $100 Direct sale pays $0.80 for insurance");
 // 4. channel rules
 const so = (m, c, extra) => A.saleOf(m, Object.assign({ cond: c, y: 2024, s: "x", lang: "en", game: "pkmn" }, extra || {}));
 ok(so(4.5, "NM").ch === "Direct" && so(4, "MP").ch === "regular" && so(4, "NM", { lang: "jp" }).ch === "regular" && so(1.5, "NM").ch === "regular" && so(4, "NM", { zh: true }).ch === "regular" && so(4, "sealed", { sealed: true }).ch === "regular",
