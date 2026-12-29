@@ -1461,6 +1461,19 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(errors.length === e0, "no page errors" + (errors.length > e0 ? ": " + errors.slice(e0).join(" | ") : ""));
   }
 
+  console.log("21b. sold before: \"sold 2×\" on the picture, no taller (Derek, 2026-12-28)");
+  {
+    const r = await page.evaluate(async () => {
+      const keep = [SOLD_BY, SOLD_SINCE], el = () => document.querySelector("#phonebar"), wait = (t) => new Promise((f) => setTimeout(f, t));
+      const c = CARDS.find((x) => !x.sealed && (x.lang || "en") === "en" && (x.game || "pkmn") === "pkmn" && x.y < 2024 && x.px && nmPrice(x) > 20 && nmPrice(x) < 40);
+      window.__phone.setMode("card"); run(c.n + " " + c.num); await wait(500);
+      const id = el() && el().dataset.id, k = BY_ID.get(id), key = topPrint(k), h0 = el().getBoundingClientRect().height, b0 = [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join();
+      soldUse({ since: "2026-10-18", rows: [[String(k.px[key].p || k.pid), tcgPrint(key), 2, "2026-12-20"]] }); run(c.n + " " + c.num); await wait(500);
+      const t = el().querySelector(".pimg .sbs"), out = { t: t && t.textContent, h: el().getBoundingClientRect().height - h0, same: b0 === [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join(), cheap: soldTag(Object.assign({}, k, { px: { [key]: { p: k.px[key].p || k.pid, m: 2 } } }), key) };
+      SOLD_BY = keep[0]; SOLD_SINCE = keep[1]; return out;
+    });
+    ok(r.t === "sold 2×" && Math.abs(r.h) < 0.5 && r.same && !r.cheap, "the small card shows it, same height, same bids; nothing under $5: " + JSON.stringify(r));
+  }
   console.log("22. thin cards: cheapest listed and the last 3 sales with dates (Derek, 2026-12-16, Vending Cubone: \"lowest listed, last 3 sold, dates\")");
   {
     const e0 = errors.length;

@@ -4740,7 +4740,9 @@ function invAsk(){   // on the extension's / phone app's hello, then every 30 mi
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-inv-get-ack") return;
   const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
-  if(!(fromSelf||fromPanel) || !d.ok || !Array.isArray(d.rows)) return;
+  if(!(fromSelf||fromPanel)) return;
+  if(d.sold && Array.isArray(d.sold.rows)) soldUse(d.sold, true);
+  if(!d.ok || !Array.isArray(d.rows)) return;
   if(INV_RAW && INV_RAW.at>=d.at && INV_RAW.rows.length===d.rows.length) return;
   INV_RAW={at:+d.at||Date.now(), rows:d.rows}; INV_IX=null; invMap();
   try{ localStorage.setItem(INV_KEY, JSON.stringify(INV_RAW)); }catch(_){ }   // ~400 KB; full storage only skips the cache
@@ -4889,6 +4891,19 @@ function invLine0(card){   // open card: "📦 listed 3: NM Holo 2 at $28.31 · 
   const ws=W ? `won ${W.n} on Whatnot, last ${day(W.last.at)}${W.last.mu || !(W.last.f>0)?"":` $${W.last.f}`}` : "";
   const tip=INV_RAW ? `your TCGplayer listings as of ${new Date(INV_RAW.at).toLocaleString()} (the extension's price check); wins from your auction log, last 120 days` : "wins from your auction log, last 120 days";
   return `<span class="mbsub binv" style="display:block;margin-top:4px;color:var(--dim)" title="${tip}">${[ls, ws].filter(Boolean).join(" · ")}</span>`;
+}
+// "sold 2": near mint copies of this printing he has sold since the Shipped Log starts (Derek, 2026-12-28). Near mint
+// cards worth $5+ only (why: the private notes in cardcomp-data). Matched by TCGplayer product and printing, never by name. Information only: no bid looks at it. Private data: it
+// comes from cardcomp-data through the extension or the phone app, never from this site.
+const SOLD_KEY="cardcomp_sold", SOLD_FROM=5; let SOLD_BY=new Map(), SOLD_SINCE="";
+function soldUse(s, keep){ SOLD_BY=new Map(s.rows.map(r=>[r[0]+"|"+r[1], {n:+r[2]||0, last:r[3]}])); SOLD_SINCE=s.since||""; if(keep) try{ localStorage.setItem(SOLD_KEY, JSON.stringify(s)); }catch(_){ } }
+try{ const x=JSON.parse(localStorage.getItem(SOLD_KEY)||"null"); if(x && Array.isArray(x.rows)) soldUse(x); }catch(_){ }
+function soldTag(r, key, bare){   // key: the printing on screen, else the one the row bids
+  try{ const c=r && !r.sealed && ((r.px && r) || BY_ID.get(r.id)); if(!c || !c.px || !SOLD_BY.size) return "";
+    const k=c.px[key] ? key : topPrint(c), x=SOLD_BY.get((c.px[k].p||c.pid)+"|"+tcgPrint(k)); if(!x || !(x.n>0) || !(nmPrice(c, k)>=SOLD_FROM)) return "";
+    const day=t=>new Date(t+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric"});
+    const t=`<span class="sbt" style="color:var(--green)" title="you sold ${x.n} near mint cop${x.n>1?"ies":"y"} of this printing since ${day(SOLD_SINCE)}, last ${day(x.last)}. The bid is unchanged.">sold ${x.n}×</span>`;
+    return bare ? t : " · "+t; }catch(_){ return ""; }
 }
 function invTag(r){ try{ return invTag0(r); }catch(_){ return ""; } }
 function invTag0(r){   // collapsed row: copies listed now; tag line, never the bid column
@@ -5808,6 +5823,7 @@ function renderPrices(host, data, prices, src){
     const why=[lset ? `A card this cheap bids to leave at least ${ltxt}, however fast it sells.` : speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
     const sub=[lset ? `NM leaves ${ltxt}+` : `NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
     if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=lset ? `leaves ${ltxt}+` : `margin ${Math.round(sp.margin*100)}%`; }   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    sub[0]+=soldTag(card, sel);   // sold before: beside the margin, the first thing over the bids
     if(newShare(nc, nm)<1) sub[0]+=` · <b class="nws" title="${escH(newSetNote(nc, nm))}">new set: bids at ${Math.round(newShare(nc, nm)*100)}% of market</b>`;
     mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td, leastProfit(nm, nc))+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
@@ -6664,7 +6680,7 @@ function render(res, literal, newestFirst){
           <div class="nm">${r.n}</div>
           <div class="tags">${r.sealed
             ? `<b>${r.s}</b><span class="xtra"> · 📦 ${r.kind||"sealed"}</span>`
-            : `${r.num?`<span class="tnum">#${r.num} · </span>`:""}<b>${r.s}</b><span class="xtra"> ${r.c?("· "+r.c):""} ${r.num?("· #"+r.num):""} · ${r.r||"—"}</span>`}${trendTag(r)}${liveTag(r)}${invTag(r)}</div>
+            : `${r.num?`<span class="tnum">#${r.num} · </span>`:""}<b>${r.s}</b><span class="xtra"> ${r.c?("· "+r.c):""} ${r.num?("· #"+r.num):""} · ${r.r||"—"}</span>`}${trendTag(r)}${liveTag(r)}${invTag(r)}${soldTag(r)}</div>
         </div>
         ${bidHTML}
       </div>

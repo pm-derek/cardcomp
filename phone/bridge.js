@@ -709,7 +709,16 @@
   // Derek's listed copies for the open card: the desktop extension's price check writes every listed SKU to pricecheck.json in
   // the private cardcomp-data repo (every 3 h while Chrome runs); the phone reads that file with the app's GitHub key.
   // Same reply as the extension's (pricing-bg.js invHandle): rows [name, set, number, condition, qty, price, product line].
-  let INV = null;
+  // sold: near mint cards he has sold before (sold/sold.json there), the same shape as extension/sold.js; null = not read.
+  let INV = null, SOLD = null;
+  async function soldGet(tok) {
+    if (SOLD && Date.now() - SOLD.got < 6 * 3600e3) return SOLD.v;
+    try {
+      const r = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/sold/sold.json", { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
+      const j = r.ok ? await r.json() : null; if (!j || j.v !== 1 || !Array.isArray(j.rows)) return null;
+      SOLD = { got: Date.now(), v: { since: String(j.since || ""), rows: j.rows } }; return SOLD.v;
+    } catch (_) { return null; }
+  }
   const INV_LINES = ["Pokemon", "Pokemon Japan", "One Piece Card Game", "Lorcana TCG"];
   async function invGet() {
     if (INV && Date.now() - INV.got < 10 * 60e3) return INV.r;
@@ -723,7 +732,7 @@
       if (!("name" in ix && "qty" in ix && "price" in ix)) throw new Error("unknown price check format");
       const rows = (j.rows || []).filter((x) => INV_LINES.includes(String(x[ix.line] || "").trim()) && x[ix.num])
         .map((x) => [x[ix.name], x[ix.set], x[ix.num], x[ix.cond], x[ix.qty], x[ix.price], x[ix.line]]);
-      INV = { got: Date.now(), r: { ok: true, at: Date.parse(j.checkedAt) || 0, rows } };
+      INV = { got: Date.now(), r: { ok: true, at: Date.parse(j.checkedAt) || 0, rows, sold: await soldGet(tok) } };
       return INV.r;
     } catch (e) { log("listed copies: " + e.message); return { ok: false, why: e.message }; }
   }
@@ -1063,6 +1072,7 @@
     "#phonebar .pbadge{font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
     "#phonebar .pbadge.holo{background:var(--gold)}#phonebar .pbadge.rev{background:var(--blue)}#phonebar .pbadge.non{background:#c9d1da}#phonebar .pbadge.ed{background:#ff9e4a}#phonebar .pbadge.sh{background:#c39bff}#phonebar .pbadge.ball{background:var(--green)}" +
     "#phonebar .pbadge.off{box-shadow:inset 0 0 0 2px var(--red)}" +
+    "#phonebar .pimg .sbs{position:absolute;left:0;right:0;top:0;font-size:11px;font-weight:800;line-height:1.1;text-align:center;padding:2px 2px 3px;white-space:nowrap;background:rgba(13,16,20,.86)}#phonebar .pimg .sbs.two{top:15px}#phonecard.s3 #phonebar .pimg .sbs{font-size:9px;padding:1px 1px 2px}#phonecard.s3 #phonebar .pimg .sbs.two{top:11px}" +
     "#phonebar .pimg img,#phonebar .pkim img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}" +
     "#phonepeek{padding:2px 0 8px}#phonepeek img{display:block;width:100%;max-width:360px;margin:0 auto;aspect-ratio:63/88;object-fit:contain;border-radius:10px;background:var(--panel2)}" +
     "#phonebar .pimg img{width:100%;height:100%;object-fit:contain;display:block}" +
@@ -1724,12 +1734,14 @@
     // copies Derek already has listed on TCGplayer (index.html invListed, from the price check): "📦 2", the full line in the full view
     let invQ = 0; try { invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0; } catch (_) {}
     const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh, vol].filter(Boolean).join(" · ");
+    // near mint copies of this printing he has sold before (index.html soldTag): a green strip on the picture, so nothing gets taller
+    const sT = typeof soldTag === "function" ? soldTag(r, selK, true) : "", soldS = sT ? sT.replace('class="sbt"', `class="sbt sbs${nws ? " two" : ""}"`) : "";
     // shrunk (s4+, no picture): the printing as a word before the name; s6: the one tile left is the lot's condition, else the first
     const pps = pp0 ? `<i class="pps ${pp0.fiC}">${esc(printShort(pp0))}</i>` : "";
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${badge}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${soldS}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +

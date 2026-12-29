@@ -55,6 +55,17 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
       const st = await p.evaluate(() => { const rg = document.createRange(); rg.selectNodeContents(document.querySelector("h1")); return { gap: document.querySelector("#hdrR").getBoundingClientRect().left - rg.getBoundingClientRect().right, inl: getComputedStyle(document.querySelector(".card.open .detail")).position, over: document.querySelector(".card.open").getBoundingClientRect().right <= document.querySelector("#lotstats").getBoundingClientRect().left }; });
       ok(st.inl !== "fixed" && st.over && st.gap > 0, `${w}: stats open: the card goes back under its result, nothing overlaps (title gap ${Math.round(st.gap)} px)`);
     }
+    // "sold 2×": near mint copies he sold before (Derek, 2026-12-28), by product and printing; no bid moves or changes
+    await open("umbreon neo discovery"); await p.waitForTimeout(500);
+    { const s0 = await spots(), look = () => p.evaluate(() => ({ t: [...document.querySelectorAll(".card.open .sbt")].map((x) => x.textContent).join("|"), b: [...document.querySelectorAll(".card.open .condgrid .bd[data-cond]")].map((x) => x.dataset.bid).join() }));
+      const b0 = await look();
+      const id = await p.evaluate(() => { const c = BY_ID.get(document.querySelector(".card.open").dataset.id), k = topPrint(c); return [String(c.px[k].p || c.pid), tcgPrint(k)]; });
+      const put = async (rows) => { await send({ type: "cardcomp-inv-get-ack", ok: false, sold: { since: "2026-10-18", rows } }); await p.waitForTimeout(150); await p.evaluate(() => document.querySelector(".card.open .pchip.on").click()); await p.waitForTimeout(300); return look(); };
+      const hit = await put([[...id, 2, "2026-12-20"]]), s1 = await spots(), miss = await put([[id[0], "Some Other Printing", 2, "2026-12-20"]]);
+      ok(!b0.t && /sold 2×/.test(hit.t) && !miss.t, `${w}: "sold 2×" on the printing he sold, not on another (${hit.t})`);
+      const tile = await p.evaluate((id) => { const all = () => [...document.querySelectorAll("#results .card .bm")].map((x) => { const r = x.getBoundingClientRect(); return [r.top, r.height].map(Math.round).join(); }).join("|"); SOLD_BY = new Map(); window.run("umbreon neo discovery"); const a = all(); soldUse({ since: "2026-10-18", rows: [[...id, 2, "2026-12-20"]] }); window.run("umbreon neo discovery"); return { t: (document.querySelector("#results .card .sbt") || {}).textContent, same: a === all() }; }, id);
+      ok(tile.t === "sold 2×" && tile.same, `${w}: the result tile shows it too, and its bid stays put (${JSON.stringify(tile)})`);
+      ok(hit.b === b0.b && s0.join("|") === s1.join("|"), `${w}: the sold tag changes no bid and moves no button`); }
     // a long name never hides "clear"; a $1,000+ tile keeps both prices on one line
     await open("nidorina 30th celebration pokemon center exclusive"); await lot(); await p.waitForTimeout(300);
     ok(await p.evaluate(() => { const c = document.querySelector("#lotstrip .lotclr"), r = c && c.getBoundingClientRect(), s = document.querySelector("#lotstrip").getBoundingClientRect(); return !!r && r.right <= s.right && r.width > 30; }), `${w}: "clear" stays in sight beside a long card name`);

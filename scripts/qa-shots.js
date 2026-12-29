@@ -11,6 +11,9 @@ const ROOT = path.resolve(__dirname, "..");
 const OUT = process.env.QA_OUT || "/tmp/qa-shots";
 const CARD = process.env.QA_CARD || "charizard base set";
 fs.mkdirSync(OUT, { recursive: true });
+// made-up "sold before" counts (index.html soldTag) for the searched card's likely products, so the tag is in the pictures
+const SOLD = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(ROOT, "data.json"), "utf8")), rows = []; for (const c of j.cards || []) if (c.n.toLowerCase().includes(CARD.split(" ")[0])) for (const k in c.px || {}) rows.push([String(c.px[k].p || c.pid), k.replace(/^(Shadowless|Master Ball|Pok[eé] Ball) /, ""), 2, "2026-12-20"]); return JSON.stringify({ since: "2026-10-18", rows }); } catch (_) { return "null"; } })();
+const seed = (ctx) => ctx.addInitScript((s) => { try { localStorage.setItem("cardcomp_sold", s); } catch (_) {} }, SOLD);
 
 function serve(dir) {
   const srv = http.createServer((req, res) => {
@@ -39,7 +42,7 @@ async function shot(page, file, what, feature) {
   const errors = [];
 
   // ---------- phone overlay: the page as the Android app loads it, the Android side stubbed
-  const pctx = await browser.newContext({ viewport: { width: 250, height: 600 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const pctx = await browser.newContext({ viewport: { width: 250, height: 600 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }); await seed(pctx);
   const page = await pctx.newPage(); page.on("pageerror", (e) => errors.push("phone: " + e.message));
   await route(page);
   await page.addInitScript(() => {
@@ -86,7 +89,7 @@ async function shot(page, file, what, feature) {
 
   // ---------- desktop: the web app as the side panel and a wide window (no extension)
   for (const [w, label] of [[1280, "wide window"], [660, "side panel"]]) {
-    const dctx = await browser.newContext({ viewport: { width: w, height: 900 }, deviceScaleFactor: 2 });
+    const dctx = await browser.newContext({ viewport: { width: w, height: 900 }, deviceScaleFactor: 2 }); await seed(dctx);
     const d = await dctx.newPage(); d.on("pageerror", (e) => errors.push("desktop: " + e.message));
     await route(d);
     await d.goto(base + "/");
