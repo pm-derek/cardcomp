@@ -728,6 +728,38 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       await page.waitForTimeout(900);
     } else ok(true, "(Magmortar M6 / ME6 not in this data.json: English? check skipped)");
   }
+  // A Japanese card under English prices (Derek, 2026-12-28: "make it super loud if the language is jp"): red on the picture, the
+  // name, the language button and the card's edge; no bid moves, the card gets no taller; ends when Derek chooses English or types
+  {
+    const snap = () => page.evaluate(() => { const w = document.querySelector("#phonecard"), fc = document.querySelector("#results .card"), r = fc && BY_ID.get(fc.dataset.id);
+      return { id: r && r.id, lang: r && (r.lang || "en"), h: Math.round(w.getBoundingClientRect().height * 10) / 10, tiles: [...w.querySelectorAll("#phonebar .pb")].map((e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map((v) => Math.round(v * 10) / 10).join(","); }).join("|"),
+        on: w.classList.contains("jpmis"), band: (w.querySelector("#phonebar .pjp") || {}).textContent || "", chip: (w.querySelector("#phonebar .pjn") || {}).textContent || "", lg: !!w.querySelector("#phonebar .lg.mis"), mis: window.__phone.jpMis() }; });
+    const read = (o) => page.evaluate((o) => { window.autoMatch(Object.assign({ name: "Sylveon", number: "", total: "", language: "jp", rarity: "", finish: "holo", set: "", card_visible: true, confidence: 0.9 }, o), {}); window.__phone.paintNow(); }, o || {});
+    for (const w of [360, 250, 205]) {
+      await page.setViewportSize({ width: w, height: w === 360 ? 240 : 600 }); await page.evaluate(() => { window.autoMatch({ name: "Sylveon", number: "040", total: "131", language: "en", card_visible: true, confidence: 0.9 }, {}); window.__phone.sizeNow(); window.__phone.dock(false); window.__phone.paintNow(); }); await page.waitForTimeout(300);
+      const a = await snap();
+      await read(); await page.waitForTimeout(300);
+      const b = await snap();
+      if (process.env.SHOTS) await page.screenshot({ path: `/tmp/jpmis-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+      ok(a.lang === "en" && !a.on && !a.band, `${w} px: an English read of an English card: no Japanese warning`);
+      ok(b.on && b.mis && /JAPANESE CARD/.test(b.band) && /EN prices/.test(b.band) && /JP/.test(b.chip), `${w} px: a Japanese read over an English card is loud: red edge, "${b.band}" on the picture, "${b.chip}" before the name`);
+      ok(b.tiles === a.tiles && b.h === a.h, `${w} px: the warning moves no bid and adds no height (card ${a.h} -> ${b.h} px)`);
+      const cut = await page.evaluate(() => { const e = document.querySelector("#phonebar .pjp"); if (!e || !e.offsetWidth) return "hidden"; const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width <= e.getBoundingClientRect().width + 0.5 ? "" : "cut"; });
+      ok(cut === "" || cut === "hidden", `${w} px: the words on the picture are whole (${cut || "whole"})`);
+    }
+    await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => window.__phone.sizeNow());
+    await read({ number: "040", total: "131" }); await page.waitForTimeout(200);   // number and total exist only in English: the read's language is doubted, no red
+    const sw = await snap();
+    ok(!sw.on, "a Japanese read whose number and total exist only in English: no red warning (soft " + JSON.stringify(sw.mis) + ")");
+    await read(); await page.waitForTimeout(200);
+    await page.evaluate(() => { const fc = document.querySelector("#results .card"); window.__phone.langTo(fc.dataset.id, "en"); window.__phone.paintNow(); }); await page.waitForTimeout(300);
+    const off = await snap();
+    ok(!off.on && !off.band && !off.mis, "choosing English ends the warning");
+    await read(); await page.waitForTimeout(200);
+    ok((await snap()).on, "the next Japanese reading brings it back");
+    await page.evaluate(() => { window.autoMatch({ name: "Sylveon", number: "040", total: "131", language: "en", card_visible: true, confidence: 0.9 }, {}); window.__phone.paintNow(); }); await page.waitForTimeout(200);
+    ok(!(await snap()).on, "an English reading ends it");
+  }
   await page.evaluate(() => [...document.querySelectorAll("#phonebar .pq")].find((x) => /^Poké Ball/.test(x.textContent)).click());
   await page.waitForTimeout(400);
   const pc1 = await page.evaluate(() => ({ on: (document.querySelector("#phonebar .pq.on") || {}).textContent || "", open: (document.querySelector("#results .card.open .pchip.on") || {}).textContent || "",

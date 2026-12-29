@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.40";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.41";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1089,6 +1089,12 @@
     "#phonebar .lg b{font-size:13px;font-weight:800;color:var(--ink)}#phonebar .lg i{font-style:normal;font-size:7px;letter-spacing:2px;color:var(--blue)}" +
     "#phonebar .lg.jp{border-color:var(--red);background:rgba(255,107,107,.10)}#phonebar .lg.jp i{color:var(--red)}#phonebar .lg.zh{border-color:var(--gold);background:rgba(245,179,1,.10)}#phonebar .lg.zh i{color:var(--gold)}#phonebar .lg.ko{border-color:var(--blue);background:rgba(57,135,229,.10)}#phonebar .lg.ko i{color:var(--blue)}" +
     "#phonebar .lg.one{opacity:.45;cursor:default}" +
+    "@keyframes jpp{from{background:#e23b3b}to{background:#ff6a5a}}@keyframes jpe{from{box-shadow:inset 0 0 0 3px #e23b3b}to{box-shadow:inset 0 0 0 3px rgba(226,59,59,.45)}}" +
+    "#phonecard.jpmis::after{content:'';position:absolute;inset:0;border-radius:10px;pointer-events:none;z-index:4;animation:jpe .7s ease-in-out infinite alternate}" +
+    "#phonebar .pjp{position:absolute;left:0;right:0;top:0;z-index:1;color:#fff;font-size:10px;font-weight:800;line-height:1.15;text-align:center;padding:3px 1px;letter-spacing:.2px;animation:jpp .7s ease-in-out infinite alternate}#phonebar .pjp i{display:block;font-style:normal;font-size:9px}" +
+    "#phonecard.s3 #phonebar .pjp{font-size:8px;padding:2px 0;letter-spacing:0}#phonecard.s3 #phonebar .pjp i{font-size:7.5px}#phonecard.nw #phonebar .pjp{font-size:8.5px;letter-spacing:0}" +
+    "#phonebar .pt .pjn{font-style:normal;font-size:10px;font-weight:800;color:#fff;border-radius:4px;padding:1px 4px;margin-right:4px;vertical-align:1px;animation:jpp .7s ease-in-out infinite alternate}#phonecard.s4 #phonebar .pt .pjn{flex:none}" +
+    "#phonebar .lg.mis{border-color:#e23b3b;animation:jpp .7s ease-in-out infinite alternate}#phonebar .lg.mis b,#phonebar .lg.mis i{color:#fff}" +
     "#phonebar .st.on{color:var(--gold);border-color:var(--gold)}" +
     "#phonebar .sn{flex:none;font-size:10px;color:var(--faint);min-width:22px;text-align:center}" +
     // printing chips (Holo / Reverse / Poké Ball...): one tap reprices the pills; gold = the printing the pills show
@@ -1340,6 +1346,7 @@
   // cards on screen as Japanese card results"; the journal: Magmortar and Kyogre full arts, ME, read "jp" with no number, the
   // English twin has the same picture, so the picture could not tell): the small card asks "English?" with a one-tap switch.
   // A blank number is the tell: an English modern card's number is what a scan reads best. Vintage Japanese prints none.
+  let READ_JP = null;     // RECOG {at, soft, off}: the last reading said Japanese (soft: its number and total exist only in English; off: Derek chose English)
   let READ_LANG = null;   // {at, ids}: the last reading was Japanese with no number; ids = the cards it offered
   let READ_PRINT = null;   // {id, k, done}: the printing the last reading named for its suggested card
   // Printing buttons in words Derek uses (2026-10-29: "hard to navigate between first edition, shadow, unlimited and
@@ -1403,7 +1410,7 @@
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
   if (typeof window.autoMatch === "function" && !window.autoMatch.__ph) {
     const am = window.autoMatch;
-    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
+    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_JP = read && read.language === "jp" ? { at: Date.now(), soft: !!(m && m.swapped) } : null; } catch (_) {} try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
     window.autoMatch.__ph = true;
   }
   // break-even: the most you can pay and not lose money (fees, shipping and your list markup, 0% margin): the app's own
@@ -1499,6 +1506,15 @@
     const k = zhById(KEEP.id); if (!k) { KEEP = null; PICKED = false; FORCE_ID = null; return; }
     showCard(k); paintAlerts();
   }
+  // A Japanese card under English prices (Derek, 2026-12-28, a Japanese Mewtwo VSTAR bid off English prices: "at the very least
+  // make it super loud if the language is jp"): the last reading said Japanese and the card on screen is not Japanese. Red on
+  // the picture, the name, the language button and the card's edge; nothing swaps, no height added. Ends when Derek chooses
+  // English (the language button, the EN question), types a search, or the next reading.
+  function jpMis(r) {
+    if (!READ_JP || READ_JP.off || READ_JP.soft || Date.now() - READ_JP.at > 15 * 60e3) return false;
+    return !!r && !r.sealed && (r.game || "pkmn") === "pkmn" && (r.lang || "en") !== "jp";
+  }
+  P.jpMis = () => { const fc = focusCard(), r = fc && zhById(fc.dataset.id); return jpMis(r); };   // tests
   function langLine() {
     const fc = focusCard(), id = fc && fc.dataset.id;
     if (!READ_LANG || !id || !READ_LANG.ids.has(id) || Date.now() - READ_LANG.at > 15 * 60e3) return "";
@@ -1507,6 +1523,7 @@
     return `<div class="palt"><span>JP read, no number. English? ${esc(en.s || "")}${en.num ? " #" + esc(en.num) : ""}</span><button data-t="toen">EN</button></div>`;
   }
   P.langLine = langLine;   // tests
+  P.paintNow = () => paintBar(); P.langTo = (id, to) => langTo(id, to);   // tests
   function altLine() {
     if (!keepOn() || !ALT) return keepOn() ? '<div class="palt">scanning: your card stays</div>' : "";
     if (ALT.id === KEEP.id) return '<div class="palt ok">scan agrees ✓</div>';
@@ -1523,6 +1540,7 @@
       window.ZH_LAST = { at: Date.now(), key: ZH_KEY, ids: [lead.id], lang: true, fl: to };
       zhStart(lead.id, to); paintBar(); return;
     }
+    if (to === "en" && READ_JP) READ_JP.off = true;   // Derek chose English: the Japanese warning ends
     const c = t[to]; if (!c) return;
     if (zhActive()) { window.ZH_LAST = null; ZH_PICK = null; }
     const fc = focusCard();
@@ -1647,15 +1665,17 @@
     try { paintGoalLines(); } catch (_) {}
     const w = wrap(); if (!w) return;
     const el = w.querySelector("#phonebar");
+    const jpEdge = (on) => { const pc = w.querySelector("#phonecard") || (w.id === "phonecard" ? w : null); if (pc) pc.classList.toggle("jpmis", !!on); };
     const tools = (FIND ? `<span class="st" data-t="full" title="the full view" style="font-size:12px;font-weight:700">full</span>` : `<span class="st" data-t="search" title="search">&#128269;</span>`) + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "");
-    if (MODE === "card" && zhActive()) { paintZh(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
-    if (needPick() && cands().length) { paintPicker(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
+    if (MODE === "card" && zhActive()) { jpEdge(false); paintZh(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
+    if (needPick() && cands().length) { jpEdge(false); paintPicker(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
     const card = focusCard(), id = card && card.dataset.id, r = id && typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null;
     if (!r) {
       const html = `<div class="pe"><div><b>No card yet</b><span>Tap <b>READ</b> when a card is on screen, or search.</span></div><div class="ptools">${tools}</div></div>`;
       if (el.innerHTML !== html) { el.innerHTML = html; wire(el, null); }
-      paintMore(null); paintStat(); sizeSoon(); return;
+      jpEdge(false); paintMore(null); paintStat(); sizeSoon(); return;
     }
+    const jm = jpMis(r); jpEdge(jm);
     if (MODE === "card" && !(FIND && qFocused())) ensureOpen(card);   // only in the compact view: opening a card blurs the search box (not while typing in it)
     const list = cands(), i = list.indexOf(card), n = list.length;
     const grid = card.querySelector(".condgrid");
@@ -1729,7 +1749,7 @@
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${badge}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${jm ? '<span class="pjp">JAPANESE CARD<i>EN prices</i></span>' : ""}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
@@ -1738,8 +1758,8 @@
         `</div>` +
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
-      `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt">${pps}<b>${/^[⚠↑]/.test(comp) ? '<i class="pov" title="' + esc(comp) + '">' + comp[0] + '</i>' : ""}${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${/^[⚠↑]/.test(comp) ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
+      `<div class="pi">` + (jm ? langBtn(r).replace('class="lg ', 'class="lg mis ') : langBtn(r)) +
+        `<div class="pn pt">${pps}<b>${jm ? '<i class="pjn" title="the scan read a Japanese card: these are English prices">⚠ JP</i>' : ""}${/^[⚠↑]/.test(comp) ? '<i class="pov" title="' + esc(comp) + '">' + comp[0] + '</i>' : ""}${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${/^[⚠↑]/.test(comp) ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;
@@ -1861,7 +1881,7 @@
     }
   }
   window.addEventListener("cardcomp-zh", () => { paintBar(); paintAlerts(); });
-  document.addEventListener("input", (e) => { if (e.target && e.target.id === "q" && window.ZH_LAST) { window.ZH_LAST = null; } }, true);   // typing a search leaves the Chinese view
+  document.addEventListener("input", (e) => { if (e.target && e.target.id === "q" && window.ZH_LAST) { window.ZH_LAST = null; } if (e.isTrusted && e.target && e.target.id === "q" && READ_JP) READ_JP.off = true; }, true);   // typing a search leaves the Chinese view
 
   function paintPicker(el, tools) {
     if (OPENED && OPENED.isConnected && OPENED.classList.contains("open")) { const r0 = OPENED.querySelector(".row"); if (r0) r0.click(); } OPENED = null;
