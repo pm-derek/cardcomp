@@ -78,6 +78,7 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "3.png", fullPage: true });
   await page.fill("#g_z", "90"); await page.click("#fill"); assert(/Stop between 97%/.test(await txt("#warn"))); ok("a rule under the floor is refused"); await page.fill("#mf", "92.5"); assert(/Between 88%/.test(await txt("#warn"))); assert(!JSON.stringify((await ls("pcList")).rules).includes("92.5")); ok("half a percent is refused: the daily prices would refuse the whole file"); await page.fill("#mf", "92"); await page.press("#mf", "Tab");
   await page.click("#rev"); assert(/Price curve/.test(await txt("#db"))); assert.strictEqual(await txt("#go"), "Save the rule");
+  assert(/new \$\d+ to \$\d+ Pokemon uploads in this box start at its first number at most/.test(await txt("#db"))); ok("it says what the rule does to new uploads");
   assert(await page.$eval("#go", (e) => e.disabled)); assert(/Choose which cards/.test(await txt("#dm"))); await page.check("[data-who=pick]"); assert(await page.$eval("#go", (e) => e.disabled)); ok("a new rule asks which cards follow it, and can't be saved before he says");
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "4.png" });
   await page.check("[data-who=all]"); await page.click("#go"); await page.waitForFunction(() => /update\.html/.test(location.href) || document.getElementById("dlg").open === false); assert.deepStrictEqual(R.puts, ["price-curve/rules.json"]); assert.strictEqual(await ls("pcPlan"), null);
