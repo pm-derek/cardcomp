@@ -39,7 +39,7 @@ function boot(D,PC){
  $('fb').innerHTML='<option value="5+">$5 and up</option><option value="">All prices</option>'+BL.map((b,i)=>`<option value="${i}">${b[2]}</option>`).join('');
  const o=Object.entries(DIM).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');$('ra').innerHTML=o;$('rb').innerHTML=o;$('ra').value='w';$('rb').value='b';
  $('load').hidden=true;$('flt').hidden=false;
- $('always').textContent=`Rules are for bringing prices down. A new upload's first price comes from your Pull Sheet and the List at table on the Price update page. Your floors, the fee steps, the biggest step (${Math.round(K.step*100)}%) and ${K.gap} days between steps always hold. This preview is a guide. Get today's prices on the Price update page works out the exact drops, and they go out only when you press Send there.`;
+ $('always').textContent=`Rules are for bringing prices down. A rule's first number is also the most a new $${K.min} to $${K.over} Pokemon card can start at when you upload it, from the next price read on. Other uploads get their first price from your Pull Sheet and the List at table. Your floors, the fee steps, the biggest step (${Math.round(K.step*100)}%) and ${K.gap} days between steps always hold. This preview is a guide. Get today's prices on the Price update page works out the exact drops, and they go out only when you press Send there.`;
  notes();resent();adopt();tab(1)}
 const bandOk=(b,p)=>{const f=$('fb').value;return f==''||(f=='5+'?b>=2:b==+f)};
 const flt=()=>CP.filter(c=>($('fw').value==''||c.w==+$('fw').value)&&bandOk(c.b)&&($('fl').value==''||c.k.l==$('fl').value)&&($('fd').value==''||c.d==$('fd').value));
@@ -302,7 +302,7 @@ function paintPlan(){const p=PLN;const go=sendOf(p),L=checks(p,go),bad=L.filter(
  +(go.length?`<div class="wrap"><table>${mv(go.map(r=>[r.k,r.to]),60,p.kind=='back'?new Map(go.map(r=>[r.k,r.from])):null)}</table></div>`+(go.length>60?`<p class="dim sm">The 60 biggest of ${go.length}.</p>`:''):'')
  +(up&&p.kind!='back'?'<p class="sm dim">A raise isn\'t for good: Daily prices can bring these cards down again from 6 days on, when their age calls for it.</p>':'')
  +(side?`<p class="sm dim">${side} of these have copies from more than one week or lot. One price covers every copy, so those move too.</p>`:'')
- +(p.rules?'<p class="sm dim">The price curve rule is saved when you press the button below, whether or not you send these prices. It moves nothing by itself: press Get today\'s prices on the Price update page to see its drops.</p>':'')
+ +(p.rules?'<p class="sm dim">The price curve rule is saved when you press the button below, whether or not you send these prices. It moves nothing by itself: press Get today\'s prices on the Price update page to see its drops.'+(Object.keys(L.rules).some(k=>k.split('|')[1]!='5')?' From the next price read, new $'+K.min+' to $'+K.over+' Pokemon uploads start at its first number at most.':'')+'</p>':'')
   +'';
  $('go').textContent=go.length?`Go to Send: ${go.length} price${go.length==1?'':'s'}`:p.rules?(p.kind=='back'?'Put the rule back':'Save the rule'):'Nothing to send';const ask=unsaid(p).length;$('go').disabled=BUSY||!(go.length||p.rules)||!!bad.length||!!ask;$('go').hidden=false;$('no').textContent='Close';
  $('dm').textContent=bad.length?'Fix the red line first. Nothing is sent.':ask?'Choose which cards follow your new rule first.':go.length?'Nothing is sent yet. The next screen checks Live and Staged, then you press Send.':''}

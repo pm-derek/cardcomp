@@ -294,4 +294,5 @@ view", rules like "every x days, drop price to y% of market". And: "accumulate c
 - 2026-12-29, Derek: "when I create a new pricing curve, it asks me if I want to apply it to previous cohorts and which ones to apply to". Saving a rule asks, nothing
   preselected: cards listed from today on, every card, or picked weeks. Saved as `from` / `wk` / `prev` on the rule (`withWho`, `covers` = `covered` in `curve_rule.py`);
   a version no live card follows is dropped. Weeks use the engine's own list date (`curveFrom` in cohorts.json), so a few cards sit a week off the Cohorts tab.
-- A rule only lowers prices. A new upload's first price comes from the Pull Sheet and the List at table; linking "Start at" to that table is a proposal, not built.
+- A rule only lowers prices. Its first number is also a ceiling on a new upload's first price (Derek, 2026-12-28: "2 different sources of
+  truth"): the job in cardcomp-data hands it to the Pull Sheet after each price read, so a rule saved now reaches intake with the next read.
