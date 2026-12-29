@@ -288,3 +288,10 @@ view", rules like "every x days, drop price to y% of market". And: "accumulate c
   price alone for 30 days (`spared`), known on this computer only.
 - Known: a typed raise can be brought down again by Daily prices from day 6 on (the page says so).
 - `node scripts/console-check.js` (page), `priceupdate-check.js` section 16 (the send).
+- 2026-12-29, Derek: "cant see what the button is up here, not sure how to action against the 42 stale cards". The button was Close, under the top bar (z-index 50):
+  everything fixed or sticky on this page starts at 52px. The stale list is its own view (`staleList`, edit key `{"pick":"stale"}` with the ticked ids and a target %),
+  priced by `byTo`: same floors, cheapest listing, one step at most. Cards that can't move say why and can't be ticked.
+- 2026-12-29, Derek: "when I create a new pricing curve, it asks me if I want to apply it to previous cohorts and which ones to apply to". Saving a rule asks, nothing
+  preselected: cards listed from today on, every card, or picked weeks. Saved as `from` / `wk` / `prev` on the rule (`withWho`, `covers` = `covered` in `curve_rule.py`);
+  a version no live card follows is dropped. Weeks use the engine's own list date (`curveFrom` in cohorts.json), so a few cards sit a week off the Cohorts tab.
+- A rule only lowers prices. A new upload's first price comes from the Pull Sheet and the List at table; linking "Start at" to that table is a proposal, not built.
