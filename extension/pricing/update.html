@@ -42,12 +42,17 @@
         and checks every price against Live once more. Nothing is sent.</p>
       <p><b>Send</b> puts exactly the list below on TCGplayer: Staged must be empty, TCGplayer has to read every price the same, then it goes
         to Live. <b>Put back</b> undoes the latest send; those cards then keep their price here.</p>
-      <p>It covers Pokemon cards at $5 and up whose intake date is known. A price you set yourself stays as you set it.</p>
+      <p>It covers Pokemon cards at $5 and up whose intake date is known. Cards with a market over $75 have their own list: each goes only when you tick it. A price you set yourself stays as you set it.</p>
     </div>
     <p class="note" id="cvnote" aria-live="polite"></p>
     <div id="cvlog"></div>
     <div class="wrap tall" id="cvwrap" tabindex="0" role="region" aria-label="Today's price changes" hidden><table>
       <thead><tr><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th><th class="n" data-s="age">Days listed</th></tr></thead><tbody id="cvrows"></tbody></table></div>
+    <div id="cvask" hidden>
+      <p class="lead" id="cvaskh"></p>
+      <div class="wrap tall" tabindex="0" role="region" aria-label="Cards that wait for your tick"><table>
+        <thead><tr><th>Send</th><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th><th class="n" data-s="age">Days listed</th></tr></thead><tbody id="cvarows"></tbody></table></div>
+    </div>
   </section>
 
   <section id="full" role="tabpanel" aria-labelledby="tab-round" hidden>

@@ -288,3 +288,12 @@ view", rules like "every x days, drop price to y% of market". And: "accumulate c
   price alone for 30 days (`spared`), known on this computer only.
 - Known: a typed raise can be brought down again by Daily prices from day 6 on (the page says so).
 - `node scripts/console-check.js` (page), `priceupdate-check.js` section 16 (the send).
+
+## Cards over $75 on the daily list (2026-12-29, 0.9.95)
+Derek: "Why only 5-75 shouldn't all cards have a consistent and aligned pricing curve?" The private repo works these cards out with the same
+rules and puts their changes in `over` of curve.json, beside `rows`.
+- `puCurvePlan` checks them like the rest and returns them as `ask`. Any card whose market on Live is over `PU_CURVE.tick` goes there too, whatever
+  the list says. `puCurvePick` = what Send takes: the everyday steps plus the ticked cards, both counted in the day's limit.
+- Nothing is ticked at first and there is no "tick all". The run by itself never sends them. No raise over $150 (`maxPrice`).
+- The $75+ box of List at now moves these cards in the daily list as well, so changing it makes a list on screen stale, like the other boxes.
+- A list from before this has no `over`: the page works as before.

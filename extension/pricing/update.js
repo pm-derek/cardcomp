@@ -893,7 +893,7 @@
         x.value = ready ? (LA.want[k] == null ? LA.want[k + "t"] || "" : LA.want[k]) : ""; x.setAttribute("aria-label", "List at, " + laName(r, c) + ", % of market");
         const mark = () => { const v = LA.want[k]; x.classList.toggle("bad", !puListIn(base, v)); x.classList.toggle("on", v !== base); x.setAttribute("aria-invalid", String(!puListIn(base, v))); u.textContent = v !== base ? "usual " + base : ""; };
         const u = el("span", "u"); d.append(x, el("span", "p", "%"), u);
-        if (ready) { mark(); x.title = "Usual: " + base + "%" + (PU_LIST.daily.includes(c) ? "" : ". New uploads only: after that, " + (c === "1" ? "the Pull Sheet prices these." : "these cards come to you one by one."));
+        if (ready) { mark(); x.title = "Usual: " + base + "%" + (PU_LIST.daily.includes(c) ? "" : ". New uploads only: after that, the Pull Sheet prices these.");
           x.oninput = () => { if (S.busy || LA.busy) return MIX.paint(); const t = x.value.trim(); LA.want[k] = /^\d{1,3}$/.test(t) ? Number(t) : null; LA.want[k + "t"] = t; LA.said = ""; mark(); listNote(note, save); if (PU_LIST.daily.includes(c)) listStale(); };
           x.onkeydown = (e) => { if (e.key === "Enter" && !save.hidden && !save.disabled) save.click(); }; }
         row.append(d);
@@ -917,7 +917,7 @@
     if (S.curve.why) return no("the curve's list couldn't be read (" + S.curve.why + ")");
     if (!S.curve.list) return no("no cards on the curve yet", true);
     if (!S.appr.list || S.appr.why) return no("your reviewed prices couldn't be checked (" + (S.appr.why || "no list") + ")");
-    if (!S.curve.list.rows.length) return no("no steps due", true);
+    if (!S.curve.list.rows.length) return no("no steps due", true);   // rows holds the ones that wait for a tick too
     return Object.assign(puCurvePlan(await readLive(), S.curve.list, S.appr.list, Date.now(), await backGet()), { at: Date.now() });
   }
   const curvePlan = (cv, auto) => ({ curve: true, auto: !!auto, send: cv.send, held: [], kept: [], photo: [], custom: [] });
@@ -929,17 +929,25 @@
     if (!S.busy) $("cvnote").textContent = cv && cv.stop ? "Nothing to send: " + cv.stop + "." + out
       : S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
       : !n ? "No cards on it yet." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
-        (cv ? (cv.send.length + " price change" + (cv.send.length > 1 ? "s" : "") + " ready, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total.") +
+        (cv ? (cv.send.length + " price change" + (cv.send.length === 1 ? "" : "s") + " ready, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total." + (cv.ask && cv.ask.length ? " " + cv.ask.length + " more over $" + PU_CURVE.tick + " wait" + (cv.ask.length > 1 ? "" : "s") + " for your tick below." : "")) +
           out
           : "Press the button for today's list.");
-    $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && cv.send.length && fresh ? "" : "main";
-    mixNext("daily", cv && fresh ? cv.send : []);
-    const show = !!(cv && cv.send.length); $("cvwrap").hidden = !show; $("cvrows").replaceChildren();
-    if (show) sorted("cv", cv.send, cvVal).forEach((i) => {
+    $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && (cv.send.length || (cv.ask && cv.ask.length)) && fresh ? "" : "main";
+    mixNext("daily", cv && fresh ? puCurvePick(cv, cv.tick).send : []);
+    const pick = cv ? puCurvePick(cv, cv.tick) : { send: [], stop: "" }, asks = (cv && cv.ask) || [];
+    $("cvwrap").hidden = !(cv && cv.send.length); $("cvrows").replaceChildren(); $("cvask").hidden = !asks.length; $("cvarows").replaceChildren();
+    const cvLine = (i) => {
       const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.qty > 1 ? i.qty + " copies" : "", i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
-      const V = cvVal(i); tr.append(c, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); $("cvrows").append(tr);
+      const V = cvVal(i); tr.append(c, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); return tr;
+    };
+    if (cv) sorted("cv", cv.send, cvVal).forEach((i) => $("cvrows").append(cvLine(i)));
+    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s" : "") + " over $" + PU_CURVE.tick + ". Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
+    if (asks.length) sorted("cva", asks, cvVal).forEach((i) => {
+      const tr = cvLine(i), td = el("td"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
+      x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
+      td.append(x); tr.prepend(td); $("cvarows").append(tr);
     });
-    if (!CD) { $("cvgo").hidden = !show || !fresh; if (show) $("cvgo").textContent = "Send " + cv.send.length + " price" + (cv.send.length > 1 ? "s" : ""); }
+    if (!CD) { $("cvgo").hidden = !pick.send.length || !!pick.stop || !fresh; if (pick.send.length) $("cvgo").textContent = "Send " + pick.send.length + " price" + (pick.send.length > 1 ? "s" : ""); }
     const u = undoGet(true); if (!CD) { $("cvundo").hidden = !u; if (u) $("cvundo").textContent = "Put back the " + u.rows.length + " curve prices from " + when(u.at); }
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
@@ -1056,13 +1064,13 @@
     } catch (e) { S.cv = { send: [], skip: [], stop: e.message, at: Date.now() }; } finally { lockUI(false); fillApproved(); paint(); paintCurve(); }
   };
   $("cvgo").onclick = () => {
-    const cv = S.cv; if (!CD && (!cv || !cv.send.length || S.busy || Date.now() - cv.at > CV_FRESH)) { paintCurve(); return; }
+    const cv = S.cv, go = cv ? puCurvePick(cv, cv.tick) : { send: [] }; if (!CD && (!cv || !go.send.length || go.stop || S.busy || Date.now() - cv.at > CV_FRESH)) { paintCurve(); return; }
     place(true); if (!CD && cvBusy()) return;
     countdown($("cvgo"), $("cvgo").textContent, async () => {
       // the numbers can have changed in another tab since this list was made
       try { await listRead(); if (laChanged()) throw new Error("a List at number isn't saved yet: get the prices again"); listFits(S.curve); }
       catch (e) { S.cv = null; paintCurve(); log("Stopped, nothing was sent: " + e.message, "err"); return; }
-      S.cv = null; await applyRun(cv.send, null, false, false, curvePlan(cv)); paintCurve(); });
+      S.cv = null; await applyRun(go.send, null, false, false, curvePlan(Object.assign({}, cv, { send: go.send }))); paintCurve(); });
   };
   $("cvundo").onclick = () => {
     const u = undoGet(true); if (!u || (S.busy && !CD)) return;
@@ -1095,6 +1103,7 @@
       try { if (S.curve && S.curve.list && !S.curve.list.why) listFits(S.curve); } catch (e) { old = e.message; }
       if (old && LA.saved) { lockUI(true); try { const got = await freshList((t) => { $("cvnote").textContent = t; }); listFits(got); cv = await curveLook(got); } finally { lockUI(false); } }
       if (cv.stop) return cv.quiet ? end("nothing to change") : stop(cv.stop);
+      if (!cv.send.length) return end("nothing to change, " + cv.ask.length + " over $" + PU_CURVE.tick + " wait for your tick");      // those never go by themselves
       listFits(S.curve);
       // counted with the full rounds by themselves: together at most 8% off the listed value in 7 days
       const down = r2(cv.send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0));
@@ -1171,6 +1180,6 @@
     if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); autoRound().catch((e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); }); }
   }
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.puAuto || ch.puAutoLast || ch.puRoundErr || ch.puCurveLast)) { paintAuto(); paintCurve(); } });
-  sortHead("cv", "cvrows", paintCurve); sortHead("co", "corows", paintCon); sortHead("all", "rows", paint);
+  sortHead("cv", "cvrows", paintCurve); sortHead("cva", "cvarows", paintCurve); sortHead("co", "corows", paintCon); sortHead("all", "rows", paint);
   load();
 })();
