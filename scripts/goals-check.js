@@ -75,7 +75,7 @@ async function appChecks(browser, base) {
   ok(G1.budget === 1300, `budget = planned month buys + safe extra (${G1.budget})`);
   ok(G1.cap === 500 && Math.abs(G1.room - (500 - 85)) < 0.01, `room before the close = safe + planned to it - spent from the cash read day (${G1.room} of ${G1.cap})`);
   const chip1 = await page.evaluate(() => { paintGoal(); const el = document.querySelector("#goalchip"); return { txt: el.textContent, title: el.title, red: /color:var\(--red\)/.test(el.innerHTML) }; });
-  ok(!/Dec \$85 ·/.test(chip1.txt) && /to Dec/.test(chip1.txt) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent of the target to the Amex close, not red (${chip1.txt})`);
+  ok(!/Dec \$85 ·/.test(chip1.txt) && chip1.txt.includes("to " + close.toLocaleDateString("en-US", { month: "short" })) && /\$85\/\$500/.test(chip1.txt) && !chip1.red, `chip: spent of the target to the Amex close, not red (${chip1.txt})`);
   ok(/this Amex statement, .*: spent \$85 of \$500/.test(chip1.title), "hover names the target and progress");
   ok(/planned Whatnot buys \+ safe extra from the Cash tab/.test(chip1.title) && /goal/.test(chip1.title) && /no card/.test(chip1.title), "hover says what each number is");
   // QA (PR 200): at 660 with a busy timer the chip ran into the title; it now drops the month total (hover keeps it)
