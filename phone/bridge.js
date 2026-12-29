@@ -1090,10 +1090,11 @@
     "#phonebar .lg.jp{border-color:var(--red);background:rgba(255,107,107,.10)}#phonebar .lg.jp i{color:var(--red)}#phonebar .lg.zh{border-color:var(--gold);background:rgba(245,179,1,.10)}#phonebar .lg.zh i{color:var(--gold)}#phonebar .lg.ko{border-color:var(--blue);background:rgba(57,135,229,.10)}#phonebar .lg.ko i{color:var(--blue)}" +
     "#phonebar .lg.one{opacity:.45;cursor:default}" +
     "@keyframes jpp{from{background:#e23b3b}to{background:#ff6a5a}}@keyframes jpe{from{box-shadow:inset 0 0 0 3px #e23b3b}to{box-shadow:inset 0 0 0 3px rgba(226,59,59,.45)}}" +
-    "#phonecard.jpmis::after{content:'';position:absolute;inset:0;border-radius:10px;pointer-events:none;z-index:4;animation:jpe .7s ease-in-out infinite alternate}" +
-    "#phonebar .pjp{position:absolute;left:0;right:0;top:0;z-index:1;color:#fff;font-size:10px;font-weight:800;line-height:1.15;text-align:center;padding:3px 1px;letter-spacing:.2px;animation:jpp .7s ease-in-out infinite alternate}#phonebar .pjp i{display:block;font-style:normal;font-size:9px}" +
+    "#phonecard.jpmis::after{content:'';position:absolute;inset:3px;border-radius:8px;pointer-events:none;z-index:4;animation:jpe .7s ease-in-out infinite alternate}" +
+    "#phonebar .pimg .ptop{position:absolute;left:0;right:0;top:0;z-index:1;display:flex;flex-direction:column}#phonebar .pimg .ptop .nws{position:static}" +
+    "#phonebar .pjp{color:#fff;font-size:10px;font-weight:800;line-height:1.15;text-align:center;padding:3px 1px;letter-spacing:.2px;animation:jpp .7s ease-in-out infinite alternate}#phonebar .pjp i{display:block;font-style:normal;font-size:9px}" +
     "#phonecard.s3 #phonebar .pjp{font-size:8px;padding:2px 0;letter-spacing:0}#phonecard.s3 #phonebar .pjp i{font-size:7.5px}#phonecard.nw #phonebar .pjp{font-size:8.5px;letter-spacing:0}" +
-    "#phonebar .pt .pjn{font-style:normal;font-size:10px;font-weight:800;color:#fff;border-radius:4px;padding:1px 4px;margin-right:4px;vertical-align:1px;animation:jpp .7s ease-in-out infinite alternate}#phonecard.s4 #phonebar .pt .pjn{flex:none}" +
+    "#phonebar .pt .pjn{font-style:normal;font-size:10px;font-weight:800;color:#fff;border-radius:4px;padding:1px 4px;margin-right:4px;vertical-align:1px;animation:jpp .7s ease-in-out infinite alternate}#phonebar .pt .pjn{display:none}#phonecard.s4 #phonebar .pt .pjn{display:inline-block;flex:none}body:not(.ph-card) #phonebar .pt .pjn{display:inline-block}#phonecard.s6 #phonebar .pt .pjn{font-size:9px;padding:1px 2px;margin-right:3px}" +
     "#phonebar .lg.mis{border-color:#e23b3b;animation:jpp .7s ease-in-out infinite alternate}#phonebar .lg.mis b,#phonebar .lg.mis i{color:#fff}" +
     "#phonebar .st.on{color:var(--gold);border-color:var(--gold)}" +
     "#phonebar .sn{flex:none;font-size:10px;color:var(--faint);min-width:22px;text-align:center}" +
@@ -1298,6 +1299,7 @@
     wrapEl.addEventListener("click", (e) => {
       if (peekEl && e.target.closest("#phonepeek")) { e.preventDefault(); e.stopPropagation(); peekHide(); return; }
       if (e.target.closest(".pki")) { lastTapAt = Date.now(); if (peekEl) peekHide(); return; }   // a pick; a tap on the picked card's picture right after shows it large
+      if (e.target.closest(".pjp")) { e.preventDefault(); e.stopPropagation(); if (READ_JP) READ_JP.off = true; touched(); paintBar(); return; }   // RECOG a tap on the red band: "it is English", the Japanese warning ends
       const t = e.target.closest(".pimg");
       if (!t) { if (peekEl) peekHide(); return; }
       e.preventDefault(); e.stopPropagation();
@@ -1410,7 +1412,7 @@
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
   if (typeof window.autoMatch === "function" && !window.autoMatch.__ph) {
     const am = window.autoMatch;
-    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_JP = read && read.language === "jp" ? { at: Date.now(), soft: !!(m && m.swapped) } : null; } catch (_) {} try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
+    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_JP = read && read.language === "jp" ? { at: Date.now(), soft: !!(m && m.swapped), ids: new Set([].concat((m && m.pool) || [], (m && m.list) || []).map((c) => (c && c.id) || c).concat(m && m.suggestion ? [m.suggestion] : []).filter(Boolean)) } : null; } catch (_) {} try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
     window.autoMatch.__ph = true;
   }
   // break-even: the most you can pay and not lose money (fees, shipping and your list markup, 0% margin): the app's own
@@ -1512,8 +1514,10 @@
   // English (the language button, the EN question), types a search, or the next reading.
   function jpMis(r) {
     if (!READ_JP || READ_JP.off || READ_JP.soft || Date.now() - READ_JP.at > 15 * 60e3) return false;
+    if (READ_JP.ids && READ_JP.ids.size && !(r && READ_JP.ids.has(r.id))) return false;   // only on a card that reading offered: not on one Derek searched or kept
     return !!r && !r.sealed && (r.game || "pkmn") === "pkmn" && (r.lang || "en") !== "jp";
   }
+  P.jpRead = (ids) => { READ_JP = { at: Date.now(), soft: false, ids: new Set(ids || []) }; };   // tests: a Japanese reading that offered these cards
   P.jpMis = () => { const fc = focusCard(), r = fc && zhById(fc.dataset.id); return jpMis(r); };   // tests
   function langLine() {
     const fc = focusCard(), id = fc && fc.dataset.id;
@@ -1749,7 +1753,7 @@
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${jm ? '<span class="pjp">JAPANESE CARD<i>EN prices</i></span>' : ""}${badge}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : nws}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
@@ -1759,7 +1763,7 @@
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
       `<div class="pi">` + (jm ? langBtn(r).replace('class="lg ', 'class="lg mis ') : langBtn(r)) +
-        `<div class="pn pt">${pps}<b>${jm ? '<i class="pjn" title="the scan read a Japanese card: these are English prices">⚠ JP</i>' : ""}${/^[⚠↑]/.test(comp) ? '<i class="pov" title="' + esc(comp) + '">' + comp[0] + '</i>' : ""}${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${/^[⚠↑]/.test(comp) ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
+        `<div class="pn pt">${pps}<b>${jm ? '<i class="pjn" title="the scan read a Japanese card: these are English prices">JP</i>' : ""}${/^[⚠↑]/.test(comp) ? '<i class="pov" title="' + esc(comp) + '">' + comp[0] + '</i>' : ""}${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${/^[⚠↑]/.test(comp) ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;
