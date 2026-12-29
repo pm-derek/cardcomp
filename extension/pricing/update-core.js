@@ -216,13 +216,13 @@
   /**
    * The new-card price curve's list (price-curve/curve.json in the private repo, worked out there; no pricing rule here):
    * {v:1, at, why, on:[sku], rows:[[sku, new, price it was worked out from, days listed, lowest share of market]]} -> {at, why,
-   * on:{sku:1}, rows}, or null
+   * on:{sku:1}, rows}, or null. over: rows of the same kind that wait for his tick, one by one (dear cards); they come back with ask.
    * when anything in it is off. on = every card on the curve: the sheet's price doesn't go to those unless ticked.
    */
-  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, over: 1.3, under: 0.89, cut: 0.15, up: 0.15 };   // outer limits, whatever the list says
+  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, tick: 75, over: 1.3, under: 0.89, cut: 0.15, up: 0.15 };   // outer limits, whatever the list says
   // The List at table: a starting % of market per Direct position and price range (list-at.json in the private repo). base = the usual
   // number, typed = yours; each box moves its own cards by typed / base. curve_rule.py and the Pull Sheet hold the same 10% limit.
-  const PU_LIST = { rows: ["low", "beat", "none"], cols: ["1", "5", "25", "75"], daily: ["5", "25"], max: 0.10 };
+  const PU_LIST = { rows: ["low", "beat", "none"], cols: ["1", "5", "25", "75"], daily: ["5", "25", "75"], max: 0.10 };
   /** list-at.json -> { base, typed }, whole %, or null when anything is odd. */
   function puListAt(j) {
     if (!j || !j.base || !j.typed || (j.v != null && j.v !== 1)) return null;
@@ -239,14 +239,15 @@
     return PU_LIST.rows.every((r) => (cols || PU_LIST.cols).every((c) => Math.abs(x(a, r, c) - x(b, r, c)) < 1e-9));
   }
   function puCurve(j, now) {
-    if (!j || j.v !== 1 || !Array.isArray(j.on) || !Array.isArray(j.rows) || j.on.length > PU_CURVE.maxOn || j.rows.length > PU_CURVE.maxRows) return null;
+    if (!j || j.v !== 1 || !Array.isArray(j.on) || !Array.isArray(j.rows) || j.on.length > PU_CURVE.maxOn || j.rows.length > PU_CURVE.maxRows || (j.over != null && !(Array.isArray(j.over) && j.over.length <= PU_CURVE.maxRows))) return null;
     const at = Date.parse(j.at), okP = (p) => typeof p === "number" && p > 0 && p <= 50000 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-6;
     if (!(at > 0) || at > now + 3600e3) return null;
     const on = {}, seen = {}, rows = [];
     for (const s of j.on) { if (!/^\d{1,12}$/.test(String(s))) return null; on[String(s)] = 1; }
-    for (const r of j.rows) {
+    const nRows = j.rows.length;
+    for (const [n, r] of j.rows.concat(j.over || []).entries()) {
       if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0 || !(r[4] >= PU_CURVE.under && r[4] <= 1.5)) return null;
-      seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4] });
+      seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4], ask: n >= nRows });
     }
     return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd" };
   }
@@ -254,13 +255,15 @@
    * Which of the curve's steps go, each checked against Live as read now, whatever the list says: the card in stock at the price
    * the step was worked out from, no cut over 15%, nothing over 1.3x or far under market, a raise over 15% only while his own
    * price is the lowest Direct price. A card with a reviewed price, or one whose price was put back (back: {sku: 1}), stays out.
-   * -> { send, skip: [[item, why]], stop: "" | why nothing goes, quiet: true when the stop needs no one }
+   * ask: the steps on dear cards (marked in the list, or market over PU_CURVE.tick on Live now, whatever the list says): they pass the
+   * same checks and go only when he ticks them (puCurvePick), never by themselves.
+   * -> { send, ask, skip: [[item, why]], stop: "" | why nothing goes, quiet: true when the stop needs no one }
    */
   function puCurvePlan(rows, curve, reviewed, now, back) {
-    const by = {}, send = [], skip = [], rv = reviewed || {}, bk = back || {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    const by = {}, send = [], ask = [], skip = [], rv = reviewed || {}, bk = back || {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
     let before = 0;
     for (const r of rows) { by[String(r[0]).trim()] = r; const p = num(r[14]), q = num(r[12]) || 0; if (p > 0 && q > 0) before += p * q; }
-    const out = (stop, quiet) => ({ send: stop ? [] : send, skip, before, stop: stop || "", quiet: !!quiet });
+    const out = (stop, quiet) => ({ send: stop ? [] : send, ask: stop ? [] : ask, skip, before, stop: stop || "", quiet: !!quiet });
     if (now - Date.parse(curve.at) > PU_CURVE.staleMs) return out("the curve's list is over a day old (keep Chrome open so CardComp can read your prices)");
     if (curve.why) return out(curve.why + ": it looks incomplete, so nothing goes until the next read agrees");
     for (const c of curve.rows) {
@@ -275,12 +278,20 @@
         : c.p < market * c.floor - 0.011 ? "too far under market" : it.dir === "down" && c.p < cur * (1 - PU_CURVE.cut) ? "cut over 15%"
         : it.dir === "up" && c.p > market * PU_CURVE.over ? "too far over market"
         : it.dir === "up" && c.p > cur * (1 + PU_CURVE.up) + 0.011 && !(dl > 0 && Math.abs(dl - cur) < 0.005) ? "raise over 15% without the lowest Direct price" : "";
-      if (why) skip.push([it, why]); else send.push(it);
+      if (why) skip.push([it, why]); else (c.ask || market > PU_CURVE.tick ? ask : send).push(it);
     }
-    if (!send.length) return out("no steps due", true);
+    if (!send.length && !ask.length) return out("no steps due", true);
+    return out(puTooMuch(send, before));
+  }
+  /** Why these steps are more than the curve may take off the listed value in a day, or "". */
+  function puTooMuch(send, before) {
     const down = send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0);
-    if (before > 0 && down > before * PU_AUTO.value) return out("today's steps take $" + Math.round(down).toLocaleString("en-US") + " (" + Math.round(down / before * 100) + "%) off your listed value, more than the curve may in a day (" + Math.round(PU_AUTO.value * 100) + "%)");
-    return out("");
+    return before > 0 && down > before * PU_AUTO.value ? "today's steps take $" + Math.round(down).toLocaleString("en-US") + " (" + Math.round(down / before * 100) + "%) off your listed value, more than the curve may in a day (" + Math.round(PU_AUTO.value * 100) + "%)" : "";
+  }
+  /** What Send takes: the everyday steps plus the dear cards he ticked (tick: {sku: true}). -> { send, stop } */
+  function puCurvePick(cv, tick) {
+    const t = tick || {}, send = cv.send.concat((cv.ask || []).filter((i) => Object.prototype.hasOwnProperty.call(t, i.sku) && t[i.sku] === true));
+    return { send, stop: puTooMuch(send, cv.before) };
   }
 
   /**
@@ -455,7 +466,7 @@
     return { ok, off };
   }
 
-  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puCurvePick, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

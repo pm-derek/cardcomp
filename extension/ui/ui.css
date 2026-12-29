@@ -335,3 +335,4 @@ body.cc .picov img { max-height: 72vh; max-width: min(44vw, 520px); border-radiu
 body.cc .picov figcaption { color: var(--dim); font-size: 13px; }
 body.cc .cr.haspic { grid-template-columns: 64px auto minmax(0, 1fr) auto; }
 @media (max-width: 620px) { body.cc .cr.haspic { grid-template-columns: 52px auto minmax(0, 1fr); } body.cc .cr.haspic .crp { grid-column: 3; } }
+label.tick { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; } label.tick input { margin-top: 3px; flex: none; }   /* a row that waits for a tick */

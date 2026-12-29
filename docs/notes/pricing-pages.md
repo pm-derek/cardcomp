@@ -296,3 +296,12 @@ view", rules like "every x days, drop price to y% of market". And: "accumulate c
   a version no live card follows is dropped. Weeks use the engine's own list date (`curveFrom` in cohorts.json), so a few cards sit a week off the Cohorts tab.
 - A rule only lowers prices. Its first number is also a ceiling on a new upload's first price (Derek, 2026-12-28: "2 different sources of
   truth"): the job in cardcomp-data hands it to the Pull Sheet after each price read, so a rule saved now reaches intake with the next read.
+
+## Cards over $75 on the daily list (2026-12-29, 0.9.95)
+Derek: "Why only 5-75 shouldn't all cards have a consistent and aligned pricing curve?" The private repo works these cards out with the same
+rules and puts their changes in `over` of curve.json, beside `rows`.
+- `puCurvePlan` checks them like the rest and returns them as `ask`. Any card whose market on Live is over `PU_CURVE.tick` goes there too, whatever
+  the list says. `puCurvePick` = what Send takes: the everyday steps plus the ticked cards, both counted in the day's limit.
+- Nothing is ticked at first and there is no "tick all". The run by itself never sends them. No raise over $150 (`maxPrice`).
+- The $75+ box of List at now moves these cards in the daily list as well, so changing it makes a list on screen stale, like the other boxes.
+- A list from before this has no `over`: the page works as before.
