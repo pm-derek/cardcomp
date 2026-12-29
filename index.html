@@ -2117,8 +2117,8 @@ function flatBidTag(sp, mkt, ctx){   // the bid at your flat settings margin, sh
   return `<span class="blab">flat</span><b class="cpy flat" data-bid="${w}" title="flat ${Math.round(floor*100)}% bid, ignores speed · tap to copy">$${w}</b>`;
 }
 // one short line under the margin bid: pill + flat bid. Kept off the margin row so the bid column never widens
-function speedRow(sp, mkt, ctx){ const h=speedPill(sp)+flatBidTag(sp, mkt, ctx); return h ? `<div class="brow bs">${h}</div>` : ""; }
-function speedPill(sp){ return sp.tier ? `<span class="spd ${sp.tier}" title="${escH(speedReason(sp))}">${sp.tier}</span>` : ""; }
+function speedRow(sp, mkt, ctx){ const h=speedPill(sp, leastSets(mkt, sp.margin, ctx))+flatBidTag(sp, mkt, ctx); return h ? `<div class="brow bs">${h}</div>` : ""; }
+function speedPill(sp, least){ return sp.tier ? `<span class="spd ${sp.tier}" title="${escH(least ? speedReason(sp).replace(/, \d+% margin$/, `, leaves $${least}+ (under $5)`) : speedReason(sp))}">${sp.tier}</span>` : ""; }
 const PROFIT_NICE=[1,2,3,5,10,15,20,30,50,75,100,150,200,300,500];
 function profitSteps(mkt, atRec){   // round profits under what the recommended bid nets (atRec), down to ~3% of market, biggest first, up to 4
   const nice=x=>x<=1?1:PROFIT_NICE.reduce((a,b)=>Math.abs(b-x)<=Math.abs(a-x)?b:a);
@@ -5990,14 +5990,14 @@ function renderCart(){
     const cond = sealed ? "sealed" : (it.cond||"NM");
     const atc = sealed ? it.market : it.market*condMult(cond, it.y, it.market);
     const tiers = sealed ? buildSealedFeeTiers(it.wtier||"M") : undefined;   // sealed uses its picked weight postage
-    const lot=CART.length>1, sc=sealed ? saleCtx(it, "sealed", {tiers, lot}) : saleCtx(it, cond, {lot}), bid=bidForMargin(atc, sealed ? mf : speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, sc); totMkt+=atc; totLeast+=leastProfit(atc, sc); totBid+=bid; totNp+=npOf(atc, sc);
+    const lot=CART.length>1, sc=sealed ? saleCtx(it, "sealed", {tiers, lot}) : saleCtx(it, cond, {lot}), bid=bidForMargin(atc, sealed ? mf : speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, sc); totMkt+=atc; totLeast=Math.max(totLeast, leastProfit(atc, Object.assign({}, sc, {lot:false}))); totBid+=bid; totNp+=npOf(atc, sc);
     const pk = (it.game||"pkmn")==="pkmn";
     const badge = pk ? ((it.lang==="jp") ? '<span style="color:var(--gold);font-weight:700">JP</span> ' : '<span style="color:var(--faint)">EN</span> ') : "";
     return `<div class="citem" data-i="${i}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer">
       <span style="color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${badge}${it.n} <span style="color:var(--faint)">· ${prettyPrinting(it.printing)} · ${cond} · $${atc.toFixed(2)}</span></span>
       <span style="white-space:nowrap"><b style="color:var(--gold)">$${bid.toFixed(2)}</b> <span style="color:var(--dim);font-size:10px">${pctMkt(bid,atc)}</span> <button data-i="${i}" class="crm" style="background:none;border:none;color:var(--faint);cursor:pointer;font-size:13px;padding:0 2px">✕</button></span></div>`;
   }).join("");
-  if(CART.length>1){ totLeast=Math.max(minProfit(), CHEAP_LEAST); totBid=Math.max(0, Math.min(totBid, totNp-totLeast)); }   // one lot of several cards leaves the $1 once
+  if(CART.length>1){ totBid=Math.max(0, Math.min(totBid, totNp-totLeast)); }   // one lot leaves the $1 once, when a card in it counts under $5
   // the total is tappable like any bid: copies, goes into Whatnot, and labels the lot with every card in the cart
   $("#cartitems").innerHTML = rows + `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12px;color:var(--dim)"><span>total market $${totMkt.toFixed(2)}</span><span>max bid <b class="cpy carttot" data-bid="${totBid.toFixed(2)}" data-cart="1" title="${cpTitle()}" style="color:var(--gold);font-size:15px;cursor:pointer;text-decoration:underline dotted">$${totBid.toFixed(2)}</b> <span style="font-size:11px">${pctMkt(totBid,totMkt)}</span></span></div>`;
   { const t=$("#cartitems").querySelector(".carttot"); if(t) t.onclick=(e)=>{ e.stopPropagation(); copyAmt(t.dataset.bid, t); }; }
