@@ -49,6 +49,10 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
     await open(o); assert(rx.test(await txt("#load")), w + ": " + await txt("#load")); assert(!(await page.isVisible("#tray"))); }
   ok("a file that is missing or odd: says which, shows no price and no button");
 
+  // Derek, 2026-12-29: "cant see what the button is up here": the site bar lay over the card list's Close
+  for (const y of [0, 900]) { await open(); await page.evaluate((y) => scrollTo(0, y), y); await page.click('#today [data-t="1"]'); await page.evaluate(() => { document.getElementById("cards").scrollTop = 400; }); assert(await page.evaluate(() => { const b = document.getElementById("cx").getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + 3) === document.getElementById("cx"); }), "Close is covered at scroll " + y); await page.click("#cx"); assert(!(await page.isVisible("#cards"))); }
+  ok("the card list's Close is never under the top bar, scrolled or not");
+
   console.log("2. a typed % waits on the list, over reloads, until it is sent");
   await open(); await setPct("Week of", -5); assert(/1 change waiting/.test(await txt("#ts"))); await open(null, true); assert(/1 change waiting/.test(await txt("#ts"))); assert.deepStrictEqual(R.puts, []); ok("there after a reload, nothing written anywhere");
   await page.click("#rev"); let db = await txt("#db"); assert(/Expensive cards/.test(db), db); const nGo = Number((await txt("#go")).match(/(\d+) price/)[1]);
