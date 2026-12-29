@@ -1295,6 +1295,46 @@ async function main() {
   CURVE = Object.assign(CL(), { list: LV((t) => { t.none[25] = 110; }), next: LV(), seen: 0, at: new Date(Date.now() + 60e3).toISOString() }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent \d/); assert(writes().length > 0); ok("the run by itself after numbers were saved: gets a new list first, then sends");
   LIST = { fail: true }; CURVE = CL(); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*can't be read/); assert.deepStrictEqual(writes(), []); ok("the run by itself: a list made with other numbers, or a table it can't read, sends nothing");
   LIST = { v: laF(), sha: "a" }; CURVE = null;
+
+  // ---- 16: the list from the Pricing page (Derek, 2026-12-28: "accumulate changes and then create the price update") ----
+  console.log("16. the Pricing page's list: checked against Live, sent on this page's own button, handed back once");
+  const PL = (o) => Object.assign({ v: 1, id: "p1", at: Date.now(), kind: "save", of: 0, keys: [["k1", 5]], say: ["Week of Dec 14: list at 110% → 105%"], held: 1, over: 150,
+    rows: [["7001", 10, 9.5, 10, 0.9], ["7002", 10.5, 9.5, 10, 0.9], ["7003", 10, 8, 10, 0.9], ["7006", 10, 9.5, 10, 0.9], ["7007", 10, 9.4, 12, 0.9]] }, o);
+  const con = async (pl, o, st) => {
+    await auto(Object.assign({ live: L7(), sheet: SH7, appr: AP7() }, o), st || {}); await page.waitForTimeout(400);
+    await page.evaluate(({ pl, sent }) => { localStorage.removeItem("pcSent"); if (sent) localStorage.setItem("pcSent", JSON.stringify(sent)); if (pl) localStorage.setItem("pcPlan", JSON.stringify(pl)); else localStorage.removeItem("pcPlan"); }, { pl, sent: (o || {}).sent });
+    await page.goto(ORIGIN + "/update.html#console"); await page.reload();
+  };
+  const coNote = (rx) => page.waitForFunction((s) => new RegExp(s).test(document.getElementById("conote").textContent), rx.source, { timeout: 40000 });
+  const L8 = () => { const a = L7(); a.find((r) => r[0] === "7007")[MKc] = "10"; return a; };
+  CURVE = null; LIST = { v: laF(), sha: "a" };
+  await con(PL(), { live: L8() }); await coNote(/1 price ready \(1 down, 0 up\), -\$0\.50 in total/);
+  const co = await page.$eval("#conote", (e) => e.textContent); assert(/4 left out/.test(co) && /1 its price changed since/.test(co) && /1 cut over 15%/.test(co) && /1 reviewed price/.test(co) && /1 its market moved 10% or more since/.test(co), co);
+  await page.waitForTimeout(6000); assert.deepStrictEqual(writes(), []); ok("shows what can go and names the rest; opening it sends nothing");
+  if (process.env.SHOT_CON) await page.screenshot({ path: process.env.SHOT_CON });
+  await press("#cogo"); await page.waitForTimeout(1500); await page.click("#cogo"); await waitLog(/Cancelled/); await page.waitForTimeout(10500); assert.deepStrictEqual(writes(), []); assert(await page.evaluate(() => !!localStorage.getItem("pcPlan"))); ok("a second tap in the countdown cancels, the list stays");
+  await press("#cogo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.strictEqual(price("7001"), 9.5, await logText()); assert.strictEqual(price("7002"), 10); assert.strictEqual(price("7006"), 10);
+  const cs = await page.evaluate(() => ({ s: JSON.parse(localStorage.getItem("pcSent")), p: localStorage.getItem("pcPlan"), u: localStorage.getItem("puUndoCurve"), f: localStorage.getItem("puUndo") }));
+  assert.strictEqual(cs.p, null); assert.strictEqual(cs.u, null); assert.strictEqual(cs.f, null); assert.strictEqual(cs.s.length, 1); assert.deepStrictEqual([cs.s[0].id, cs.s[0].rows, cs.s[0].down, cs.s[0].held, cs.s[0].keys], ["p1", [["7001", 10, 9.5]], 0.5, 5, [["k1", 5]]]);
+  rd = await stored("puRound"); assert(rd.kind === "console" && rd.sent.length === 1, JSON.stringify(rd)); assert.strictEqual(AB.paClean(rd).kind, "console"); assert.strictEqual(M.sheetCalls.filter((c) => c.op === "applied").length, 0);
+  ok("Send: only that card, once; filed as console, the daily prices' own way back untouched, the list is gone");
+  const w16 = writes().length; await page.goto(ORIGIN + "/update.html#console"); await page.reload(); await page.waitForTimeout(1500); assert.strictEqual(await page.isVisible("#con"), false); assert.strictEqual(writes().length, w16); ok("opened again: nothing offered twice");
+  await con(PL({ at: Date.now() - 31 * 60e3 })); await coNote(/over 30 minutes old/); assert.strictEqual(await page.isVisible("#cogo"), false);
+  await con(PL({ rows: [["7001", 10, -1, 10, 0.9]] })); await coNote(/row that can't be right/); assert.strictEqual(await page.isVisible("#cogo"), false);
+  await con(PL({ rows: [["7001", 10, 9.5, 10, 0.5]] })); await coNote(/row that can't be right/);
+  await con(PL(), { sent: [{ id: "p0", at: Date.now() - 864e5, kind: "save", down: 21.5, rows: [["7100", 210, 200]] }] }); await coNote(/more than a week may \(8%\)/); assert.strictEqual(await page.isVisible("#cogo"), false);
+  await con(PL({ rows: [["7100", 200, 172, 200, 0.85 + 0.05]] })); await coNote(/under your floor now|more than one update may/); assert.strictEqual(await page.isVisible("#cogo"), false);
+  await con(PL(), {}, { pend: { at: nowS, undo: false, rows: [["7001", 10, 9]], holds: [], run: {} } }); await coNote(/hasn't all shown on Live yet/); assert.strictEqual(await page.isVisible("#cogo"), false);
+  await con(PL(), { appr: { fail: true } }); await coNote(/reviewed prices couldn't be checked/); assert.strictEqual(await page.isVisible("#cogo"), false); assert.deepStrictEqual(writes(), []);
+  ok("an old list, a row that can't be right, a floor of its own making, the week's limit, an unfinished send, reviews that can't be read: no Send");
+  await con(PL({ kind: "back", of: "p0", rows: [["7001", 10, 12.5, 10, 0.9], ["7002", 9, 10.5, 10, 0.9]] })); await coNote(/1 price ready \(0 down, 1 up\)/); ok("a put back: only a card still at the price that update set");
+  const cr = (pl, rv, rec) => PU.puConsolePlan(L8(), Object.assign(PL(), pl), rv || {}, Date.now(), 0, rec || {}), wy1 = (r) => (r.skip[0] || [0, "sent"])[1];
+  assert.strictEqual(wy1(cr({ kind: "back", rows: [["7001", 10, 8.6, 10, 0.9]] })), "under your floor now"); assert.strictEqual(wy1(cr({ kind: "back", rows: [["7001", 10, 9.5, 10, 0.9]] }, { 7001: {} })), "reviewed price");
+  assert.strictEqual(wy1(cr({ rows: [["7001", 10, 9.5, 10, 0.9]] }, {}, { 7001: 1 })), "changed less than 6 days ago"); assert(/one-by-one limit/.test(wy1(cr({ rows: [["7100", 200, 195, 200, 0.9]] })))); assert.strictEqual(wy1(cr({ rows: [["7100", 200, 195, 200, 0.9, 1]] })), "sent");
+  ok("a put back never goes under the floor or over a review; a card moved in the last 6 days, or an expensive one without its own tick, stays");
+  // the sheet's round keeps a price sent from there
+  await con(null, { sent: [{ id: "p0", at: Date.now() - 864e5, kind: "save", down: 1, rows: [["7001", 11, 10]] }] }); await page.evaluate((t) => localStorage.setItem("puLast", t), JSON.stringify({ at: new Date().toISOString(), text: toCSV(M.live), resp: { ok: true, sheet: "Pull Sheet", rows: SH7 } })); await page.goto(ORIGIN + "/update.html"); await page.reload();
+  await page.waitForFunction(() => /sent from your Pricing page/.test(document.getElementById("asend").textContent)); const p16 = await page.$eval("#apply", (e) => e.textContent); assert(/1 as your sheet priced them/.test(p16), p16); assert(/1 on the price curve or sent/.test(p16), p16); ok("a full round leaves a card at the price you sent from the Pricing page");
   await browser.close();
   console.log(n + " checks passed");
 }

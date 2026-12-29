@@ -57,7 +57,7 @@ function paClean(r) {
   for (const x of r.sent || []) { if (!(Array.isArray(x) && sku(x[0]) && usd(x[1]) && usd(x[2]))) return null; sent.push([String(x[0]), x[1], x[2]]); }
   for (const x of r.held || []) { if (!(Array.isArray(x) && sku(x[0]) && usd(x[1]) && usd(x[2]))) return null; held.push([String(x[0]), x[1], x[2], String(x[3] || "").replace(/[^\w %$.,:'-]/g, "").slice(0, 80)]); }
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  return { v: 1, at: new Date(Date.parse(r.at)).toISOString(), auto: r.auto === true, kind: r.kind === "curve" ? "curve" : "", stop: String(r.stop || "").slice(0, 300), quiet: r.quiet === true,
+  return { v: 1, at: new Date(Date.parse(r.at)).toISOString(), auto: r.auto === true, kind: r.kind === "curve" || r.kind === "console" ? r.kind : "", stop: String(r.stop || "").slice(0, 300), quiet: r.quiet === true,
     moved: n(r.moved), up: n(r.up), down: n(r.down), upUsd: n(r.upUsd), downUsd: n(r.downUsd), sent, held };
 }
 

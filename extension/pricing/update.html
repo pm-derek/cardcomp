@@ -20,6 +20,14 @@
   </section>
 
   <div id="review" hidden>
+  <section class="card today" id="con" aria-labelledby="conh" hidden>
+    <h3 id="conh" style="margin-top:0">From your Pricing page</h3>
+    <p class="note" id="conote" role="status"></p>
+    <div class="bar"><button id="cogo" class="main" hidden></button><button id="coagain">Check again</button><button id="conot">Not now</button></div>
+    <div id="colog"></div>
+    <div class="wrap tall" id="cowrap" tabindex="0" role="region" aria-label="Price changes from the Pricing page" hidden><table>
+      <thead><tr><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th></tr></thead><tbody id="corows"></tbody></table></div>
+  </section>
   <div class="subnav" role="tablist" aria-label="Price update workflows">
     <button role="tab" id="tab-daily" data-tab="daily" aria-controls="curve" aria-selected="true">Daily prices</button>
     <button role="tab" id="tab-round" data-tab="round" aria-controls="full" aria-selected="false" tabindex="-1">Full price round</button>

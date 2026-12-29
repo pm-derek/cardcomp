@@ -91,6 +91,9 @@
   function spared(items) {
     const rv = reviewed(items);
     items.forEach((i) => { if (!rv[i.sku] && onCurve(i.sku)) rv[i.sku] = { curve: true }; });
+    // a price sent from the Pricing page in the last 30 days, still as it was sent: the sheet doesn't undo it
+    const last = {}; conSent().forEach((x) => { if (Date.now() - x.at < PU_CON.spare) x.rows.forEach((r) => { last[r[0]] = r[2]; }); });
+    items.forEach((i) => { if (!rv[i.sku] && last[i.sku] > 0 && Math.abs(last[i.sku] - i.cur) < 0.005) rv[i.sku] = { curve: true }; });
     return rv;
   }
   /** Every reviewed card and where it stands; "sheet" = you sent it at the sheet's price since, so it is the sheet's again. */
@@ -527,7 +530,7 @@
       if (mineN) li(nf(mineN) + " at your price" + (rvN ? " (" + nf(rvN) + " from your review)" : ""));
     }
     const rvK = J.plan.kept.filter((i) => i.reviewed).length, cvK = J.plan.kept.filter((i) => i.curve).length, eqN = J.plan.kept.length - rvK - cvK;
-    if (keepN) li("Not sent: " + nf(keepN) + " keep today's price (" + (J.plan.held.length ? nf(J.plan.held.length) + " held back you haven't decided or kept" : "") + (J.plan.held.length && eqN ? ", " : "") + (eqN ? nf(eqN) + " where your price equals today's" : "") + (rvK && (J.plan.held.length || eqN) ? ", " : "") + (rvK ? nf(rvK) + " from a review" : "") + (cvK ? (J.plan.held.length || eqN || rvK ? ", " : "") + nf(cvK) + " on the new-card curve" : "") + ")", "dim");
+    if (keepN) li("Not sent: " + nf(keepN) + " keep today's price (" + (J.plan.held.length ? nf(J.plan.held.length) + " held back you haven't decided or kept" : "") + (J.plan.held.length && eqN ? ", " : "") + (eqN ? nf(eqN) + " where your price equals today's" : "") + (rvK && (J.plan.held.length || eqN) ? ", " : "") + (rvK ? nf(rvK) + " from a review" : "") + (cvK ? (J.plan.held.length || eqN || rvK ? ", " : "") + nf(cvK) + " on the price curve or sent from your Pricing page" : "") + ")", "dim");
     if (J.plan.photo.length) li("Not sent: " + nf(J.plan.photo.length) + " photo listing(s), never sent", "dim");
     if (J.plan.custom.length) li("Not sent: " + nf(J.plan.custom.length) + " custom listing(s), TCGplayer's import skips them, so change those by hand (" +
       J.plan.custom.slice(0, 3).map((i) => i.name + " " + usd(i.nw)).join(", ") + (J.plan.custom.length > 3 ? ", …" : "") + ")", "warn");
@@ -551,7 +554,8 @@
   // each line of a run carries the seconds since the run's first line, so a slow step shows
   let LOG0 = 0;
   /** The run's lines and "Check Live again" show beside the button that was pressed, on its own tab: today's prices, or the full round. */
-  function place(curve) {
+  function place(curve, con) {
+    if (con) { $("colog").append($("recheck").parentElement, $("alog")); return; }
     const to = $(curve ? "cvlog" : "rlog"), r = $("recheck").parentElement;
     if (r.parentElement !== to || $("alog").parentElement !== to) to.append(r, $("alog"));
     showTab(curve ? "daily" : "round"); if (!curve) fold(3, false);
@@ -565,15 +569,15 @@
   // one run at a time: S.busy from the countdown's first second to the run's end (every button and repaint respects it), and
   // across tabs of this page a Web Lock ("pu-apply")
   // the tabs and step 3's Hide lock too, so a countdown or a running send can't be put out of sight
-  function lockUI(on) { S.busy = on; document.querySelectorAll(".subnav button, #apply .fold").forEach((b) => { b.disabled = on; }); ["run", "dry", "go", "undo", "csv", "recheck", "cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = on; }); paintRecheck(); if (self.MIX) MIX.paint(); }
+  function lockUI(on) { S.busy = on; document.querySelectorAll(".subnav button, #apply .fold").forEach((b) => { b.disabled = on; }); ["run", "dry", "go", "undo", "csv", "recheck", "cvsee", "cvgo", "cvundo", "cogo", "coagain", "conot"].forEach((id) => { $(id).disabled = on; }); paintRecheck(); if (self.MIX) MIX.paint(); }
   window.addEventListener("beforeunload", (e) => { if (S.busy) { e.preventDefault(); e.returnValue = ""; } });
 
   // countdown on the button that started it; a second tap within it cancels
-  function countdown(btn, label, then) {
+  function countdown(btn, label, then, secs) {
     if (CD) { if (CD.btn !== btn) return; clearInterval(CD.t); CD.btn.textContent = CD.label; CD = null; lockUI(false); log("Cancelled. Nothing was sent."); paintApply(); return; }
     if (S.busy) return;
     lockUI(true); btn.disabled = false;
-    let n = COUNTDOWN; btn.textContent = "Starting in " + n + " s: tap to cancel";
+    let n = secs || COUNTDOWN; btn.textContent = "Starting in " + n + " s: tap to cancel";
     CD = { btn, label, t: setInterval(() => {
       n--; if (n > 0) { btn.textContent = "Starting in " + n + " s: tap to cancel"; return; }
       clearInterval(CD.t); btn.textContent = label; CD = null; then();
@@ -634,7 +638,7 @@
   }
   async function applyLocked(send, dry, undo, plan) {
     $("alog").replaceChildren();
-    let tabId = null, stagedId = 0, moved = false; const curve = !!(plan && plan.curve); place(curve);
+    let tabId = null, stagedId = 0, moved = false; const curve = !!(plan && plan.curve), con = plan && plan.con; place(curve, con);
     // once an upload is finished in Staged, every stop says so: Move to Live there would still take it live
     const fail = (why) => { RAN = { stop: why + (stagedId && !moved ? " The update is in Staged (upload " + stagedId + ")." : "") }; log("Stopped: " + why + (stagedId && !moved ? " Your update is in Staged (upload " + stagedId + "): on the Pricing page look at Staged, then Move to Live or Clear Staged yourself." : ""), "err"); };
     try {
@@ -653,7 +657,7 @@
       log("Opening the Pricing page in a background tab…");
       tabId = await pricingTab();
       const csv = puSubsetCSV(live, expect), d = new Date(), p2 = (x) => ("0" + x).slice(-2);
-      const filename = (undo ? "CardComp undo " : curve ? "CardComp price curve " : "CardComp price update ") + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + p2(d.getMinutes()) + ".csv";
+      const filename = (undo ? "CardComp undo " : con ? "CardComp pricing page " : curve ? "CardComp price curve " : "CardComp price update ") + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + p2(d.getMinutes()) + ".csv";
       log("TCGplayer reads the " + rc.keep.length.toLocaleString("en-US") + " prices…");
       const cv = await inPage(tabId, puTcgConvert, { csv });
       if (!cv.ok) return fail(cv.why + ".");
@@ -687,10 +691,12 @@
       RAN = { moved: (mv.res && mv.res.update) || sent0.length, sent: sent0.map((i) => [i.sku, i.cur, expect[i.sku]]) };
       const pend0 = { at: new Date().toISOString(), undo: !!undo, curve, rows: sent0.map((i) => i.mine ? [i.sku, i.cur, expect[i.sku], "y"] : [i.sku, i.cur, expect[i.sku]]), holds: [], run: {} };
       pendSet(pend0);
+      if (con) conWent(con, sent0, plan.left);
       mixSent(undo, curve, sent0);
       if (undo) rc.keep.forEach((i) => { if (S.appr && S.appr.list && S.appr.list[i.sku] && Math.abs(S.appr.list[i.sku].p - i.cur) < 0.005) { noSet(i.sku, "keep"); } });   // put back: not filled in again
       else rc.keep.forEach((i) => { if (!i.mine && expect[i.sku] != null) noSet(i.sku, "sheet"); });   // reviewed, but you sent the sheet's price
-      if (pending) { undoSet(pending, curve); log("Old prices saved (Put back / Download undo file)."); }
+      if (pending && con) log("The old prices are on the Pricing page, under History.");
+      else if (pending) { undoSet(pending, curve); log("Old prices saved (Put back / Download undo file)."); }
       log("Moved to Live: " + mv.res.update.toLocaleString("en-US") + " updated" + (mv.res.error.length ? ", " + mv.res.error.length + " error(s): " + mv.res.error.slice(0, 3).join("; ") : "") + (mv.res.warning.length ? ", warnings: " + mv.res.warning.slice(0, 3).join("; ") : "") + ".", mv.res.error.length ? "warn" : "ok");
       // what to log once it shows on Live: kept in this page's storage, so "Check Live again" can finish it later
       const went0 = {}; rc.keep.forEach((i) => { if (expect[i.sku] != null) went0[i.sku] = 1; });
@@ -704,7 +710,7 @@
       const sentRows = rc.keep.filter((i) => went0[i.sku]).map((i) => [i.sku, i.cur, expect[i.sku]]);
       RAN = { moved: mv.res.update, sent: sentRows };
       if (!undo) { const qty = {}; rc.keep.forEach((i) => { qty[i.sku] = i.qty || 0; });
-        roundSave({ auto: !!(plan && plan.auto), kind: curve ? "curve" : "", moved: mv.res.update, sent: sentRows, qty, held: holds.filter((h) => h[4] === "held").map((h) => [h[0], h[1], h[2], h[3]]) }); }
+        roundSave({ auto: !!(plan && plan.auto), kind: con ? "console" : curve ? "curve" : "", moved: mv.res.update, sent: sentRows, qty, held: holds.filter((h) => h[4] === "held").map((h) => [h[0], h[1], h[2], h[3]]) }); }
       pendSet(Object.assign({}, pend0, { holds, run }));
       // TCGplayer's Live export can lag the move (Dec 20: 0 of 3,504 showed 8 s after "3,504 updated"): read it for up to 5 minutes
       log("Checking Live… (TCGplayer can take a few minutes to show moved prices)");
@@ -943,6 +949,66 @@
     });
   }
   const r2 = (x) => Math.round(x * 100) / 100;
+
+  // ---------------- The list from the Pricing page (Derek, 2026-12-28: "accumulate changes and then create the price update") ----
+  // pcPlan: the list console.js left here on his press. pcSent: what went Live from it, so that page takes it off its waiting list.
+  // Both live in this extension's own page storage. Checked against Live as read now (puConsolePlan), sent only by the button here.
+  const conPlan = () => { try { return JSON.parse(localStorage.getItem("pcPlan") || "null"); } catch (_) { return null; } };
+  const conSent = () => { try { const a = JSON.parse(localStorage.getItem("pcSent") || "[]"); return Array.isArray(a) ? a.filter((x) => x && Array.isArray(x.rows)) : []; } catch (_) { return []; } };
+  /** What its sends took off the listed value in the last 7 days. */
+  const conTook = () => conSent().filter((x) => Date.now() - x.at < 7 * 864e5).reduce((t, x) => t + (x.down > 0 ? x.down : 0), 0);
+  /** {sku: 1} for cards a send from this computer moved in the last 6 days. */
+  function conRecent() {
+    const o = {}, add = (at, rows) => { if (Date.now() - at < 6 * 864e5) rows.forEach((r) => { o[r[0]] = 1; }); };
+    conSent().forEach((x) => add(x.at, x.rows)); [undoGet(true), undoGet()].forEach((u) => { if (u && Array.isArray(u.rows)) add(Date.parse(u.at), u.rows); });
+    return o;
+  }
+  /** Written the moment the move went through: from here on the list can't be offered again. sent: the items that went. */
+  function conWent(plan, sent, held) {
+    const usdOf = (a) => r2(a.reduce((t, i) => t + (i.nw - i.cur) * (i.qty || 0), 0));
+    localStorage.setItem("pcSent", JSON.stringify(conSent().concat([{ id: plan.id, at: Date.now(), kind: plan.kind, of: plan.of || 0, keys: plan.keys || [], say: plan.say || [], held,
+      down: -usdOf(sent.filter((i) => i.nw < i.cur)), d: usdOf(sent), rows: sent.map((i) => [i.sku, i.cur, i.nw]) }]).slice(-60)));
+    localStorage.removeItem("pcPlan");
+  }
+  const conStop = (stop) => { S.con = { send: [], skip: [], stop, at: Date.now() }; };
+  async function conLook() {
+    const plan = conPlan(); if (!plan || S.busy) return;
+    $("con").hidden = false; lockUI(true); S.con = null; $("conote").textContent = "Checking each price against Live…";
+    try {
+      const p = pendGet();   // an earlier send is finished first: this one would replace its record
+      if (p) {
+        await logTaken(await readLive());
+        const q = pendGet();
+        if (q && (!q.curve || Date.now() - Date.parse(q.at) < 3600e3)) throw new Error("your last price update hasn't all shown on Live yet. Wait a few minutes, press \"" + $("recheck").textContent + "\", then check again");
+      }
+      S.appr = await readApproved(); if (!S.appr.list || S.appr.why) throw new Error("your reviewed prices couldn't be checked (" + (S.appr.why || "no list") + ")");
+      S.con = Object.assign(puConsolePlan(await readLive(), plan, S.appr.list, Date.now(), conTook() + (plan.other > 0 ? plan.other : 0), conRecent()), { at: Date.now(), plan });
+    } catch (e) { conStop(e.message); } finally { lockUI(false); paintCon(); }
+  }
+  function paintCon() {
+    const c = S.con, plan = conPlan(); if (!c || (!plan && !S.busy)) { if (!S.busy && !$("colog").children.length) $("con").hidden = true; else if (!plan) { $("cowrap").hidden = true; ["cogo", "coagain"].forEach((id) => { $(id).hidden = true; }); $("conot").textContent = "Back to Pricing"; } return; }
+    const why = {}; c.skip.forEach(([, w]) => { why[w] = (why[w] || 0) + 1; });
+    const out = c.skip.length ? " " + c.skip.length + " left out: " + Object.keys(why).map((w) => why[w] + " " + w).join(", ") + "." : "";
+    const up = c.send.filter((i) => i.dir === "up").length;
+    $("conote").textContent = c.stop ? "Nothing to send: " + c.stop + "." + out : c.send.length + " price" + (c.send.length > 1 ? "s" : "") + " ready (" + (c.send.length - up) + " down, " + up + " up), " + sgn(r2(c.send.reduce((t, i) => t + i.usd, 0))) + " in total." + out;
+    $("cowrap").hidden = !c.send.length; $("corows").replaceChildren();
+    sorted("co", c.send, cvVal).forEach((i) => {
+      const tr = el("tr"), td = el("td"), V = cvVal(i); td.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.qty > 1 ? i.qty + " copies" : "", i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
+      tr.append(td, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market))); $("corows").append(tr);
+    });
+    if (!CD) { $("cogo").hidden = !c.send.length; $("cogo").textContent = "Send " + c.send.length + " price" + (c.send.length > 1 ? "s" : ""); }
+  }
+  $("coagain").onclick = () => conLook();
+  $("conot").onclick = () => { if (S.busy) return; localStorage.removeItem("pcPlan"); location.href = "console.html"; };   // the changes themselves stay on that page's waiting list
+  $("cogo").onclick = () => {
+    const c = S.con; if (S.busy && !CD) return;
+    if (!CD && (!c || !c.send.length || !conPlan() || conPlan().id !== c.plan.id || Date.now() - c.at > 10 * 60e3)) { conLook(); return; }
+    countdown($("cogo"), $("cogo").textContent, async () => {
+      await applyRun(c.send, null, false, false, Object.assign(curvePlan(c), { con: c.plan, left: (c.plan.held || 0) + c.skip.length }));
+      S.con = conPlan() ? null : S.con; paintCon(); if (conPlan()) { $("cogo").hidden = true; $("cowrap").hidden = true; $("conote").textContent = "Not sent. The reason is below. Check again when it's sorted out."; }
+      paintCurve();
+    }, 10);
+  };
   $("cvon").onchange = async () => { const a = await autoGet(); await set({ puAuto: { on: a.on === true, curve: $("cvon").checked === true, hour: Number.isInteger(a.hour) ? a.hour : 6 } }); paintAuto(); paintCurve(); };
   // One button (Derek, 2026-12-24: "We should have a single stream"): read Live -> the private repo works the list out from that
   // very read -> every price checked against Live. An older list is never shown as today's: no new list, no Send.
@@ -1101,9 +1167,10 @@
     const pe = pendGet(); place(!pe || !!pe.curve);
     paint(); paintRecheck(); paintAuto(); paintCurve();
     fold(1, !!S.last && Date.now() - Date.parse(S.last.at) < STALE_MS);
+    if (location.hash === "#console") { history.replaceState(null, "", location.pathname); await conLook(); }
     if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); autoRound().catch((e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); }); }
   }
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.puAuto || ch.puAutoLast || ch.puRoundErr || ch.puCurveLast)) { paintAuto(); paintCurve(); } });
-  sortHead("cv", "cvrows", paintCurve); sortHead("all", "rows", paint);
+  sortHead("cv", "cvrows", paintCurve); sortHead("co", "corows", paintCon); sortHead("all", "rows", paint);
   load();
 })();

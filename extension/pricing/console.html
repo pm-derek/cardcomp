@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · Pricing</title>
+<link rel="stylesheet" href="../ui/nav.css">
+<link rel="stylesheet" href="console.css">
+</head>
+<body>
+<main>
+<h1>Pricing</h1>
+<p class="dim">Prices read <span id="at"></span>, sales up to <span id="upto"></span>. Your changes wait on a list. Nothing goes to TCGplayer until you create a price update and press Send.</p>
+<div class="tabs" role="tablist"><button role="tab" aria-controls="v1" id="t1" aria-selected="true">Cohorts</button><button role="tab" aria-controls="v2" id="t2" aria-selected="false">Price curve</button><button role="tab" id="t3" aria-selected="false" aria-controls="v3">History</button></div>
+<p id="load" role="status">Loading your cards…</p>
+<div id="top" class="co" hidden><div id="today"></div><div id="views"></div></div>
+<div class="ctl" id="flt" hidden>
+ <label>Week listed<select id="fw"></select></label><label>Price when listed<select id="fb"></select></label><label>Language<select id="fl"><option value="">All languages</option><option value="E">English</option><option value="J">Japanese</option><option value="C">Chinese / Korean</option></select></label>
+ <label id="lfd">Direct when listed<select id="fd"><option value="">Any</option><option value="l">Lowest Direct</option><option value="b">Beaten on Direct</option><option value="n">No Direct price</option></select></label>
+ <label class="co">Rows<select id="ra"></select></label><label class="co">Then by<select id="rb"></select></label>
+ <div class="co"><span class="dim" style="font-size:13px">Day columns show</span><br><span class="seg"><button id="m1" aria-pressed="true">% sold</button><button id="m2" aria-pressed="false">Cash back</button></span></div>
+</div>
+<section id="v1" role="tabpanel" aria-labelledby="t1" hidden>
+ <div id="trend"></div>
+ <div class="wrap" tabindex="0" role="region" aria-label="Cohort table, scrolls sideways"><table id="piv"></table></div>
+ <p class="dim sm" style="margin-top:10px" id="key"></p>
+<h2 style="margin:26px 0 12px">Charts for <span id="csl"></span></h2><div class="ch2">
+<div class="card"><h2 id="c2h"></h2><p class="dim sm" id="c2p"></p><svg id="c2" role="img" aria-label="Cumulative curves by week listed"></svg></div>
+<div class="card"><h2>What a higher price costs in speed</h2><p class="dim sm">Sold by day 14: the <b style="color:#5b9ff0">●</b> cheaper half against the <b style="color:#dd9a18">●</b> dearer half of cards listed the same week, in the same price range and Direct position. Card demand still differs, so it's a guide, not a test.</p><svg id="c3" role="img" aria-label="Share sold by day 14, cheaper half against dearer half, by Direct position"></svg></div></div>
+ <div id="cards" role="dialog" aria-labelledby="ch" tabindex="-1" hidden><button id="cx" style="float:right">Close</button><h2 id="ch"></h2><p class="dim sm" id="cs"></p><div class="wrap" tabindex="0" role="region" aria-label="Cards, scrolls sideways"><table id="ct"></table></div><button class="ln" id="more"></button></div>
+ <details><summary>How to read this, keys, and what the numbers leave out</summary><ul id="notes"></ul></details>
+</section>
+<section id="v2" role="tabpanel" aria-labelledby="t2" hidden>
+ <div class="hd" style="margin-bottom:12px"><p class="dim" style="margin:0;flex:1 1 420px">Pick a box, then drag its line or type. A box with no rule of its own follows the wider one.</p>
+  <span class="seg" id="lg"><button data-l="" aria-pressed="true">All languages</button><button data-l="E" aria-pressed="false">English</button><button data-l="J" aria-pressed="false">Japanese</button></span>
+  <button class="sb" id="un" disabled title="Ctrl+Z">Undo</button><button class="sb" id="re" disabled title="Ctrl+Shift+Z">Redo</button></div>
+ <div class="map" id="map"></div>
+ <div class="two"><div>
+  <div class="card"><div class="hd"><h2 id="rt"></h2></div><p class="dim sm" style="margin-bottom:6px">Drag a gold point, or double-click the chart to add one. Each dot is a card for sale: gold drops today, blue stays. Dashed is the usual rule.</p><svg id="g1" height="340" role="group" aria-label="Your rule as a line you can drag, over your unsold cards"></svg>
+  <h2 style="font-size:16px;margin-top:8px">When cards like these sell</h2><p class="dim sm" style="margin-bottom:0">Of the cards unsold when each week started, the share that sold that week. Same days as above.</p><svg id="g2" height="126" role="img" aria-label="Share sold in each week on the shelf"></svg></div>
+ </div><div>
+  <div class="card"><div class="hd"><h2>Your rule</h2><span class="pill" id="src"></span></div>
+   <div class="pres" id="pre" role="group" aria-label="Ready-made rules"></div>
+   <div id="steps"></div><button class="ln" id="add">+ Add a step</button>
+   <div class="sen" id="fr"><input type="checkbox" id="mt" style="width:20px;height:20px;vertical-align:-5px" aria-label="Match the cheapest listing"> From day <input id="md" inputmode="numeric" aria-label="Match cheapest from day"> match the cheapest listing, never under <input id="mf" inputmode="numeric" aria-label="Floor percent">%</div>
+   <div class="gen">Every <input id="g_d" value="10" inputmode="numeric" aria-label="Every days"> days drop <input id="g_p" value="5" inputmode="numeric" aria-label="Drop points"> points, down to <input id="g_z" value="100" inputmode="numeric" aria-label="Lowest percent">% <button class="sb" id="fill">Use this</button></div>
+   <div class="ex" id="exa"></div><p class="note" id="warn" role="status"></p>
+   <button class="sb" id="reset" hidden></button></div>
+ </div></div>
+ <div class="card"><h2>What drops in the next 30 days, if nothing sells</h2><p class="dim sm" id="tl"></p>
+  <div class="two"><svg id="g3" height="190" role="group" aria-label="Cards dropping each day"></svg><div class="wrap"><table class="cmp" id="cmp"></table></div></div></div>
+ <h2 id="eh"></h2><p class="dim sm" id="es"></p><div class="wrap" style="margin:10px 0 18px"><table id="et"></table></div>
+ <div class="two"><div class="card"><h2>All rules, narrowest first</h2><p class="dim sm">A card follows the first one that fits it.</p><div id="rl"></div></div>
+ <div class="card"><h2>Which rule does a card follow?</h2><input id="fc" placeholder="Type a card name" aria-label="Card name" style="width:100%;margin:6px 0 4px"><div id="fo"></div></div></div>
+ <p class="dim sm" style="margin-top:4px" id="always"></p>
+</section>
+<section id="v3" role="tabpanel" aria-labelledby="t3" hidden><p class="dim">Every price update from this page, newest first. Open one to see its cards, how it did, and to put the old prices back.</p><div id="hist"></div></section>
+</main>
+<div id="tray" role="region" aria-label="Waiting list" hidden><span id="ts" aria-live="polite"></span><button class="main" id="rev">Create price update</button><button id="clr">Empty the list</button></div>
+<dialog id="dlg" aria-labelledby="dh"><h2 id="dh">Create price update</h2><div id="db"></div><div class="ft"><p id="dm" class="wn sm" role="status"></p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="main" id="go">Save</button><button id="no">Close</button></div></div></dialog>
+<div id="tip" role="tooltip" hidden></div><div id="toast" role="status" hidden><span id="tm"></span><button class="ln" id="tu">Undo</button></div>
+<script src="../ui/ui.js"></script>
+<script src="console.js"></script>
+</body>
+</html>

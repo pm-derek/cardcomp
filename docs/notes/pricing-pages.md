@@ -266,3 +266,25 @@ price, shipping, qty, seller number, mine, flags] and its Chinese / Korean sales
 description, flag d); both named = unknown. No title, description or seller name is kept. Own alarm, once a day or on a new
 list; reads only. The price rule stays private. TCGplayer's import skips "C-" listings, so Derek changes those prices by hand.
 pricecheck-check section 8. Extension 0.9.70.
+
+## Pricing page (extension/pricing/console.*, Derek, 2026-12-28)
+
+Derek: "a console that controls all my pricing ... cohorted", like user acquisition cohorts: weekly cohorts of listings, split by price
+range, language, Direct place, rarity, set or Whatnot seller. "i very importantly want to take care of the pricing curve through this
+view", rules like "every x days, drop price to y% of market". And: "accumulate changes and then create the price update".
+- A cohort is the week cards were LISTED (the Sales Tracker groups by week bought). % sold in a row that mixes weeks joins them day by day
+  (Kaplan-Meier), cash back is a direct count of cards with a known cost.
+- `console.js` never talks to TCGplayer. It reads four private files with the saved `ghToken`: `cohorts/cohorts.json` (daily job there, from
+  rows the Sales Tracker sends), `pricecheck.json` (newest prices, laid over it), `price-curve/console.json` (floors, steps, the usual
+  schedule: private, so none of those numbers may appear in this file; no file = no page) and `price-curve/rules.json` (his rules, the one file it writes).
+- Typed % changes wait in localStorage `pcList`. "Create price update" leaves `pcPlan` and opens `update.html#console`, which checks every card
+  against Live (`puConsolePlan`) and sends on its own button (10 s countdown) through the same run as Apply. What went is left in `pcSent`; the page takes
+  it off its list and into History (`pcHist`). A change none of whose cards went stays on the list.
+- One engine for the drops: a rule is only saved here, `curve_rule.py` works out the cards and Daily prices sends them. The page's own preview is a guide
+  (about half its drops match to the cent), so it never sends a rule's drops itself (skeptic review, 2026-12-28).
+- Off unless ticked: over $75 (card by card), moved while waiting, would lose the lowest Direct place, cuts of about 10%+, raises on cards 30+ days unsold, no
+  list date, changes that disagree. Never: reviewed, photo, new sets, under $5, moved in the last 6 days. 8% of listed value per update and per 7 days, Daily prices included.
+- A round sent from here is filed as `price-rounds/<time>-console.json`: the daily engine reads it, so the card stays on the curve. A full round leaves such a
+  price alone for 30 days (`spared`), known on this computer only.
+- Known: a typed raise can be brought down again by Daily prices from day 6 on (the page says so).
+- `node scripts/console-check.js` (page), `priceupdate-check.js` section 16 (the send).
