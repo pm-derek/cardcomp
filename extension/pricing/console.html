@@ -42,9 +42,10 @@
  </div><div>
   <div class="card"><div class="hd"><h2>Your rule</h2><span class="pill" id="src"></span></div>
    <div class="pres" id="pre" role="group" aria-label="Ready-made rules"></div>
+   <p class="dim sm" style="margin:0 0 4px">Steps, by days without a sale. A card follows the last step it has reached, one at a time.</p>
    <div id="steps"></div><button class="ln" id="add">+ Add a step</button>
-   <div class="sen" id="fr"><input type="checkbox" id="mt" style="width:20px;height:20px;vertical-align:-5px" aria-label="Match the cheapest listing"> From day <input id="md" inputmode="numeric" aria-label="Match cheapest from day"> match the cheapest listing, never under <input id="mf" inputmode="numeric" aria-label="Floor percent">%</div>
-   <div class="gen">Every <input id="g_d" value="10" inputmode="numeric" aria-label="Every days"> days drop <input id="g_p" value="5" inputmode="numeric" aria-label="Drop points"> points, down to <input id="g_z" value="100" inputmode="numeric" aria-label="Lowest percent">% <button class="sb" id="fill">Use this</button></div>
+   <details class="gen2"><summary>Fill in the steps for me</summary><div class="gen"><span>Every <input id="g_d" value="10" inputmode="numeric" aria-label="Every days"> days</span> <span>drop <input id="g_p" value="5" inputmode="numeric" aria-label="Drop points"> points,</span> <span>down to <input id="g_z" value="100" inputmode="numeric" aria-label="Lowest percent">%</span> <button class="sb" id="fill">Replace the steps above</button></div><p class="dim sm">This is a shortcut, not a second rule. It writes the steps above for you, and you can still change each one.</p></details>
+   <div class="sen" id="fr"><input type="checkbox" id="mt" style="width:20px;height:20px;vertical-align:-5px" aria-label="Match the cheapest listing"> From day <input id="md" inputmode="numeric" aria-label="Match cheapest from day"> also match the cheapest listing if it is lower than the step, <span style="white-space:nowrap">never under <input id="mf" inputmode="numeric" aria-label="Floor percent">%</span></div>
    <div class="ex" id="exa"></div><p class="note" id="warn" role="status"></p>
    <button class="sb" id="reset" hidden></button></div>
  </div></div>
