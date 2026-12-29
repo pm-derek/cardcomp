@@ -1150,7 +1150,9 @@ async function main() {
   CURVE = CD75(); await auto({ live: LD(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /11 cards on it/.test(document.getElementById("cvnote").textContent)); await press("#cvsee"); await page.waitForSelector("#cvask:not([hidden])");
   cn = await cvNote(); assert(/2 price changes ready/.test(cn) && /3 more over \$75 wait for your tick/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.checked).length), 0);
   assert.strictEqual(await page.$$eval("#cvarows tr", (r) => r.length), 3); assert(/Send 2 prices/.test(await page.$eval("#cvgo", (e) => e.textContent)));
-  await page.click('#cvarows [data-sku="7201"]'); assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); await page.click('#cvarows [data-sku="7202"]'); await page.click('#cvarows [data-sku="7202"]');
+  await page.click('#cvarows [data-sku="7201"]'); assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); assert(/3 price changes ready, -\$8\.51 in total\. 2 more over/.test(await cvNote()), await cvNote());
+  await page.click("#cvgo"); await page.waitForFunction(() => /tap to cancel/.test(document.getElementById("cvgo").textContent)); await page.click("#cvask th[data-s=name]"); await page.click("#cvgo"); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.disabled).length), 0);
+  await page.click('#cvarows [data-sku="7202"]'); await page.click('#cvarows [data-sku="7202"]');
   assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); if (process.env.SHOT_OVER) await (await page.$("#curve")).screenshot({ path: process.env.SHOT_OVER });
   await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000); assert.deepStrictEqual(["7001", "7201", "7202", "7203", "7204"].map(price), [9, 99.99, 120, 110, 148], await logText());
   ok("over $75: nothing ticked at first, only the ticked card goes with the rest; one the list didn't mark waits as well; no raise over $150");

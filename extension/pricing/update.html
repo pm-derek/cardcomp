@@ -51,7 +51,7 @@
     <div id="cvask" hidden>
       <p class="lead" id="cvaskh"></p>
       <div class="wrap tall" tabindex="0" role="region" aria-label="Cards that wait for your tick"><table>
-        <thead><tr><th>Send</th><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th><th class="n" data-s="age">Days listed</th></tr></thead><tbody id="cvarows"></tbody></table></div>
+        <thead><tr><th data-s="name">Card</th><th class="n" data-s="cur">Now</th><th class="n" data-s="nw">New</th><th class="n" data-s="d">$ change</th><th class="n" data-s="pct">% change</th><th class="n" data-s="market">Market</th><th class="n" data-s="age">Days listed</th></tr></thead><tbody id="cvarows"></tbody></table></div>
     </div>
   </section>
 
@@ -140,7 +140,7 @@
       <div class="help" id="h6" hidden>
         <p>With this on, CardComp sends the newest list (made after each automatic price check) without you, while Chrome is open on this computer and signed in to TCGplayer.
           It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
-          day's cuts pass 4% of your listed value.</p>
+          day's cuts pass 4% of your listed value. Cards with a market over $75 never go this way: they wait for your tick.</p>
       </div>
       <p class="note" id="cvlast"></p>
     </div>

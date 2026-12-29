@@ -574,7 +574,7 @@
 
   // countdown on the button that started it; a second tap within it cancels
   function countdown(btn, label, then, secs) {
-    if (CD) { if (CD.btn !== btn) return; clearInterval(CD.t); CD.btn.textContent = CD.label; CD = null; lockUI(false); log("Cancelled. Nothing was sent."); paintApply(); return; }
+    if (CD) { if (CD.btn !== btn) return; clearInterval(CD.t); CD.btn.textContent = CD.label; CD = null; lockUI(false); log("Cancelled. Nothing was sent."); paintApply(); paintCurve(); return; }
     if (S.busy) return;
     lockUI(true); btn.disabled = false;
     let n = secs || COUNTDOWN; btn.textContent = "Starting in " + n + " s: tap to cancel";
@@ -899,7 +899,7 @@
         row.append(d);
       }); out.append(row);
     });
-    const ft = el("div", "mr lft"); ft.append(el("div", "mh", ""), el("div", "mc top")); ["New uploads only", "Daily prices and new uploads", "Daily prices and new uploads", "New uploads only"].forEach((t) => ft.append(el("div", "mc", t))); out.append(ft);
+    const ft = el("div", "mr lft"); ft.append(el("div", "mh", ""), el("div", "mc top")); ["New uploads only", "Daily prices and new uploads", "Daily prices and new uploads", "Daily prices and new uploads"].forEach((t) => ft.append(el("div", "mc", t))); out.append(ft);
     listNote(note, save); return out;
   }
   if (self.MIX) MIX.foot("daily", listTable);
@@ -924,17 +924,17 @@
   const cvVal = (i) => ({ name: i.name, cur: i.cur, nw: i.nw, d: i.diff, pct: pctOf(i.diff, i.cur), market: i.market, age: i.age });
   function paintCurve() {
     const L = S.curve && S.curve.list, n = L ? Object.keys(L.on).length : 0, cv = S.cv, fresh = cv && Date.now() - cv.at < CV_FRESH;
+    const pick = cv ? puCurvePick(cv, cv.tick) : { send: [], stop: "" }, asks = (cv && cv.ask) || [], go = pick.send, left = asks.length + (cv ? cv.send.length : 0) - go.length;
     // a running step's own line stays; what stopped the last press comes before anything about the list itself
     const out = cv && cv.skip.length ? " " + cv.skip.length + " left out (" + cv.skip.slice(0, 3).map(([i, w]) => i.name + ": " + w).join("; ") + (cv.skip.length > 3 ? "; …" : "") + ")." : "";
     if (!S.busy) $("cvnote").textContent = cv && cv.stop ? "Nothing to send: " + cv.stop + "." + out
       : S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
       : !n ? "No cards on it yet." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
-        (cv ? (cv.send.length + " price change" + (cv.send.length === 1 ? "" : "s") + " ready, " + sgn(r2(cv.send.reduce((t, i) => t + i.usd, 0))) + " in total." + (cv.ask && cv.ask.length ? " " + cv.ask.length + " more over $" + PU_CURVE.tick + " wait" + (cv.ask.length > 1 ? "" : "s") + " for your tick below." : "")) +
+        (cv ? (go.length + " price change" + (go.length === 1 ? "" : "s") + " ready, " + sgn(r2(go.reduce((t, i) => t + i.usd, 0))) + " in total." + (left ? " " + left + " more over $" + PU_CURVE.tick + " wait" + (left > 1 ? "" : "s") + " for your tick below." : "") + (fresh ? "" : " This list is over 30 minutes old: get the prices again to send.")) +
           out
           : "Press the button for today's list.");
     $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && (cv.send.length || (cv.ask && cv.ask.length)) && fresh ? "" : "main";
-    mixNext("daily", cv && fresh ? puCurvePick(cv, cv.tick).send : []);
-    const pick = cv ? puCurvePick(cv, cv.tick) : { send: [], stop: "" }, asks = (cv && cv.ask) || [];
+    mixNext("daily", cv && fresh ? go : []);
     $("cvwrap").hidden = !(cv && cv.send.length); $("cvrows").replaceChildren(); $("cvask").hidden = !asks.length; $("cvarows").replaceChildren();
     const cvLine = (i) => {
       const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.qty > 1 ? i.qty + " copies" : "", i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
@@ -943,16 +943,16 @@
     if (cv) sorted("cv", cv.send, cvVal).forEach((i) => $("cvrows").append(cvLine(i)));
     if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s" : "") + " over $" + PU_CURVE.tick + ". Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
     if (asks.length) sorted("cva", asks, cvVal).forEach((i) => {
-      const tr = cvLine(i), td = el("td"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
+      const tr = cvLine(i), td = tr.firstChild, lb = el("label", "tick"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
       x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
-      td.append(x); tr.prepend(td); $("cvarows").append(tr);
+      lb.append(x, el("span", null, "")); lb.lastChild.append(...td.childNodes); td.append(lb); $("cvarows").append(tr);
     });
     if (!CD) { $("cvgo").hidden = !pick.send.length || !!pick.stop || !fresh; if (pick.send.length) $("cvgo").textContent = "Send " + pick.send.length + " price" + (pick.send.length > 1 ? "s" : ""); }
     const u = undoGet(true); if (!CD) { $("cvundo").hidden = !u; if (u) $("cvundo").textContent = "Put back the " + u.rows.length + " curve prices from " + when(u.at); }
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
-      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
+      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + " always wait for your tick." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
       $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
     });
   }
