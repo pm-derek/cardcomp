@@ -191,7 +191,7 @@ const STALE='{"pick":"stale"}',cardsOf=(sc,e)=>{if(!e||!e.ids)return skusOf(JSON
 function byTo(k,y){const h=why(k);if(h)return{h};if(k.a<30)return{h:'sold or restocked since, so not stale any more'};if(k.set<=K.newSet)return{h:'new set, has its own steps'};if(k.p<K.min)return{h:'under $5, your Pull Sheet prices these'};const w=k.m*y/100;if(w>=k.p-.004)return{h:'already at or under that %'};
  const o=isOld(k),fl=Math.min(k.p,Math.max(k.m*(o?K.old:K.floor),!o&&k.lo>0?k.lo:0));let t=Math.max(w,fl);if(t>=k.p-.004)return{h:!o&&k.lo>=k.p-.011?'you are already the cheapest listing':'already at your floor'};
  const c=k.p*(1-K.step),more=t<c-.005,raw=Math.max(t,c);t=snap(raw,k,fl);if(t<k.p*(1-LIM.cut)){const s=K.snaps.find(s=>raw>=s[0]&&raw<=s[1]);t=s?s[1]+.01:Math.ceil(raw*100-1e-6)/100}
- if(k.p-t<Math.max(K.least[0],k.p*K.least[1])&&!K.snaps.some(s=>s[2]==t))return{h:'too small a change to be worth it'};if(t>=k.p-.004)return{h:'nothing left after rounding'};return t<k.p*(1-LIM.cut)?{h:'a cut over 15%'}:{t,more}}
+ if(k.p-t<Math.max(K.least[0],k.p*K.least[1])&&!K.snaps.some(s=>s[2]==t))return{h:'would only go to $'+t.toFixed(2)+', too small a change'};if(t>=k.p-.004)return{h:'nothing left after rounding'};return t<k.p*(1-LIM.cut)?{h:'a cut over 15%'}:{t,more}}
 function skusOf(s){const m=new Set();CP.forEach(c=>{if(c.sd<0&&inScope(c,s))m.add(c.k)});return[...m].filter(k=>k.q>0&&k.p>0||k.l=='C')}
 // ---- price rules: one per box, the narrowest that fits a card wins; no rule = today's
 const cl=r=>JSON.parse(JSON.stringify(r)),flr=a=>Math.round((a>=K.oldDay?K.old:K.floor)*100);
