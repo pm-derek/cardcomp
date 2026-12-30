@@ -35,3 +35,4 @@ a.btn{text-decoration:none}button.tile{display:flex;flex-direction:column;justif
 input.e{width:34px;height:28px;border-radius:7px;border:1px solid #3a4452;background:#0d1015;text-align:center;color:var(--ink);font-size:14px;padding:0}input.e:hover,input.my:hover{border-color:var(--gold)}#plan th{white-space:nowrap}#plan th .ln.sm{font-size:12.5px;color:var(--dim);padding:3px 2px}#plan th .ln.sm:hover{color:var(--blue)}
 input.my{width:82px;height:32px;border-radius:7px;border:1px solid #2f3843;background:transparent;text-align:right;padding:0 7px;font-weight:650}input.my::placeholder{color:var(--dim);font-weight:400}.db h3 .ln{font-size:14px;font-weight:500;margin-left:8px}
 @media(max-width:760px){.df{flex-direction:column;align-items:stretch;gap:8px}}
+#go,#fb{white-space:nowrap}
