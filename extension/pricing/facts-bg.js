@@ -20,7 +20,7 @@ async function pfRead(sku, pids) {
   const cond = rvCode(me.condition), printing = me.variant || me.printing || "", lang = me.language, lk = lang ? tcgLangKey(lang) : 1;
   const mine = (x) => rvCode(x.condition) === cond && !tcgPhoto(x) && tcgPrintOK(x.variant || x.printing, printing) && (x.language ? tcgLangKey(x.language) === lk : lk === 1);
   const step = async (name, fn) => { try { await fn(); } catch (e) { out.errs.push(name + ": " + String(e.message).slice(0, 80)); } };
-  out.cond = cond;
+  out.cond = cond; out.print = String(printing).slice(0, 40);
   await Promise.all([step("listings", async () => {
     const term = { sellerStatus: "Live", channelId: 0, language: [typeof lang === "string" && lang ? lang : lk === 7 ? "Japanese" : "English"] }, asks = [], no = new Map();
     if (printing) term.printing = [printing];
