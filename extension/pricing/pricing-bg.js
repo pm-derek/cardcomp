@@ -206,9 +206,9 @@ function pcInvRows(rows) {
 let PC_INV_KICK = 0;
 function invHandle(msg, reply) {
   if (!msg || msg.type !== "cardcomp-inv-get") return false;
-  pcGet(["pcInv", "pcLast"]).then((x) => {
+  Promise.all([pcGet(["pcInv", "pcLast"]), typeof soldGet === "function" ? soldGet() : null]).then(([x, sold]) => {
     const inv = x.pcInv;
-    reply(inv ? { ok: true, at: inv.at, rows: inv.rows } : { ok: false, why: (x.pcLast && x.pcLast.error) || "no price check yet" });
+    reply(inv ? { ok: true, at: inv.at, rows: inv.rows, sold } : { ok: false, sold, why: (x.pcLast && x.pcLast.error) || "no price check yet" });
     // first run after this update: no list kept yet, so read the export once now (at most every 10 min) instead of waiting 3 h
     if (!inv && Date.now() - PC_INV_KICK > 600e3) { PC_INV_KICK = Date.now(); pcCheck(true).catch(() => {}); }
   });

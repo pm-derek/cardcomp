@@ -12,6 +12,13 @@ let fails = 0;
 const ok = (cond, msg) => { console.log((cond ? "  ok   " : "  FAIL ") + msg); if (!cond) fails++; };
 
 async function extChecks() {
+  { console.log("0. extension/sold.js (near mint cards sold before)");
+    const seen = [], file = { v: 1, since: "2030-01-01", rows: [["12", "Holofoil", 2, "2030-02-01"], ["x", "Holofoil", 2, ""], ["13", "Normal", 0, ""]] };
+    const sc = { LOG: { owner: "pm-derek", repo: "cardcomp-data", branch: "main" }, module: {}, Date, JSON, Number, String, Math, Array, token: async () => "x" };
+    vm.createContext(sc); vm.runInContext(fs.readFileSync(path.join(ROOT, "extension/sold.js"), "utf8"), sc);
+    const no = await sc.module.exports.soldGet({ fetch: async () => ({ ok: false, status: 404 }) });
+    const yes = await sc.module.exports.soldGet({ fetch: async (u) => { seen.push(u); return { ok: true, text: async () => JSON.stringify(file) }; } });
+    ok(no === null && yes.rows.length === 1 && yes.rows[0][2] === 2 && /cardcomp-data\/contents\/sold\/sold\.json/.test(seen[0]), "reads the private list, drops bad rows; no file = nothing shown"); }
   console.log("1. extension/budget.js");
   const ctx = { LOG: { owner: "pm-derek", repo: "cardcomp-data", branch: "main" }, module: {}, Date, JSON, Number, String, Math, token: async () => "x" };
   vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, "extension/budget.js"), "utf8"), ctx);

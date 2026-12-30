@@ -437,7 +437,7 @@
       <label>target return % (margin)<input id="cfg-tgtmargin" type="number" value="10"></label>
       <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="cfg-speed" checked style="width:auto"> margin by sales volume (6+ a month: the target above, 2-5: 15%; under 2: 25%). From $100 the target changes with the price, with a least profit in $ and a stop at 80% / 75% of market from $150</label>
       <label>target profit $ (break-even = 0)<input id="cfg-tgtprofit" type="number" value="0"></label>
-      <label>min profit per card $ (cheap cards: the bid always leaves this)<input id="cfg-minprofit" type="number" value="0.25" step="0.25" min="0"></label>
+      <label>min profit per card $ (every bid leaves this; cards under $5 leave $0.50)<input id="cfg-minprofit" type="number" value="0.25" step="0.25" min="0"></label>
       <label>refunds and cancellations % (lost on every sale)<input id="cfg-losspct" type="number" value="1" step="0.5" min="0" max="10"></label>
       <label>sale channel for NM / LP $2.50+ (what a bid assumes it nets)<select id="cfg-chan" style="background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 9px;font-family:inherit;font-size:13px"><option value="low">lower of Direct and regular (cautious)</option><option value="mix">2/3 Direct, 1/3 regular</option><option value="reg">regular orders only</option></select></label>
     </div>
@@ -1840,7 +1840,7 @@ function netProceeds(sale, tiers){ const t=feeTierFor(sale, tiers); return t.A*s
    - regular order: the Shipped Log's model (10.75% commission to $75, 2.5% processing on price + shipping x 1.07 tax +
      $0.30, envelope $0.97 / tracked $6.18 from $49.99 / +$4 signature from $250, the buyer's $1.49 shipping under $5).
    - TCGplayer Direct (NM/LP, English Pokemon singles, list $2.50+): $1.12 + 8.95% commission (to $75) + 2.5%, about
-     $0.15 a card of RI shipping and insurance; under $2.50 it pays 50% (those stay regular).
+     $0.15 a card of RI shipping, 0.8% of the price for insurance; under $2.50 it pays 50% (those stay regular).
    - which net a bid uses (settings "sale channel"): the lower of the two (default, Derek: "I'd rather something sit too long
      than price it too low"), a 2/3 Direct mix (the share of $2.50+ NM/LP sales that went Direct in the first two RIs), or
      regular only.
@@ -1971,8 +1971,9 @@ function netRegular(s, tiers){   // one card, Derek ships; sealed keeps its weig
 // just under such a line, so the sale is the best of the assumed price and a price just under each line below it
 // ($2.49 Direct, $4.99 free shipping, $49.98 tracking, $249.99 signature), each priced the usual way for its channel.
 const SALE_CLIFFS=[2.5, 5, 49.99, 250].map(x=>Math.round((x-0.01)*100)/100);
+const DIR_INS=0.008;   // insuring the package to TCGplayer: 1% on about 80% of its value (Derek, 2026-12-29)
 const DIR={ from:2.5, under:0.5, flat:1.12, comm:0.0895, commCap:75, txn:0.025, ri:0.15 };
-function netDirect(s){ return s<DIR.from ? DIR.under*s : s-DIR.flat-Math.min(DIR.comm*s, DIR.commCap)-DIR.txn*s-DIR.ri; }
+function netDirect(s){ return s<DIR.from ? DIR.under*s : s-DIR.flat-Math.min(DIR.comm*s, DIR.commCap)-DIR.txn*s-DIR.ri-DIR_INS*s; }
 function directOK(C, s){ return !C.sealed && !C.zh && (!C.cond || C.cond==="NM" || C.cond==="LP") && C.lang!=="jp" && (C.game||"pkmn")==="pkmn" && s>=DIR.from; }
 const chanMode=()=>{ const v=(getStr("chan")||"low"); return ["low","mix","reg"].includes(v)?v:"low"; };
 //BIDMODEL-BEGIN one bid model for the phone and the desktop (Derek, 2026-12-25: "for mobile bidding and desktop bidding, it
@@ -2031,7 +2032,13 @@ function saleLine(m, ctx){   // "sells $26.00 · nets $21.73 Direct (regular $23
 // Min profit per card (Derek, 2026-10-30: "bid $2 for a net profit of 9 cents, not worth my time"): on cheap cards the
 // margin alone nets cents (10% of a $2 card is $0.18), so the bid also leaves at least this many dollars.
 const minProfit=()=>Math.max(0, getNum("minprofit", 0.25));
-function bidForMargin(market, mf, ctx){ const np=npOf(market, ctx); return np>0 ? Math.max(0, Math.min(np/(1+mf), np-minProfit())) : 0; }  // highest cost that still nets >= mf margin and >= the min profit
+// Cards that count under $5 (after the dial and a new set's lower price) leave this many dollars whatever their sales: played, slow,
+// sealed and other languages too (Derek, 2026-12-30: $0.50, over $1 and the old $0.25). Several cards in one lot leave it once, not once a card (ctx.lot: the cart).
+// A logged win (hist) keeps the settings box, so past wins are not judged again.
+const CHEAP_LEAST=0.5, CHEAP_UNDER=5;
+function leastProfit(market, ctx){ const C=normCtx(ctx); return Math.max(minProfit(), !C.hist && !C.lot && market*newShare(C, market)*Math.min(1, sellPct())<CHEAP_UNDER ? CHEAP_LEAST : 0); }
+function leastSets(market, mf, ctx){ const np=npOf(market, ctx), l=leastProfit(market, ctx); return l>=CHEAP_LEAST && np-l<np/(1+mf) ? l : 0; }   // the dollars that set the bid, when they did and not the margin
+function bidForMargin(market, mf, ctx){ const np=npOf(market, ctx); return np>0 ? Math.max(0, Math.min(np/(1+mf), np-leastProfit(market, ctx))) : 0; }  // highest cost that still nets >= mf margin and >= the min profit
 /* ---- Velocity-tiered margin (see CLAUDE.md "Planned: velocity-tiered margin").
    From 12 months of Derek's TCGplayer sales + one inventory snapshot. Pokemon singles only.
    Snapshot can only bias toward "slow", so fast traits are trusted and slow ones damped. ---- */
@@ -2105,13 +2112,13 @@ function speedReason(sp){ return `${sp.tier||"normal"}: ${sp.why}${sp.vol!=null?
 function flatBidTag(sp, mkt, ctx){   // the bid at your flat settings margin, shown only when speed lowered the bid
   const floor=getNum("tgtmargin",10)/100;
   if(!sp || !(sp.margin>floor+1e-9) || !(mkt>0) || (sp.by && sp.by!=="pct")) return "";   // never offers a way past the $ minimum or the stop
-  const fb=bidForMargin(mkt, floor, ctx), wf=wholeBid(fb, npOf(mkt, ctx)), w=wf>=1?String(wf):fb.toFixed(2);
+  const fb=bidForMargin(mkt, floor, ctx), wf=wholeBid(fb, npOf(mkt, ctx), leastProfit(mkt, ctx)), w=wf>=1?String(wf):fb.toFixed(2);
   if(fb-bidForMargin(mkt, sp.margin, ctx) < 1) return "";   // under a dollar apart: not worth the space
   return `<span class="blab">flat</span><b class="cpy flat" data-bid="${w}" title="flat ${Math.round(floor*100)}% bid, ignores speed · tap to copy">$${w}</b>`;
 }
 // one short line under the margin bid: pill + flat bid. Kept off the margin row so the bid column never widens
-function speedRow(sp, mkt, ctx){ const h=speedPill(sp)+flatBidTag(sp, mkt, ctx); return h ? `<div class="brow bs">${h}</div>` : ""; }
-function speedPill(sp){ return sp.tier ? `<span class="spd ${sp.tier}" title="${escH(speedReason(sp))}">${sp.tier}</span>` : ""; }
+function speedRow(sp, mkt, ctx){ const h=speedPill(sp, leastSets(mkt, sp.margin, ctx))+flatBidTag(sp, mkt, ctx); return h ? `<div class="brow bs">${h}</div>` : ""; }
+function speedPill(sp, least){ return sp.tier ? `<span class="spd ${sp.tier}" title="${escH(least ? speedReason(sp).replace(/, \d+% margin$/, `, leaves $${least}+ (under $5)`) : speedReason(sp))}">${sp.tier}</span>` : ""; }
 const PROFIT_NICE=[1,2,3,5,10,15,20,30,50,75,100,150,200,300,500];
 function profitSteps(mkt, atRec){   // round profits under what the recommended bid nets (atRec), down to ~3% of market, biggest first, up to 4
   const nice=x=>x<=1?1:PROFIT_NICE.reduce((a,b)=>Math.abs(b-x)<=Math.abs(a-x)?b:a);
@@ -2124,11 +2131,11 @@ function profitSteps(mkt, atRec){   // round profits under what the recommended 
 // $8.99 -> $9 (keeps 99%), $8.40 -> $8 (up would keep 29%), $2.40 -> $2 (up loses money), $214.49 -> $215. np = net
 // proceeds if listed at market. Under $1 stays as is (floors to 0: "under $1").
 const ROUND_KEEP=0.75, ROUND_CENTS=0.25;   // up if it keeps 75% of the profit, or costs $0.25 or less, and still nets the min profit
-function wholeBid(exact, np){
+function wholeBid(exact, np, least=minProfit()){   // least: leastProfit(price, ctx) of a card, so rounding up never eats it
   if(!(exact>=1)) return Math.max(0, Math.floor(exact||0));
   const fl=Math.floor(exact), up=Math.ceil(exact); if(up===fl) return fl;
   const p0=np-exact, p1=np-up;
-  return (p1>0 && p1>=minProfit()-1e-9 && (p1>=ROUND_KEEP*p0 || p0-p1<=ROUND_CENTS)) ? up : fl;   // cheap cards: a few cents is a big % of a small profit (Holon Fossil RH NM $3.89 -> $4 costs $0.11 of $0.39)
+  return (p1>0 && p1>=least-1e-9 && (p1>=ROUND_KEEP*p0 || p0-p1<=ROUND_CENTS)) ? up : fl;   // cheap cards: a few cents is a big % of a small profit (Holon Fossil RH NM $3.89 -> $4 costs $0.11 of $0.39)
 }
 function bidForProfit(market, d, ctx){ const np=npOf(market, ctx); return Math.max(0, np - d); }   // highest cost that still nets >= $d profit (d=0 -> break even)
 //BIDMODEL-END
@@ -2246,12 +2253,12 @@ function numMatch(cardNum, want, exact){   // prefix while typing; exact when th
 // Options across (columns), metrics down (rows) - keeps the block ~4 short lines on a half-screen
 // phone even with both roundings. Round-up is shown because it is sometimes still profitable; the
 // net cell goes red the moment it is not, which is the whole signal.
-function bidTableHTML(np, bid, pbid, mkt, td){
+function bidTableHTML(np, bid, pbid, mkt, td, least){
   const fl=Math.floor(bid), ce=Math.ceil(bid);
   const money=v=>(v>0?"+$":v<0?"-$":"$")+Math.abs(v).toFixed(2);
   const c=(lab,cls,val,dat,pct,net,tip,bv)=>({lab,cls,val,dat,pct:pct&&pct!=="—"?pct+" mkt":pct,net,tip,bv});
   const cols=[
-    c("margin","",`$${bid.toFixed(2)}`,String(wholeBid(bid,np)>=1?wholeBid(bid,np):bid.toFixed(2)),pctMkt(bid,mkt),np-bid,`exact bid that hits your target margin; a tap sends $${wholeBid(bid,np)>=1?wholeBid(bid,np):bid.toFixed(2)}`,bid),
+    c("margin","",`$${bid.toFixed(2)}`,String(wholeBid(bid,np,least)>=1?wholeBid(bid,np,least):bid.toFixed(2)),pctMkt(bid,mkt),np-bid,`exact bid that hits your target margin; a tap sends $${wholeBid(bid,np,least)>=1?wholeBid(bid,np,least):bid.toFixed(2)}`,bid),
     fl>=1 ? c("round ↓","dn",`$${fl}`,String(fl),pctMkt(fl,mkt),np-fl,"rounded down - pays less, nets more",fl)
           : c("round ↓","dn","—",null,"—",null,"no whole-dollar bid clears your margin here"),
     c("round ↑","up",`$${ce}`,String(ce),pctMkt(ce,mkt),np-ce,"rounded up - only safe while net stays green",ce),
@@ -2356,7 +2363,7 @@ function sendToWhatnot(s, el, show, labelOnly){
       LAST_TAP=Object.assign(cardFields(LAST_TAP), { bid:+s, at:Date.now() }); name=LAST_TAP.n||"";
     } else if(ds.cart){   // cart total: one lot holding several cards; label it with all of them
       const cards=CART.map(it=>{ const r=CARDS.find(x=>x.id===it.id), cond=it.sealed?"sealed":(it.cond||"NM"), atc=it.sealed?it.market:it.market*condMult(cond, it.y, it.market);
-        return Object.assign(cardSnap(r, cond, it.printing, atc, it.n), {bid:+bidForMargin(atc, it.sealed?getNum("tgtmargin",10)/100:speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, it.sealed?saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M")}):saleCtx(it, cond)).toFixed(2)}); });
+        return Object.assign(cardSnap(r, cond, it.printing, atc, it.n), {bid:+bidForMargin(atc, it.sealed?getNum("tgtmargin",10)/100:speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, it.sealed?saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M"), lot:CART.length>1}):saleCtx(it, cond, {lot:CART.length>1})).toFixed(2)}); });
       name=`${cards.length} cards`;
       LAST_TAP=Object.assign({ id:"", n:cartName(cards), multi:true, cards, cond:"" }, { bid:+s, at:Date.now() });   // named by its cards (Derek, 2026-11-16)
     } else {
@@ -2690,7 +2697,7 @@ function zhHTML(res, opt){
   const dbg=' <a class="zhdbg" style="color:var(--blue);cursor:pointer">copy debug</a>';
   if(!res.ok) return `<span style="color:var(--red)">${L.name} price: ${escH((res.errs||[])[0]||"failed")}</span>`+dbg;
   if(!res.hits.length && !res.sold.length) return `<span style="color:var(--faint)">no TCGplayer listing or recent sale says ${L.name} (${res.checked} product${res.checked===1?"":"s"} checked, English + Japanese)</span>`+dbg;
-  const pk=zhPick(res), mf=getNum("tgtmargin",10)/100, est=(pk.use==="sold"?pk.sold:pk.list).est, zc={zh:true, cond:"NM"}, np=npOf(est, zc), b=wholeBid(bidForMargin(est, mf, zc), np);
+  const pk=zhPick(res), mf=getNum("tgtmargin",10)/100, est=(pk.use==="sold"?pk.sold:pk.list).est, zc={zh:true, cond:"NM"}, np=npOf(est, zc), b=wholeBid(bidForMargin(est, mf, zc), np, leastProfit(est, zc));
   const day=t=>t?new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"";
   const how=(s, lab)=>s.all.length===1 ? `1 ${lab}` : `${s===pk.sold?"weighted avg (newest counts most)":"avg"} of ${s.used.length===s.all.length?"":s.used.length+" of "}the ${s.all.length} ${lab}`;
   const cap=s=>s===pk.sold && s.capped ? ` <span style="color:var(--gold)" title="the sales say ${zhMoney(s.raw)}, but ${L.name} copies are listed for less: you would resell against those asks">(sales ${zhMoney(s.raw)}, capped at the listings: asks are lower, price falling)</span>` : "";
@@ -4770,7 +4777,9 @@ function invAsk(){   // on the extension's / phone app's hello, then every 30 mi
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-inv-get-ack") return;
   const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
-  if(!(fromSelf||fromPanel) || !d.ok || !Array.isArray(d.rows)) return;
+  if(!(fromSelf||fromPanel)) return;
+  if(d.sold && Array.isArray(d.sold.rows)) soldUse(d.sold, true);
+  if(!d.ok || !Array.isArray(d.rows)) return;
   if(INV_RAW && INV_RAW.at>=d.at && INV_RAW.rows.length===d.rows.length) return;
   INV_RAW={at:+d.at||Date.now(), rows:d.rows}; INV_IX=null; invMap();
   try{ localStorage.setItem(INV_KEY, JSON.stringify(INV_RAW)); }catch(_){ }   // ~400 KB; full storage only skips the cache
@@ -4919,6 +4928,19 @@ function invLine0(card){   // open card: "📦 listed 3: NM Holo 2 at $28.31 · 
   const ws=W ? `won ${W.n} on Whatnot, last ${day(W.last.at)}${W.last.mu || !(W.last.f>0)?"":` $${W.last.f}`}` : "";
   const tip=INV_RAW ? `your TCGplayer listings as of ${new Date(INV_RAW.at).toLocaleString()} (the extension's price check); wins from your auction log, last 120 days` : "wins from your auction log, last 120 days";
   return `<span class="mbsub binv" style="display:block;margin-top:4px;color:var(--dim)" title="${tip}">${[ls, ws].filter(Boolean).join(" · ")}</span>`;
+}
+// "sold 2": near mint copies of this printing he has sold since the Shipped Log starts (Derek, 2026-12-28). Near mint
+// cards worth $5+ only (why: the private notes in cardcomp-data). Matched by TCGplayer product and printing, never by name. Information only: no bid looks at it. Private data: it
+// comes from cardcomp-data through the extension or the phone app, never from this site.
+const SOLD_KEY="cardcomp_sold", SOLD_FROM=5; let SOLD_BY=new Map(), SOLD_SINCE="";
+function soldUse(s, keep){ SOLD_BY=new Map(s.rows.map(r=>[r[0]+"|"+r[1], {n:+r[2]||0, last:r[3]}])); SOLD_SINCE=s.since||""; if(keep) try{ localStorage.setItem(SOLD_KEY, JSON.stringify(s)); }catch(_){ } }
+try{ const x=JSON.parse(localStorage.getItem(SOLD_KEY)||"null"); if(x && Array.isArray(x.rows)) soldUse(x); }catch(_){ }
+function soldTag(r, key, bare){   // key: the printing on screen, else the one the row bids
+  try{ const c=r && !r.sealed && ((r.px && r) || BY_ID.get(r.id)); if(!c || !c.px || !SOLD_BY.size) return "";
+    const k=c.px[key] ? key : selPrint(c), x=SOLD_BY.get((c.px[k].p||c.pid)+"|"+tcgPrint(k)); if(!x || !(x.n>0) || !(nmPrice(c, k)>=SOLD_FROM)) return "";
+    const day=t=>new Date(t+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric"});
+    const t=`<span class="sbt" style="color:var(--green)" title="you sold ${x.n} near mint cop${x.n>1?"ies":"y"} of this printing since ${day(SOLD_SINCE)}, last ${day(x.last)}. The bid is unchanged.">sold ${x.n}×</span>`;
+    return bare ? t : " · "+t; }catch(_){ return ""; }
 }
 function invTag(r){ try{ return invTag0(r); }catch(_){ return ""; } }
 function invTag0(r){   // collapsed row: copies listed now; tag line, never the bid column
@@ -5680,7 +5702,7 @@ function condGridHTML(prices, key, mf, year, pid, card){
   // A verified price at or above the condition above it (Charizard 30th CC: MP market $153.92 over LP $145.60; Gholdengo
   // PAR 252: LP $28.55 over NM $27.30) is a thin market: priced from that condition's last sale, else NM x its share.
   const rows=condPrices(base, key, year, pid).map(({cond, lv, tierP, atc, dv, cap, stale, pre, aboveC, thin, over})=>{
-    const sc=saleCtx(card, cond), so=saleOf(atc, sc), bid=bidForMargin(atc, card ? speedOf(card, atc, cond, key).margin : mf, sc), np=so.net, wb=wholeBid(bid, np), net=np-(wb>=1?wb:bid);   // each condition row: its own price and speed; sends / nets the whole-dollar bid
+    const sc=saleCtx(card, cond), so=saleOf(atc, sc), bid=bidForMargin(atc, card ? speedOf(card, atc, cond, key).margin : mf, sc), np=so.net, wb=wholeBid(bid, np, leastProfit(atc, sc)), net=np-(wb>=1?wb:bid);   // each condition row: its own price and speed; sends / nets the whole-dollar bid
     const col=COND_COLORS[cond], ncol=net>0?"var(--green)":"var(--red)";
     const cu=tcgProductUrl(pid, key, cond);
     const clab=cu?`<a class="clink" href="${cu}" target="_blank" rel="noopener" title="see ${cond} listings for this printing on TCGplayer" style="color:${col}">${cond} <span class="carr">\u2197</span></a>`:cond;
@@ -5834,11 +5856,13 @@ function renderPrices(host, data, prices, src){
     const spdTxt = "";   // the why now gets its own sentence below (speedExplain)
     const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1 && (!sp.by || sp.by==="pct")) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
-    const why=[speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
-    const sub=[`NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
-    if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=`margin ${Math.round(sp.margin*100)}%`; }   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    const lset=leastSets(nm, sp.margin, nc), ltxt=lset ? `$${lset%1?lset.toFixed(2):lset}` : "";
+    const why=[lset ? `A card this cheap bids to leave at least ${ltxt}, however fast it sells.` : speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
+    const sub=[lset ? `NM leaves ${ltxt}+` : `NM ${Math.round(sp.margin*100)}%${spdTxt}`, flatTxt, low!=null?` · low $${low.toFixed(2)}`:"", trendLine(card), tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""];
+    if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=lset ? `leaves ${ltxt}+` : `margin ${Math.round(sp.margin*100)}%`; }   // desktop keeps it to one line: the warning right after the margin, the flat bid last
+    sub[0]+=soldTag(card, sel);   // sold before: beside the margin, the first thing over the bids
     if(newShare(nc, nm)<1) sub[0]+=` · <b class="nws" title="${escH(newSetNote(nc, nm))}">new set: bids at ${Math.round(newShare(nc, nm)*100)}% of market</b>`;
-    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td)+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
+    mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td, leastProfit(nm, nc))+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,
     // otherwise the header keeps quoting 1st Edition while the detail is showing Unlimited
@@ -5850,7 +5874,7 @@ function renderPrices(host, data, prices, src){
         const fl=Math.floor(val);
         if(ex){ ex.textContent="$"+val.toFixed(2); ex.dataset.bid=val.toFixed(2); }
         else if(b){ b.textContent="$"+val.toFixed(2); b.dataset.bid=val.toFixed(2); }
-        const wv=wholeBid(val, npOf(mkt, nc));
+        const wv=wholeBid(val, npOf(mkt, nc), leastProfit(mkt, nc));
         if(ex) ex.dataset.bid=wv>=1?String(wv):val.toFixed(2);
         if(rd){ rd.textContent=wv>=1?"$"+wv:"$"+val.toFixed(2); rd.dataset.bid=wv>=1?String(wv):val.toFixed(2); }
         if(pc){ const o=bidRead(val, mkt, npOf(mkt, nc)); pc.textContent=o?o.pm+"%":pctMkt(val,mkt); if(o) pc.title=`the $${val.toFixed(2)} bid: ${o.pm}% of the $${mkt.toFixed(2)} market, nets ${nmTxt(o)} after fees`; }
@@ -5865,7 +5889,7 @@ function renderPrices(host, data, prices, src){
     lnkEl.innerHTML=u?`<a href="${u}" target="_blank" rel="noopener" style="color:var(--gold);font-size:12px;text-decoration:none">view ${prettyPrinting(sel)} on TCGplayer ↗</a>`:"";
     cgEl.innerHTML=condGridHTML(prices, sel, mf, yr, pid, card); markLotCond();
     autoFast(cgEl);   // every condition from TCGplayer as the card opens (desktop with the extension)
-    if((!ovrIn.value || ovrIn.dataset.auto) && bid>=1){ ovrIn.value=String(wholeBid(bid, np)); ovrIn.dataset.auto="1"; ovrIn.dataset.cond="NM"; }   // starts at the selected printing's NM margin bid (and follows a printing switch); after that it follows taps and typing
+    if((!ovrIn.value || ovrIn.dataset.auto) && bid>=1){ ovrIn.value=String(wholeBid(bid, np, leastProfit(nm, nc))); ovrIn.dataset.auto="1"; ovrIn.dataset.cond="NM"; }   // starts at the selected printing's NM margin bid (and follows a printing switch); after that it follows taps and typing
     ovrUpd();
     cgEl.querySelectorAll(".cadd").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); if(card){ addToCart({id:card.id,n:card.n,s:card.s,printing:sel,market:(prices[sel].market??prices[sel].mid??0),cond:b.dataset.cond,y:card.y,lang:card.lang||"en",game:card.game||"pkmn",r:card.r}); b.textContent="\u2713"; b.classList.add("ok"); setTimeout(()=>{b.textContent="+ add"; b.classList.remove("ok");},900); } });
     [mbEl,cgEl].forEach(scope=>scope.querySelectorAll(".cpy").forEach(el=>el.onclick=(e)=>{ e.stopPropagation(); ovrIn.dataset.cond=(scope===cgEl && el.dataset.cond)||"NM"; copyAmt(el.dataset.bid, el); }));
@@ -5896,7 +5920,7 @@ function renderSealed(host, prices, card, pid){
     const pbid=bidForProfit(base, td, sc);
     const tf=thinFlag(prices[sel]);
     const np=npOf(base, sc);
-    mbEl.innerHTML=bidTableHTML(np, bid, pbid, base, td)+`<span class="mbsub">$${base.toFixed(2)} mkt · ${Math.round(mf*100)}% target${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>${saleLine(base, sc)?`<span class="mbsub bsale" style="display:block;margin-top:4px">${saleLine(base, sc)}</span>`:""}`;
+    mbEl.innerHTML=bidTableHTML(np, bid, pbid, base, td, leastProfit(base, sc))+`<span class="mbsub">$${base.toFixed(2)} mkt · ${Math.round(mf*100)}% target${low!=null?` · low $${low.toFixed(2)}`:""}${trendLine(card)}${tf?` · <b style="color:var(--gold)">⚠ ${tf}, verify</b>`:""}</span>${saleLine(base, sc)?`<span class="mbsub bsale" style="display:block;margin-top:4px">${saleLine(base, sc)}</span>`:""}`;
     mbEl.querySelectorAll(".cpy").forEach(el=>el.onclick=(e)=>{ e.stopPropagation(); copyAmt(el.dataset.bid, el); });
     const u=tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel);
     lnkEl.innerHTML=u?`<a href="${u}" target="_blank" rel="noopener" style="color:var(--gold);font-size:12px;text-decoration:none">view on TCGplayer ↗</a>`:"";
@@ -6013,25 +6037,26 @@ function renderCart(){
   if(!CART.length){ bar.style.display="none"; const it=$("#cartitems"); if(it) it.style.display="none"; return; }
   bar.style.display="block";
   const mf=getNum("tgtmargin",10)/100;
-  let totMkt=0, totBid=0, totNp=0;
+  let totMkt=0, totLeast=0, totBid=0, totNp=0;
   const rows=CART.map((it,i)=>{
     const sealed = it.sealed || String(it.id||"").startsWith("sl:");
     const cond = sealed ? "sealed" : (it.cond||"NM");
     const atc = sealed ? it.market : it.market*condMult(cond, it.y, it.market);
     const tiers = sealed ? buildSealedFeeTiers(it.wtier||"M") : undefined;   // sealed uses its picked weight postage
-    const sc=sealed ? saleCtx(it, "sealed", {tiers}) : saleCtx(it, cond), bid=bidForMargin(atc, sealed ? mf : speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, sc); totMkt+=atc; totBid+=bid; totNp+=npOf(atc, sc);
+    const lot=CART.length>1, sc=sealed ? saleCtx(it, "sealed", {tiers, lot}) : saleCtx(it, cond, {lot}), bid=bidForMargin(atc, sealed ? mf : speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, sc); totMkt+=atc; totLeast=Math.max(totLeast, leastProfit(atc, Object.assign({}, sc, {lot:false}))); totBid+=bid; totNp+=npOf(atc, sc);
     const pk = (it.game||"pkmn")==="pkmn";
     const badge = pk ? ((it.lang==="jp") ? '<span style="color:var(--gold);font-weight:700">JP</span> ' : '<span style="color:var(--faint)">EN</span> ') : "";
     return `<div class="citem" data-i="${i}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer">
       <span style="color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${badge}${it.n} <span style="color:var(--faint)">· ${prettyPrinting(it.printing)} · ${cond} · $${atc.toFixed(2)}</span></span>
       <span style="white-space:nowrap"><b style="color:var(--gold)">$${bid.toFixed(2)}</b> <span style="color:var(--dim);font-size:10px">${pctMkt(bid,atc)}</span> <button data-i="${i}" class="crm" style="background:none;border:none;color:var(--faint);cursor:pointer;font-size:13px;padding:0 2px">✕</button></span></div>`;
   }).join("");
+  if(CART.length>1){ totBid=Math.max(0, Math.min(totBid, totNp-totLeast)); }   // one lot leaves the minimum once, when a card in it counts under $5
   // the total is tappable like any bid: copies, goes into Whatnot, and labels the lot with every card in the cart
   $("#cartitems").innerHTML = rows + `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12px;color:var(--dim)"><span>total market $${totMkt.toFixed(2)}</span><span>max bid <b class="cpy carttot" data-bid="${totBid.toFixed(2)}" data-cart="1" title="${cpTitle()}" style="color:var(--gold);font-size:15px;cursor:pointer;text-decoration:underline dotted">$${totBid.toFixed(2)}</b> <span style="font-size:11px">${pctMkt(totBid,totMkt)}</span></span></div>`;
   { const t=$("#cartitems").querySelector(".carttot"); if(t) t.onclick=(e)=>{ e.stopPropagation(); copyAmt(t.dataset.bid, t); }; }
   $("#cartsum").innerHTML = `🛒 ${CART.length} card${CART.length>1?"s":""} <span style="color:var(--faint);font-size:11px">· tap to view</span>`;
   // the cart's max bid sits in the bar itself: one tap sends it, no need to open the list first
-  const cs=$("#cartsend"); if(cs){ const tw=wholeBid(totBid, totNp); cs.dataset.bid=tw>=1?String(tw):totBid.toFixed(2); cs.textContent="bid $"+(tw>=1?tw:Math.floor(totBid)); cs._t0=null; cs.onclick=(e)=>{ e.stopPropagation(); copyAmt(cs.dataset.bid, cs); }; }
+  const cs=$("#cartsend"); if(cs){ const tw=wholeBid(totBid, totNp, totLeast); cs.dataset.bid=tw>=1?String(tw):totBid.toFixed(2); cs.textContent="bid $"+(tw>=1?tw:Math.floor(totBid)); cs._t0=null; cs.onclick=(e)=>{ e.stopPropagation(); copyAmt(cs.dataset.bid, cs); }; }
   $("#cartitems").querySelectorAll(".crm").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); CART.splice(+b.dataset.i,1); saveCart(); renderCart(); });
   $("#cartitems").querySelectorAll(".citem").forEach(el=>el.onclick=()=>{ openFromCart(CART[+el.dataset.i]); });
 }
@@ -6682,7 +6707,7 @@ function render(res, literal, newestFirst){
     const tc = saleCtx(r, "NM"), mb = best>0 ? bidForMargin(best, sp.margin, tc) : null;
     const pb = best>0 ? bidForProfit(best, getNum("tgtprofit",0), tc) : null;
     const bidHTML = best>0 ? `<div class="bids">
-        <div class="brow bm"><span class="blab">margin</span><b class="cpy exact" data-bid="${wholeBid(mb,npOf(best, tc))>=1?wholeBid(mb,npOf(best, tc)):mb.toFixed(2)}" title="${cpTitle()}">$${mb.toFixed(2)}</b><b class="cpy rounded" data-bid="${wholeBid(mb,npOf(best, tc))>=1?wholeBid(mb,npOf(best, tc)):mb.toFixed(2)}" title="whole dollars (rounded up when that keeps 75%+ of the profit) · tap to copy">${wholeBid(mb,npOf(best, tc))>=1?`$${wholeBid(mb,npOf(best, tc))}`:`$${mb.toFixed(2)}`}</b>${(o=>o?`<span class="bpc" title="the $${mb.toFixed(2)} bid: ${o.pm}% of the $${best.toFixed(2)} market, nets ${nmTxt(o)} after fees">${o.pm}%</span>`:`<span class="bpc">${pctMkt(mb,best)}</span>`)(bidRead(mb, best, npOf(best, tc)))}</div>${speedRow(sp,best,tc)}
+        <div class="brow bm"><span class="blab">margin</span><b class="cpy exact" data-bid="${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))>=1?wholeBid(mb,npOf(best, tc),leastProfit(best, tc)):mb.toFixed(2)}" title="${cpTitle()}">$${mb.toFixed(2)}</b><b class="cpy rounded" data-bid="${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))>=1?wholeBid(mb,npOf(best, tc),leastProfit(best, tc)):mb.toFixed(2)}" title="whole dollars (rounded up when that keeps 75%+ of the profit) · tap to copy">${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))>=1?`$${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))}`:`$${mb.toFixed(2)}`}</b>${(o=>o?`<span class="bpc" title="the $${mb.toFixed(2)} bid: ${o.pm}% of the $${best.toFixed(2)} market, nets ${nmTxt(o)} after fees">${o.pm}%</span>`:`<span class="bpc">${pctMkt(mb,best)}</span>`)(bidRead(mb, best, npOf(best, tc)))}</div>${speedRow(sp,best,tc)}
         <div class="brow bp"><span class="blab">${getNum("tgtprofit",0)===0?"b/e":"profit"}</span><b class="cpy" data-bid="${pb.toFixed(2)}" title="${cpTitle()}">$${pb.toFixed(2)}</b><span class="bpc">${pctMkt(pb,best)}</span></div>
       </div>` : "";
     el.innerHTML = `
@@ -6692,7 +6717,7 @@ function render(res, literal, newestFirst){
           <div class="nm">${r.n}</div>
           <div class="tags">${r.sealed
             ? `<b>${r.s}</b><span class="xtra"> · 📦 ${r.kind||"sealed"}</span>`
-            : `${r.num?`<span class="tnum">#${r.num} · </span>`:""}<b>${r.s}</b><span class="xtra"> ${r.c?("· "+r.c):""} ${r.num?("· #"+r.num):""} · ${r.r||"—"}</span>`}${trendTag(r)}${liveTag(r)}${invTag(r)}</div>
+            : `${r.num?`<span class="tnum">#${r.num} · </span>`:""}<b>${r.s}</b><span class="xtra"> ${r.c?("· "+r.c):""} ${r.num?("· #"+r.num):""} · ${r.r||"—"}</span>`}${trendTag(r)}${liveTag(r)}${invTag(r)}${soldTag(r)}</div>
         </div>
         ${bidHTML}
       </div>
@@ -6952,7 +6977,7 @@ setInterval(bidsetTick, 60e3); document.addEventListener("visibilitychange", ()=
 function paintDial(){
   const p=Math.round(sellPct()*1000)/10, g=$("#gear .gl"), eg=$("#dialeg"), sy=$("#bidsync");
   if(g){ g.textContent=" settings"+(p!==100?` · ${p}%`:"")+(BIDSET.why?" ⚠":""); const b=$("#gear"); b.classList.toggle("bad", !!BIDSET.why); b.title=BIDSET.why?`phone and desktop may not match: ${BIDSET.why}`:"settings"; }
-  const wb=x=>{ const c={cond:"NM", lang:"en", game:"pkmn"}; return wholeBid(bidForMargin(x, getNum("tgtmargin",10)/100, c), npOf(x, c)); };
+  const wb=x=>{ const c={cond:"NM", lang:"en", game:"pkmn"}; return wholeBid(bidForMargin(x, getNum("tgtmargin",10)/100, c), npOf(x, c), leastProfit(x, c)); };
   if(eg) eg.textContent=`$20 card: bid $${wb(20)} · $50 card: bid $${wb(50)}`;
   if(sy){ sy.className=BIDSET.why||BIDSET.note?"bad":""; sy.textContent=BIDSET.why ? `Phone and desktop may not match: ${BIDSET.why}` : BIDSET.note ? BIDSET.note : BIDSET.next ? "New settings from another screen: used from your next search" : !WN_EXT ? "Shared with your phone through the extension" : BIDSET.saved ? "✓ Saved: your phone uses the same settings" : BIDSET.at ? "Saving for your phone…" : "Not shared with your phone yet"; }
 }
