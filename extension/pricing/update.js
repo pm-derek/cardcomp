@@ -885,7 +885,7 @@
       if (LA.busy || S.busy) return; LA.busy = true; LA.said = ""; listNote(note, save);
       try { if (await listSave()) LA.said = "Saved as starting prices. New uploads and your next daily prices use them; cards still come down after 30 days without a sale."; } catch (e) { LA.said = "Not saved: " + e.message; }
       LA.busy = false; MIX.paint(); };
-    const say = el("div", "lsay"); say.append(el("span", "", "What a typical card starts at. Type a new % to change it."), note, save); hd.append(h, say); out.append(hd);
+    const say = el("div", "lsay"); say.append(el("span", "", "What a typical card starts at. Your price plan on the Pricing page comes first for near mint and LP cards at $5 and up, so change those there."), note, save); hd.append(h, say); out.append(hd);
     PU_LIST.rows.forEach((r) => {
       const row = el("div", "mr lrow"); row.append(el("div", "mh", MIX_ROWS.find((x) => x[0] === r)[1]), el("div", "mc top"));
       PU_LIST.cols.forEach((c) => {
