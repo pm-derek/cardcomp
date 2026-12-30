@@ -166,6 +166,7 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
   await page.evaluate(() => scrollTo(0, 900)); await page.click("#fb"); assert(await page.evaluate(() => { const b = document.querySelector("[data-x]").getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + 3).closest("button") === document.querySelector("[data-x]"); })); await close(); ok("Close is never under the top bar");
   await page.setViewportSize({ width: 390, height: 800 }); await open(); assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "2.png" }); ok("no sideways scroll on a narrow window");
   console.log("7. Cohorts, for looking only");
+  for (const f of ["console.css", "cohorts.css"]) { const c = fs.readFileSync(path.join(__dirname, "../extension/pricing", f), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""); assert.strictEqual(c.split("{").length, c.split("}").length, f + ": a brace is missing, so the rules after it don't count"); }
   { const D = data(), cn = CARDS.findIndex((c) => c.name.startsWith("Evil")), R2 = []; D.sel = ["ann", "bob"];
     // week listed on day 0: 20 cards, 5 sold on day 2, 5 more on day 10, each paid 10 and brought 15; week listed on day 70: 10 cards, none sold
     for (let i = 0; i < 20; i++) R2.push([cn, 0, 60, 1.1, i % 2 ? "l" : "n", i < 5 ? 2 : i < 10 ? 10 : -1, i < 10 ? 15 : 0, 10, i % 2, 0]);
