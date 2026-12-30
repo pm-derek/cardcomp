@@ -11,10 +11,14 @@
 // Nothing here bids or touches Whatnot. Calls go straight to api.anthropic.com with Derek's key.
 
 try { importScripts("recog/imgmatch.js"); } catch (_) {}   // picture match (IM)
+try { importScripts("recog/scan-up.js"); } catch (_) {}    // every scan of this computer -> the private repo, for scoring (stops 2027-01-31)
 const RECOG_DB = "cardcomp-recog";
 // model ids, prices, prompt, schema and recogRead live in recog-read.js (shared with the phone app)
 if (typeof importScripts === "function") importScripts("recog/recog-read.js");   // the extension worker; the check script adds it as a page script instead
 const RECOG_HOURLY_CAP = 240;          // model calls per rolling hour (a busy stream is ~100 lots an hour)
+// Read now has its own, far higher allowance (Derek, 2026-12-29, live: "readnow liimt of 240 reached, lift it"; a press
+// can use two calls, the read and its zoom). It is only there to stop a stuck key: 1,000 calls is about $9 on Sonnet.
+const RECOG_MANUAL_CAP = 1000;
 const RECOG_KEEP_DAYS = 30;            // lots and frames older than this are deleted
 
 function recogDb() {
@@ -199,7 +203,7 @@ const recogCalls = { auto: [], manual: [] };
 function recogCapOK(kind) {
   const now = Date.now(), k = kind === "manual" ? "manual" : "auto";
   recogCalls[k] = recogCalls[k].filter((t) => now - t < 3600e3);
-  if (recogCalls[k].length >= RECOG_HOURLY_CAP) return false;
+  if (recogCalls[k].length >= (k === "manual" ? RECOG_MANUAL_CAP : RECOG_HOURLY_CAP)) return false;
   recogCalls[k].push(now); return true;
 }
 
@@ -244,7 +248,7 @@ async function recogOnFrame(msg, tab) {
       recogToApp({ type: "cardcomp-auto-watch", phase: "paused", why: "auto paused: " + RECOG_HOURLY_CAP + " reads this hour (read now still works)" }, tab);
       return;
     }
-    res = { error: "read-now limit reached (" + RECOG_HOURLY_CAP + " an hour)" };
+    res = { error: "read-now limit reached (" + RECOG_MANUAL_CAP + " an hour)" };
   }
   else res = await recogRead(frame.img, s.recogModel || "sonnet", s.recogKey, (read, ms) => {
     if (cs && cs.shown && (!cs.done || csUsable())) return;   // CardSight fills this one: no early Claude fill

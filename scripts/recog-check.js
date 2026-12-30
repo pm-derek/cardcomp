@@ -170,6 +170,22 @@ async function appPage(browser, base, blockRecog) {
   ok(by2[37].sug === "tc:654703" && by2[53].sug === "tc:623594" && by2[56].sug === "tc:618107", "stamp names the stamped product (Bulbasaur Mega Evolution, N's Reshiram Journey Together, Leafeon Prismatic Evolutions)");
   ok(by2[34].sug === "me55c-106", "anniversary stamp read as 25th still finds the 30th Celebration Classic Collection Shining Celebi, not Neo Destiny");
 
+  // ---------- 1c2. "M" or "Mega", never both (Derek, 2026-12-29: M Steelix EX 68 read as Mega found nothing)
+  {
+    const r = await app.evaluate(() => {
+      const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, st: m.strength, sug: m.suggestion || "", n: m.cards.map((c) => c.n), note: m.note || "" }; };
+      return { a: one({ name: "Mega Steelix EX", number: "68", total: "114" }), b: one({ name: "Mega Steelix ex" }), m: one({ name: "M Steelix EX", number: "68", total: "114" }),
+        g: one({ name: "Mega Gardevoir ex" }), mg: one({ name: "M Gardevoir EX" }), d: one({ name: "Mega Dragapult ex" }) };
+    });
+    const allM = (x) => x.n.length > 0 && x.n.every((n) => /^M /.test(n)), allMega = (x) => x.n.length > 0 && x.n.every((n) => /^Mega /.test(n));
+    ok(r.a.k === "exact" && r.a.sug === "xy11-68" && r.a.st === "weak" && allM(r.a) && /read as Mega, only M Steelix/.test(r.a.note), "Mega Steelix EX 68/114: no Mega Steelix exists, so only the M cards show, 68 picked (never sure), and the note says so (" + [r.a.k, r.a.st, r.a.sug, r.a.note].join(", ") + ")");
+    ok(r.b.k === "ambiguous" && !r.b.sug && allM(r.b), "Mega Steelix with no number: the M cards listed, nothing picked");
+    ok(r.m.k === "exact" && r.m.sug === "xy11-68" && !/read as/.test(r.m.note), "M Steelix EX read as printed is unchanged");
+    ok(allMega(r.g) && allM(r.mg), "a Pokemon with both kinds: a Mega read shows only Mega cards, an M read only M cards (" + r.g.n.length + " / " + r.mg.n.length + ")");
+    ok(r.d.k === "none" && !r.d.n.length, "a Mega name with no M card either still finds nothing (no near-name fill)");
+    const ask = fs.readFileSync(path.join(ROOT, "extension/recog/recog-read.js"), "utf8");
+    ok(/never turn one form into the other/.test(ask) && /"M Steelix EX"/.test(ask) && /"Mega Steelix ex"/.test(ask), "the reader is asked to copy M / Mega as printed");
+  }
   // ---------- 1d. Japanese name misread, number right (Derek, 2026-10-23: Mega Golurk ex 109/076 M6 read as Mega Metagross ex)
   {
     const r = await app.evaluate(() => {
@@ -464,6 +480,41 @@ async function appPage(browser, base, blockRecog) {
   const sold = () => mp.evaluate(() => { clearInterval(window.__clock); window.__lot.ended = true; window.__recogTick({ timer: "", sold: "Sold", ended: true }, window.__lot); });
   const scene = (n) => mp.evaluate((n) => { window.__scene = n; }, n);
   const toAppAll = () => mp.evaluate(() => window.__runtime.filter((m) => m.type === "cardcomp-auto"));
+  // ---------- 5s. every scan of this computer is copied to the private repo (scan-up.js), for the every-scan score
+  await mp.addScriptTag({ path: path.join(ROOT, "extension/recog/scan-up.js") });
+  {
+    const r = await mp.evaluate(async () => {
+      const c = document.createElement("canvas"); c.width = 800; c.height = 1200; const g = c.getContext("2d"); g.fillStyle = "#246"; g.fillRect(0, 0, 800, 1200); g.fillStyle = "#fc0"; g.fillRect(200, 300, 400, 560);
+      const img = c.toDataURL("image/jpeg", 0.9), T = Date.UTC(2026, 11, 29, 20, 0, 0), now = T + 3600e3;
+      const mk = (key, extra) => recogLot(key, (rec) => { rec.seller = "Seller A"; rec.title = "lot"; Object.assign(rec, extra); });
+      const rd = (name) => ({ n: 1, read: { card_visible: true, name, number: "1", box: [250, 250, 750, 720] }, ms: 900, model: "m" });
+      await mk(T, { frames: [{ n: 1, trigger: "manual", w: 800, h: 1200, img }, { n: 1, trigger: "manual", w: 800, h: 1200, img }], reads: [rd("First try"), rd("Rescan")], outcome: { card: null } });
+      await mk(T + 60e3, { frames: [{ n: 1, trigger: "start", w: 800, h: 1200, img }], reads: [{ n: 1, error: "no card" }], outcome: { card: { id: "x", label: "tap" } } });
+      await mk(T + 120e3, { frames: [], reads: [] });                                            // never read: nothing to save
+      await mk(now - 60e3, { frames: [{ n: 1, trigger: "start", img }], reads: [rd("Too new")] });   // still running
+      const puts = []; let fail = 0;
+      const f = async (url, o) => { if (fail) { fail--; return { ok: false, status: 409 }; } puts.push({ url, b: JSON.parse(o.body), auth: o.headers.Authorization }); return { ok: true, status: 201 }; };
+      const dec = (b) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content), (ch) => ch.charCodeAt(0))));
+      const none = await suTick({ fetch: f, token: "", now });
+      fail = 1; const bad = await suTick({ fetch: f, token: "tok", now });
+      const a = await suTick({ fetch: f, token: "tok", now }), again = await suTick({ fetch: f, token: "tok", now });
+      const late = await suTick({ fetch: f, token: "tok", now: SU_UNTIL + 1 });
+      const r0 = puts[0] ? dec(puts[0].b) : null, im = r0 && r0.frames[0].img ? await createImageBitmap(await (await fetch("data:image/jpeg;base64," + r0.frames[0].img)).blob()) : null;
+      const kept = await new Promise((res) => recogDb().then((db) => { const q = db.transaction("lots").objectStore("lots").get(T); q.onsuccess = () => res(q.result); }));
+      return { none, bad, a, again, late, n: puts.length, urls: puts.map((p) => p.url), branch: puts.map((p) => p.b.branch).join(), auth: puts[0] && puts[0].auth,
+        reads: r0 && r0.reads.map((x) => x.read.name).join(), frames: r0 && r0.frames.length, h: im && im.height, w: im && im.width, cut: r0 && r0.frames[0].cut, size: puts[0] ? puts[0].b.content.length : 0,
+        out2: puts[1] ? dec(puts[1].b).outcome.card.id : "", err2: puts[1] ? dec(puts[1].b).reads[0].error : "", whole2: puts[1] ? dec(puts[1].b).frames[0].cut.join() : "", keptImg: !!(kept && kept.frames[0].img && kept.frames[0].img.length > 1000) };
+    });
+    const day = "2026-12-29";
+    ok(r.none.sent === 0 && r.none.why === "no token" && r.bad.ok === false && r.bad.sent === 0 && /409/.test(r.bad.why), "scan copy: no token sends nothing; a refused write stops the run and is tried again (" + JSON.stringify([r.none, r.bad]) + ")");
+    ok(r.a.sent === 2 && r.n === 2 && r.urls.every((u) => u.includes("/repos/pm-derek/cardcomp-data/contents/desk-scans/")) && /\/\d{13}-seller-a\.json$/.test(r.urls[0]) && r.branch === "frames,frames" && r.auth === "Bearer tok",
+      "scan copy: each read lot is one file in the private repo, branch frames; a lot never read and a lot still running are left out (" + JSON.stringify([r.a, r.urls, r.branch]) + ")");
+    ok(r.reads === "First try,Rescan" && r.frames === 2 && r.out2 === "x" && r.err2 === "no card", "scan copy: a rescan inside a lot keeps both readings and both pictures; a failed read and the tapped card are kept (" + JSON.stringify([r.reads, r.frames, r.out2, r.err2]) + ")");
+    ok(r.h > 300 && r.h <= 448 && r.w < r.h && r.cut && r.cut[0] > 150 && r.cut[2] < 850 && r.whole2 === "0,0,1000,1000" && r.size < 120000 && r.keptImg,
+      "scan copy: the picture is cut to the card, at most 448 px tall; no box keeps the whole frame; this computer's own record is untouched (" + JSON.stringify([r.w, r.h, r.cut, r.whole2, r.size, r.keptImg]) + ")");
+    ok(r.again.sent === 0 && r.late.sent === 0 && r.late.why === "ended" && (await mp.evaluate(() => SU_UNTIL === Date.parse("2027-02-01T08:00:00Z"))), "scan copy: a lot goes up once; it stops by itself after Jan 31 (" + JSON.stringify([r.again, r.late]) + ")");
+    await mp.evaluate(() => new Promise((res) => recogDb().then((db) => { const tx = db.transaction("lots", "readwrite"); tx.objectStore("lots").clear(); tx.oncomplete = res; })));
+  }
   const toApp = () => mp.evaluate(() => window.__runtime.filter((m) => m.type === "cardcomp-auto" && !m.partial));   // full readings (early streamed ones checked on their own)
   const lotRec = (key) => mp.evaluate((key) => new Promise((res) => { const r = indexedDB.open("cardcomp-recog", 2); r.onsuccess = () => { const q = r.result.transaction("lots").objectStore("lots").get(key); q.onsuccess = () => res(q.result); }; }), key);
   // off: nothing happens
@@ -531,7 +582,15 @@ async function appPage(browser, base, blockRecog) {
   ok(apiCalls.length === mb && capMsgs.length > 0 && capMsgs.every((m) => m.type === "cardcomp-auto-watch"), "auto cap reached: no read, 'auto paused' on the watcher line, no error over the results");
   await mp.evaluate(() => window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {}))); await mp.waitForTimeout(2000);
   ok(apiCalls.length === mb + 1, "auto cap reached: read now still reads (its own allowance)");
-  await sold(); await mp.evaluate(() => { recogCalls.auto.length = 0; });
+  // read now has its own, higher limit (Derek, 2026-12-29: "readnow liimt of 240 reached, lift it")
+  await mp.evaluate(() => { recogCalls.manual.length = 0; for (let i = 0; i < 400; i++) recogCalls.manual.push(Date.now()); });
+  mb = apiCalls.length; await mp.evaluate(() => window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {}))); await mp.waitForTimeout(2000);
+  ok(apiCalls.length === mb + 1 && (await mp.evaluate(() => RECOG_HOURLY_CAP === 240 && RECOG_MANUAL_CAP === 1000)), "400 read-nows this hour: read now still reads (limit 1,000); automatic stays at 240");
+  await mp.evaluate(() => { for (let i = 0; i < 1000; i++) recogCalls.manual.push(Date.now()); });
+  mb = apiCalls.length; await mp.evaluate(() => window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {}))); await mp.waitForTimeout(1500);
+  const capErr = await mp.evaluate(() => window.__runtime.filter((m) => m.type === "cardcomp-auto" && /read-now limit reached \(1000 an hour\)/.test(m.error || "")).length);
+  ok(apiCalls.length === mb && capErr > 0, "a stuck key still stops: past 1,000 read-nows an hour it says so and does not read");
+  await sold(); await mp.evaluate(() => { recogCalls.auto.length = 0; recogCalls.manual.length = 0; });
   // far camera: a small card swapped for another in the same spot (missed live by the old whole-frame check)
   await sold(); await scene(3); await mp.waitForTimeout(3600);
   let before = apiCalls.length;

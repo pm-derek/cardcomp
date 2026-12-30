@@ -3,7 +3,7 @@
 // stylesheet (data-state on a step, data-s on a status line). It never calls the extension, the Pull Sheet or TCGplayer,
 // never changes a control, and builds the bar with textContent only.
 (() => {
-  const here = location.pathname.replace(/^.*\/extension\//, "/");
+  const here = location.pathname.replace(/^.*\/extension\//, "/").replace(/\/cohorts\.html$/, "/console.html");   // Cohorts is a view of Pricing
   const root = /\/(pricing|feedback|recog|ship)\//.test(location.pathname) ? "../" : "";
   const TABS = [["Home", "options.html"], ["Pull sheet", "ship/pull.html"], ["Intake", "pricing/intake.html"], ["Pricing", "pricing/console.html"], ["Price update", "pricing/update.html"], ["CN / KR", "pricing/photo.html"],
     ["Price check", "pricing/drift.html"], ["Customers", "feedback/customers.html"]];

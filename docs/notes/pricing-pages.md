@@ -91,7 +91,7 @@ tag line, beside the margin on the open card, and as a strip on the phone's pict
 (why: sold/build_sold.py in cardcomp-data). Matched by TCGplayer product and printing, never by name; a
 sale whose product is not known shows nothing. No bid looks at it. The list is private: `sold/sold.json` in cardcomp-data, built there
 once a day, read by `extension/sold.js` / the bridge's `soldGet` and carried on the listed-copies message (`sold`). desk-check, phone-check
-21b, goals-check 0. Extension 0.9.97, bridge 0.16.42.
+21b, goals-check 0. Not shown while the phone warns of a Japanese card. Extension 0.9.102, bridge 0.16.46.
 
 ## Price update, propose only (extension/pricing/update.*)
 
@@ -274,27 +274,45 @@ description, flag d); both named = unknown. No title, description or seller name
 list; reads only. The price rule stays private. TCGplayer's import skips "C-" listings, so Derek changes those prices by hand.
 pricecheck-check section 8. Extension 0.9.70.
 
-## Pricing page (extension/pricing/console.*, Derek, 2026-12-28)
+## Pricing page (extension/pricing/console.*, rebuilt 2026-12-29, 0.9.98)
 
-Derek: "a console that controls all my pricing ... cohorted", like user acquisition cohorts: weekly cohorts of listings, split by price
-range, language, Direct place, rarity, set or Whatnot seller. "i very importantly want to take care of the pricing curve through this
-view", rules like "every x days, drop price to y% of market". And: "accumulate changes and then create the price update".
-- A cohort is the week cards were LISTED (the Sales Tracker groups by week bought). % sold in a row that mixes weeks joins them day by day
-  (Kaplan-Meier), cash back is a direct count of cards with a known cost.
-- `console.js` never talks to TCGplayer. It reads four private files with the saved `ghToken`: `cohorts/cohorts.json` (daily job there, from
-  rows the Sales Tracker sends), `pricecheck.json` (newest prices, laid over it), `price-curve/console.json` (floors, steps, the usual
-  schedule: private, so none of those numbers may appear in this file; no file = no page) and `price-curve/rules.json` (his rules, the one file it writes).
-- Typed % changes wait in localStorage `pcList`. "Create price update" leaves `pcPlan` and opens `update.html#console`, which checks every card
-  against Live (`puConsolePlan`) and sends on its own button (10 s countdown) through the same run as Apply. What went is left in `pcSent`; the page takes
-  it off its list and into History (`pcHist`). A change none of whose cards went stays on the list.
-- One engine for the drops: a rule is only saved here, `curve_rule.py` works out the cards and Daily prices sends them. The page's own preview is a guide
-  (about half its drops match to the cent), so it never sends a rule's drops itself (skeptic review, 2026-12-28).
-- Off unless ticked: over $75 (card by card), moved while waiting, would lose the lowest Direct place, cuts of about 10%+, raises on cards 30+ days unsold, no
-  list date, changes that disagree. Never: reviewed, photo, new sets, under $5, moved in the last 6 days. 8% of listed value per update and per 7 days, Daily prices included.
-- A round sent from here is filed as `price-rounds/<time>-console.json`: the daily engine reads it, so the card stays on the curve. A full round leaves such a
-  price alone for 30 days (`spared`), known on this computer only.
-- Known: a typed raise can be brought down again by Daily prices from day 6 on (the page says so).
-- `node scripts/console-check.js` (page), `priceupdate-check.js` section 16 (the send).
+Derek: "Why is our tool so complicated?", "make sure that whatever comes up next is intuitive for me to use. Because right now, I'm still relying on
+you", "for english, japanese, then other languages such as chinese/korean blended together", "It helps to
+know exactly which cards have direct and which cards do not". One screen took the place of the cohort table, the rule editor and the waiting list.
+- Top: how many cards should change, one tab per language, three tiles (too low, too high, leave alone with the reason for every card), and the cards by
+  Direct price. Then one plan per language: % of market by days without a sale. A list sends only what it shows and has ticked; over $75 is ticked card by card.
+- `console.js` never talks to TCGplayer. It reads private files with the saved `ghToken`: `cohorts/cohorts.json`, `pricecheck.json` (newest prices, laid over it),
+  `price-curve/console.json` (floors, steps, `plan`: private, so none of those numbers may appear in this file; no file = no page),
+  `price-curve/rules.json`, `price-review/photo-prices.json` and `photo-applied.json`. `rules.json` is the one file it writes: a changed number is saved after 2.5
+  seconds, only its own row, never over a change made elsewhere (sha and content compared). Nothing can be sent while the plan is unsaved.
+- **Two engines, one plan.** `calcE` is a copy of the daily engine's `target` in cardcomp-data `price-curve/curve_rule.py`, for listed cards today. Change both
+  together. On 2026-12-29's cards 137 of its 150 drops were within 2% of the daily list's, 128 to the cent. What it leaves to Daily prices: new sets, a drop that needs two reads.
+- A drop on a card under 30 days with no Direct price starts unticked ("I'm trying to raise my prices, slow things down a tad"): a skeptic run found the lists took off more than the raises added.
+- Raises are the page's own (the daily list only raises in three cases, rulebook 11): under `plan.raise.before` days unsold, to the number of the NEXT step, one step at
+  most, near the cheapest listing, never past $4.99 / $49.99, not when another seller is lower on Direct, not in a language that sells slowly.
+  A card under the floor is offered back up to it. The cheapest Direct copy gets one raise in its first 3 days and is otherwise left alone for 30.
+- Sending: `pcPlan` and `update.html#console`, which checks every card against Live (`puConsolePlan`) and sends on its own button. What went comes back in `pcSent`
+  and goes into the history (`pcHist`), with Put back. 8% of listed value per update and per 7 days, Daily prices included.
+- Chinese and Korean: % of the going rate (`rate` in photo-prices.json), drops only, one step of 30% at most, the ones marked for review left out. `ptPlan` hands the list to the CN / KR page, which
+  fills them in as "My price" (30 minutes, one use, cut to what still matches) and sends on its own Apply.
+- A round sent from here is filed as `price-rounds/<time>-console.json`: the daily engine reads it, so the card stays on the curve and isn't raised over.
+- "Is the start right?" and the one suggestion come from `health` in cohorts.json: at least 30 cards, last 6 weeks.
+- 2026-12-29, Derek: "cant see what the button is up here": a Close button lay under the top bar. The review list is a modal dialog now.
+- The cheapest-on-Direct row never gets a "too low" or the yellow box (0.9.101): those cards sell fast at almost any price tried, so speed is no reason to raise.
+- **Day ranges** (0.9.101). Derek, 2026-12-29: "I think it needs to be customizable ... It should be ranges, right? Day 0 to day 3, day 4 to day 7". `days` in rules.json holds
+  each language's column starts (2 to 10; first 0, last `oldDay`, where the floor changes). The daily engine reads only `st`, so it needs nothing new; a step in `st` that no column shows gets a column.
+  Other day limits do not move with the columns: raises stop at `plan.raise.before`, 30 days, `oldDay`.
+- **One review** for all languages. English and Japanese go in one `pcPlan`; photo listings are left in `ptPlan` in the same press, and Price update offers them as "Next" (TCGplayer's price upload skips them).
+- **Tick all** per group. Cards over $75 still start unticked, whatever group.
+- Checked by a fresh agent, 2026-12-29. Fixed: a typed price is taken before any button acts (`settle`, `later`); a price inside a fee step is refused when the step is under the floor; the 8% limits count every
+  language, sends from CN / KR included; Chinese and Korean numbers on his own days are saved as `[day, %]`, so an older page stops instead of shifting them. Known: a split can add a raise, because raises aim at the
+  next column (the message says so); a row that holds two rules (`$50 and up`) shows the first, and an edit writes both.
+- **His own price** (`MY`, this page only, gone on reload): between the floor and one step either way, moved to $4.99 / $49.99 inside a fee step, ticked by being typed. From the next price read the card is on the plan again, after `gap` days.
+- **Cohorts view** (`cohorts.*`, 0.9.101). Derek, 2026-12-29: "what happened to the cohorted user acquisition sort of view with all the pivot tables?" The rebuild
+  had dropped it. It is back as its own page beside Prices, for looking only, so prices are still set in one place. Reads `cohorts/cohorts.json` and `pricecheck.json`,
+  writes nothing but his saved views (`pcViews`, on this computer). A cohort is the week LISTED; the Sales Tracker groups by week bought.
+  Direct sales not settled yet are in at an estimate, and the page says so.
+- `node scripts/console-check.js` (page, one made-up card per case), `priceupdate-check.js` section 16 and `photoprice-check.js` (the sends).
 
 ## Cards over $75 on the daily list (2026-12-29, 0.9.95)
 Derek: "Why only 5-75 shouldn't all cards have a consistent and aligned pricing curve?" The private repo works these cards out with the same

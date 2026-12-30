@@ -64,6 +64,18 @@ dropped as another reading's; now the reading's key / n are applied last, the re
 app matches on key (n only for replies with `cands`). recog-check 4b runs the real relays. Mark colors (Derek): gold border = the auto
 read's pick, blue = the picture alone ("picture"), green = both agree ("auto + picture"). The line's "best guess X"
 used to read "no match" whenever no printing was read (branch order in `describe`); fixed.
+Read-now limit (Derek, 2026-12-29, live on desktop: "readnow liimt of 240 reached, lift it"): read now has its own allowance,
+`RECOG_MANUAL_CAP` 1,000 model calls an hour (a press can use two: the read and its zoom), there only to stop a stuck key.
+Automatic reads stay at `RECOG_HOURLY_CAP` 240 and can never use up the read-nows.
+"M" or "Mega", never both (Derek, 2026-12-29: "The scan often sees an M card and assumes it's a Mega card, and then the result
+doesn't include the M results. For example, M Steelix EX number 68"; asked whether to list both: "no if we detect 'm' then only
+show 'm', if its 'mega' then only show 'mega'"). The matcher always kept the two apart; the reader wrote "Mega" for 10 of 47
+confirmed M cards in December (all 70 Mega cards were read "Mega"). Two parts: the prompt asks for the prefix as printed (M + EX
+on 2014-2016 cards, Mega / メガ + ex from 2025; not tested offline, no API key here, so score it from the journal), and
+`megaOnly` in automatch.js: when the spelling read names no card at all in that language and the other spelling does (24 English
+Pokemon exist only as M, 28 only as Mega, 15 as both), that group alone is matched, the note says "read as Mega, only M Steelix-EX
+exists", and a card is picked only on number + set size, never sure. For the 15 with both, the read decides and nothing is joined.
+
 Language misread (awholes 2026-10-20, Mega Eelektross ex 266/217 read as Japanese): when number AND total exist only in
 the other language's catalog, `autoMatch` uses that language (`m.swapped`, never strong). Unattached read nows: a read
 now before the timer is keyed by press time and was only tied to the lot by `recog-adopt` (picture unchanged at timer
@@ -211,3 +223,37 @@ all of it the API call. bridge.js `frameSave`: each read's frame (longest side 1
 `phone-frames/YYYY-MM-DD/HHMMSS-name.jpg`, the same name as its `phone-reads` journal file, on the branch `frames` (started from main by the phone on the first save; main and
 the logs do not grow; delete the branch when done). Stops at `FRAME_UNTIL` (end of 2027-01-04 Pacific, a fixed date). Scans
 unchanged. Remove `frameSave` / `JFRAME` after that date. Bridge 0.16.33; phone-check 3e.
+
+Every scan counts, and every desktop scan is saved (Derek, 2026-12-29, on an accuracy figure that counted only the scans he
+tapped a card on: "I immediately rescan within a second ... if we dont consider those in the 'denominator' of a %, then
+we're oversetating our accuracy"; then "full court press on this ... if we need more data, then lets save more scans").
+**Score accuracy on every scan**: right = the right card on top and he tapped or picked it; a rescan, a scan with nothing
+usable and a scan he left alone all stay in the count (report the floor and an estimate, never the tapped-only figure). The
+auction log keeps one reading per lot, so desktop rescans were invisible: `extension/recog/scan-up.js` copies each lot record
+this computer already keeps for 30 days (every frame and reading, what CardComp matched, what he tapped) to cardcomp-data
+`desk-scans/YYYY-MM-DD/<lot key>-<seller>.json` on the branch `frames`, each frame cut down to the card (448 px tall, about
+30 KB). One write per lot, six lots a minute from a one-minute alarm, oldest first, so the 30 days already on the computer
+go up too; a mark in chrome.storage (`recogScanUpAt`) says how far it got and only moves when GitHub has the file. Nothing
+in CardComp reads these files. Stops at `SU_UNTIL` (end of 2027-01-31 Pacific, a fixed date); the phone's `FRAME_UNTIL` moved
+to the same date. Remove both, and the branch, when the scoring is done. Extension 0.9.100, bridge 0.16.44; recog-check 5s.
+
+A weak first read takes a fresh picture by itself (Derek, 2026-12-29: "There are some scans that have garbage results, or I
+know that they scanned at a bad time, so I don't even care to look at the results. I immediately rescan within a second").
+1,056 phone scans, Dec 22 to 29: 178 came back with no card or the reader under 60% sure, and only 16 of those had the right
+card on top; he rescanned 85 of them within 15 seconds and that rescan was right 41 times. `runRead` in bridge.js: such a read
+(`weakRead`, his own scan, no error, answered within 6 s) is not the final answer; `retake` takes a new picture the way his
+own second tap would, once. A card he chose stays kept through it (`KEEP.gen` moves with the scan; a fresh reviewer caught the
+first cut dropping it). When the second look finds nothing, fails, or no picture comes, the first read's answer shows after
+all, on its own picture. The first read's name can still flash while it streams in. Never on an automatic read. The journal keeps both (`retook` on the
+first, `src: "retake"` and `first` on the second), so the next score can tell what the second look changed.
+`localStorage cardcomp_retake = "off"` turns it off. Not on desktop yet. Rule ideas for "right name, wrong version" that were
+measured the same night and NOT built, because they lose: prefer the special twin (Blister / Deck Exclusives) on a holo read
+(the main set card is right about 95% of the time); let a sure picture beat a weak number pick (9 right, 5 wrong, 2 neither);
+the old pixel matcher as a tiebreak for the fingerprints (12 right, 16 wrong). Bridge 0.16.45; phone-check 24 (11 checks).
+
+**2026-12-29, his own rescan always wins.** Derek on the second look: "I don't want to limit my ability to manually rescan". A tap on READ
+during the second look takes a new picture at once and drops the second look's answer. The 700 ms double-tap guard does not apply while
+the second look runs (`READING.second`): it used to swallow a tap made right as the second look started. He also asked about combining
+two scans of one card. Measured on his saved rescans (37 pairs within 20 s where both reads name the same card and he tapped): the second
+scan alone had the right card on top 26 times, the first never where they differed, and filling the second read's missing number, total,
+set or stamp from the first changed 0 of 37. Not built. A sharper picture is what helps, not adding the two reads together.

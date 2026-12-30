@@ -95,6 +95,16 @@ Bids go out as **whole dollars** (Whatnot rejects cents), rounded by `wholeBid(e
 
 Each condition row and the collapsed card also show the **net $ profit** at that bid. `thinFlag()` marks bids built on shaky price data (no market, low-listing-only, or wide spread).
 
+## The printing a card opens on
+
+Unlimited, never 1st Edition (Derek, 2026-12-29: "for 1st edition vs unlimted cards, default to unlimited on page open, im
+accidentally overbiding based on 1st edition on accident"). A card used to open, and its result tile used to bid, on the
+priciest printing, which is 1st Edition or Shadowless whenever the card has one (3,501 cards have a 1st Edition printing
+beside another). `openPrint` / `openKey` now take the priciest printing that is NOT 1st Edition or Shadowless (Shadowless is
+Claude's reading of the same trap, not Derek's words); holo / reverse cards are unchanged. A card with nothing else (2,635
+Japanese 1st Edition cards, 3 English) opens on what it has. A search that says "1st" or "shadowless", a chip he tapped and a
+log row's own printing still win. `topPrint` / `bestMarket` stay the priciest printing for old log rows without a printing.
+
 ## Condition multipliers (TIERS / tierFor in index.html)
 
 LP/MP/HP/DMG prices = NM x multiplier by era (and price band for 2020+). Measured 2026-10 from a TCGplayer Seller Portal pricing export of 13 full sets with every condition (Base Set, Shadowless, Neo Discovery, EX R&S, EX Magma/Aqua, XY, BREAKpoint, Crimson Invasion, Lost Thunder, Crown Zenith, Temporal Forces, Prismatic, Phantasmal Flames; ~13.5k prices). Era drives the discount; price band barely matters.
@@ -127,11 +137,11 @@ The price-band months model below (2026-10 to 2026-12-15) put most $50+ English 
 (`bandMonths`, fast traits, JP x1.8). Its notes are kept for the history. Pill: "fast" at 6+, "slow" under 2. Hover of "NM 11%"
 says why (`speedExplain`). phone-check 19.
 
-Cards that count under $5 leave $1, not $0.25 (2026-12-28, from the roadmap). `leastProfit(price, ctx)` is the one place: `CHEAP_LEAST`
+Cards that count under $5 leave $0.50, not $0.25 (Derek, 2026-12-30, picked over $1). `leastProfit(price, ctx)` is the one place: `CHEAP_LEAST`
 under `CHEAP_UNDER`, the settings box (`cfg-minprofit`, still $0.25) at any price. It covers slow cards, cards with no sales read,
-played copies, sealed, other games, and Chinese / Korean copies. Several cards in the cart are one lot, so they leave the $1 once
+played copies, sealed, other games, and Chinese / Korean copies. Several cards in the cart are one lot, so they leave it once
 (`ctx.lot`), not once a card. A logged win (`hist`) keeps the settings box, so past wins are not judged again. `wholeBid` takes the
-minimum as its third argument, so rounding up never goes under it. The open card says "leaves $1+" when that set the bid (`leastSets`).
+minimum as its third argument, so rounding up never goes under it. The open card says "leaves $0.50+" when that set the bid (`leastSets`).
 From $5 the $0.50 row is unchanged; a pricier card never bids less. phone-check 19.
 
 Profit minimum at every price (Derek, 2026-12-25: "$2 on $150 doesn't feel like a good gamble", "why not have it for every single
@@ -140,7 +150,7 @@ card range", "go up to the $1,500 range", then his OK to build): a bid leaves th
 
 ```
               6+ sales/mo     2-5 sales/mo
-under $5      $1              $1
+under $5      $0.50           $0.50
 $5-50         $0.50 / 10%     $0.50 / 15%
 $50-100       $4 / 10%        $5 / 15%
 $100-150      $7 / 8%         $10 / 15%

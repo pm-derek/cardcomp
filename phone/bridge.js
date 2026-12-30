@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.42";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.46";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -98,7 +98,7 @@
   }
   // tap on a dimmed card while it reads: a shake, nothing sent (the old card's bid would go out)
   P.stillReading = function () {   // the app (APK 0.14+) calls this for a READ tap during a scan: drop it, take a new picture
-    if (READING && Date.now() - READING.at < 700) return;   // a double tap: the first one stands
+    if (READING && !READING.second && Date.now() - READING.at < 700) return;   // a double tap: the first one stands (never during the automatic second look: his tap always takes a new picture)
     GEN++;
     for (const k in PENDING) delete PENDING[k];
     READING = null;
@@ -117,6 +117,32 @@
     let r = ""; try { r = A.grab(req); } catch (e) { r = "error: " + e.message; }
     if (r && r !== "ok") { delete PENDING[req]; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: r }); }
   };
+  // A weak first read gets one fresh picture by itself (Derek, 2026-12-29: "there are some scans that have garbage results, or
+  // I know that they scanned at a bad time ... I immediately rescan"). 1,056 phone scans, Dec 22 to 29: 178 came back with no
+  // card or the reader under 60% sure; 16 of those had the right card on top; he rescanned 85 of them within 15 s and that
+  // rescan was right 41 times. So the weak answer is not the final one: the scan takes a new picture, as his own second tap
+  // would, once (the name may still flash while the first read streams in). A card he chose stays kept through it. When
+  // the second look finds nothing, or no picture comes, the first read's answer shows after all. Only his own scans (never an automatic read), never after an error, and not when the first read took over
+  // 6 s. localStorage cardcomp_retake = "off" turns it off. The journal keeps both: `retook` on the first, src "retake" on the second.
+  const RETAKE_CONF = 0.6, RETAKE_MAX_MS = 6000;
+  const retakeOn = () => { try { return localStorage.getItem("cardcomp_retake") !== "off"; } catch (_) { return true; } };
+  const weakRead = (res) => !!res && !res.error && (!res.read || res.read.card_visible === false || !res.read.name || (res.read.confidence || 0) < RETAKE_CONF);
+  function retake(p, res, img, w, h) {
+    const req = String(++REQ);
+    PENDING[req] = { at: Date.now(), src: "retake", gen: GEN + 1, first: p.at, firstRes: res && res.read && res.read.name ? res : null, firstImg: img, firstW: w, firstH: h };
+    let r = ""; try { r = A.grab(req); } catch (e) { r = "error: " + e.message; }
+    if (r && r !== "ok") { delete PENDING[req]; return false; }   // no new picture: the first answer shows, as before
+    const kept = keepOn();   // the card he chose stays through the second look, as it does through his own rescan
+    GEN++;
+    if (kept) { KEEP.gen = GEN; ALT = null; try { paintAlerts(); } catch (_) {} }
+    for (const k in PENDING) if (k !== req) delete PENDING[k];
+    READING = null;
+    readState(true, "frame");
+    if (READING) READING.second = true;   // his own tap during the second look is never taken for a double tap
+    return true;
+  }
+  // the second look found nothing (no card, an error, no picture): the first read's answer is the one that shows
+  const retakeEmpty = (res) => !res || !!res.error || !res.read || res.read.card_visible === false || !res.read.name;
   P.frame = function (req, img, w, h) {
     const p = PENDING[req]; delete PENDING[req]; if (!p || p.gen !== GEN) return;
     readState(true, "model");
@@ -129,7 +155,9 @@
     NOTE = { txt: "Screen capture ended. Tap START to allow it again.", until: Date.now() + 8000 };
     try { paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, 8100); } catch (e) {}
   };
-  P.frameFail = function (req, why) { const p = PENDING[req]; delete PENDING[req]; if (p && p.gen !== GEN) return; SCAN.post = true; SCAN.err = true; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: why || "no frame" }); };
+  P.frameFail = function (req, why) { const p = PENDING[req]; delete PENDING[req]; if (p && p.gen !== GEN) return; 
+    if (p && p.src === "retake" && p.firstRes) { runRead(p.firstImg, 0, 0, Object.assign({}, p, { firstOnly: true })).catch(() => {}).finally(() => { if (p.gen === GEN && READING) { SCAN.post = true; readState(false); } }); return; }   // no second picture: the first read's answer shows
+    SCAN.post = true; SCAN.err = true; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: why || "no frame" }); };
 
   // ---------------------------------------------------------------- read journal (Derek, 2026-10-29: "the last few scans
   // on Latios were terrible, take a look", and nothing of them was kept: a read reaches the auction log only as the last
@@ -144,7 +172,7 @@
   // 1280, ~100 KB) goes beside its journal file under the same name, phone-frames/YYYY-MM-DD/HHMMSS-name.jpg, on the
   // "frames" branch of cardcomp-data, so main (the logs the Sales Tracker reads) does not grow and the branch can be
   // deleted afterwards. Stops by itself at FRAME_UNTIL (a fixed date, never load time).
-  let FRAME_UNTIL = Date.parse("2027-01-05T08:00:00Z");   // end of Jan 4, Pacific
+  let FRAME_UNTIL = Date.parse("2027-02-01T08:00:00Z");   // end of Jan 31, Pacific (was Jan 4; Derek, 2026-12-29: "if we need more data, then lets save more scans")
   let JFRAME = null;
   async function frameSave(img, path, tok) {
     try {
@@ -165,7 +193,7 @@
   }
   function journalStart(p, img) {
     journalFlush();
-    const e = JOURNAL = { v: 1, at: p.at, src: p.src, seller: SELLER || "", lot: lot ? lot.title : "" };   // text only, no picture (Derek: images eat space)
+    const e = JOURNAL = { v: 1, at: p.at, src: p.src, seller: SELLER || "", lot: lot ? lot.title : "" }; if (p.first) e.first = p.first;   // text only, no picture (Derek: images eat space)
     JFRAME = Date.now() < FRAME_UNTIL ? { e, img } : null;
     clearTimeout(e.timer); e.timer = setTimeout(() => { if (JOURNAL === e) journalFlush(); }, 25000);
   }
@@ -295,17 +323,28 @@
     if (typeof IM !== "undefined" && !fr0.pxP) fr0.pxP = IM.load(img).then((px) => (fr0.px = px), () => null);   // decode the frame for the picture match while the model reads
     let apiKey = ""; try { apiKey = A.key("anthropic") || ""; } catch (_) {}
     if (!apiKey) { toApp(Object.assign(head, { error: "no API key: add it in the CardComp app" })); return; }
-    const short = Math.min(w || 0, h || 0);
+    let short = Math.min(w || 0, h || 0);
     const mine = () => p.gen === GEN;   // a newer scan replaced this one: its replies go nowhere
-    const res = await recogRead(img, modelKey, apiKey, (read, ms) => {
+    let res = p.firstOnly ? { error: "no picture" } : await recogRead(img, modelKey, apiKey, (read, ms) => {
       if (!mine()) return;
       if (read && read.name) { readState(true, "partial", read.name + (read.number ? " " + read.number + (read.total ? "/" + read.total : "") : "")); warmPhotos(read); }
       toApp(Object.assign({}, head, { partial: true, read, ms, model: RECOG_MODELS[modelKey] || "", short }));
     }, gameNow());
     if (!mine()) { if (je) Object.assign(je, { read: res.read || null, err: "replaced by a new scan" }); return; }
+    if (p.src === "retake" && p.firstRes && retakeEmpty(res)) {   // nothing better the second time: back to the first read, on its own picture
+      if (je) je.usedFirst = { read: res.read || null, err: res.error || "" };
+      res = p.firstRes; img = p.firstImg || img; short = Math.min(p.firstW || 0, p.firstH || 0) || short; fr0.img = img; fr0.px = null; fr0.pxP = null; fr0.bmp = null;
+      if (typeof IM !== "undefined") fr0.pxP = IM.load(img).then((px) => (fr0.px = px), () => null);
+    }
     if (res.read && Array.isArray(res.read.box)) { const f = FRAMES.get(String(lk)); if (f) f.box = res.read.box; }   // before the app asks for the picture match
     // where the streamer shows cards: the panel never moves itself into that area (app Bridge 9, the floor)
     if (res.read && res.read.card_visible !== false && Array.isArray(res.read.box) && res.read.box.length === 4 && napi() >= 9) { try { A.cardBox(JSON.stringify(res.read.box)); } catch (_) {} }
+    if (!auto && p.src !== "retake" && weakRead(res) && retakeOn() && Date.now() - p.at < RETAKE_MAX_MS) {   // a bad moment: look again, once
+      log({ read: res.read || null, ms: res.ms, src: p.src, retake: true });
+      if (je) Object.assign(je, { read: res.read || null, err: "", model: res.model || modelKey, ms: res.ms || 0, hedged: res.hedged || "", short, tap2reply: Date.now() - p.at, retook: true });
+      if (retake(p, res, img, w, h)) return;
+      if (je) je.retook = "no picture";
+    }
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
     toApp(Object.assign({}, head, { read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short }));
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
@@ -1099,6 +1138,13 @@
     "#phonebar .lg b{font-size:13px;font-weight:800;color:var(--ink)}#phonebar .lg i{font-style:normal;font-size:7px;letter-spacing:2px;color:var(--blue)}" +
     "#phonebar .lg.jp{border-color:var(--red);background:rgba(255,107,107,.10)}#phonebar .lg.jp i{color:var(--red)}#phonebar .lg.zh{border-color:var(--gold);background:rgba(245,179,1,.10)}#phonebar .lg.zh i{color:var(--gold)}#phonebar .lg.ko{border-color:var(--blue);background:rgba(57,135,229,.10)}#phonebar .lg.ko i{color:var(--blue)}" +
     "#phonebar .lg.one{opacity:.45;cursor:default}" +
+    "@keyframes jpp{from{background:#e23b3b}to{background:#ff6a5a}}@keyframes jpe{from{box-shadow:inset 0 0 0 3px #e23b3b}to{box-shadow:inset 0 0 0 3px rgba(226,59,59,.45)}}" +
+    "#phonecard.jpmis::after{content:'';position:absolute;inset:3px;border-radius:8px;pointer-events:none;z-index:4;animation:jpe .7s ease-in-out infinite alternate}" +
+    "#phonebar .pimg .ptop{position:absolute;left:0;right:0;top:0;z-index:1;display:flex;flex-direction:column}#phonebar .pimg .ptop .nws{position:static}" +
+    "#phonebar .pjp{color:#fff;font-size:10px;font-weight:800;line-height:1.15;text-align:center;padding:3px 1px;letter-spacing:.2px;animation:jpp .7s ease-in-out infinite alternate}#phonebar .pjp i{display:block;font-style:normal;font-size:9px}" +
+    "#phonecard.s3 #phonebar .pjp{font-size:8px;padding:2px 0;letter-spacing:0}#phonecard.s3 #phonebar .pjp i{font-size:7.5px}#phonecard.nw #phonebar .pjp{font-size:8.5px;letter-spacing:0}" +
+    "#phonebar .pt .pjn{font-style:normal;font-size:10px;font-weight:800;color:#fff;border-radius:4px;padding:1px 4px;margin-right:4px;vertical-align:1px;animation:jpp .7s ease-in-out infinite alternate}#phonebar .pt .pjn{display:none}#phonecard.s4 #phonebar .pt .pjn{display:inline-block;flex:none}body:not(.ph-card) #phonebar .pt .pjn{display:inline-block}#phonecard.s6 #phonebar .pt .pjn{font-size:9px;padding:1px 2px;margin-right:3px}" +
+    "#phonebar .lg.mis{border-color:#e23b3b;animation:jpp .7s ease-in-out infinite alternate}#phonebar .lg.mis b,#phonebar .lg.mis i{color:#fff}" +
     "#phonebar .st.on{color:var(--gold);border-color:var(--gold)}" +
     "#phonebar .sn{flex:none;font-size:10px;color:var(--faint);min-width:22px;text-align:center}" +
     // printing chips (Holo / Reverse / Poké Ball...): one tap reprices the pills; gold = the printing the pills show
@@ -1302,6 +1348,7 @@
     wrapEl.addEventListener("click", (e) => {
       if (peekEl && e.target.closest("#phonepeek")) { e.preventDefault(); e.stopPropagation(); peekHide(); return; }
       if (e.target.closest(".pki")) { lastTapAt = Date.now(); if (peekEl) peekHide(); return; }   // a pick; a tap on the picked card's picture right after shows it large
+      if (e.target.closest(".pjp")) { e.preventDefault(); e.stopPropagation(); if (READ_JP) READ_JP.off = true; touched(); paintBar(); return; }   // RECOG a tap on the red band: "it is English", the Japanese warning ends
       const t = e.target.closest(".pimg");
       if (!t) { if (peekEl) peekHide(); return; }
       e.preventDefault(); e.stopPropagation();
@@ -1350,6 +1397,7 @@
   // cards on screen as Japanese card results"; the journal: Magmortar and Kyogre full arts, ME, read "jp" with no number, the
   // English twin has the same picture, so the picture could not tell): the small card asks "English?" with a one-tap switch.
   // A blank number is the tell: an English modern card's number is what a scan reads best. Vintage Japanese prints none.
+  let READ_JP = null;     // RECOG {at, soft, off}: the last reading said Japanese (soft: its number and total exist only in English; off: Derek chose English)
   let READ_LANG = null;   // {at, ids}: the last reading was Japanese with no number; ids = the cards it offered
   let READ_PRINT = null;   // {id, k, done}: the printing the last reading named for its suggested card
   // Printing buttons in words Derek uses (2026-10-29: "hard to navigate between first edition, shadow, unlimited and
@@ -1413,7 +1461,7 @@
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
   if (typeof window.autoMatch === "function" && !window.autoMatch.__ph) {
     const am = window.autoMatch;
-    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
+    window.autoMatch = function (read, ctx) { const m = am(read, ctx); try { READ_JP = read && read.language === "jp" ? { at: Date.now(), soft: !!(m && m.swapped), ids: new Set([].concat((m && m.pool) || [], (m && m.list) || []).map((c) => (c && c.id) || c).concat(m && m.suggestion ? [m.suggestion] : []).filter(Boolean)) } : null; } catch (_) {} try { READ_LANG = read && read.language === "jp" && !read.number && !read.total ? { at: Date.now(), ids: new Set(((m && m.pool) || []).map((c) => c.id)) } : null; } catch (_) {} try { if (m && m.suggestion && m.printing && (!READ_PRINT || READ_PRINT.id !== m.suggestion || READ_PRINT.k !== m.printing)) READ_PRINT = { id: m.suggestion, k: m.printing, done: false }; } catch (_) {} return m; };
     window.autoMatch.__ph = true;
   }
   // break-even: the most you can pay and not lose money (fees, shipping and your list markup, 0% margin): the app's own
@@ -1509,6 +1557,17 @@
     const k = zhById(KEEP.id); if (!k) { KEEP = null; PICKED = false; FORCE_ID = null; return; }
     showCard(k); paintAlerts();
   }
+  // A Japanese card under English prices (Derek, 2026-12-28, a Japanese Mewtwo VSTAR bid off English prices: "at the very least
+  // make it super loud if the language is jp"): the last reading said Japanese and the card on screen is not Japanese. Red on
+  // the picture, the name, the language button and the card's edge; nothing swaps, no height added. Ends when Derek chooses
+  // English (the language button, the EN question), types a search, or the next reading.
+  function jpMis(r) {
+    if (!READ_JP || READ_JP.off || READ_JP.soft || Date.now() - READ_JP.at > 15 * 60e3) return false;
+    if (READ_JP.ids && READ_JP.ids.size && !(r && READ_JP.ids.has(r.id))) return false;   // only on a card that reading offered: not on one Derek searched or kept
+    return !!r && !r.sealed && (r.game || "pkmn") === "pkmn" && (r.lang || "en") !== "jp";
+  }
+  P.jpRead = (ids) => { READ_JP = { at: Date.now(), soft: false, ids: new Set(ids || []) }; };   // tests: a Japanese reading that offered these cards
+  P.jpMis = () => { const fc = focusCard(), r = fc && zhById(fc.dataset.id); return jpMis(r); };   // tests
   function langLine() {
     const fc = focusCard(), id = fc && fc.dataset.id;
     if (!READ_LANG || !id || !READ_LANG.ids.has(id) || Date.now() - READ_LANG.at > 15 * 60e3) return "";
@@ -1517,6 +1576,7 @@
     return `<div class="palt"><span>JP read, no number. English? ${esc(en.s || "")}${en.num ? " #" + esc(en.num) : ""}</span><button data-t="toen">EN</button></div>`;
   }
   P.langLine = langLine;   // tests
+  P.paintNow = () => paintBar(); P.langTo = (id, to) => langTo(id, to);   // tests
   function altLine() {
     if (!keepOn() || !ALT) return keepOn() ? '<div class="palt">scanning: your card stays</div>' : "";
     if (ALT.id === KEEP.id) return '<div class="palt ok">scan agrees ✓</div>';
@@ -1533,6 +1593,7 @@
       window.ZH_LAST = { at: Date.now(), key: ZH_KEY, ids: [lead.id], lang: true, fl: to };
       zhStart(lead.id, to); paintBar(); return;
     }
+    if (to === "en" && READ_JP) READ_JP.off = true;   // Derek chose English: the Japanese warning ends
     const c = t[to]; if (!c) return;
     if (zhActive()) { window.ZH_LAST = null; ZH_PICK = null; }
     const fc = focusCard();
@@ -1657,15 +1718,17 @@
     try { paintGoalLines(); } catch (_) {}
     const w = wrap(); if (!w) return;
     const el = w.querySelector("#phonebar");
+    const jpEdge = (on) => { const pc = w.querySelector("#phonecard") || (w.id === "phonecard" ? w : null); if (pc) pc.classList.toggle("jpmis", !!on); };
     const tools = (FIND ? `<span class="st" data-t="full" title="the full view" style="font-size:12px;font-weight:700">full</span>` : `<span class="st" data-t="search" title="search">&#128269;</span>`) + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "");
-    if (MODE === "card" && zhActive()) { paintZh(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
-    if (needPick() && cands().length) { paintPicker(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
+    if (MODE === "card" && zhActive()) { jpEdge(false); paintZh(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
+    if (needPick() && cands().length) { jpEdge(false); paintPicker(el, tools); paintMore(null); paintStat(); sizeSoon(); return; }
     const card = focusCard(), id = card && card.dataset.id, r = id && typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null;
     if (!r) {
       const html = `<div class="pe"><div><b>No card yet</b><span>Tap <b>READ</b> when a card is on screen, or search.</span></div><div class="ptools">${tools}</div></div>`;
       if (el.innerHTML !== html) { el.innerHTML = html; wire(el, null); }
-      paintMore(null); paintStat(); sizeSoon(); return;
+      jpEdge(false); paintMore(null); paintStat(); sizeSoon(); return;
     }
+    const jm = jpMis(r); jpEdge(jm);
     if (MODE === "card" && !(FIND && qFocused())) ensureOpen(card);   // only in the compact view: opening a card blurs the search box (not while typing in it)
     const list = cands(), i = list.indexOf(card), n = list.length;
     const grid = card.querySelector(".condgrid");
@@ -1698,13 +1761,13 @@
     let rows;
     if (r.sealed) {   // sealed (2026-12-07): one tile, the margin bid of the open product's bid table; no conditions
       const mb = card.querySelector(".maxbid .bidtbl .cpy[data-bid]"), pk1 = card.querySelector(".pchips .pchip.on");
-      const m = (pk1 && r.px && r.px[pk1.dataset.k] && (r.px[pk1.dataset.k].m != null ? r.px[pk1.dataset.k].m : r.px[pk1.dataset.k].l)) || (typeof bestMarket === "function" ? bestMarket(r) : 0);
+      const m = (pk1 && r.px && r.px[pk1.dataset.k] && (r.px[pk1.dataset.k].m != null ? r.px[pk1.dataset.k].m : r.px[pk1.dataset.k].l)) || (typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0);
       rows = [{ c: "SEALED", mkt: m, bid: mb ? "$" + Math.floor(+mb.dataset.bid || 0).toLocaleString("en-US") : "…", b: mb }];
     } else if (btns.length) {
       const whole = (t) => { const v = Math.floor(parseFloat(String(t).replace(/[^0-9.]/g, "")) || 0); return v >= 1 ? "$" + v.toLocaleString("en-US") : "<$1"; };   // what copyAmt copies
       rows = SHOW.map((c) => { const b = btns.find((x) => x.dataset.cond === c); return b ? { c, mkt: +b.dataset.mkt || 0, bid: whole(b.dataset.bid || b.textContent), b } : null; }).filter(Boolean);
     } else {   // grid still loading: NM from the tile, the others from the usual condition shares
-      const m = typeof bestMarket === "function" ? bestMarket(r) : 0, chip = card.querySelector(".bids .bm b.rounded");
+      const m = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0, chip = card.querySelector(".bids .bm b.rounded");
       rows = SHOW.map((c) => ({ c, mkt: m * (typeof condMult === "function" ? condMult(c, r.y, m) : 1), bid: c === "NM" && chip ? chip.textContent.trim() : "…", b: null }));
     }
     const tag = card.classList.contains("autosug") ? (card.classList.contains("byboth") ? "auto + picture" : card.classList.contains("bypic") ? "picture" : "best guess") : "";
@@ -1741,7 +1804,7 @@
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${nws}${soldS}${badge}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : nws + soldS}${badge}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
@@ -1750,8 +1813,8 @@
         `</div>` +
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
-      `<div class="pi">` + langBtn(r) +
-        `<div class="pn pt">${pps}<b>${/^[⚠↑]/.test(comp) ? '<i class="pov" title="' + esc(comp) + '">' + comp[0] + '</i>' : ""}${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${/^[⚠↑]/.test(comp) ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
+      `<div class="pi">` + (jm ? langBtn(r).replace('class="lg ', 'class="lg mis ') : langBtn(r)) +
+        `<div class="pn pt">${pps}<b>${jm ? '<i class="pjn" title="the scan read a Japanese card: these are English prices">JP</i>' : ""}${/^[⚠↑]/.test(comp) ? '<i class="pov" title="' + esc(comp) + '">' + comp[0] + '</i>' : ""}${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" + (r.kind ? " " + esc(r.kind) : "") : " · #" + esc(r.num)}${state ? " · " + state : ""}</span>${comp ? `<span class="pcomp${/^[⚠↑]/.test(comp) ? " over" : ""}" title="comp from the cheapest listing and the last sales: a thin card, or a market over what it sells for">${esc(comp)}</span>` : ""}</div>` +
         (n > 1 ? `<span class="st" data-t="choices" title="the likely cards, as pictures">&#8801;</span>` : "") +
         tools +
       `</div>` + pchips;
@@ -1776,7 +1839,7 @@
       const list = cands(), get = (id) => (typeof BY_ID !== "undefined" && BY_ID.get) ? BY_ID.get(id) : (typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null);
       const rows = list.map((c, i) => ({ c, i, r: get(c.dataset.id) })).filter((x) => x.r && x.c !== card);
       if (rows.length) html = `<div class="pmh">${rows.length} more match${rows.length > 1 ? "es" : ""}: tap one to price it</div>` + rows.map(({ c, i, r }) => {
-        const img = typeof imgOf === "function" ? imgOf(r) : "", mk = typeof bestMarket === "function" ? bestMarket(r) : 0;
+        const img = typeof imgOf === "function" ? imgOf(r) : "", mk = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0;
         return `<div class="pm" data-i="${i}" data-id="${esc(r.id)}"><span class="pmim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
           `<span class="pmt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" : " · #" + esc(r.num)}${(r.lang || "en") === "jp" ? " · JP" : ""}${r.r ? " · " + esc(r.r) : ""}</span></span>` +
           `<span class="pmp">${mk > 0 ? money(mk) : "–"}<small>mkt</small></span></div>`;
@@ -1873,7 +1936,7 @@
     }
   }
   window.addEventListener("cardcomp-zh", () => { paintBar(); paintAlerts(); });
-  document.addEventListener("input", (e) => { if (e.target && e.target.id === "q" && window.ZH_LAST) { window.ZH_LAST = null; } }, true);   // typing a search leaves the Chinese view
+  document.addEventListener("input", (e) => { if (e.target && e.target.id === "q" && window.ZH_LAST) { window.ZH_LAST = null; } if (e.isTrusted && e.target && e.target.id === "q" && READ_JP) READ_JP.off = true; }, true);   // typing a search leaves the Chinese view
 
   function paintPicker(el, tools) {
     if (OPENED && OPENED.isConnected && OPENED.classList.contains("open")) { const r0 = OPENED.querySelector(".row"); if (r0) r0.click(); } OPENED = null;
@@ -1882,7 +1945,7 @@
     const read = (($("#q") || {}).value || "").trim();
     const items = order.slice(0, 10).map((c) => {
       const r = typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === c.dataset.id) : null; if (!r) return "";
-      const img = typeof imgOf === "function" ? imgOf(r) : "", m = typeof bestMarket === "function" ? bestMarket(r) : 0;
+      const img = typeof imgOf === "function" ? imgOf(r) : "", m = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0;
       return `<span class="pki${c.classList.contains("autosug") ? " g" : ""}" data-t="pick" data-id="${esc(r.id)}">` +
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
         `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small></span>`;
