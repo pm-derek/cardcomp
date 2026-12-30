@@ -64,6 +64,10 @@ dropped as another reading's; now the reading's key / n are applied last, the re
 app matches on key (n only for replies with `cands`). recog-check 4b runs the real relays. Mark colors (Derek): gold border = the auto
 read's pick, blue = the picture alone ("picture"), green = both agree ("auto + picture"). The line's "best guess X"
 used to read "no match" whenever no printing was read (branch order in `describe`); fixed.
+Read-now limit (Derek, 2026-12-29, live on desktop: "readnow liimt of 240 reached, lift it"): read now has its own allowance,
+`RECOG_MANUAL_CAP` 1,000 model calls an hour (a press can use two: the read and its zoom), there only to stop a stuck key.
+Automatic reads stay at `RECOG_HOURLY_CAP` 240 and can never use up the read-nows.
+
 Language misread (awholes 2026-10-20, Mega Eelektross ex 266/217 read as Japanese): when number AND total exist only in
 the other language's catalog, `autoMatch` uses that language (`m.swapped`, never strong). Unattached read nows: a read
 now before the timer is keyed by press time and was only tied to the lot by `recog-adopt` (picture unchanged at timer
