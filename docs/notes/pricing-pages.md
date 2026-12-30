@@ -267,7 +267,7 @@ description, flag d); both named = unknown. No title, description or seller name
 list; reads only. The price rule stays private. TCGplayer's import skips "C-" listings, so Derek changes those prices by hand.
 pricecheck-check section 8. Extension 0.9.70.
 
-## Pricing page (extension/pricing/console.*, rebuilt 2026-12-29, 0.9.97)
+## Pricing page (extension/pricing/console.*, rebuilt 2026-12-29, 0.9.98)
 
 Derek: "Why is our tool so complicated?", "make sure that whatever comes up next is intuitive for me to use. Because right now, I'm still relying on
 you", "for english, japanese, then other languages such as chinese/korean blended together", "It helps to
