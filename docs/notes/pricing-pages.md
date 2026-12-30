@@ -270,7 +270,7 @@ pricecheck-check section 8. Extension 0.9.70.
 ## Pricing page (extension/pricing/console.*, rebuilt 2026-12-29, 0.9.97)
 
 Derek: "Why is our tool so complicated?", "make sure that whatever comes up next is intuitive for me to use. Because right now, I'm still relying on
-you", "for english, japanese, then other languages such as chinese/korean blended together", "we keep a 95% floor across the board", "It helps to
+you", "for english, japanese, then other languages such as chinese/korean blended together", "It helps to
 know exactly which cards have direct and which cards do not". One screen took the place of the cohort table, the rule editor and the waiting list.
 - Top: how many cards should change, one tab per language, three tiles (too low, too high, leave alone with the reason for every card), and the cards by
   Direct price. Then one plan per language: % of market by days without a sale. A list sends only what it shows and has ticked; over $75 is ticked card by card.
@@ -280,6 +280,7 @@ know exactly which cards have direct and which cards do not". One screen took th
   seconds, only its own row, never over a change made elsewhere (sha and content compared). Nothing can be sent while the plan is unsaved.
 - **Two engines, one plan.** `calcE` is a copy of the daily engine's `target` in cardcomp-data `price-curve/curve_rule.py`, for listed cards today. Change both
   together. On 2026-12-29's cards 137 of its 150 drops were within 2% of the daily list's, 128 to the cent. What it leaves to Daily prices: new sets, a drop that needs two reads.
+- A drop on a card under 30 days with no Direct price starts unticked ("I'm trying to raise my prices, slow things down a tad"): a skeptic run found the lists took off more than the raises added.
 - Raises are the page's own (the daily list only raises in three cases, rulebook 11): under `plan.raise.before` days unsold, to the number of the NEXT step, one step at
   most, near the cheapest listing, never past $4.99 / $49.99, not when another seller is lower on Direct, not in a language that sells slowly.
   A card under the floor is offered back up to it. The cheapest Direct copy gets one raise in its first 3 days and is otherwise left alone for 30.

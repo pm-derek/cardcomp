@@ -26,7 +26,9 @@ const CARDS = [
   card("High big", 25, 20, 13, 0, 10, 17.6),                          // one step of 12%
   card("Not under cheapest", 25, 13, 11, 0, 12.5, 12.5),
   card("Old", 60, 21, 20, 0, 15, 18.6),                               // 93% of market, not the cheapest listing
-  card("Old floor", 60, 18.2, 20, 0, 21, 18.4),                       // under the floor: back up to 92%
+  card("Old floor", 60, 18.2, 20, 0, 21, 18.4),
+  card("Young floor", 10, 18.2, 20, 0, 21, 19.4),
+  card("Follow to a step", 10, 5.6, 5.02, 4.4, 4.4, 4.99),            // following Direct lands in $5.00 to $5.20                       // under the floor: back up to 92%
   card("Lead", 10, 24, 20, 24, 19, "Cheapest on TCGplayer Direct"),
   card("Lead new", 1, 11, 10, 11, 9, 12.32),                          // its one raise, 12%
   card("Lead over", 10, 30, 20, 30, 19, 27.6),                        // over the usual room of 138%
@@ -51,7 +53,7 @@ for (let i = 0; i < 260; i++) CARDS.push(card("Stock " + i, 3 + i % 6, 23.2, 20,
 CARDS.forEach((c, i) => { c.id = String(9000000 + i); });
 const by = new Map(CARDS.map((c) => [c.name, c])), byId = new Map(CARDS.map((c) => [c.id, c]));
 const PCOLS = ["sku", "qty", "price", "market", "directLow", "low", "marketThen", "since", "name", "set", "num", "cond", "line", "rarity"];
-const CNR = [["C-1", 20, 20, 19.9, 0, []], ["C-2", 30, 20, 19, 12, []], ["C-3", 18, 20, 17, 30, []], ["C-4", 30, 20, 19, 2, ["odd listing"]], ["C-5", 25, 20, 24.9, 12, []]];   // id, price, going rate, cheapest, days listed, look
+const CNR = [["C-1", 20, 20, 19.9, 0, []], ["C-2", 30, 20, 19, 12, []], ["C-3", 18, 20, 17, 30, []], ["C-4", 30, 20, 19, 2, ["odd listing"]], ["C-5", 25, 20, 24.9, 12, []], ["C-6", 60, 53, 0, 12, []], ["C-7", 62, 56.5, 54, 40, []]];   // id, price, going rate, cheapest, days listed, look
 const data = (o) => { const sku = CARDS.map((c) => [c.name, c.c, 0, 0, c.l, c.p, c.m, c.dl, c.lo, c.q, -1, c.rev, 0, c.era, c.set, c.id, c.age == null ? null : NOW - c.age, c.age == null ? null : NOW - c.age]);
   return Object.assign({ v: 1, at: ago(1), day0: "2026-10-12", now: NOW, sets: ["Set"], rars: ["Rare"], sel: ["s"], sku, rows: CARDS.flatMap((c, i) => c.age == null ? [] : [[i, NOW - c.age, c.p, c.p / c.m, c.dl ? "l" : "n", -1, 0, 0, 0, 0, 0]]), old: [], rounds: [], lost: 0,
     health: { rows: { E0: { v: "fast", at: 112, n: 90, s: 41, go: 126 }, E1: { v: "ok", at: 114, n: 40, s: 30 }, E2: { v: "few", at: 110, n: 9, s: 30 }, J0: { v: "slow", at: 109, n: 20, s: 0 } }, two: { E: [50, 100], J: [2, 20] } }, cn: Object.fromEntries(CNR.map((r) => [r[0], NOW - r[4]])) }, o); };
@@ -91,17 +93,17 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
   assert.deepStrictEqual(off, []);
   ok(CARDS.length + " cards, each to its price or left alone for its reason");
   for (const [id, [t]] of got) { const c = byId.get(id); assert(t >= Math.min(c.m * K.old, c.p * (1 - K.step)) - 0.011, c.name); assert(t < c.p ? t >= c.m * K.old - 0.011 && t >= c.p * (1 - K.step) - 0.011 : t <= c.p * (1 + K.step) + 0.011, c.name); assert(!(t >= 5 && t <= 5.2) && !(t >= 50 && t <= 52 && c.dl === 0), c.name + " in a fee gap"); if (c.p < 50) assert(t < 50, c.name + " crossed $50"); }
-  ok("nothing under the floor, over one step, or in a fee gap"); assert.strictEqual(got.get(by.get("Dear").id)[1], false); assert.strictEqual(got.get(by.get("Old").id)[1], true); ok("a dear card waits for its own tick");
+  ok("nothing under the floor, over one step, or in a fee gap"); assert.strictEqual(got.get(by.get("Dear").id)[1], false); assert.strictEqual(got.get(by.get("Old").id)[1], true); assert.strictEqual(got.get(by.get("High big").id)[1], false); assert.strictEqual(got.get(by.get("Beaten low").id)[1], true); assert.strictEqual(got.get(by.get("Nihon high").id)[1], true); ok("a dear card waits for its own tick, and so does a drop on a newer card with no Direct price");
   assert.deepStrictEqual(errs, []); ok("a card's name is text, never code; no script error under the extension's own content rules");
 
   console.log("2. Direct or not, on every card");
-  assert.strictEqual(await txt('#dir [data-p="l"]'), "3 Cheapest on Direct"); assert.strictEqual(await txt('#dir [data-p="b"]'), "3 Beaten on Direct"); await page.click('#dir [data-p="b"]'); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 3); assert((await page.$$eval(".db .dc", (r) => r.map((x) => x.textContent))).every((x) => x === "Beaten on Direct"));
+  assert.strictEqual(await txt('#dir [data-p="l"]'), "3 Cheapest on Direct"); assert.strictEqual(await txt('#dir [data-p="b"]'), "4 Beaten on Direct"); await page.click('#dir [data-p="b"]'); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 4); assert((await page.$$eval(".db .dc", (r) => r.map((x) => x.textContent))).every((x) => x === "Beaten on Direct"));
   await page.click('.chips [data-d=""]'); await page.fill("#find", "wrong"); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 1); await close(); for (const o of ["u", "d", "s"]) { await tile(o); if (o === "s") await page.$$eval(".db details", (d) => d.forEach((x) => { x.open = true; })); assert.strictEqual(await page.$$eval(".db .r", (r) => r.filter((x) => !x.querySelector(".dc")).length), 0); await close(); } ok("counts, a filter, a label on every row, and find a card");
 
   console.log("3. one list, one hand-off");
   await tile("u"); assert(/No drops will be sent/.test(await txt(".df"))); const up = Number((await txt("#go")).match(/(\d+) raise/)[1]); assert(!/drop/.test(await txt("#go"))); await page.click('.chips [data-d="l"]'); assert.strictEqual(await txt("#go"), "Go to Send: 1 raise"); await page.click('.chips [data-d=""]');
   await page.locator(".db input").first().click(); assert.strictEqual(await txt("#go"), `Go to Send: ${up - 1} raises`); await page.click("#go"); await page.waitForURL(/update\.html#console/); const pp = await ls("pcPlan"); assert.strictEqual(pp.rows.length, up - 1); assert(pp.rows.every((r) => r[2] > r[1])); assert.deepStrictEqual(R.puts, []); ok("too low sends raises only, without the one he unticked or the ones he filtered out");
-  await open(); await page.click("#fb"); await page.locator(".db .r", { hasText: "Dear" }).first().locator("input").click(); await page.click("#go"); await page.waitForURL(/update\.html#console/); const all = await ls("pcPlan");
+  await open(); await page.click("#fb"); await page.$$eval(".db .r input", (e) => e.forEach((x) => { if (!x.checked) x.click(); })); await page.click("#go"); await page.waitForURL(/update\.html#console/); const all = await ls("pcPlan");
   const live = CARDS.map((c) => { const r = Array(16).fill(""); r[0] = c.id; r[1] = "Pokemon"; r[3] = c.name; r[8] = String(c.m); r[9] = String(c.dl); r[12] = String(c.q); r[14] = String(c.p); return r; });
   const cp = PU.puConsolePlan(live, all, {}, Date.now(), 0); assert.strictEqual(cp.stop, ""); assert.deepStrictEqual(cp.skip, []); assert.strictEqual(cp.send.length, all.rows.length); assert(all.rows.some((r) => r[0] === by.get("Dear").id && r[5] === 1)); ok("the Price update page's own checks take every card on the list");
   const sent = all.rows.map((r) => r.slice(0, 3)); await put("pcSent", [{ id: all.id, at: Date.now(), kind: "save", of: 0, keys: [], say: all.say, held: 0, down: 5, d: -5, rows: sent }]); const was = new Map(sent.map(([i, f]) => [i, f])); sent.forEach(([i, , t]) => { byId.get(i).p = t; });
@@ -121,8 +123,8 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
   await open({ "price-curve/rules.json": null }); assert.deepStrictEqual(await plan(0), [114, 114, 114, 114, 101, 92]); await type(0, 0, 120); await savedP(); assert.deepStrictEqual(Object.keys(R["price-curve/rules.json"].rules), ["o|2|E"]); ok("no plan saved yet: shows the usual schedule, saves only what he sets");
 
   console.log("5. Chinese and Korean");
-  await open(); await lang("C"); const cm = await moves(); assert.deepStrictEqual([...cm].map(([i, [t]]) => [i, t]), [["C-2", 21], ["C-5", 23.41]]); assert(/odd listing/.test((await alone()).map((x) => x[1]).join())); ok("% of the going rate, 30% a step at most, not far under the cheapest copy, odd ones left for him");
-  await page.click("#fb"); await page.click("#go"); await page.waitForURL(/photo\.html#plan/); const pt = await ls("ptPlan"); assert.deepStrictEqual(pt.rows, [["C-2", 30, 21], ["C-5", 25, 23.41]]); assert.strictEqual(await ls("pcPlan"), null); ok("goes to the CN / KR page, which sends them");
+  await open(); await lang("C"); const cm = await moves(); assert.deepStrictEqual([...cm].map(([i, [t]]) => [i, t]), [["C-6", 49.99], ["C-2", 21], ["C-7", 53.99], ["C-5", 23.41]]); assert(/odd listing/.test((await alone()).map((x) => x[1]).join())); ok("% of the going rate, 30% a step at most, not far under the cheapest copy, odd ones left for him");
+  await page.click("#fb"); await page.click("#go"); await page.waitForURL(/photo\.html#plan/); const pt = await ls("ptPlan"); assert.deepStrictEqual(pt.rows, [["C-6", 60, 49.99], ["C-2", 30, 21], ["C-7", 62, 53.99], ["C-5", 25, 23.41]]); assert.strictEqual(await ls("pcPlan"), null); ok("goes to the CN / KR page, which sends them");
   await open({ "price-review/photo-applied.json": { v: 1, runs: [{ at: ago(30), rows: [["C-2", 40, 30, "mine"]] }] } }); await lang("C"); assert(!(await moves()).has("C-2")); ok("a copy that moved less than 6 days ago waits");
   await open({ "price-review/photo-prices.json": 500 }); assert(/couldn't be read/.test(await txt("#note"))); assert(Number(await txt("#nd")) > 0); ok("no Chinese prices: that tab is empty and says so, the rest works");
 
