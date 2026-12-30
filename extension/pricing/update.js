@@ -993,8 +993,10 @@
       S.con = Object.assign(puConsolePlan(await readLive(), plan, S.appr.list, Date.now(), conTook() + (plan.other > 0 ? plan.other : 0), conRecent()), { at: Date.now(), plan });
     } catch (e) { conStop(e.message); } finally { lockUI(false); paintCon(); }
   }
+  /** Photo listings ticked in the same review: TCGplayer's price upload skips them, so they are the second step, on their own page. */
+  const conNext = () => { try { const p = JSON.parse(localStorage.getItem("ptPlan") || "null"); return p && p.v === 1 && Array.isArray(p.rows) && Date.now() - p.at < 30 * 60e3 ? p.rows.length : 0; } catch (_) { return 0; } };
   function paintCon() {
-    const c = S.con, plan = conPlan(); if (!c || (!plan && !S.busy)) { if (!S.busy && !$("colog").children.length) $("con").hidden = true; else if (!plan) { $("cowrap").hidden = true; ["cogo", "coagain"].forEach((id) => { $(id).hidden = true; }); $("conot").textContent = "Back to Pricing"; } return; }
+    const c = S.con, plan = conPlan(), nx = conNext(); $("conext").hidden = !nx || !!S.busy; $("conext").textContent = "Next: " + nx + " Chinese and Korean price" + (nx > 1 ? "s" : ""); $("conext").classList.toggle("main", !plan); if (!c || (!plan && !S.busy)) { if (!S.busy && !$("colog").children.length) $("con").hidden = true; else if (!plan) { $("cowrap").hidden = true; ["cogo", "coagain"].forEach((id) => { $(id).hidden = true; }); $("conot").textContent = "Back to Pricing"; } return; }
     const why = {}; c.skip.forEach(([, w]) => { why[w] = (why[w] || 0) + 1; });
     const out = c.skip.length ? " " + c.skip.length + " left out: " + Object.keys(why).map((w) => why[w] + " " + w).join(", ") + "." : "";
     const up = c.send.filter((i) => i.dir === "up").length;
@@ -1007,7 +1009,8 @@
     if (!CD) { $("cogo").hidden = !c.send.length; $("cogo").textContent = "Send " + c.send.length + " price" + (c.send.length > 1 ? "s" : ""); }
   }
   $("coagain").onclick = () => conLook();
-  $("conot").onclick = () => { if (S.busy) return; localStorage.removeItem("pcPlan"); location.href = "console.html"; };   // the changes themselves stay on that page's waiting list
+  $("conot").onclick = () => { if (S.busy) return; ["pcPlan", "ptPlan"].forEach((k) => localStorage.removeItem(k)); location.href = "console.html"; };
+  $("conext").onclick = () => { if (!S.busy) location.href = "photo.html#plan"; };   // the changes themselves stay on that page's waiting list
   $("cogo").onclick = () => {
     const c = S.con; if (S.busy && !CD) return;
     if (!CD && (!c || !c.send.length || !conPlan() || conPlan().id !== c.plan.id || Date.now() - c.at > 10 * 60e3)) { conLook(); return; }
