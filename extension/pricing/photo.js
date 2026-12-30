@@ -58,7 +58,7 @@
       else status(S.items.length + " listings. Prices from " + when(prices.readAt) + ".");
       // fresh prices: the last run's plain lines are done with, a warning or a stop stays until the next run
       [...$("alog").children].forEach((l) => { if (!/warn|err/.test(l.className)) l.remove(); });
-      paint();
+      handOff(); paint();
     } catch (e) { status("Stopped: " + e.message + ".", "err"); }
     $("again").disabled = false;
   }
@@ -168,6 +168,19 @@
   function paintUndo() {
     const u = undoGet(), n = undoRows(u).length; $("undo").hidden = !n || S.busy || S.needRead;
     if (n) { $("undo").textContent = "Fill in old prices (" + dayOf(u.at) + ")"; $("undo").title = plural(n, "price") + " from before the run on " + when(u.at) + ". They go only when you press Apply."; }
+  }
+  /** The Chinese / Korean list from the Pricing page: filled in as "My price" and shown, sent only by Apply. One use, 30 minutes. */
+  function handOff() {
+    let p = null; try { p = JSON.parse(localStorage.getItem("ptPlan") || "null"); } catch (_) { /* unreadable */ }
+    localStorage.removeItem("ptPlan"); if (!p || p.v !== 1 || !Array.isArray(p.rows) || !p.rows.length) return;
+    if (!(Date.now() - p.at < 30 * 60e3) || p.at > Date.now() + 60e3) { log("The list from your Pricing page is over 30 minutes old, so it wasn't used. Make it again there.", "warn"); return; }
+    const by = new Map(S.items.map((i) => [i.id, i])), ok = [], left = [];
+    p.rows.forEach((r) => { const it = Array.isArray(r) ? by.get(r[0]) : null, t = it ? ptTyped(it, Number(r[2]).toFixed(2)) : {};
+      if (it && Math.round(it.cur * 100) === Math.round(r[1] * 100) && t.p && !t.far && t.p < it.cur && t.p >= it.cur * (1 - PT.cut) - 0.011) ok.push([r[0], t.p]); else left.push(it ? label(it) : String(r && r[0])); });
+    S.items.forEach((it) => { S.picks[it.id] = { how: "keep" }; });   // only what he ticked there goes
+    ok.forEach(([id, t]) => { S.picks[id] = { how: "mine", t: t.toFixed(2) }; });
+    if (ok.length) { S.seen = ok.map((r) => r[0]); S.tab = "send"; }
+    log(plural(ok.length, "price") + " filled in from your Pricing page. " + (ok.length ? "Look them over, then press Apply." : "Nothing will be sent.") + (left.length ? " Left out, sold or repriced since: " + left.join(", ") + "." : ""), left.length ? "warn" : "");
   }
   $("undo").onclick = () => {   // fills them in as "My price": they go only with Apply, like any other
     const u = undoGet(), rows = undoRows(u); if (!rows.length || S.busy || S.needRead) return;
