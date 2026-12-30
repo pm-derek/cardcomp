@@ -2284,6 +2284,23 @@ function openKey(keys, priceOf){
 }
 function openPrint(r){ const px=(r&&r.px)||{}; return openKey(Object.keys(px), k=>{ const v=px[k]; return (v.m!=null?v.m:v.l)||0; }); }
 function openMarket(r){ const v=r&&r.px&&r.px[openPrint(r)]; return v ? (v.m!=null?v.m:v.l)||0 : 0; }
+// A search's printing word on this card's printings: the exact key, else a key holding the word. "unlimited" never means
+// Shadowless Unlimited (Base Set's unlimited key is "Normal" / "Holofoil": it opened Alakazam on the $491 Shadowless one),
+// and "shadowless" alone is not Shadowless 1st Edition. "" = the word names nothing here, the default stands.
+function hintKey(keys, hint){
+  if(!hint) return "";
+  const ex=keys.find(k=>k.toLowerCase()===hint); if(ex) return ex;
+  let c=keys.filter(k=>k.toLowerCase().includes(hint));
+  if(hint==="unlimited") c=c.filter(k=>!RARE_PRINT.test(k));
+  else if(hint==="shadowless"){ const p=c.filter(k=>!/1st/i.test(k)); if(p.length) c=p; }
+  return c[0]||"";
+}
+// The printing a card shows right now, tile and open card alike: the chip he tapped, else the search's word, else openPrint
+function selPrint(r){
+  const px=(r&&r.px)||{}, mk=k=>{ const v=px[k]; return (v.m!=null?v.m:v.l)||0; }, keys=Object.keys(px).sort((a,b)=>mk(b)-mk(a));
+  const pick=r && PRINT_PICK[r.id]; if(pick && px[pick]) return pick;
+  return hintKey(keys, PRINT_HINT) || openPrint(r);
+}
 function topPrint(r){ let k="", best=-1; for(const p in (r&&r.px)||{}){ const v=r.px[p], m=(v.m!=null?v.m:v.l)||0; if(m>best){ best=m; k=p; } } return k; }   // the printing bestMarket prices (collapsed bids use it)
 function prettyPrinting(p){ let s=/\s/.test(p)?p:p.replace(/([A-Z])/g," $1"); return s.replace(/^./,c=>c.toUpperCase()).replace(/Holofoil/g,"Holo").replace(/\s+/g," ").replace("1st Edition","1st Ed").trim(); }
 function copyAmt(val, el){
@@ -2311,7 +2328,11 @@ function cpTitle(){ return WN_EXT ? "tap: this bid goes into Whatnot" : "tap to 
 let LAST_TAP=null;   // the card behind the last bid sent: joins the auction log to a card, and powers "over your $X" in the lot strip
 // card snapshot at bid time: data.json changes daily and cards drop below the floor, so the log carries its own copy
 function cardSnap(r, cond, printing, rowMkt, name){
-  const mkt=r?bestMarket(r):0; rowMkt=rowMkt>0?rowMkt:(r && cond==="NM" ? nmPrice(r, printing && r.px && r.px[printing] ? printing : undefined) : mkt);
+  const mkt=r?bestMarket(r):0, pk0=r && printing && r.px && r.px[printing] ? printing : undefined;
+  // no row price given (a "your bid" send, a tile after an LP tap): this printing's own price at that condition, never the
+  // priciest printing's NM (that logged a 1st Edition price on an Unlimited row once cards stopped opening on 1st Edition)
+  if(!(rowMkt>0) && r){ const nm0=nmPrice(r, pk0)||0; rowMkt=cond==="NM" || r.sealed || cond==="sealed" || !CONDS.includes(cond) ? nm0 : nm0*condMult(cond, r.y, nm0); }
+  if(!(rowMkt>0)) rowMkt=mkt;
   const pr=r&&printing&&r.px&&r.px[printing], sp=r?speedOf(r, rowMkt, cond, printing):null;
   return { id:r?r.id:"", n:r?r.n:(name||""), s:r?r.s:"", c:r?r.c:"", num:r?r.num:"", r:r?r.r:"", y:r?r.y:0, lang:r?(r.lang||"en"):"", game:r?(r.game||"pkmn"):"", sealed:!!(r&&r.sealed),
     cond, printing:printing||"", market:mkt, condMarket:rowMkt, low:pr?pr.l:null, tier:sp?sp.tier:"", margin:sp?sp.margin:null, thin:pr?thinFlag({market:(pr.m!=null?pr.m:pr.l), low:pr.l}):"",
@@ -2329,7 +2350,7 @@ function sendToWhatnot(s, el, show, labelOnly){
     if(zel){
       const r=(typeof BY_ID!=="undefined" && BY_ID.get(zel.dataset.zh)) || CARDS.find(x=>x.id===zel.dataset.zh), est=+zel.dataset.mkt||0;
       const fl=FL[zel.dataset.zhlang]?zel.dataset.zhlang:"zh";
-      LAST_TAP=Object.assign(cardSnap(r, "NM", openPrint(r), est, name), { n:FL[fl].tag+" "+(r?r.n:name), market:est, zh:zel.dataset.zhsrc||"zh", fl, bid:+s, at:Date.now() });
+      LAST_TAP=Object.assign(cardSnap(r, "NM", selPrint(r), est, name), { n:FL[fl].tag+" "+(r?r.n:name), market:est, zh:zel.dataset.zhsrc||"zh", fl, bid:+s, at:Date.now() });
       name=LAST_TAP.n;
     } else if(ds.keep && LAST_TAP){   // strip nudge ("bid $15"): same card as the max it raises
       LAST_TAP=Object.assign(cardFields(LAST_TAP), { bid:+s, at:Date.now() }); name=LAST_TAP.n||"";
@@ -2343,7 +2364,7 @@ function sendToWhatnot(s, el, show, labelOnly){
       // the "your bid" send has no condition of its own: keep the condition last tapped on this card
       const cond=ds.cond || (LAST_TAP && r && LAST_TAP.id===r.id && LAST_TAP.cond) || "NM";
       // printing: the chip selected in the open card, else the top printing the collapsed bid was priced from
-      LAST_TAP=Object.assign(cardSnap(r, cond, pk?pk.dataset.k:openPrint(r), ds.mkt?+ds.mkt:0, name), { bid:+s, at:Date.now() });
+      LAST_TAP=Object.assign(cardSnap(r, cond, pk?pk.dataset.k:selPrint(r), ds.mkt?+ds.mkt:0, name), { bid:+s, at:Date.now() });
     }
     TAPS_THIS_LOT.push({t:Date.now(), bid:+s, cond:LAST_TAP.cond, id:LAST_TAP.id, n:LAST_TAP.n, lot:tapLot(), snap:Object.assign({}, LAST_TAP)}); if(TAPS_THIS_LOT.length>50) TAPS_THIS_LOT.shift();
     if(Date.now()<LOT_START){   // inside the grace window: counted for the lot that just sold
@@ -2819,7 +2840,7 @@ function viewLabel(from, to, sellerCond){   // snapshot of the last card opened 
   const v=LAST_VIEW; if(!v || v.at<from || v.at>to || to-v.at>LABEL_MAX_MS) return null;
   const r=CARDS.find(x=>x.id===v.id); if(!r || !r.px) return null;
   const pk=v.el && v.el.querySelector(".pchip.on");
-  let k=pk ? pk.dataset.k : ""; if(!k || !r.px[k]) k=openPrint(r);
+  let k=pk ? pk.dataset.k : ""; if(!k || !r.px[k]) k=selPrint(r);
   const cond=r.sealed ? "sealed" : (sellerCond||"NM"), nm=(r.px[k].m!=null?r.px[k].m:r.px[k].l)||0;
   const s=cardSnap(r, cond, k, r.sealed ? nm : nm*condMult(cond, r.y, nm));
   s.label="view"; s.viewAt=v.at; s.condFrom=sellerCond?"seller":"assumed NM";
@@ -3712,7 +3733,9 @@ function dashNow(r){   // today's price for a won card at its printing and condi
   const c=DASH_IDX.get(r.id); if(!c || !c.px) return null;
   // NM market when bought known (log rows since 2026-10-31): the price then times the card's NM move since, so a
   // verified LP read then is not compared with NM x tier today (Deoxys DMG "+207%" was a method change, not a move)
-  if(r.nm>0 && r.m>0){ const nmNow=bestMarket(c); return nmNow>0 ? r.m*nmNow/r.nm : null; }
+  // r.nm is the PRICIEST printing's market then: the ratio only fits a row bought at that printing (an Unlimited row must
+  // not move with the 1st Edition's price); other rows are priced from their own printing below
+  if(r.nm>0 && r.m>0 && (!r.pr || r.pr===topPrint(c))){ const nmNow=bestMarket(c); return nmNow>0 ? r.m*nmNow/r.nm : null; }
   const k=r.pr && c.px[r.pr] ? r.pr : topPrint(c), v=c.px[k], nm=v ? (v.m!=null?v.m:v.l)||0 : 0; if(!(nm>0)) return null;
   return c.sealed || r.c==="sealed" || !r.c ? nm : nm*condMult(r.c, c.y, nm);
 }
@@ -5165,7 +5188,7 @@ function pickOf(r, from){ const parts=String(r.k||"").split("|"), at=+parts[part
 const scanCard=r=>r && r.me && !r.n && r.sg && typeof BY_ID!=="undefined" ? BY_ID.get(r.sg.id) || null : null;
 function useScan(r, from){
   const c=scanCard(r); if(!c) return;
-  const cond=c.sealed?"sealed":(CONDS.includes(r.sg.c)?r.sg.c:"NM"), k=c.px && c.px[r.sg.pr] ? r.sg.pr : topPrint(c);
+  const cond=c.sealed?"sealed":(CONDS.includes(r.sg.c)?r.sg.c:"NM"), k=c.px && c.px[r.sg.pr] ? r.sg.pr : openPrint(c);
   PICK=pickOf(r, from); assignPick(c, cond, k);
 }
 function pickFor(r, from){
@@ -5189,7 +5212,7 @@ function addPickRow(host, card){
   if(!PICK || !card || host.querySelector(".pickrow")) return;
   const conds=card.sealed?["sealed"]:CONDS, row=document.createElement("div"); row.className="pickrow";
   row.innerHTML=`<span>use for ${PICK.whose} <b>$${PICK.f}</b> ${PICK.what}, at the printing picked below:</span>`+conds.map(c=>`<button data-pc="${c}">${c==="sealed"?"this one":c}</button>`).join("");
-  row.querySelectorAll("button").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); const pk=host.querySelector(".pchip.on"); assignPick(card, b.dataset.pc, pk?pk.dataset.k:topPrint(card)); });
+  row.querySelectorAll("button").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); const pk=host.querySelector(".pchip.on"); assignPick(card, b.dataset.pc, pk?pk.dataset.k:openPrint(card)); });
   host.prepend(row);
 }
 // A card set on a logged lot by hand (pick mode, the confirm-wins queue): the snapshot the log gets, and this browser's row.
@@ -5715,7 +5738,7 @@ function renderPrices(host, data, prices, src){
   const mf=getNum("tgtmargin",10)/100, td=getNum("tgtprofit",0);
   const keys=Object.keys(prices).sort((a,b)=>((prices[b].market??prices[b].mid??0)-(prices[a].market??prices[a].mid??0)));
   let sel=data.card && !data.card.sealed ? openKey(keys, k=>(prices[k].market??prices[k].mid??0)) : keys[0];   // never opens on 1st Edition / Shadowless when the card has another printing
-  if(PRINT_HINT){ const pk=keys.find(k=>k.toLowerCase()===PRINT_HINT)||keys.find(k=>k.toLowerCase().includes(PRINT_HINT)); if(pk) sel=pk; }
+  if(PRINT_HINT){ const pk=hintKey(keys, PRINT_HINT); if(pk) sel=pk; }
   const pick0=data.card && PRINT_PICK[data.card.id]; if(pick0 && keys.includes(pick0)) sel=pick0;   // the chip he tapped on this card wins
   const upd=(data.tcgplayer&&data.tcgplayer.updatedAt)||"";
   const pid=data.pid||null;
@@ -6654,8 +6677,8 @@ function render(res, literal, newestFirst){
   $("#status").textContent = res.length ? (res.length + " match" + (res.length>1?"es":"") + (literal?"  · no exact filter match — closest by name":"")) : "no matches — try fewer words, or just the Pokémon name";
   res.slice(0,16).forEach(r=>{
     const el = document.createElement("div"); el.className = "card"; el.dataset.id = r.id;
-    const best=nmPrice(r);   // NM of the top printing, same price as its NM grid row (verified read when there is one)
-    const sp = best>0 ? speedOf(r, best, "NM") : null;
+    const tk=selPrint(r), best=nmPrice(r, tk);   // NM of the printing the card opens on (Unlimited, never 1st Edition unless asked), same price as its NM grid row
+    const sp = best>0 ? speedOf(r, best, "NM", tk) : null;
     const tc = saleCtx(r, "NM"), mb = best>0 ? bidForMargin(best, sp.margin, tc) : null;
     const pb = best>0 ? bidForProfit(best, getNum("tgtprofit",0), tc) : null;
     const bidHTML = best>0 ? `<div class="bids">

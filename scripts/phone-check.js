@@ -359,7 +359,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const zr = await page.evaluate(() => new Promise((res) => {
     const h = (e) => { if (e.data && e.data.type === "cardcomp-tcg-post-ack" && e.data.req === "zt1") { window.removeEventListener("message", h); res(e.data); } };
     window.addEventListener("message", h);
-    window.postMessage({ type: "cardcomp-tcg-post", req: "zt1", url: "https://mp-search-api.tcgplayer.com/v1/product/990042382/listings", body: { size: 50 } }, location.origin);
+    window.postMessage({ type: "cardcomp-tcg-post", req: "zt1", url: "https://mp-search-api.tcgplayer.com/v1/product/990042382/listings" /* a made-up product: the open card's own printing is not it, so the app asks for nothing else here */, body: { size: 50 } }, location.origin);
     setTimeout(() => res({ timeout: true }), 5000);
   }));
   const zc = (await calls()).filter((x) => x.n === "http" && /990042382\/listings/.test(x.a[1] || "")).length;
@@ -794,7 +794,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     }
     await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "erika clefable"; run("erika clefable"); window.__phone.setMode("card"); }); await page.waitForTimeout(900);
     const o2 = await onK();
-    ok(/^Unlimited/.test(o2.open) || o2.open === "", "a new search starts on the usual printing again (Unlimited, never 1st Edition): " + (o2.open || "(no open card)"));
+    ok(/^Unlimited/.test(o2.open), "a new search starts on the usual printing again (Unlimited, never 1st Edition): " + (o2.open || "(no open card)"));
     await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "sylveon 040/131"; run("sylveon 040/131"); window.__phone.setMode("card"); }); await page.waitForTimeout(900);
   } else ok(true, "(Erika's Clefable gym1-3 not in this data.json: printing redraw check skipped)");
   console.log("8. zoom (Derek's screenshots: the page stayed magnified after the panel's width changed)");
