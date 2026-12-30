@@ -531,7 +531,15 @@ async function appPage(browser, base, blockRecog) {
   ok(apiCalls.length === mb && capMsgs.length > 0 && capMsgs.every((m) => m.type === "cardcomp-auto-watch"), "auto cap reached: no read, 'auto paused' on the watcher line, no error over the results");
   await mp.evaluate(() => window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {}))); await mp.waitForTimeout(2000);
   ok(apiCalls.length === mb + 1, "auto cap reached: read now still reads (its own allowance)");
-  await sold(); await mp.evaluate(() => { recogCalls.auto.length = 0; });
+  // read now has its own, higher limit (Derek, 2026-12-29: "readnow liimt of 240 reached, lift it")
+  await mp.evaluate(() => { recogCalls.manual.length = 0; for (let i = 0; i < 400; i++) recogCalls.manual.push(Date.now()); });
+  mb = apiCalls.length; await mp.evaluate(() => window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {}))); await mp.waitForTimeout(2000);
+  ok(apiCalls.length === mb + 1 && (await mp.evaluate(() => RECOG_HOURLY_CAP === 240 && RECOG_MANUAL_CAP === 1000)), "400 read-nows this hour: read now still reads (limit 1,000); automatic stays at 240");
+  await mp.evaluate(() => { for (let i = 0; i < 1000; i++) recogCalls.manual.push(Date.now()); });
+  mb = apiCalls.length; await mp.evaluate(() => window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {}))); await mp.waitForTimeout(1500);
+  const capErr = await mp.evaluate(() => window.__runtime.filter((m) => m.type === "cardcomp-auto" && /read-now limit reached \(1000 an hour\)/.test(m.error || "")).length);
+  ok(apiCalls.length === mb && capErr > 0, "a stuck key still stops: past 1,000 read-nows an hour it says so and does not read");
+  await sold(); await mp.evaluate(() => { recogCalls.auto.length = 0; recogCalls.manual.length = 0; });
   // far camera: a small card swapped for another in the same spot (missed live by the old whole-frame check)
   await sold(); await scene(3); await mp.waitForTimeout(3600);
   let before = apiCalls.length;
