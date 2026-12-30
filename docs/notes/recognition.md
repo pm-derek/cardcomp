@@ -241,10 +241,12 @@ A weak first read takes a fresh picture by itself (Derek, 2026-12-29: "There are
 know that they scanned at a bad time, so I don't even care to look at the results. I immediately rescan within a second").
 1,056 phone scans, Dec 22 to 29: 178 came back with no card or the reader under 60% sure, and only 16 of those had the right
 card on top; he rescanned 85 of them within 15 seconds and that rescan was right 41 times. `runRead` in bridge.js: such a read
-(`weakRead`, his own scan, no error, answered within 6 s) is not shown; `retake` takes a new picture the way his own second
-tap would, once, and that answer shows whatever it is. Never on an automatic read. The journal keeps both (`retook` on the
+(`weakRead`, his own scan, no error, answered within 6 s) is not the final answer; `retake` takes a new picture the way his
+own second tap would, once. A card he chose stays kept through it (`KEEP.gen` moves with the scan; a fresh reviewer caught the
+first cut dropping it). When the second look finds nothing, fails, or no picture comes, the first read's answer shows after
+all, on its own picture. The first read's name can still flash while it streams in. Never on an automatic read. The journal keeps both (`retook` on the
 first, `src: "retake"` and `first` on the second), so the next score can tell what the second look changed.
 `localStorage cardcomp_retake = "off"` turns it off. Not on desktop yet. Rule ideas for "right name, wrong version" that were
 measured the same night and NOT built, because they lose: prefer the special twin (Blister / Deck Exclusives) on a holo read
 (the main set card is right about 95% of the time); let a sure picture beat a weak number pick (9 right, 5 wrong, 2 neither);
-the old pixel matcher as a tiebreak for the fingerprints (12 right, 16 wrong). Bridge 0.16.45; phone-check 24.
+the old pixel matcher as a tiebreak for the fingerprints (12 right, 16 wrong). Bridge 0.16.45; phone-check 24 (11 checks).
