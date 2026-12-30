@@ -63,7 +63,7 @@ let R;   // the private repo
 const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pricecheck.json": price(), "price-curve/console.json": K, "price-curve/rules.json": RULES(), "price-review/photo-prices.json": photo(), "price-review/photo-applied.json": null, sha: "s0", puts: [], noSave: 0 }, o); };
 (async () => {
   const js = fs.readFileSync(path.join(EXT, "console.js"), "utf8");
-  assert(!/tcgplayer\.com/i.test(js), "the Pricing page never talks to TCGplayer"); assert.strictEqual((js.match(/fetch\(/g) || []).length, 1); assert(!/sendMessage|chrome\.(tabs|scripting)/.test(js));
+  assert(!/tcgplayer\.com/i.test(js), "the Pricing page never talks to TCGplayer"); assert.strictEqual((js.match(/fetch\(/g) || []).length, 1); assert.deepStrictEqual(js.match(/sendMessage\([^,]*/g), ["sendMessage({type:'cardcomp-pf-get'"], "the only message is the read-only one for one card's listings and sales"); assert(!/chrome\.(tabs|scripting)/.test(js));
   assert(!/\b1(?!00)\d\d%/.test(js) && !/\b9\d%/.test(js), "no % of the plan written out in this public file"); ok("one place that fetches (GitHub), nothing for TCGplayer, no plan numbers in the file");
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: process.env.SHOT ? 2 : 1 });
   await ctx.route(ORIGIN + "/**", (route) => { const pn = new URL(route.request().url()).pathname, f = path.join(/^\/ui\//.test(pn) ? path.join(EXT, "..", "ui") : EXT, path.basename(pn));
@@ -180,5 +180,19 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
     assert.strictEqual(await page.$("input"), null); assert.deepStrictEqual(R.puts, []); assert(!/method\s*:|PUT|pcPlan|sendMessage|tcgplayer\.com/.test(fs.readFileSync(path.join(EXT, "cohorts.js"), "utf8").replace(/^\/\/.*$/gm, ""))); ok("it can't change, save or send anything");
     assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.goto(ORIGIN + "/cohorts.html"); R["cohorts/cohorts.json"] = 500; await page.reload(); await page.waitForFunction(() => /can't show/.test(document.getElementById("load").textContent)); assert(!(await page.isVisible("#page"))); ok("cards missing: says so"); }
+  console.log("the five numbers beside a card (Derek, 2026-12-30)");
+  { const D = 864e5, id = (n) => by.get(n).id, N = Date.now(), A = (...p) => p.map((v, i) => [v, i + 1]);
+    const facts = { [id("Low new")]: { errs: [], asks: A(9, 10, 11), sales: [[9.8, N - D], [10, N - 2 * D], [10.2, N - 3 * D], [30, N - 90 * D]] }, [id("High young")]: { errs: [], asks: A(11, 11.2, 11.5, 11.6), sales: [[12, N - 60 * D]] },
+      [id("High big")]: { errs: [], asks: A(10, 14), sales: [] }, [id("Old")]: { errs: ["not matched"], none: true }, [id("Dear")]: { errs: ["sales: 403"], asks: A(90, 95, 99) } };
+    reset({ "price-curve/console.json": Object.assign({}, K, { facts: { days: 20, sales: 3, sellers: 3, near: 1.08 } }), "cohorts/pids.json": { v: 1, ids: Object.fromEntries(Object.keys(facts).map((i) => [i, ["1"]])) } });
+    await page.goto(ORIGIN + "/console.html"); await page.waitForFunction(() => !document.getElementById("page").hidden);
+    await page.evaluate((F) => { window.__asked = []; chrome.runtime.sendMessage = (m, cb) => { window.__asked.push(m.sku); setTimeout(() => cb(F[m.sku]), 30); }; }, facts);
+    await page.click("#fb"); const fx = async (n) => { const e = page.locator(`[data-fx="${id(n)}"]`); await e.scrollIntoViewIfNeeded(); await page.waitForFunction((s) => !/Reading/.test(document.querySelector(s).textContent), `[data-fx="${id(n)}"]`); return { b: await e.locator(".f b").allTextContents(), lead: await e.locator(".lead i").allTextContents(), say: await e.locator(".fw").textContent() }; };
+    const h0 = await page.locator(`label:has([data-fx="${id("High young")}"])`).evaluate((e) => e.offsetHeight);
+    let f = await fx("Low new"); assert.deepStrictEqual(f.b, ["$10.00", "$9.00", "$10.00", "$9.80", "$10.10"]); assert.deepStrictEqual(f.lead, ["Median, 4 sales", "Go by this"]); assert(/New price is 15% above it\. Sells often: 3 sales in 20 days/.test(f.say)); ok("sells often: go by the median of its sales, with how many there were");
+    f = await fx("High young"); assert.deepStrictEqual(f.lead, ["Median, 3 lowest", "Go by this"]); assert(/4 other sellers/.test(f.say)); ok("few sales, several sellers at one price: go by the listings");
+    assert.strictEqual(await page.locator(`label:has([data-fx="${id("High young")}"])`).evaluate((e) => e.offsetHeight), h0); ok("nothing moves when the numbers arrive");
+    f = await fx("High big"); assert.deepStrictEqual(f.lead, []); assert.deepStrictEqual(f.b, ["$13.00", "$10.00", "\u2013", "\u2013", "\u2013"]); assert(/no number here is a strong guide/.test(f.say)); f = await fx("Old"); assert.deepStrictEqual(f.b.slice(1), ["\u2013", "\u2013", "\u2013", "\u2013"]); assert(/Not matched/.test(f.say)); f = await fx("Dear"); assert.deepStrictEqual(f.lead, []); assert(/didn't answer/.test(f.say)); ok("thin, not matched or half read: blanks, no gold, and it says so");
+    const asked = await page.evaluate(() => window.__asked); assert.strictEqual(new Set(asked).size, asked.length); assert.deepStrictEqual(R.puts, []); ok("each card asked for once, nothing written"); }
   assert.deepStrictEqual(errs, []); await browser.close(); console.log("console: " + n + " checks pass");
 })().catch((e) => { console.error(e); process.exit(1); });
