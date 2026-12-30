@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · Cohorts</title>
+<link rel="stylesheet" href="../ui/nav.css">
+<link rel="stylesheet" href="cohorts.css">
+</head>
+<body>
+<main>
+<h1>Pricing</h1>
+<div class="pgs"><a href="console.html">Prices</a><a href="cohorts.html" aria-current="page">Cohorts</a></div>
+<p class="dim">How each week of listings is selling. Prices read <span id="at"></span>, sales up to <span id="upto"></span>. This view is for looking only: you change prices on Prices.</p>
+<p id="load" role="status">Loading your cards…</p>
+<div id="page" hidden>
+<div id="views"></div>
+<div class="ctl" id="flt">
+ <label>Week listed<select id="fw"></select></label><label>Price when listed<select id="fb"></select></label><label>Language<select id="fl"><option value="">All languages</option><option value="E">English</option><option value="J">Japanese</option><option value="C">Chinese and Korean</option></select></label>
+ <label id="lfd">Direct when listed<select id="fd"><option value="">Any</option><option value="l">Cheapest on Direct</option><option value="b">Beaten on Direct</option><option value="n">No Direct price</option></select></label>
+ <label>Rows<select id="ra"></select></label><label>Then by<select id="rb"></select></label>
+ <div><span class="dim" style="font-size:13px">Day columns show</span><br><span class="seg"><button id="m1" aria-pressed="true">% sold</button><button id="m2" aria-pressed="false">Cash back</button></span></div>
+</div>
+ <div id="trend"></div>
+ <div class="wrap" tabindex="0" role="region" aria-label="Cohort table, scrolls sideways"><table id="piv"></table></div>
+ <p class="dim sm" style="margin-top:10px" id="key"></p>
+<h2 style="margin:26px 0 12px">Charts for <span id="csl"></span></h2><div class="ch2">
+<div class="card"><h2 id="c2h"></h2><p class="dim sm" id="c2p"></p><svg id="c2" role="img" aria-label="Cumulative curves by week listed"></svg></div>
+<div class="card"><h2>What a higher price costs in speed</h2><p class="dim sm">Sold by day 14: the <b style="color:#5b9ff0">●</b> cheaper half against the <b style="color:#dd9a18">●</b> dearer half of cards listed the same week, in the same price range and Direct position. Card demand still differs, so it's a guide, not a test.</p><svg id="c3" role="img" aria-label="Share sold by day 14, cheaper half against dearer half, by Direct position"></svg></div></div>
+ <div id="cards" role="dialog" aria-labelledby="ch" tabindex="-1" hidden><div class="top"><button id="cx" style="float:right">Close</button><h2 id="ch"></h2><p class="dim sm" id="cs" style="margin:0"></p></div><div class="wrap" tabindex="0" role="region" aria-label="Cards, scrolls sideways"><table id="ct"></table></div><button class="ln" id="more"></button></div>
+ <details><summary>How to read this, and what the numbers leave out</summary><ul id="notes"></ul></details>
+</div>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script src="../ui/ui.js"></script>
+<script src="cohorts.js"></script>
+</body>
+</html>

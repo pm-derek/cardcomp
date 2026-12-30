@@ -291,6 +291,11 @@ know exactly which cards have direct and which cards do not". One screen took th
 - A round sent from here is filed as `price-rounds/<time>-console.json`: the daily engine reads it, so the card stays on the curve and isn't raised over.
 - "Is the start right?" and the one suggestion come from `health` in cohorts.json: at least 30 cards, last 6 weeks.
 - 2026-12-29, Derek: "cant see what the button is up here": a Close button lay under the top bar. The review list is a modal dialog now.
+- The cheapest-on-Direct row never gets a "too low" or the yellow box (0.9.100): those cards sell fast at almost any price tried, so speed is no reason to raise.
+- **Cohorts view** (`cohorts.*`, 0.9.100). Derek, 2026-12-29: "what happened to the cohorted user acquisition sort of view with all the pivot tables?" The rebuild
+  had dropped it. It is back as its own page beside Prices, for looking only, so prices are still set in one place. Reads `cohorts/cohorts.json` and `pricecheck.json`,
+  writes nothing but his saved views (`pcViews`, on this computer). A cohort is the week LISTED; the Sales Tracker groups by week bought.
+  Direct sales not settled yet are in at an estimate, and the page says so.
 - `node scripts/console-check.js` (page, one made-up card per case), `priceupdate-check.js` section 16 and `photoprice-check.js` (the sends).
 
 ## Cards over $75 on the daily list (2026-12-29, 0.9.95)
