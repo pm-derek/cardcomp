@@ -41,8 +41,9 @@ async function portal(route) {
     assert.strictEqual(q.get("isStaged"), "false"); assert.strictEqual(q.get("productQuantityPrices[0][AddToQuantity]"), "0"); assert.strictEqual(g("ExistingQuantity"), "0"); assert.strictEqual(g("ReserveQuantity"), "0");
     const l = M.live.find((x) => String(x.id) === g("StorePriceCustomId"));
     assert.strictEqual(q.get("productQuantityPrices[0][ProductId]"), String(900 + l.id)); assert.strictEqual(g("ProductConditionId"), String(7000 + l.id));
+    if (M.beforeSave && await M.beforeSave(l.id)) return route.abort().catch(() => {});
     M.saves.push([l.id, Number(g("Quantity")), Number(g("Price"))]);
-    if (M.onSave) { l.price = Number(g("Price")); await M.onSave(); return route.abort().catch(() => {}); }
+    if (M.onSave) { l.price = Number(g("Price")); if (await M.onSave() !== false) return route.abort().catch(() => {}); return route.fulfill({ status: 200, headers: CORS, body: "" }); }
     if (M.fail === l.id) return route.fulfill({ status: 500, headers: CORS, body: "" });
     if (!M.never) { l.price = Number(g("Price")); l.qty = Number(g("Quantity")) + (M.addsCopies || 0); if (M.delists) l.qty = 0; }
     return route.fulfill({ status: 200, headers: CORS, body: "" });
@@ -139,8 +140,13 @@ const CHROME = `(() => { const ls = []; window.__ptWait = { every: 40, tries: 4,
   await open(); await page.evaluate(() => { window.__rel = null; navigator.locks.request("pu-apply", () => new Promise((r) => { window.__rel = r; })); }); await page.click("#go"); await waitLog(/Price update or Intake tab/); assert.strictEqual(M.calls.length, 0); ok("refuses while another tab sends: Price update and Intake"); await page.evaluate(() => window.__rel());
 
   await open({ fail: 1 }); await page.click("#go"); await waitLog(/Alpha ex may or may not.*Sent: Beta ex, Gamma\./); await waitLog(/2 of 2 prices are live/); assert.strictEqual(M.saves.length, 3); ok("a later card fails: named apart, and the ones sent are still checked"); await idle();
-  await open(); await page.evaluate(() => localStorage.removeItem("ptUndo")); M.onSave = async () => { for (const id of Object.keys(tabs)) { const t = tabs[id]; delete tabs[id]; await t.close(); } }; await page.click("#go"); await waitLog(/gave no answer.*Beta ex may or may not/); assert(!/Nothing was sent/.test(await txt("#alog"))); await idle();
-  assert.deepStrictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("ptUndo")).rows), [["C-2", 20, 17.5]]); assert.deepStrictEqual(M.record.runs[0].rows, [["C-2", 20, 17.5, "rule"]]); ok("the Pricing tab dies mid-save: never says nothing was sent, old price and record kept");
+  // the Pricing tab goes away (his run of 2026-12-30): a new one, only Live decides what happened, and no price is sent twice
+  const die = async () => { for (const id of Object.keys(tabs)) { const t = tabs[id]; delete tabs[id]; await t.close(); } };
+  await open(); await page.evaluate(() => localStorage.removeItem("ptUndo")); let once = 0; M.onSave = async () => (once++ ? false : die()); await page.click("#go"); await waitLog(/Pricing tab went away: the Pricing tab gave no answer \(.+\)\. Opening a new one.*Beta ex did go through.*3 of 3 prices are live/);
+  assert.strictEqual(M.saves.length, 3); assert.strictEqual(new Set(M.saves.map((s) => s[0])).size, 3); await idle(); ok("the tab dies mid-save but the save arrived: seen on Live in a new tab, the rest go on, nothing twice");
+  await open(); once = 0; M.beforeSave = async (id) => { if (id === 3 && !once++) { await die(); return true; } }; await page.click("#go"); await waitLog(/Gamma still shows \$10\.00, so it was left alone.*2 of 2 prices are live/); await waitLog(/Not changed: Gamma, still \$10\.00/); assert(!M.saves.some((s) => s[0] === 3)); await idle(); assert.deepStrictEqual(M.record.runs[0].rows.map((r) => r[0]), ["C-2", "C-1"]); assert(!(await page.evaluate(() => localStorage.getItem("ptUndo"))).includes("C-3")); ok("the tab dies and the save never arrived: that card is left alone, not sent again, the rest go on");
+  await open(); await page.evaluate(() => localStorage.removeItem("ptUndo")); M.onSave = die; M.onRead = () => (M.saves.length ? die() : null); await page.click("#go"); await waitLog(/Stopped: the Pricing tab gave no answer.*Beta ex may or may not/); assert(!/Nothing was sent/.test(await txt("#alog"))); await idle();
+  assert.deepStrictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("ptUndo")).rows), [["C-2", 20, 17.5]]); assert.deepStrictEqual(M.record.runs[0].rows, [["C-2", 20, 17.5, "rule"]]); assert.strictEqual(M.saves.length, 1); ok("the tab keeps dying: stops, never says nothing was sent, old price and record kept");
   await page.evaluate(() => localStorage.setItem("ptRun", JSON.stringify({ at: "2026-12-23T20:00:00.000Z", rows: [["C-3", 10, 8, "mine", "Gamma"]] }))); await open(); assert(/didn't finish here.*Gamma/.test(await txt("#alog"))); assert.strictEqual(M.record.runs[0].rows[0][3], "mine"); assert.strictEqual(await page.evaluate(() => localStorage.getItem("ptRun")), null); ok("a run cut off by a closed tab is said and recorded on the next open");
 
   console.log("5. old or missing list, typed prices");

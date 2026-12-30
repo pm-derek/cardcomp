@@ -36,3 +36,9 @@ input.e{width:34px;height:28px;border-radius:7px;border:1px solid #3a4452;backgr
 input.my{width:82px;height:32px;border-radius:7px;border:1px solid #2f3843;background:transparent;text-align:right;padding:0 7px;font-weight:650}input.my::placeholder{color:var(--dim);font-weight:400}.db h3 .ln{font-size:14px;font-weight:500;margin-left:8px}
 @media(max-width:760px){.df{flex-direction:column;align-items:stretch;gap:8px}}
 #go,#fb{white-space:nowrap}
+/* the five numbers beside a card: their room is there from the start, so nothing moves when they arrive */
+.r .fx{grid-column:2/-1;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:left;white-space:normal;margin:2px 0 6px}
+.fx .f{border:1px solid var(--line);border-radius:8px;padding:5px 8px;min-width:0;height:66px;overflow:hidden}.fx i{display:block;font-style:normal;font-size:12px;line-height:15px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fx .f b{display:block;font-size:17px;line-height:24px}
+.fx .no b{color:var(--dim);font-weight:400}.fx .lead{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,transparent)}.fx .lead b{color:var(--gold);font-size:20px}.fx .lead i{color:inherit}.gd{color:var(--gold)}
+.fx .fw{grid-column:1/-1;font-size:13px;line-height:18px;min-height:18px;color:var(--dim)}.fx .fw b{color:var(--ink)}
+@media(max-width:760px){.r .fx{grid-column:1/-1;grid-template-columns:repeat(6,1fr)}.r>.fx:nth-child(n){display:grid}.fx .f{grid-column:span 2}.fx .f:nth-child(n+4){grid-column:span 3}.fx .fw{min-height:36px}}

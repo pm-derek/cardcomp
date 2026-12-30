@@ -58,9 +58,15 @@
       else status(S.items.length + " listings. Prices from " + when(prices.readAt) + ".");
       // fresh prices: the last run's plain lines are done with, a warning or a stop stays until the next run
       [...$("alog").children].forEach((l) => { if (!/warn|err/.test(l.className)) l.remove(); });
-      handOff(); paint();
+      source(handOff()); paint();
     } catch (e) { status("Stopped: " + e.message + ".", "err"); }
     $("again").disabled = false;
+  }
+
+  /** Whose prices are filled in: his run of Dec 30 sent this page's own list when he meant his price plan. */
+  function source(plan) {
+    const a = el("a", "", plan ? "Open Pricing" : "Use your price plan instead"); a.href = "console.html";
+    $("src").replaceChildren(plan ? "These prices come from your price plan. " : "These are this page's own suggestions, not your price plan. ", a); $("src").hidden = !S.items.length;
   }
 
   /** Which tab a card sits in. It stays there whatever he picks, so nothing jumps under the pointer. */
@@ -181,6 +187,7 @@
     ok.forEach(([id, t]) => { S.picks[id] = { how: "mine", t: t.toFixed(2) }; });
     if (ok.length) { S.seen = ok.map((r) => r[0]); S.tab = "send"; }
     log(plural(ok.length, "price") + " filled in from your Pricing page. " + (ok.length ? "Look them over, then press Apply." : "Nothing will be sent.") + (left.length ? " Left out, sold or repriced since: " + left.join(", ") + "." : ""), left.length ? "warn" : "");
+    return ok.length > 0;
   }
   $("undo").onclick = () => {   // fills them in as "My price": they go only with Apply, like any other
     const u = undoGet(), rows = undoRows(u); if (!rows.length || S.busy || S.needRead) return;
@@ -215,6 +222,7 @@
     return new Promise((res, rej) => {
       chrome.tabs.create({ url: PRICING_URL, active: false }, (tab) => {
         if (!tab) return rej(new Error("couldn't open the Pricing page"));
+        if (chrome.tabs.update) chrome.tabs.update(tab.id, { autoDiscardable: false }, () => void chrome.runtime.lastError);   // Chrome puts quiet tabs to sleep to save memory: not this one
         const stop = setTimeout(() => { chrome.tabs.onUpdated.removeListener(on); chrome.tabs.remove(tab.id, () => void chrome.runtime.lastError); rej(new Error("the Pricing page didn't load in 60 s")); }, 60000);
         function on(id, info, t) {
           if (id !== tab.id || info.status !== "complete") return;
@@ -226,17 +234,20 @@
       });
     });
   }
+  /** Throws .lost when the tab itself is gone, asleep or was reloaded, with Chrome's own reason (Derek's stopped run, 2026-12-30, hid it). */
   async function inPage(tabId, func, arg) {
-    const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] }), r = out && out[0] && out[0].result;
-    if (!r) throw new Error("the Pricing page gave no answer");
+    let r = null, why = "the page was reloaded or left";
+    let stop = 0; const late = new Promise((_, rej) => { stop = setTimeout(() => rej(new Error("no answer in 5 minutes")), 300000); });
+    try { const out = await Promise.race([chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] }), late]); r = out && out[0] && out[0].result; } catch (e) { why = String((e && e.message) || e).slice(0, 120).replace(/\.$/, ""); } finally { clearTimeout(stop); }
+    if (!r) throw Object.assign(new Error("the Pricing tab gave no answer (" + why + ")"), { lost: true });
     return r;
   }
   /** Reads Live until every one shows its new price, or the time is up. More copies than before stops everything. */
-  async function settle(tabId, sent) {
+  async function settle(read, sent) {
     let c = { done: [], wait: sent, more: [], odd: [] };
     for (let i = 0; i < WAIT.tries; i++) {
       await sleep(i ? WAIT.every : Math.min(WAIT.every, 1500));
-      const r = await inPage(tabId, ptTcgRead, {}); if (!r.ok) throw new Error(r.why);
+      const r = await read(); if (!r.ok) throw new Error(r.why);
       c = ptCheck(sent, r.items); if (c.more.length || !c.wait.length) break;
     }
     if (c.more.length) throw new Error("TCGplayer now shows MORE copies than before on " + c.more.map((s) => s.name + " (" + s.id + ")").join(", ") + ". Check the quantity there now");
@@ -245,15 +256,23 @@
 
   const run = (send) => navigator.locks.request("pu-apply", { ifAvailable: true }, async (lk) => {
     if (!lk) { log("Stopped: a Price update or Intake tab is sending right now. Nothing was sent.", "err"); lock(false); return; }
-    let tabId = null, maybe = null, firstOk = false, checked = false; const sent = [], skipped = [], at = new Date().toISOString();
+    let tabId = null, maybe = null, firstOk = false, checked = false, lost = 0; const sent = [], skipped = [], unsure = [], at = new Date().toISOString();
     // written BEFORE each save, so a closed tab or a lost answer still leaves the old price and the record behind (ptRun, ptUndo)
-    const keep = (extra) => { const l = sent.concat(extra || []);
+    const keep = (extra) => { const l = sent.concat(unsure, extra || []);
       localStorage.setItem("ptRun", JSON.stringify({ at, rows: l.map((s) => [s.id, s.old, s.nw, s.how, s.name]) }));
       if (l.length) localStorage.setItem("ptUndo", JSON.stringify({ at, rows: l.map((s) => [s.id, s.old, s.nw]) })); };
     const before = localStorage.getItem("ptUndo");
-    const unkeep = () => { keep(); if (!sent.length) { if (before) localStorage.setItem("ptUndo", before); else localStorage.removeItem("ptUndo"); } };
+    const unkeep = () => { keep(); if (!sent.length && !unsure.length) { if (before) localStorage.setItem("ptUndo", before); else localStorage.removeItem("ptUndo"); } };
+    /** The tab went away: a new one, twice a run at most. Only a read ever runs again by itself, never a save. */
+    const reopen = async (e) => {
+      if (!e.lost || ++lost > 2) throw e;
+      log("The background Pricing tab went away: " + e.message + ". Opening a new one…", "warn");
+      const old = tabId; tabId = null; if (old) try { chrome.tabs.remove(old, () => void chrome.runtime.lastError); } catch (_) { /* already closed */ }
+      tabId = await pricingTab();
+    };
+    const read = async () => { for (;;) { try { return await inPage(tabId, ptTcgRead, {}); } catch (e) { await reopen(e); } } };
     const finalCheck = async () => {
-      const c = await settle(tabId, sent); checked = true;
+      const c = await settle(read, sent); checked = true;
       if (c.wait.length) log("Not showing yet: " + c.wait.map((s) => s.name).join(", ") + ". Press Read again in a few minutes.", "warn");
       if (c.odd.length) log("Check on TCGplayer: " + c.odd.map((s) => s.name).join(", ") + " is gone or shows fewer copies (a sale, or a problem).", "warn");
       log((c.done.length ? "✓ " : "") + c.done.length + " of " + sent.length + (sent.length === 1 ? " price is" : " prices are") + " live, with the same copies as just before each save.", c.done.length === sent.length ? "ok" : "");
@@ -261,14 +280,24 @@
     try {
       if (tooOld()) throw new Error("this page read your listings over 30 minutes ago");
       log("Opening the Pricing page in a background tab…"); tabId = await pricingTab();
-      const r0 = await inPage(tabId, ptTcgRead, {}); if (!r0.ok) throw new Error(r0.why);
+      const r0 = await read(); if (!r0.ok) throw new Error(r0.why);
       const by = {}; r0.items.forEach((x) => { by[x.id] = x; });
       if (!send.some((s) => by[s.id])) throw new Error("TCGplayer's search shows none of these listings, so this page can't be sure what it would change");
       const one = async (s) => {
         if (tooOld()) throw new Error("this took over 30 minutes (did the computer sleep?)");
         if (by[s.id]) s.qty = Math.min(s.qty, by[s.id].qty);
         keep(s); let r;
-        try { r = await inPage(tabId, ptTcgSave, { id: s.id, title: s.title, qty: s.qty, old: s.old, nw: s.nw }); } catch (e) { r = { ok: false, sent: true, why: "the Pricing tab gave no answer" }; }
+        try { r = await inPage(tabId, ptTcgSave, { id: s.id, title: s.title, qty: s.qty, old: s.old, nw: s.nw }); } catch (e) {
+          // the save may or may not have reached TCGplayer: only what Live shows now decides, and it is not sent a second time
+          maybe = s; await reopen(e); const c = await settle(read, [s]);
+          if (c.odd.length) throw new Error(s.name + " is gone or shows fewer copies after the tab went away");
+          if (c.done.length) { maybe = null; sent.push(s); log(s.name + " did go through: " + usd(s.nw) + ".", "ok"); return true; }
+          const now = await read(); if (!now.ok) throw new Error(now.why);
+          const x = now.items.find((y) => y.id === s.id), is = (p) => !!x && Math.round(x.price * 100) === Math.round(p * 100);
+          if (is(s.nw)) { maybe = null; sent.push(s); log(s.name + " did go through: " + usd(s.nw) + ".", "ok"); return true; }
+          if (!is(s.old)) throw new Error(s.name + " shows a price this page didn't expect");
+          maybe = null; unsure.push(s); keep(); log(s.name + " still shows " + usd(s.old) + ", so it was left alone. Going on with the rest.", "warn"); return false;
+        }
         if (r.ok) { s.qty = r.qty; sent.push(s); return true; }
         if (r.sent) { maybe = s; throw new Error(r.why + " on " + s.name); }
         unkeep();
@@ -276,10 +305,10 @@
         throw new Error(s.name + ": " + r.why);
       };
       let i = 0; while (i < send.length && !(await one(send[i++])));
-      if (!sent.length) throw new Error("every listing was skipped");
+      if (!sent.length) throw new Error(unsure.length ? "no price went through" : "every listing was skipped");
       const f = sent[0];
       log("Sent the first one: " + f.name + " " + usd(f.old) + " to " + usd(f.nw) + ". Checking it on TCGplayer…");
-      const c1 = await settle(tabId, sent); checked = true;
+      const c1 = await settle(read, sent); checked = true;
       if (c1.odd.length) throw new Error(f.name + " is gone or shows fewer copies right after the save. It may have just sold, or the save did something else: check it on TCGplayer before sending the rest");
       if (c1.wait.length) throw new Error("TCGplayer doesn't show the first price yet, so the rest wait. Press Read again in a few minutes: if " + f.name + " shows " + usd(f.nw) + ", Apply again for the rest");
       firstOk = true; log("The first one is right: new price, same copies.", "ok");
@@ -287,13 +316,22 @@
       if (sent.length > 1) { log("Sent " + sent.length + ". Checking them all on TCGplayer…"); await finalCheck(); } else log("✓ Done: 1 price is live.", "ok");
       log("If one of these cards sold in the last few minutes, check that TCGplayer took that copy off.", "dim");
     } catch (e) {
-      const left = send.filter((s) => sent.indexOf(s) < 0 && skipped.indexOf(s) < 0 && s !== maybe);
+      const left = send.filter((s) => sent.indexOf(s) < 0 && skipped.indexOf(s) < 0 && unsure.indexOf(s) < 0 && s !== maybe);
       log("Stopped: " + e.message + "." + (maybe ? " " + maybe.name + " may or may not have changed (" + usd(maybe.old) + " to " + usd(maybe.nw) + "): look at it on TCGplayer." : "") +
-        (sent.length ? " Sent: " + sent.map((s) => s.name).join(", ") + "." : maybe ? "" : " Nothing was sent.") + (left.length && (sent.length || maybe) ? " Not sent: " + left.map((s) => s.name).join(", ") + "." : ""), "err");
-      if (firstOk && !checked && tabId) { try { await finalCheck(); } catch (_) { log("The ones sent couldn't be checked: press Read again to see their prices.", "warn"); } }
+        (sent.length ? " Sent: " + sent.map((s) => s.name).join(", ") + "." : maybe || unsure.length ? "" : " Nothing was sent.") + (left.length && (sent.length || maybe) ? " Not sent: " + left.map((s) => s.name).join(", ") + "." : ""), "err");
+      if (firstOk && !checked && (tabId || lost < 2)) { try { await finalCheck(); } catch (_) { log("The ones sent couldn't be checked: press Read again to see their prices.", "warn"); } }
+    }
+    if (unsure.length && tabId) {   // one last look: a late save counts as sent, one that never came leaves no record
+      try { const r = await inPage(tabId, ptTcgRead, {}); if (r.ok) for (const s of unsure.splice(0, unsure.length)) {
+        const x = r.items.find((y) => y.id === s.id), p = x ? Math.round(x.price * 100) : 0;
+        if (p === Math.round(s.nw * 100)) { sent.push(s); log(s.name + " went through after all: " + usd(s.nw) + ".", "warn"); }
+        else if (p === Math.round(s.old * 100)) log("Not changed: " + s.name + ", still " + usd(s.old) + ". Apply it again if you want it.", "warn");
+        else { unsure.push(s); log("Check " + s.name + " on TCGplayer: it shows neither price.", "warn"); }
+      } } catch (_) { log("Check " + unsure.map((s) => s.name).join(", ") + " on TCGplayer.", "warn"); }
     }
     if (tabId) { try { await inPage(tabId, ptTcgRead, { restore: true }); } catch (_) { /* only the remembered filter */ } try { chrome.tabs.remove(tabId, () => void chrome.runtime.lastError); } catch (_) { /* already closed */ } }
-    if (sent.length || maybe) {
+    S.needRead = S.needRead || lost > 0; if (!sent.length && !maybe && !unsure.length) unkeep();
+    if (sent.length || maybe || unsure.length) {
       keep(maybe); const why = await record(JSON.parse(localStorage.getItem("ptRun")));
       if (why) log("The record of this run wasn't saved (" + why + "). It is tried again next time you open this page. Your prices are not affected.", "warn"); else localStorage.removeItem("ptRun");
       S.needRead = true;

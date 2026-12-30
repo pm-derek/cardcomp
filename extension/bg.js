@@ -18,6 +18,7 @@ importScripts("pricing/mix-core.js");   // PRICECHECK: your prices as % of marke
 importScripts("pricing/pricing-bg.js");   // PRICECHECK: daily Live pricing export -> cards whose market moved since priced
 importScripts("pricing/review-bg.js");   // PRICECHECK: TCGplayer facts for the hard cards of a price review -> the private repo (no judging here)
 importScripts("pricing/photo-bg.js");   // PRICECHECK: Chinese / Korean photo listings on the products in a private list -> the private repo (after review-bg.js: shares its helpers)
+importScripts("pricing/facts-bg.js");   // PRICECHECK: listings and recent sales beside each card on the Pricing page (after review-bg.js: shares its helpers)
 importScripts("scout/scout-bg.js");   // SCOUT: live shows read off open Whatnot pages -> CardComp's "Live now" list
 const TO_APP = new Set(["cardcomp-tcg-price", "cardcomp-lot", "cardcomp-lot-end", "cardcomp-prebid-state"]);
 if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
@@ -74,6 +75,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg) return;
   if (fbHandle(msg, sender, reply)) return true;   // FEEDBACK: cardcomp-fb-* (feedback/feedback-bg.js)
   if (pcHandle(msg, sender, reply)) return true;   // PRICECHECK: cardcomp-pc-* (pricing/pricing-bg.js)
+  if (pfHandle(msg, sender, reply)) return true;   // PRICECHECK: cardcomp-pf-get, listings and sales of one card for the Pricing page (read-only)
   if (invHandle(msg, reply)) return true;   // PRICECHECK: cardcomp-inv-get, Derek's listed copies for the open card (read-only)
   if (scoutHandle(msg, sender, reply)) return true;   // SCOUT: seller list from CardComp, live shows from Whatnot pages, Live now for CardComp
   if (msg.type === "cardcomp-tcg-post") { tcgPostRelay(msg).then(reply); return true; }

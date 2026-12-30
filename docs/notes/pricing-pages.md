@@ -322,3 +322,23 @@ rules and puts their changes in `over` of curve.json, beside `rows`.
 - Nothing is ticked at first and there is no "tick all". The run by itself never sends them. No raise over $150 (`maxPrice`).
 - The $75+ box of List at now moves these cards in the daily list as well, so changing it makes a list on screen stale, like the other boxes.
 - A list from before this has no `over`: the page works as before.
+
+## The numbers beside each card (Derek, 2026-12-30)
+
+"for this page, i need to see information like 'market, lowest listed, median of 3 lowest listed, last sale, median of last sale', just info at
+a glance" and "visual emphasis ... on the statistic(s) that should carry the most bearing". Shown under every card of the Pricing page's lists.
+- `facts-bg.js` reads one card at a time as it comes into view and keeps it 6 hours. The product ids it tries (private `cohorts/pids.json`) are
+  guesses: only a product whose own SKU list holds the SKU counts, else nothing is shown. Same condition, printing and language; shipping
+  added to listings; photo listings and photo sales out. His own listing can be among them ("maybe yours" when the price is the same).
+- Chinese and Korean come from photo-prices.json (their own language only); no market, since the English one doesn't fit.
+- Gold = the one to go by: the sales median when it sells often, else the 3 lowest when several sellers agree, else none. Cut-offs are private
+  (`facts` in console.json). It never changes a price, and no colour says good or bad: the plan can be above it on purpose.
+- The boxes have their room from the start, so nothing moves when the numbers arrive.
+
+## CN / KR: the Pricing tab goes away mid-run (2026-12-30)
+
+His run stopped at "the Pricing tab gave no answer" and Chrome's reason was thrown away. Now the reason is in the log, the tab is marked so
+Chrome doesn't put it to sleep, and a lost tab is opened again, twice a run at most. A save is NEVER sent again by itself: Live is read until the
+card shows the new price (it went through) or the wait is over with the old price (left alone, the rest go on, looked at once more at the end,
+not in the record if it never changed). Anything else stops the run.
+He had also sent this page's own list when he meant his price plan, so a line under the title says whose prices are filled in.
