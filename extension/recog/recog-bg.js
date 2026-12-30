@@ -11,6 +11,7 @@
 // Nothing here bids or touches Whatnot. Calls go straight to api.anthropic.com with Derek's key.
 
 try { importScripts("recog/imgmatch.js"); } catch (_) {}   // picture match (IM)
+try { importScripts("recog/scan-up.js"); } catch (_) {}    // every scan of this computer -> the private repo, for scoring (stops 2027-01-31)
 const RECOG_DB = "cardcomp-recog";
 // model ids, prices, prompt, schema and recogRead live in recog-read.js (shared with the phone app)
 if (typeof importScripts === "function") importScripts("recog/recog-read.js");   // the extension worker; the check script adds it as a page script instead

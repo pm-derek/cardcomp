@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.43";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.44";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -144,7 +144,7 @@
   // 1280, ~100 KB) goes beside its journal file under the same name, phone-frames/YYYY-MM-DD/HHMMSS-name.jpg, on the
   // "frames" branch of cardcomp-data, so main (the logs the Sales Tracker reads) does not grow and the branch can be
   // deleted afterwards. Stops by itself at FRAME_UNTIL (a fixed date, never load time).
-  let FRAME_UNTIL = Date.parse("2027-01-05T08:00:00Z");   // end of Jan 4, Pacific
+  let FRAME_UNTIL = Date.parse("2027-02-01T08:00:00Z");   // end of Jan 31, Pacific (was Jan 4; Derek, 2026-12-29: "if we need more data, then lets save more scans")
   let JFRAME = null;
   async function frameSave(img, path, tok) {
     try {
