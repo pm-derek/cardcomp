@@ -181,7 +181,7 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
     assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.goto(ORIGIN + "/cohorts.html"); R["cohorts/cohorts.json"] = 500; await page.reload(); await page.waitForFunction(() => /can't show/.test(document.getElementById("load").textContent)); assert(!(await page.isVisible("#page"))); ok("cards missing: says so"); }
   console.log("the five numbers beside a card (Derek, 2026-12-30)");
-  { const D = 864e5, id = (n) => by.get(n).id, N = Date.now(), A = (...p) => p.map((v, i) => [v, i + 1]);
+  { const D = 864e5, id = (n) => by.get(n).id, N = Date.now(), A = (...p) => p.map((v, i) => [v, i + 1, v]);
     const facts = { [id("Low new")]: { errs: [], asks: A(9, 10, 11), sales: [[9.8, N - D], [10, N - 2 * D], [10.2, N - 3 * D], [30, N - 90 * D]] }, [id("High young")]: { errs: [], asks: A(11, 11.2, 11.5, 11.6), sales: [[12, N - 60 * D]] },
       [id("High big")]: { errs: [], asks: A(10, 14), sales: [] }, [id("Old")]: { errs: ["not matched"], none: true }, [id("Dear")]: { errs: ["sales: 403"], asks: A(90, 95, 99) } };
     reset({ "price-curve/console.json": Object.assign({}, K, { facts: { days: 20, sales: 3, sellers: 3, near: 1.08 } }), "cohorts/pids.json": { v: 1, ids: Object.fromEntries(Object.keys(facts).map((i) => [i, ["1"]])) } });
@@ -193,6 +193,7 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
     f = await fx("High young"); assert.deepStrictEqual(f.lead, ["Median, 3 lowest", "Go by this"]); assert(/4 other sellers/.test(f.say)); ok("few sales, several sellers at one price: go by the listings");
     assert.strictEqual(await page.locator(`label:has([data-fx="${id("High young")}"])`).evaluate((e) => e.offsetHeight), h0); ok("nothing moves when the numbers arrive");
     f = await fx("High big"); assert.deepStrictEqual(f.lead, []); assert.deepStrictEqual(f.b, ["$13.00", "$10.00", "\u2013", "\u2013", "\u2013"]); assert(/no number here is a strong guide/.test(f.say)); f = await fx("Old"); assert.deepStrictEqual(f.b.slice(1), ["\u2013", "\u2013", "\u2013", "\u2013"]); assert(/Not matched/.test(f.say)); f = await fx("Dear"); assert.deepStrictEqual(f.lead, []); assert(/didn't answer/.test(f.say)); ok("thin, not matched or half read: blanks, no gold, and it says so");
+    { const c = page.locator(`[data-k^="${id("High young")}@"]`), w = await c.isChecked(); await page.locator(`[data-fx="${id("High young")}"] .f`).first().click(); assert.strictEqual(await c.isChecked(), w); ok("a click on the numbers doesn't tick or untick the card"); }
     const asked = await page.evaluate(() => window.__asked); assert.strictEqual(new Set(asked).size, asked.length); assert.deepStrictEqual(R.puts, []); ok("each card asked for once, nothing written"); }
   assert.deepStrictEqual(errs, []); await browser.close(); console.log("console: " + n + " checks pass");
 })().catch((e) => { console.error(e); process.exit(1); });

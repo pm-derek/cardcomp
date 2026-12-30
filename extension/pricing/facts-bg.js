@@ -8,7 +8,7 @@ const PF_KEEP_MS = 6 * 3600e3, PF_MOST = 400;
 let PF_GAP_MS = 250, PF_CHAIN = Promise.resolve(), PF_MEM = null;
 
 const pfSkus = (d) => (d && (d.skus || (d.result && d.result.skus) || (d.results && d.results[0] && d.results[0].skus))) || [];
-/** {sku, pid, cond, asks:[[price with shipping, seller no.]] (the 5 cheapest), near:[sellers' cheapest], sales:[[price, day]] (newest first), errs} */
+/** {sku, pid, cond, asks:[[price with shipping, seller no., price]] (the 10 cheapest), sales:[[price, time]] (the 5 newest), cut: 100 sales read and under 5 were this condition, errs} */
 async function pfRead(sku, pids) {
   const out = { sku, at: Date.now(), errs: [] };
   let me = null, failed = "";
@@ -30,10 +30,9 @@ async function pfRead(sku, pids) {
       for (const x of page) {
         const p = +x.price; if (!(p > 0) || !mine(x)) continue;
         const s = String(x.sellerKey || x.sellerId || x.sellerName || ""); if (s && !no.has(s)) no.set(s, no.size + 1);
-        asks.push([rvCents(p + (+x.shippingPrice || 0)), s ? no.get(s) : 0]);
+        asks.push([rvCents(p + (+x.shippingPrice || 0)), s ? no.get(s) : 0, rvCents(p)]);
       }
       if (page.length < 50 || asks.length >= 10) break;
-      out.more = from >= 50;   // 100 listings read and few in this condition: there can be others further up
     }
     asks.sort((a, b) => a[0] - b[0]); out.asks = asks.slice(0, 10);
   }), step("sales", async () => {
@@ -42,6 +41,7 @@ async function pfRead(sku, pids) {
       const page = tcgList(await tcgJson(`https://mpapi.tcgplayer.com/v2/product/${out.pid}/latestsales`, { conditions: [], languages: typeof lk === "number" ? [lk] : [], variants: [], listingType: "All", limit: 25, offset }));
       for (const x of page) { const p = +x.purchasePrice, t = Date.parse(x.orderDate || x.date || ""); if (p > 0 && t > 0 && mine(x)) sales.push([rvCents(p), t]); }
       if (page.length < 25 || sales.length >= 5) break;
+      out.cut = offset >= 75;
     }
     sales.sort((a, b) => b[1] - a[1]); out.sales = sales.slice(0, 5);
   })]);

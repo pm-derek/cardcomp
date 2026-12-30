@@ -332,5 +332,6 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
 
 His run stopped at "the Pricing tab gave no answer" and Chrome's reason was thrown away. Now the reason is in the log, the tab is marked so
 Chrome doesn't put it to sleep, and a lost tab is opened again, twice a run at most. A save is NEVER sent again by itself: Live is read until the
-card shows the new price (it went through) or the wait is over with the old price (left alone, the rest go on). Anything else stops the run.
+card shows the new price (it went through) or the wait is over with the old price (left alone, the rest go on, looked at once more at the end,
+not in the record if it never changed). Anything else stops the run.
 He had also sent this page's own list when he meant his price plan, so a line under the title says whose prices are filled in.

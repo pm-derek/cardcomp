@@ -66,6 +66,7 @@ jobs:
       - run: node scripts/priceupdate-check.js
         if: success() || failure()
       - run: node scripts/console-check.js
+        if: success() || failure()
       - run: node scripts/facts-check.js
         if: success() || failure()
       - run: node scripts/pullsheet-check.js

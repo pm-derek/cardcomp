@@ -237,7 +237,8 @@
   /** Throws .lost when the tab itself is gone, asleep or was reloaded, with Chrome's own reason (Derek's stopped run, 2026-12-30, hid it). */
   async function inPage(tabId, func, arg) {
     let r = null, why = "the page was reloaded or left";
-    try { const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] }); r = out && out[0] && out[0].result; } catch (e) { why = String((e && e.message) || e).slice(0, 120).replace(/\.$/, ""); }
+    let stop = 0; const late = new Promise((_, rej) => { stop = setTimeout(() => rej(new Error("no answer in 5 minutes")), 300000); });
+    try { const out = await Promise.race([chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg] }), late]); r = out && out[0] && out[0].result; } catch (e) { why = String((e && e.message) || e).slice(0, 120).replace(/\.$/, ""); } finally { clearTimeout(stop); }
     if (!r) throw Object.assign(new Error("the Pricing tab gave no answer (" + why + ")"), { lost: true });
     return r;
   }
@@ -291,8 +292,10 @@
           maybe = s; await reopen(e); const c = await settle(read, [s]);
           if (c.odd.length) throw new Error(s.name + " is gone or shows fewer copies after the tab went away");
           if (c.done.length) { maybe = null; sent.push(s); log(s.name + " did go through: " + usd(s.nw) + ".", "ok"); return true; }
-          const now = (await read()).items || [], x = now.find((y) => y.id === s.id);
-          if (!x || Math.round(x.price * 100) !== Math.round(s.old * 100)) throw new Error(s.name + " shows a price this page didn't expect");
+          const now = await read(); if (!now.ok) throw new Error(now.why);
+          const x = now.items.find((y) => y.id === s.id), is = (p) => !!x && Math.round(x.price * 100) === Math.round(p * 100);
+          if (is(s.nw)) { maybe = null; sent.push(s); log(s.name + " did go through: " + usd(s.nw) + ".", "ok"); return true; }
+          if (!is(s.old)) throw new Error(s.name + " shows a price this page didn't expect");
           maybe = null; unsure.push(s); keep(); log(s.name + " still shows " + usd(s.old) + ", so it was left alone. Going on with the rest.", "warn"); return false;
         }
         if (r.ok) { s.qty = r.qty; sent.push(s); return true; }
@@ -318,7 +321,16 @@
         (sent.length ? " Sent: " + sent.map((s) => s.name).join(", ") + "." : maybe || unsure.length ? "" : " Nothing was sent.") + (left.length && (sent.length || maybe) ? " Not sent: " + left.map((s) => s.name).join(", ") + "." : ""), "err");
       if (firstOk && !checked && (tabId || lost < 2)) { try { await finalCheck(); } catch (_) { log("The ones sent couldn't be checked: press Read again to see their prices.", "warn"); } }
     }
+    if (unsure.length && tabId) {   // one last look: a late save counts as sent, one that never came leaves no record
+      try { const r = await inPage(tabId, ptTcgRead, {}); if (r.ok) for (const s of unsure.splice(0, unsure.length)) {
+        const x = r.items.find((y) => y.id === s.id), p = x ? Math.round(x.price * 100) : 0;
+        if (p === Math.round(s.nw * 100)) { sent.push(s); log(s.name + " went through after all: " + usd(s.nw) + ".", "warn"); }
+        else if (p === Math.round(s.old * 100)) log("Not changed: " + s.name + ", still " + usd(s.old) + ". Apply it again if you want it.", "warn");
+        else { unsure.push(s); log("Check " + s.name + " on TCGplayer: it shows neither price.", "warn"); }
+      } } catch (_) { log("Check " + unsure.map((s) => s.name).join(", ") + " on TCGplayer.", "warn"); }
+    }
     if (tabId) { try { await inPage(tabId, ptTcgRead, { restore: true }); } catch (_) { /* only the remembered filter */ } try { chrome.tabs.remove(tabId, () => void chrome.runtime.lastError); } catch (_) { /* already closed */ } }
+    S.needRead = S.needRead || lost > 0; if (!sent.length && !maybe && !unsure.length) unkeep();
     if (sent.length || maybe || unsure.length) {
       keep(maybe); const why = await record(JSON.parse(localStorage.getItem("ptRun")));
       if (why) log("The record of this run wasn't saved (" + why + "). It is tried again next time you open this page. Your prices are not affected.", "warn"); else localStorage.removeItem("ptRun");
