@@ -292,6 +292,12 @@ know exactly which cards have direct and which cards do not". One screen took th
 - "Is the start right?" and the one suggestion come from `health` in cohorts.json: at least 30 cards, last 6 weeks.
 - 2026-12-29, Derek: "cant see what the button is up here": a Close button lay under the top bar. The review list is a modal dialog now.
 - The cheapest-on-Direct row never gets a "too low" or the yellow box (0.9.100): those cards sell fast at almost any price tried, so speed is no reason to raise.
+- **Day ranges** (0.9.100). Derek, 2026-12-29: "I think it needs to be customizable ... It should be ranges, right? Day 0 to day 3, day 4 to day 7". `days` in rules.json holds
+  each language's column starts (2 to 10; first 0, last `oldDay`, where the floor changes). The daily engine reads only `st`, so it needs nothing new; a step in `st` that no column shows gets a column.
+  Other day limits do not move with the columns: raises stop at `plan.raise.before`, 30 days, `oldDay`.
+- **One review** for all languages. English and Japanese go in one `pcPlan`; photo listings are left in `ptPlan` in the same press, and Price update offers them as "Next" (TCGplayer's price upload skips them).
+- **Tick all** per group. Cards over $75 still start unticked, whatever group.
+- **His own price** (`MY`, this page only, gone on reload): between the floor and one step either way, moved to $4.99 / $49.99 inside a fee step, ticked by being typed. From the next price read the card is on the plan again, after `gap` days.
 - **Cohorts view** (`cohorts.*`, 0.9.100). Derek, 2026-12-29: "what happened to the cohorted user acquisition sort of view with all the pivot tables?" The rebuild
   had dropped it. It is back as its own page beside Prices, for looking only, so prices are still set in one place. Reads `cohorts/cohorts.json` and `pricecheck.json`,
   writes nothing but his saved views (`pcViews`, on this computer). A cohort is the week LISTED; the Sales Tracker groups by week bought.

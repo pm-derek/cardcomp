@@ -170,6 +170,22 @@ async function appPage(browser, base, blockRecog) {
   ok(by2[37].sug === "tc:654703" && by2[53].sug === "tc:623594" && by2[56].sug === "tc:618107", "stamp names the stamped product (Bulbasaur Mega Evolution, N's Reshiram Journey Together, Leafeon Prismatic Evolutions)");
   ok(by2[34].sug === "me55c-106", "anniversary stamp read as 25th still finds the 30th Celebration Classic Collection Shining Celebi, not Neo Destiny");
 
+  // ---------- 1c2. "M" or "Mega", never both (Derek, 2026-12-29: M Steelix EX 68 read as Mega found nothing)
+  {
+    const r = await app.evaluate(() => {
+      const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, st: m.strength, sug: m.suggestion || "", n: m.cards.map((c) => c.n), note: m.note || "" }; };
+      return { a: one({ name: "Mega Steelix EX", number: "68", total: "114" }), b: one({ name: "Mega Steelix ex" }), m: one({ name: "M Steelix EX", number: "68", total: "114" }),
+        g: one({ name: "Mega Gardevoir ex" }), mg: one({ name: "M Gardevoir EX" }), d: one({ name: "Mega Dragapult ex" }) };
+    });
+    const allM = (x) => x.n.length > 0 && x.n.every((n) => /^M /.test(n)), allMega = (x) => x.n.length > 0 && x.n.every((n) => /^Mega /.test(n));
+    ok(r.a.k === "exact" && r.a.sug === "xy11-68" && r.a.st === "weak" && allM(r.a) && /read as Mega, only M Steelix/.test(r.a.note), "Mega Steelix EX 68/114: no Mega Steelix exists, so only the M cards show, 68 picked (never sure), and the note says so (" + [r.a.k, r.a.st, r.a.sug, r.a.note].join(", ") + ")");
+    ok(r.b.k === "ambiguous" && !r.b.sug && allM(r.b), "Mega Steelix with no number: the M cards listed, nothing picked");
+    ok(r.m.k === "exact" && r.m.sug === "xy11-68" && !/read as/.test(r.m.note), "M Steelix EX read as printed is unchanged");
+    ok(allMega(r.g) && allM(r.mg), "a Pokemon with both kinds: a Mega read shows only Mega cards, an M read only M cards (" + r.g.n.length + " / " + r.mg.n.length + ")");
+    ok(r.d.k === "none" && !r.d.n.length, "a Mega name with no M card either still finds nothing (no near-name fill)");
+    const ask = fs.readFileSync(path.join(ROOT, "extension/recog/recog-read.js"), "utf8");
+    ok(/never turn one form into the other/.test(ask) && /"M Steelix EX"/.test(ask) && /"Mega Steelix ex"/.test(ask), "the reader is asked to copy M / Mega as printed");
+  }
   // ---------- 1d. Japanese name misread, number right (Derek, 2026-10-23: Mega Golurk ex 109/076 M6 read as Mega Metagross ex)
   {
     const r = await app.evaluate(() => {

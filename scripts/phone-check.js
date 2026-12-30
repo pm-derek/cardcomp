@@ -253,7 +253,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     return { top: top ? "$" + top : "", tile: tile ? tile.textContent.trim() : "", pill: pill ? pill.textContent.replace("b/e", "").trim() : "", mkt: nmRow ? +nmRow.dataset.mkt : 0 };
   });
   const be0 = await beAll();
-  await page.evaluate(() => { const id = document.querySelector("#results .card.open").dataset.id, c = CARDS.find((x) => x.id === id), k = topPrint(c), v = c.px[k], nm = v.m != null ? v.m : v.l;
+  await page.evaluate(() => { const id = document.querySelector("#results .card.open").dataset.id, c = CARDS.find((x) => x.id === id), k = openPrint(c), v = c.px[k], nm = v.m != null ? v.m : v.l;
     LIVE[liveKey(v.p || c.pid, k, "NM")] = { r: 0.9, m: nm * 0.9, nm, src: "market", at: Date.now() }; if (LIVE_REDRAW) LIVE_REDRAW(); });
   await page.waitForTimeout(500);
   const be1 = await beAll();
@@ -359,10 +359,10 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   const zr = await page.evaluate(() => new Promise((res) => {
     const h = (e) => { if (e.data && e.data.type === "cardcomp-tcg-post-ack" && e.data.req === "zt1") { window.removeEventListener("message", h); res(e.data); } };
     window.addEventListener("message", h);
-    window.postMessage({ type: "cardcomp-tcg-post", req: "zt1", url: "https://mp-search-api.tcgplayer.com/v1/product/42382/listings", body: { size: 50 } }, location.origin);
+    window.postMessage({ type: "cardcomp-tcg-post", req: "zt1", url: "https://mp-search-api.tcgplayer.com/v1/product/990042382/listings" /* a made-up product: the open card's own printing is not it, so the app asks for nothing else here */, body: { size: 50 } }, location.origin);
     setTimeout(() => res({ timeout: true }), 5000);
   }));
-  const zc = (await calls()).filter((x) => x.n === "http" && /42382\/listings/.test(x.a[1] || "")).length;
+  const zc = (await calls()).filter((x) => x.n === "http" && /990042382\/listings/.test(x.a[1] || "")).length;
   ok(!zr.timeout && zr.req === "zt1" && zc === 1, `listings request went through the app and was answered (here TCGplayer is unreachable: ${zr.err || "data"})`);
   await page.evaluate(() => {
     window.__zhClicked = 0; window.__phone.setMode("card");
@@ -794,7 +794,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     }
     await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "erika clefable"; run("erika clefable"); window.__phone.setMode("card"); }); await page.waitForTimeout(900);
     const o2 = await onK();
-    ok(/^1st Edition/.test(o2.open) || o2.open === "", "a new search starts on the usual printing again: " + (o2.open || "(no open card)"));
+    ok(/^Unlimited/.test(o2.open), "a new search starts on the usual printing again (Unlimited, never 1st Edition): " + (o2.open || "(no open card)"));
     await page.evaluate(() => { const q = document.querySelector("#q"); q.value = "sylveon 040/131"; run("sylveon 040/131"); window.__phone.setMode("card"); }); await page.waitForTimeout(900);
   } else ok(true, "(Erika's Clefable gym1-3 not in this data.json: printing redraw check skipped)");
   console.log("8. zoom (Derek's screenshots: the page stayed magnified after the panel's width changed)");

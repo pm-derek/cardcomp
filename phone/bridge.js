@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.41";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.43";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1712,13 +1712,13 @@
     let rows;
     if (r.sealed) {   // sealed (2026-12-07): one tile, the margin bid of the open product's bid table; no conditions
       const mb = card.querySelector(".maxbid .bidtbl .cpy[data-bid]"), pk1 = card.querySelector(".pchips .pchip.on");
-      const m = (pk1 && r.px && r.px[pk1.dataset.k] && (r.px[pk1.dataset.k].m != null ? r.px[pk1.dataset.k].m : r.px[pk1.dataset.k].l)) || (typeof bestMarket === "function" ? bestMarket(r) : 0);
+      const m = (pk1 && r.px && r.px[pk1.dataset.k] && (r.px[pk1.dataset.k].m != null ? r.px[pk1.dataset.k].m : r.px[pk1.dataset.k].l)) || (typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0);
       rows = [{ c: "SEALED", mkt: m, bid: mb ? "$" + Math.floor(+mb.dataset.bid || 0).toLocaleString("en-US") : "…", b: mb }];
     } else if (btns.length) {
       const whole = (t) => { const v = Math.floor(parseFloat(String(t).replace(/[^0-9.]/g, "")) || 0); return v >= 1 ? "$" + v.toLocaleString("en-US") : "<$1"; };   // what copyAmt copies
       rows = SHOW.map((c) => { const b = btns.find((x) => x.dataset.cond === c); return b ? { c, mkt: +b.dataset.mkt || 0, bid: whole(b.dataset.bid || b.textContent), b } : null; }).filter(Boolean);
     } else {   // grid still loading: NM from the tile, the others from the usual condition shares
-      const m = typeof bestMarket === "function" ? bestMarket(r) : 0, chip = card.querySelector(".bids .bm b.rounded");
+      const m = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0, chip = card.querySelector(".bids .bm b.rounded");
       rows = SHOW.map((c) => ({ c, mkt: m * (typeof condMult === "function" ? condMult(c, r.y, m) : 1), bid: c === "NM" && chip ? chip.textContent.trim() : "…", b: null }));
     }
     const tag = card.classList.contains("autosug") ? (card.classList.contains("byboth") ? "auto + picture" : card.classList.contains("bypic") ? "picture" : "best guess") : "";
@@ -1788,7 +1788,7 @@
       const list = cands(), get = (id) => (typeof BY_ID !== "undefined" && BY_ID.get) ? BY_ID.get(id) : (typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === id) : null);
       const rows = list.map((c, i) => ({ c, i, r: get(c.dataset.id) })).filter((x) => x.r && x.c !== card);
       if (rows.length) html = `<div class="pmh">${rows.length} more match${rows.length > 1 ? "es" : ""}: tap one to price it</div>` + rows.map(({ c, i, r }) => {
-        const img = typeof imgOf === "function" ? imgOf(r) : "", mk = typeof bestMarket === "function" ? bestMarket(r) : 0;
+        const img = typeof imgOf === "function" ? imgOf(r) : "", mk = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0;
         return `<div class="pm" data-i="${i}" data-id="${esc(r.id)}"><span class="pmim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
           `<span class="pmt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" : " · #" + esc(r.num)}${(r.lang || "en") === "jp" ? " · JP" : ""}${r.r ? " · " + esc(r.r) : ""}</span></span>` +
           `<span class="pmp">${mk > 0 ? money(mk) : "–"}<small>mkt</small></span></div>`;
@@ -1894,7 +1894,7 @@
     const read = (($("#q") || {}).value || "").trim();
     const items = order.slice(0, 10).map((c) => {
       const r = typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === c.dataset.id) : null; if (!r) return "";
-      const img = typeof imgOf === "function" ? imgOf(r) : "", m = typeof bestMarket === "function" ? bestMarket(r) : 0;
+      const img = typeof imgOf === "function" ? imgOf(r) : "", m = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0;
       return `<span class="pki${c.classList.contains("autosug") ? " g" : ""}" data-t="pick" data-id="${esc(r.id)}">` +
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
         `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small></span>`;
