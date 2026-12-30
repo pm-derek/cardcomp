@@ -223,3 +223,16 @@ all of it the API call. bridge.js `frameSave`: each read's frame (longest side 1
 `phone-frames/YYYY-MM-DD/HHMMSS-name.jpg`, the same name as its `phone-reads` journal file, on the branch `frames` (started from main by the phone on the first save; main and
 the logs do not grow; delete the branch when done). Stops at `FRAME_UNTIL` (end of 2027-01-04 Pacific, a fixed date). Scans
 unchanged. Remove `frameSave` / `JFRAME` after that date. Bridge 0.16.33; phone-check 3e.
+
+Every scan counts, and every desktop scan is saved (Derek, 2026-12-29, on an accuracy figure that counted only the scans he
+tapped a card on: "I immediately rescan within a second ... if we dont consider those in the 'denominator' of a %, then
+we're oversetating our accuracy"; then "full court press on this ... if we need more data, then lets save more scans").
+**Score accuracy on every scan**: right = the right card on top and he tapped or picked it; a rescan, a scan with nothing
+usable and a scan he left alone all stay in the count (report the floor and an estimate, never the tapped-only figure). The
+auction log keeps one reading per lot, so desktop rescans were invisible: `extension/recog/scan-up.js` copies each lot record
+this computer already keeps for 30 days (every frame and reading, what CardComp matched, what he tapped) to cardcomp-data
+`desk-scans/YYYY-MM-DD/<lot key>-<seller>.json` on the branch `frames`, each frame cut down to the card (448 px tall, about
+30 KB). One write per lot, six lots a minute from a one-minute alarm, oldest first, so the 30 days already on the computer
+go up too; a mark in chrome.storage (`recogScanUpAt`) says how far it got and only moves when GitHub has the file. Nothing
+in CardComp reads these files. Stops at `SU_UNTIL` (end of 2027-01-31 Pacific, a fixed date); the phone's `FRAME_UNTIL` moved
+to the same date. Remove both, and the branch, when the scoring is done. Extension 0.9.100, bridge 0.16.44; recog-check 5s.
