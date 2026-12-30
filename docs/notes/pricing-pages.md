@@ -297,6 +297,9 @@ know exactly which cards have direct and which cards do not". One screen took th
   Other day limits do not move with the columns: raises stop at `plan.raise.before`, 30 days, `oldDay`.
 - **One review** for all languages. English and Japanese go in one `pcPlan`; photo listings are left in `ptPlan` in the same press, and Price update offers them as "Next" (TCGplayer's price upload skips them).
 - **Tick all** per group. Cards over $75 still start unticked, whatever group.
+- Checked by a fresh agent, 2026-12-29. Fixed: a typed price is taken before any button acts (`settle`, `later`); a price inside a fee step is refused when the step is under the floor; the 8% limits count every
+  language, sends from CN / KR included; Chinese and Korean numbers on his own days are saved as `[day, %]`, so an older page stops instead of shifting them. Known: a split can add a raise, because raises aim at the
+  next column (the message says so); a row that holds two rules (`$50 and up`) shows the first, and an edit writes both.
 - **His own price** (`MY`, this page only, gone on reload): between the floor and one step either way, moved to $4.99 / $49.99 inside a fee step, ticked by being typed. From the next price read the card is on the plan again, after `gap` days.
 - **Cohorts view** (`cohorts.*`, 0.9.100). Derek, 2026-12-29: "what happened to the cohorted user acquisition sort of view with all the pivot tables?" The rebuild
   had dropped it. It is back as its own page beside Prices, for looking only, so prices are still set in one place. Reads `cohorts/cohorts.json` and `pricecheck.json`,

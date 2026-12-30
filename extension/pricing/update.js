@@ -1010,7 +1010,7 @@
   }
   $("coagain").onclick = () => conLook();
   $("conot").onclick = () => { if (S.busy) return; ["pcPlan", "ptPlan"].forEach((k) => localStorage.removeItem(k)); location.href = "console.html"; };
-  $("conext").onclick = () => { if (!S.busy) location.href = "photo.html#plan"; };   // the changes themselves stay on that page's waiting list
+  $("conext").onclick = () => { if (!S.busy) location.href = "photo.html#plan"; };
   $("cogo").onclick = () => {
     const c = S.con; if (S.busy && !CD) return;
     if (!CD && (!c || !c.send.length || !conPlan() || conPlan().id !== c.plan.id || Date.now() - c.at > 10 * 60e3)) { conLook(); return; }
