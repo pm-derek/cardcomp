@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.44";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.45";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -98,7 +98,7 @@
   }
   // tap on a dimmed card while it reads: a shake, nothing sent (the old card's bid would go out)
   P.stillReading = function () {   // the app (APK 0.14+) calls this for a READ tap during a scan: drop it, take a new picture
-    if (READING && Date.now() - READING.at < 700) return;   // a double tap: the first one stands
+    if (READING && !READING.second && Date.now() - READING.at < 700) return;   // a double tap: the first one stands (never during the automatic second look: his tap always takes a new picture)
     GEN++;
     for (const k in PENDING) delete PENDING[k];
     READING = null;
@@ -117,6 +117,32 @@
     let r = ""; try { r = A.grab(req); } catch (e) { r = "error: " + e.message; }
     if (r && r !== "ok") { delete PENDING[req]; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: r }); }
   };
+  // A weak first read gets one fresh picture by itself (Derek, 2026-12-29: "there are some scans that have garbage results, or
+  // I know that they scanned at a bad time ... I immediately rescan"). 1,056 phone scans, Dec 22 to 29: 178 came back with no
+  // card or the reader under 60% sure; 16 of those had the right card on top; he rescanned 85 of them within 15 s and that
+  // rescan was right 41 times. So the weak answer is not the final one: the scan takes a new picture, as his own second tap
+  // would, once (the name may still flash while the first read streams in). A card he chose stays kept through it. When
+  // the second look finds nothing, or no picture comes, the first read's answer shows after all. Only his own scans (never an automatic read), never after an error, and not when the first read took over
+  // 6 s. localStorage cardcomp_retake = "off" turns it off. The journal keeps both: `retook` on the first, src "retake" on the second.
+  const RETAKE_CONF = 0.6, RETAKE_MAX_MS = 6000;
+  const retakeOn = () => { try { return localStorage.getItem("cardcomp_retake") !== "off"; } catch (_) { return true; } };
+  const weakRead = (res) => !!res && !res.error && (!res.read || res.read.card_visible === false || !res.read.name || (res.read.confidence || 0) < RETAKE_CONF);
+  function retake(p, res, img, w, h) {
+    const req = String(++REQ);
+    PENDING[req] = { at: Date.now(), src: "retake", gen: GEN + 1, first: p.at, firstRes: res && res.read && res.read.name ? res : null, firstImg: img, firstW: w, firstH: h };
+    let r = ""; try { r = A.grab(req); } catch (e) { r = "error: " + e.message; }
+    if (r && r !== "ok") { delete PENDING[req]; return false; }   // no new picture: the first answer shows, as before
+    const kept = keepOn();   // the card he chose stays through the second look, as it does through his own rescan
+    GEN++;
+    if (kept) { KEEP.gen = GEN; ALT = null; try { paintAlerts(); } catch (_) {} }
+    for (const k in PENDING) if (k !== req) delete PENDING[k];
+    READING = null;
+    readState(true, "frame");
+    if (READING) READING.second = true;   // his own tap during the second look is never taken for a double tap
+    return true;
+  }
+  // the second look found nothing (no card, an error, no picture): the first read's answer is the one that shows
+  const retakeEmpty = (res) => !res || !!res.error || !res.read || res.read.card_visible === false || !res.read.name;
   P.frame = function (req, img, w, h) {
     const p = PENDING[req]; delete PENDING[req]; if (!p || p.gen !== GEN) return;
     readState(true, "model");
@@ -129,7 +155,9 @@
     NOTE = { txt: "Screen capture ended. Tap START to allow it again.", until: Date.now() + 8000 };
     try { paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, 8100); } catch (e) {}
   };
-  P.frameFail = function (req, why) { const p = PENDING[req]; delete PENDING[req]; if (p && p.gen !== GEN) return; SCAN.post = true; SCAN.err = true; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: why || "no frame" }); };
+  P.frameFail = function (req, why) { const p = PENDING[req]; delete PENDING[req]; if (p && p.gen !== GEN) return; 
+    if (p && p.src === "retake" && p.firstRes) { runRead(p.firstImg, 0, 0, Object.assign({}, p, { firstOnly: true })).catch(() => {}).finally(() => { if (p.gen === GEN && READING) { SCAN.post = true; readState(false); } }); return; }   // no second picture: the first read's answer shows
+    SCAN.post = true; SCAN.err = true; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: why || "no frame" }); };
 
   // ---------------------------------------------------------------- read journal (Derek, 2026-10-29: "the last few scans
   // on Latios were terrible, take a look", and nothing of them was kept: a read reaches the auction log only as the last
@@ -165,7 +193,7 @@
   }
   function journalStart(p, img) {
     journalFlush();
-    const e = JOURNAL = { v: 1, at: p.at, src: p.src, seller: SELLER || "", lot: lot ? lot.title : "" };   // text only, no picture (Derek: images eat space)
+    const e = JOURNAL = { v: 1, at: p.at, src: p.src, seller: SELLER || "", lot: lot ? lot.title : "" }; if (p.first) e.first = p.first;   // text only, no picture (Derek: images eat space)
     JFRAME = Date.now() < FRAME_UNTIL ? { e, img } : null;
     clearTimeout(e.timer); e.timer = setTimeout(() => { if (JOURNAL === e) journalFlush(); }, 25000);
   }
@@ -295,17 +323,28 @@
     if (typeof IM !== "undefined" && !fr0.pxP) fr0.pxP = IM.load(img).then((px) => (fr0.px = px), () => null);   // decode the frame for the picture match while the model reads
     let apiKey = ""; try { apiKey = A.key("anthropic") || ""; } catch (_) {}
     if (!apiKey) { toApp(Object.assign(head, { error: "no API key: add it in the CardComp app" })); return; }
-    const short = Math.min(w || 0, h || 0);
+    let short = Math.min(w || 0, h || 0);
     const mine = () => p.gen === GEN;   // a newer scan replaced this one: its replies go nowhere
-    const res = await recogRead(img, modelKey, apiKey, (read, ms) => {
+    let res = p.firstOnly ? { error: "no picture" } : await recogRead(img, modelKey, apiKey, (read, ms) => {
       if (!mine()) return;
       if (read && read.name) { readState(true, "partial", read.name + (read.number ? " " + read.number + (read.total ? "/" + read.total : "") : "")); warmPhotos(read); }
       toApp(Object.assign({}, head, { partial: true, read, ms, model: RECOG_MODELS[modelKey] || "", short }));
     }, gameNow());
     if (!mine()) { if (je) Object.assign(je, { read: res.read || null, err: "replaced by a new scan" }); return; }
+    if (p.src === "retake" && p.firstRes && retakeEmpty(res)) {   // nothing better the second time: back to the first read, on its own picture
+      if (je) je.usedFirst = { read: res.read || null, err: res.error || "" };
+      res = p.firstRes; img = p.firstImg || img; short = Math.min(p.firstW || 0, p.firstH || 0) || short; fr0.img = img; fr0.px = null; fr0.pxP = null; fr0.bmp = null;
+      if (typeof IM !== "undefined") fr0.pxP = IM.load(img).then((px) => (fr0.px = px), () => null);
+    }
     if (res.read && Array.isArray(res.read.box)) { const f = FRAMES.get(String(lk)); if (f) f.box = res.read.box; }   // before the app asks for the picture match
     // where the streamer shows cards: the panel never moves itself into that area (app Bridge 9, the floor)
     if (res.read && res.read.card_visible !== false && Array.isArray(res.read.box) && res.read.box.length === 4 && napi() >= 9) { try { A.cardBox(JSON.stringify(res.read.box)); } catch (_) {} }
+    if (!auto && p.src !== "retake" && weakRead(res) && retakeOn() && Date.now() - p.at < RETAKE_MAX_MS) {   // a bad moment: look again, once
+      log({ read: res.read || null, ms: res.ms, src: p.src, retake: true });
+      if (je) Object.assign(je, { read: res.read || null, err: "", model: res.model || modelKey, ms: res.ms || 0, hedged: res.hedged || "", short, tap2reply: Date.now() - p.at, retook: true });
+      if (retake(p, res, img, w, h)) return;
+      if (je) je.retook = "no picture";
+    }
     if (res.error || !res.read || res.read.card_visible === false || !res.read.name) SCAN.err = true;
     toApp(Object.assign({}, head, { read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short }));
     log({ read: res.read || null, error: res.error || "", ms: res.ms, cost: res.cost, src: p.src });
