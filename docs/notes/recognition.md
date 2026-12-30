@@ -250,3 +250,10 @@ first, `src: "retake"` and `first` on the second), so the next score can tell wh
 measured the same night and NOT built, because they lose: prefer the special twin (Blister / Deck Exclusives) on a holo read
 (the main set card is right about 95% of the time); let a sure picture beat a weak number pick (9 right, 5 wrong, 2 neither);
 the old pixel matcher as a tiebreak for the fingerprints (12 right, 16 wrong). Bridge 0.16.45; phone-check 24 (11 checks).
+
+**2026-12-29, his own rescan always wins.** Derek on the second look: "I don't want to limit my ability to manually rescan". A tap on READ
+during the second look takes a new picture at once and drops the second look's answer. The 700 ms double-tap guard does not apply while
+the second look runs (`READING.second`): it used to swallow a tap made right as the second look started. He also asked about combining
+two scans of one card. Measured on his saved rescans (37 pairs within 20 s where both reads name the same card and he tapped): the second
+scan alone had the right card on top 26 times, the first never where they differed, and filling the second read's missing number, total,
+set or stamp from the first changed 0 of 37. Not built. A sharper picture is what helps, not adding the two reads together.

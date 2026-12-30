@@ -1677,6 +1677,23 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(noGrab.reads === 1 && noGrab.sent.length === 1 && /^Bagon/.test(noGrab.sent[0]) && (await page.evaluate(() => window.__phone.scanState())) !== "read", "no second picture: the first answer shows and the scan ends (" + JSON.stringify(noGrab) + ")");
     // the journal keeps both looks
     const jr24 = await page.evaluate(async () => { window.__puts.length = 0; window.__phone.journalNow(); await new Promise((r) => setTimeout(r, 300)); return window.__puts.length; });
+    // his own tap always wins (Derek, 2026-12-29: "I don't want to limit my ability to manually rescan"): a tap right as the
+    // second look starts, and one in the middle of its read, each take a new picture at once and the second look's answer is dropped
+    for (const wait of [50, 500]) {
+      const r = await page.evaluate(async (wait) => {
+        const z = (ms) => new Promise((r) => setTimeout(r, ms)), grabs = () => window.__calls.filter((x) => x.n === "grab").length;
+        window.__auto = []; window.__reads = 0; let n = 0;
+        window.recogRead = () => { const k = ++n; window.__reads++; return new Promise((res) => setTimeout(() => res({ read: { card_visible: true, name: k === 1 ? "Bagon" : k === 2 ? "Squirtle" : "Pikachu", number: k === 3 ? "58" : "", total: "", language: "en", rarity: "", finish: "", set: "", confidence: k === 1 ? 0.4 : 0.95, box: [300, 300, 700, 600] }, ms: 300, model: "claude-sonnet-5-5", cost: 0 }), k === 2 ? 900 : 100)); };
+        const fr = () => window.__phone.frame(window.__lastReq, "data:image/jpeg;base64,", 720, 1560);
+        window.__phone.readNow("bar"); await z(100); fr(); await z(250);   // first read answered weak: the second look has asked for its picture
+        const g1 = grabs(); if (wait === 500) { fr(); }                     // 500: the second look is reading when he taps
+        await z(wait);
+        window.__phone.readNow("bar"); await z(50); const g2 = grabs();      // his tap
+        fr(); await z(1500);
+        return { g1, g2, sent: window.__auto.map((m) => m.read && m.read.name), state: window.__phone.scanState() };
+      }, wait);
+      ok(r.g2 === r.g1 + 1 && r.sent.length === 1 && r.sent[0] === (wait === 50 ? "Squirtle" : "Pikachu") /* 50: the second look never read, so his scan is read number 2 */, `his tap ${wait} ms into the second look takes a new picture at once; only his scan's answer shows (${JSON.stringify(r)})`);
+    }
     // a card he chose stays through the second look (the reviewer's case: it was dropped), with and without an early name
     await page.evaluate(() => { window.__phone.setMode("card"); if (window.__phone.find()) window.__phone.blur(); });
     const shown24 = () => page.evaluate(() => { const b = document.querySelector("#phonebar .pn b"); return b ? b.textContent.trim() : "picker"; });

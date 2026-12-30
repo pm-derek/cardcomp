@@ -98,7 +98,7 @@
   }
   // tap on a dimmed card while it reads: a shake, nothing sent (the old card's bid would go out)
   P.stillReading = function () {   // the app (APK 0.14+) calls this for a READ tap during a scan: drop it, take a new picture
-    if (READING && Date.now() - READING.at < 700) return;   // a double tap: the first one stands
+    if (READING && !READING.second && Date.now() - READING.at < 700) return;   // a double tap: the first one stands (never during the automatic second look: his tap always takes a new picture)
     GEN++;
     for (const k in PENDING) delete PENDING[k];
     READING = null;
@@ -138,6 +138,7 @@
     for (const k in PENDING) if (k !== req) delete PENDING[k];
     READING = null;
     readState(true, "frame");
+    if (READING) READING.second = true;   // his own tap during the second look is never taken for a double tap
     return true;
   }
   // the second look found nothing (no card, an error, no picture): the first read's answer is the one that shows
