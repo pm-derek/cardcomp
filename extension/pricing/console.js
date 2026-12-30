@@ -55,7 +55,10 @@ function calcE(k){let s=why(k);if(s)return{s};const p=k.p,m=k.m,j=k.j,v=PLAN[k.l
  if(beat){const und=c2(k.dl-.01),hi=m>=50?1:0,room=m*atDay(K.today.l[hi],k.a)/100;
   // beaten on Direct: 1 cent under the other seller, when that is dearer than the plan and still inside the usual Direct room, or a little cheaper
   if(!old&&und>=t&&und<=room+.005&&und<p){t=und;uc=1;by='dir'}else if(und<t){const x=Math.max(und,Math.min(p,t,m*(k.a<30?Math.max(K.floor,K.follow*(k.era||100)/100):old?v[last]/100:K.floor)));if(x<t-.004){t=x;uc=x==und?1:2;by='dir'}}}
- t=Math.max(t,Math.min(p,flo));const goal=t;t=Math.max(t,cap);
+ t=Math.max(t,Math.min(p,flo));const goal=t;
+ // one step would stop just above the lowest Direct price it is on its way under: finish it when a little more does it, else wait (Derek, 2026-12-30). As in curve_rule.py
+ if(beat&&k.l=='E'&&K.reach&&goal<cap-.005&&k.dl-.0051<cap&&cap<=k.dl*K.just&&goal<=k.dl-.005){const und=c2(k.dl-.01);if(und>=Math.max(p*(1-K.reach)+.005,flo))return{t:und,by:'dir',uc:1};if(!old&&k.a<K.wait&&!K.snaps.some(q=>p>=q[0]&&p<=q[1]))return{s:`A drop would stop just above the lowest Direct price, so it waits until day ${K.wait}`}}
+ t=Math.max(t,cap);
  const least=Math.max(flo,cap,old||uc?0:Math.min(p,k.lo*n));
  if(!lead&&uc!=1){for(const[lo,hi,to]of[...K.snaps,...(!old&&m<50?[[50,K.own50,49.99]]:[])])if(t>=lo-1e-9&&t<=hi+1e-9){if(to>=cap-.004&&to>=m*K.snapFloor&&to<p)return{t:to,fee:1,by};if(hi+.01<p)t=Math.max(t,K.snaps.some(q=>q[1]==hi)?hi+.01:t)}}
  if(!uc){const x=nine(t);if(x>=least-.004&&(lead||!K.snaps.some(q=>x>=q[0]&&x<=q[1])))t=x}t=up2(t);if(t>=p-.004||uc!=1&&small(p,t))return{s:beat?'Another seller is lower on Direct':'Already at the right price'};return{t,by,far:uc==2,part:goal<cap-.005,uc:goal<cap-.005?0:uc}}

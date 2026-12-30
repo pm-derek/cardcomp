@@ -5,7 +5,7 @@ const { chromium } = require("playwright");
 const EXT = path.join(__dirname, "..", "extension", "pricing"), PU = require(path.join(EXT, "update-core.js")), ORIGIN = "https://cardcomp.test";
 let n = 0; const ok = (m) => { n++; console.log("  ok " + m); };
 // made-up limits, on purpose not the real ones
-const K = { v: 1, floor: 0.97, old: 0.92, oldDay: 50, snaps: [[5, 5.2, 4.99], [50, 52, 49.99]], snapFloor: 0.95, charm: 0.01, top: 1.4, step: 0.12, gap: 6, over: 80, min: 5, own50: 54, follow: 1.03, copies: [1, 1.01, 1.02], copiesTo: 30, newSet: 100, thin: 1.5, least: [0.25, 0.02],
+const K = { v: 1, floor: 0.97, old: 0.92, oldDay: 50, snaps: [[5, 5.2, 4.99], [50, 52, 49.99]], snapFloor: 0.95, charm: 0.01, top: 1.4, step: 0.12, reach: 0.135, wait: 9, just: 1.1, gap: 6, over: 80, min: 5, own50: 54, follow: 1.03, copies: [1, 1.01, 1.02], copiesTo: 30, newSet: 100, thin: 1.5, least: [0.25, 0.02],
   today: { l: [[[0, 138], [30, 118]], [[0, 128], [30, 109]]], o: [[[0, 114], [30, 101]], [[0, 109], [30, 101]]], p: [[[0, 108], [30, 101]], [[0, 108], [30, 101]]] },
   plan: { days: [0, 3, 9, 18, 30, 50], most: 145, E: [], J: [], C: [[101, 98, 96, 94, 93, 92]], raise: { before: 18, near: 1.12, to: 130 }, wrong: [1.5, 1.3], underLow: 0.94 } };
 const st = (v) => { const o = []; [0, 3, 9, 18, 30].forEach((d, j) => { if (!o.length || v[j] < o[o.length - 1][1]) o.push([d, v[j]]); }); return { st: o, mt: 1, md: 50, mf: v[5] }; };
@@ -35,6 +35,10 @@ const CARDS = [
   card("Beaten a cent", 10, 12.02, 10, 12.01, 9, 12),
   card("Beaten low", 10, 11, 10, 9.9, 9, 10.3),                       // follows down to 103% in its first 30 days
   card("Beaten far", 10, 10.2, 10, 8, 7.5, "Another seller is lower on Direct"),
+  card("Beat in one", 5, 23, 15.5, 19.99, 14, 19.98),                 // one step of 12% stops at 20.24, just above Direct: 13.1% goes under it
+  card("Beat too far", 5, 24, 15.5, 19.99, 14, "A drop would stop just above the lowest Direct price"),   // 16.8% away: waits
+  card("Beat far off", 5, 30, 15.5, 19.99, 14, 26.4),                 // a step that ends well above Direct is an ordinary step
+  card("Beat wait over", 9, 24, 15.5, 19.99, 14, 21.12),              // and once the wait is over it drops as usual
   card("Played", 5, 12, 10, 0, 9, 10.8, { c: "Moderately Played" }),
   card("Wrong market", 5, 40, 20, 0, 31, "Market price looks wrong"),
   card("Reviewed", 5, 40, 20, 0, 19, "You set this price yourself", { rev: 1 }),
@@ -92,12 +96,12 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
   const off = []; for (const c of CARDS) { const g = got.get(c.id), w = left.find((x) => x[0].startsWith(c.name + " ")), is = g ? g[0] : w ? w[1] : "not on the page"; if (c.want === null ? g || w : typeof c.want === "number" ? !g || Math.abs(g[0] - c.want) > 0.006 : g || !w || !w[1].includes(c.want)) off.push(`${c.name}: ${is}, not ${c.want}`); }
   assert.deepStrictEqual(off, []);
   ok(CARDS.length + " cards, each to its price or left alone for its reason");
-  for (const [id, [t]] of got) { const c = byId.get(id); assert(t >= Math.min(c.m * K.old, c.p * (1 - K.step)) - 0.011, c.name); assert(t < c.p ? t >= c.m * K.old - 0.011 && t >= c.p * (1 - K.step) - 0.011 : t <= c.p * (1 + K.step) + 0.011, c.name); assert(!(t >= 5 && t <= 5.2) && !(t >= 50 && t <= 52 && c.dl === 0), c.name + " in a fee gap"); if (c.p < 50) assert(t < 50, c.name + " crossed $50"); }
+  for (const [id, [t]] of got) { const c = byId.get(id); assert(t >= Math.min(c.m * K.old, c.p * (1 - K.step)) - 0.011, c.name); assert(t < c.p ? t >= c.m * K.old - 0.011 && t >= c.p * (1 - (c.name === "Beat in one" ? K.reach : K.step)) - 0.011 : t <= c.p * (1 + K.step) + 0.011, c.name); assert(!(t >= 5 && t <= 5.2) && !(t >= 50 && t <= 52 && c.dl === 0), c.name + " in a fee gap"); if (c.p < 50) assert(t < 50, c.name + " crossed $50"); }
   ok("nothing under the floor, over one step, or in a fee gap"); assert.strictEqual(got.get(by.get("Dear").id)[1], false); assert.strictEqual(got.get(by.get("Old").id)[1], true); assert.strictEqual(got.get(by.get("High big").id)[1], false); assert.strictEqual(got.get(by.get("Beaten low").id)[1], true); assert.strictEqual(got.get(by.get("Nihon high").id)[1], true); ok("a dear card waits for its own tick, and so does a drop on a newer card with no Direct price");
   assert.deepStrictEqual(errs, []); ok("a card's name is text, never code; no script error under the extension's own content rules");
 
   console.log("2. Direct or not, on every card");
-  assert.strictEqual(await txt('#dir [data-p="l"]'), "3 Cheapest on Direct"); assert.strictEqual(await txt('#dir [data-p="b"]'), "4 Beaten on Direct"); await page.click('#dir [data-p="b"]'); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 4); assert((await page.$$eval(".db .r", (r) => r.map((x) => x.textContent))).every((x) => /Lowest on Direct\$[\d.]+Another seller/.test(x)));
+  assert.strictEqual(await txt('#dir [data-p="l"]'), "3 Cheapest on Direct"); assert.strictEqual(await txt('#dir [data-p="b"]'), "8 Beaten on Direct"); await page.click('#dir [data-p="b"]'); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 8); assert((await page.$$eval(".db .r", (r) => r.map((x) => x.textContent))).every((x) => /Lowest on Direct\$[\d.]+Another seller/.test(x)));
   await page.click('.chips [data-d=""]'); await page.fill("#find", "wrong"); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 1); await close(); for (const o of ["u", "d", "s"]) { await tile(o); if (o === "s") await page.$$eval(".db details", (d) => d.forEach((x) => { x.open = true; })); assert.strictEqual(await page.$$eval(".db .r", (r) => r.filter((x) => !x.querySelector(".dc") === !x.querySelector(".by")).length), 0); await close(); } ok("counts, a filter, one label on every row (what set the price, or its Direct status when the price stays), and find a card");
 
   console.log("3. one list, one hand-off");

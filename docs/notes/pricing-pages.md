@@ -338,6 +338,9 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
   `by` is never used in the math. Drops are listed apart for the two. The Direct status label shows only on cards whose price stays.
 - Gold = the one to go by, always on the same side as the label: the Direct price when Direct set the price; else the sales median when it
   sells often, the 3 lowest when several sellers agree, or none. Cut-offs are private (`facts` in console.json).
+- Beat Direct or wait (Derek, 2026-12-30, "wouldn't we want to beat that price?"): a step that would stop just above the lowest Direct price goes
+  1 cent under it when a slightly bigger cut does that, else the card waits. `reach` and `wait` are private (console.json); the same rule is in
+  curve_rule.py, so change both together. The send page refuses a cut over 15%, so `reach` can't be more.
 - You paid = the copies still for sale with a recorded cost, never a guess; "Makes / Loses" is after fees and postage. `keeps` copies netRegular
   and netDirect of index.html, and console-check fails when they differ.
 - "I want to be able to tap a link and go to the relevant page on tcgplayer in a new tab": the product page only once TCGplayer said that
