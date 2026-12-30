@@ -5,6 +5,7 @@ importScripts("phonereads.js");   // phone scans for the confirm-wins queue (rea
 importScripts("scanpics.js");
 importScripts("purchases.js");   // the purchases CSV -> purchases.csv in cardcomp-data (the Pull Sheet pulls it)
 importScripts("budget.js");   // GOALS: budget.json from the Sales Tracker (read-only)
+importScripts("sold.js");   // near mint cards sold before (read-only)
 importScripts("bidset.js");   // BIDSET: the bid settings shared by the desktop and the phone (bid-settings.json)
 importScripts("locopen.js");   // uncosted stack cards (Pull Sheet) as choices for the confirm-wins queue (read-only)   // scan pictures for the confirm-wins queue (read), a small one saved per desktop win
 importScripts("tcgfast.js");   // fast TCGplayer read (no page)
