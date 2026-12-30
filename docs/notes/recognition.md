@@ -236,3 +236,15 @@ this computer already keeps for 30 days (every frame and reading, what CardComp 
 go up too; a mark in chrome.storage (`recogScanUpAt`) says how far it got and only moves when GitHub has the file. Nothing
 in CardComp reads these files. Stops at `SU_UNTIL` (end of 2027-01-31 Pacific, a fixed date); the phone's `FRAME_UNTIL` moved
 to the same date. Remove both, and the branch, when the scoring is done. Extension 0.9.100, bridge 0.16.44; recog-check 5s.
+
+A weak first read takes a fresh picture by itself (Derek, 2026-12-29: "There are some scans that have garbage results, or I
+know that they scanned at a bad time, so I don't even care to look at the results. I immediately rescan within a second").
+1,056 phone scans, Dec 22 to 29: 178 came back with no card or the reader under 60% sure, and only 16 of those had the right
+card on top; he rescanned 85 of them within 15 seconds and that rescan was right 41 times. `runRead` in bridge.js: such a read
+(`weakRead`, his own scan, no error, answered within 6 s) is not shown; `retake` takes a new picture the way his own second
+tap would, once, and that answer shows whatever it is. Never on an automatic read. The journal keeps both (`retook` on the
+first, `src: "retake"` and `first` on the second), so the next score can tell what the second look changed.
+`localStorage cardcomp_retake = "off"` turns it off. Not on desktop yet. Rule ideas for "right name, wrong version" that were
+measured the same night and NOT built, because they lose: prefer the special twin (Blister / Deck Exclusives) on a holo read
+(the main set card is right about 95% of the time); let a sure picture beat a weak number pick (9 right, 5 wrong, 2 neither);
+the old pixel matcher as a tiebreak for the fingerprints (12 right, 16 wrong). Bridge 0.16.45; phone-check 24.

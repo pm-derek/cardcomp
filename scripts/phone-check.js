@@ -1636,6 +1636,36 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; });
   }
 
+  console.log("24. a weak first read takes a fresh picture by itself, once (Derek, 2026-12-29: garbage scans he rescans within a second)");
+  {
+    const run = async (reads, opt) => {
+      opt = opt || {};
+      await page.evaluate((reads) => { window.__seq = reads.slice(); window.__reads = 0; window.__auto = [];
+        if (!window.__autoTap) { window.__autoTap = true; window.addEventListener("message", (e) => { if (e.data && e.data.type === "cardcomp-auto" && !e.data.partial && window.__auto) window.__auto.push(e.data); }); }
+        window.recogRead = () => { window.__reads++; const r = window.__seq.shift() || {}; return Promise.resolve(r.error ? { error: r.error } : { read: Object.assign({ card_visible: true, name: "Pikachu", number: "58", total: "102", language: "en", rarity: "Common", finish: "", set: "Base", confidence: 0.95, box: [300, 300, 700, 600] }, r), ms: 900, model: "claude-sonnet-5-5", cost: 0 }); }; }, reads);
+      const g0 = (await calls()).filter((x) => x.n === "grab").length;
+      await page.evaluate((src) => window.__phone.readNow(src), opt.src || "bar"); await page.waitForTimeout(100);
+      const frame = () => page.evaluate(() => window.__phone.frame(window.__lastReq, "data:image/jpeg;base64,", 720, 1560));
+      await frame(); await page.waitForTimeout(400);
+      const g1 = (await calls()).filter((x) => x.n === "grab").length;
+      if (g1 > g0 + 1) { await frame(); await page.waitForTimeout(400); }
+      await page.waitForTimeout(1200);
+      return page.evaluate((g0) => ({ grabs: window.__calls.filter((x) => x.n === "grab").length - g0, reads: window.__reads, sent: window.__auto.map((m) => (m.read && m.read.name || "") + "|" + (m.read ? m.read.confidence : "") + "|" + (m.error || "")) }), g0);
+    };
+    const good = await run([{}]);
+    ok(good.grabs === 1 && good.reads === 1 && good.sent.length === 1, "a sure read: one picture, one read, shown (" + JSON.stringify(good) + ")");
+    const weak = await run([{ confidence: 0.4, name: "Bagon" }, { name: "Pikachu" }]);
+    ok(weak.grabs === 2 && weak.reads === 2 && weak.sent.length === 1 && /^Pikachu\|0\.95/.test(weak.sent[0]), "an unsure read (40%): not shown, a fresh picture is taken and its answer shows (" + JSON.stringify(weak) + ")");
+    const none = await run([{ card_visible: false, name: "" }, { card_visible: false, name: "" }]);
+    ok(none.grabs === 2 && none.reads === 2 && none.sent.length === 1, "no card seen twice: one retake only, then the second answer stands (" + JSON.stringify(none) + ")");
+    const err = await run([{ error: "timeout" }]);
+    ok(err.grabs === 1 && err.reads === 1 && err.sent.length === 1 && /timeout/.test(err.sent[0]), "a failed read is shown as before, no retake (" + JSON.stringify(err) + ")");
+    await page.evaluate(() => localStorage.setItem("cardcomp_retake", "off"));
+    const off = await run([{ confidence: 0.4, name: "Bagon" }]);
+    ok(off.grabs === 1 && off.sent.length === 1 && /^Bagon/.test(off.sent[0]), "switched off: the unsure read shows as before (" + JSON.stringify(off) + ")");
+    await page.evaluate(() => { localStorage.removeItem("cardcomp_retake"); window.recogRead = window.__rr || window.recogRead; window.__auto = null; });
+  }
+
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} FAILED` : "\nall ok");
