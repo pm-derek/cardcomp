@@ -2081,7 +2081,7 @@ function speedOf(card, price, cond, key){
 }
 function volFor(card, key, cond){   // this printing's TCGplayer sales a month (of that condition when given) from the last fast read, or null (not read this session)
   if(!card || !card.px || typeof VOL==="undefined") return null;
-  key=key && card.px[key] ? key : topPrint(card);
+  key=key && card.px[key] ? key : openPrint(card);
   const v=card.px[key], pid=(v&&v.p)||card.pid, pr=tcgPrint(key);
   return pid ? volRate(VOL[pid+"|"+(TCG_PRINTINGS.has(pr)?pr:"")], cond) : null;
 }
@@ -2270,6 +2270,20 @@ function bestMarket(r){   // top printing market for the collapsed card
   let best=0; for(const k in e){ const v=e[k]; const p=(v.m!=null?v.m:v.l)||0; if(p>best) best=p; }
   return best;
 }
+// The printing a card OPENS on and its result tile bids from (Derek, 2026-12-29: "for 1st edition vs unlimted cards, default
+// to unlimited on page open, im accidentally overbiding based on 1st edition on accident"). It used to be the priciest
+// printing, which is 1st Edition (or Shadowless) whenever a card has one. Now: the priciest printing that is NOT 1st
+// Edition or Shadowless; only a card with nothing else (Japanese 1st Edition sets) opens on what it has. A search that
+// says "1st" / "shadowless" (PRINT_HINT), a chip he tapped (PRINT_PICK) and a log row's own printing still win.
+// topPrint / bestMarket stay the priciest printing: old log rows without a printing were bid from it.
+const RARE_PRINT=/1st edition|shadowless/i;
+function openKey(keys, priceOf){
+  const top=a=>a.reduce((x,y)=>priceOf(y)>priceOf(x)?y:x, a[0]);
+  const plain=keys.filter(k=>!RARE_PRINT.test(k) && priceOf(k)>0);
+  return plain.length ? top(plain) : keys.length ? top(keys) : "";
+}
+function openPrint(r){ const px=(r&&r.px)||{}; return openKey(Object.keys(px), k=>{ const v=px[k]; return (v.m!=null?v.m:v.l)||0; }); }
+function openMarket(r){ const v=r&&r.px&&r.px[openPrint(r)]; return v ? (v.m!=null?v.m:v.l)||0 : 0; }
 function topPrint(r){ let k="", best=-1; for(const p in (r&&r.px)||{}){ const v=r.px[p], m=(v.m!=null?v.m:v.l)||0; if(m>best){ best=m; k=p; } } return k; }   // the printing bestMarket prices (collapsed bids use it)
 function prettyPrinting(p){ let s=/\s/.test(p)?p:p.replace(/([A-Z])/g," $1"); return s.replace(/^./,c=>c.toUpperCase()).replace(/Holofoil/g,"Holo").replace(/\s+/g," ").replace("1st Edition","1st Ed").trim(); }
 function copyAmt(val, el){
@@ -2315,7 +2329,7 @@ function sendToWhatnot(s, el, show, labelOnly){
     if(zel){
       const r=(typeof BY_ID!=="undefined" && BY_ID.get(zel.dataset.zh)) || CARDS.find(x=>x.id===zel.dataset.zh), est=+zel.dataset.mkt||0;
       const fl=FL[zel.dataset.zhlang]?zel.dataset.zhlang:"zh";
-      LAST_TAP=Object.assign(cardSnap(r, "NM", topPrint(r), est, name), { n:FL[fl].tag+" "+(r?r.n:name), market:est, zh:zel.dataset.zhsrc||"zh", fl, bid:+s, at:Date.now() });
+      LAST_TAP=Object.assign(cardSnap(r, "NM", openPrint(r), est, name), { n:FL[fl].tag+" "+(r?r.n:name), market:est, zh:zel.dataset.zhsrc||"zh", fl, bid:+s, at:Date.now() });
       name=LAST_TAP.n;
     } else if(ds.keep && LAST_TAP){   // strip nudge ("bid $15"): same card as the max it raises
       LAST_TAP=Object.assign(cardFields(LAST_TAP), { bid:+s, at:Date.now() }); name=LAST_TAP.n||"";
@@ -2329,7 +2343,7 @@ function sendToWhatnot(s, el, show, labelOnly){
       // the "your bid" send has no condition of its own: keep the condition last tapped on this card
       const cond=ds.cond || (LAST_TAP && r && LAST_TAP.id===r.id && LAST_TAP.cond) || "NM";
       // printing: the chip selected in the open card, else the top printing the collapsed bid was priced from
-      LAST_TAP=Object.assign(cardSnap(r, cond, pk?pk.dataset.k:topPrint(r), ds.mkt?+ds.mkt:0, name), { bid:+s, at:Date.now() });
+      LAST_TAP=Object.assign(cardSnap(r, cond, pk?pk.dataset.k:openPrint(r), ds.mkt?+ds.mkt:0, name), { bid:+s, at:Date.now() });
     }
     TAPS_THIS_LOT.push({t:Date.now(), bid:+s, cond:LAST_TAP.cond, id:LAST_TAP.id, n:LAST_TAP.n, lot:tapLot(), snap:Object.assign({}, LAST_TAP)}); if(TAPS_THIS_LOT.length>50) TAPS_THIS_LOT.shift();
     if(Date.now()<LOT_START){   // inside the grace window: counted for the lot that just sold
@@ -2805,7 +2819,7 @@ function viewLabel(from, to, sellerCond){   // snapshot of the last card opened 
   const v=LAST_VIEW; if(!v || v.at<from || v.at>to || to-v.at>LABEL_MAX_MS) return null;
   const r=CARDS.find(x=>x.id===v.id); if(!r || !r.px) return null;
   const pk=v.el && v.el.querySelector(".pchip.on");
-  let k=pk ? pk.dataset.k : ""; if(!k || !r.px[k]) k=topPrint(r);
+  let k=pk ? pk.dataset.k : ""; if(!k || !r.px[k]) k=openPrint(r);
   const cond=r.sealed ? "sealed" : (sellerCond||"NM"), nm=(r.px[k].m!=null?r.px[k].m:r.px[k].l)||0;
   const s=cardSnap(r, cond, k, r.sealed ? nm : nm*condMult(cond, r.y, nm));
   s.label="view"; s.viewAt=v.at; s.condFrom=sellerCond?"seller":"assumed NM";
@@ -5630,7 +5644,7 @@ function condPrices(base, key, year, pid){
 }
 // NM price of a card's printing (default: the top printing, what result tiles bid), the same number as its NM grid row
 function nmPrice(r, key){
-  key=key||topPrint(r); const v=r&&r.px&&r.px[key]; if(!v) return bestMarket(r);
+  key=key||openPrint(r); const v=r&&r.px&&r.px[key]; if(!v) return bestMarket(r);
   const base=(v.m!=null?v.m:v.l)||0; if(!(base>0)) return 0;
   const nm=condPrices(base, key, r.y, v.p||r.pid)[0]; return nm && nm.atc>0 ? nm.atc : base;
 }
@@ -5700,7 +5714,7 @@ function langWire(host, card){
 function renderPrices(host, data, prices, src){
   const mf=getNum("tgtmargin",10)/100, td=getNum("tgtprofit",0);
   const keys=Object.keys(prices).sort((a,b)=>((prices[b].market??prices[b].mid??0)-(prices[a].market??prices[a].mid??0)));
-  let sel=keys[0];
+  let sel=data.card && !data.card.sealed ? openKey(keys, k=>(prices[k].market??prices[k].mid??0)) : keys[0];   // never opens on 1st Edition / Shadowless when the card has another printing
   if(PRINT_HINT){ const pk=keys.find(k=>k.toLowerCase()===PRINT_HINT)||keys.find(k=>k.toLowerCase().includes(PRINT_HINT)); if(pk) sel=pk; }
   const pick0=data.card && PRINT_PICK[data.card.id]; if(pick0 && keys.includes(pick0)) sel=pick0;   // the chip he tapped on this card wins
   const upd=(data.tcgplayer&&data.tcgplayer.updatedAt)||"";

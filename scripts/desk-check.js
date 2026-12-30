@@ -159,7 +159,51 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     ok(!errs.length, `dial: no page errors (${errs.join("; ")})`); await p.context().close();
   };
-  await Promise.all([dial(), run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true)]);
+  // A card opens on Unlimited, never 1st Edition (Derek, 2026-12-29: "default to unlimited on page open, im accidentally
+  // overbiding based on 1st edition on accident"), at the side panel width and a phone-size page
+  const editions = async (w, phone) => {
+    const p = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage(), errs = [];
+    p.on("pageerror", (e) => errs.push(e.message));
+    await p.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+    await p.goto(base + "/index.html" + (phone ? "?phone=1" : ""));
+    await p.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    const T = `editions ${w}: `;
+    const r = await p.evaluate(async () => {
+      const mk = (c, k) => { const v = c.px[k]; return (v.m != null ? v.m : v.l) || 0; }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const en = CARDS.filter((c) => !c.sealed && (c.game || "pkmn") === "pkmn" && (c.lang || "en") === "en" && c.px);
+      const two = en.find((c) => { const k = Object.keys(c.px); return k.length === 2 && k.includes("1st Edition") && k.includes("Unlimited") && mk(c, "1st Edition") > 2 * mk(c, "Unlimited") && mk(c, "Unlimited") > 5; });
+      const shd = en.find((c) => { const k = Object.keys(c.px); return k.includes("Shadowless 1st Edition Holofoil") && k.includes("Holofoil") && mk(c, "Holofoil") > 5; });
+      const only = CARDS.find((c) => !c.sealed && c.px && Object.keys(c.px).length === 1 && /1st Edition/.test(Object.keys(c.px)[0]) && mk(c, Object.keys(c.px)[0]) > 5);
+      const plain = en.find((c) => { const k = Object.keys(c.px); return k.includes("Holofoil") && k.includes("Reverse Holofoil") && k.length === 2 && mk(c, "Reverse Holofoil") > mk(c, "Holofoil") && mk(c, "Holofoil") > 2; });
+      const show = async (c, q) => { window.run(q || (c.n + " " + c.s + " " + c.num)); await wait(60); const el = document.querySelector('#results .card[data-id="' + CSS.escape(c.id) + '"]'); if (!el) return null;
+        const tile = el.querySelector(".bids .bm b.rounded"), tb = tile ? +tile.dataset.bid : null; el.querySelector(".row .nm").click(); await wait(250);
+        const on = el.querySelector(".pchip.on"), nmb = el.querySelector('.condgrid .bd[data-cond="NM"]');
+        return { el, tb, sel: on ? on.dataset.k : "", snap: (() => { const s = cardSnap(c, "NM", undefined, 0, c.n); return [s.condMarket]; })() }; };
+      const out = { names: [two && two.n, shd && shd.n, only && only.n, plain && plain.n] };
+      const a = await show(two); const tc = saleCtx(two, "NM"), want = (k) => { const nm = nmPrice(two, k); return wholeBid(bidForMargin(nm, speedOf(two, nm, "NM", k).margin, tc), npOf(nm, tc)); };
+      out.two = { sel: a.sel, tb: a.tb, unl: want("Unlimited"), first: want("1st Edition"), open: openPrint(two), top: topPrint(two), snap: a.snap[0], nmU: nmPrice(two, "Unlimited") };
+      [...a.el.querySelectorAll(".pchip")].find((c) => c.dataset.k === "1st Edition").click(); await wait(80);
+      window.run(two.n + " " + two.s + " " + two.num + " "); await wait(60);   // same search redrawn: his tap stays
+      const again = document.querySelector('#results .card[data-id="' + CSS.escape(two.id) + '"]'); again.querySelector(".row .nm").click(); await wait(250);
+      out.kept = (again.querySelector(".pchip.on") || {}).dataset.k;
+      const h = await show(two, two.n + " " + two.s + " " + two.num + " 1st edition"); out.hint = h ? h.sel : "not found";
+      const s2 = await show(shd); out.shd = { sel: s2.sel, open: openPrint(shd) };
+      const o = await show(only); out.only = { sel: o.sel, key: Object.keys(only.px)[0] };
+      const pl = await show(plain); out.plain = { sel: pl.sel, top: topPrint(plain) };
+      return out;
+    });
+    ok(r.two.open === "Unlimited" && r.two.top === "1st Edition", T + r.names[0] + ": opens on Unlimited though 1st Edition is the priciest");
+    ok(r.two.sel === "Unlimited", T + "the open card's printing selector is on Unlimited (" + r.two.sel + ")");
+    ok(r.two.tb === r.two.unl && r.two.unl < r.two.first, T + `the result tile bids from Unlimited ($${r.two.tb}; 1st Edition would be $${r.two.first})`);
+    ok(Math.abs(r.two.snap - r.two.nmU) < 0.005, T + "a tile tap is logged at the Unlimited price");
+    ok(r.kept === "1st Edition", T + "1st Edition after he taps it stays until the next search (" + r.kept + ")");
+    ok(r.hint === "1st Edition", T + 'a search that says "1st edition" opens on 1st Edition (' + r.hint + ")");
+    ok(r.shd.sel === "Holofoil" && r.shd.open === "Holofoil", T + r.names[1] + ": opens on Unlimited Holofoil, not Shadowless (" + r.shd.sel + ")");
+    ok(r.only.sel === r.only.key, T + r.names[2] + ": a card with only a 1st Edition printing opens on it (" + r.only.sel + ")");
+    ok(r.plain.sel === r.plain.top, T + r.names[3] + ": holo / reverse cards still open on the priciest printing (" + r.plain.sel + ")");
+    ok(!errs.length, T + `no page errors (${errs.join("; ")})`); await p.context().close();
+  };
+  await Promise.all([dial(), run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true), editions(660), editions(360, true)]);
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} failed` : "\nall ok"); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -94,6 +94,16 @@ Bids go out as **whole dollars** (Whatnot rejects cents), rounded by `wholeBid(e
 
 Each condition row and the collapsed card also show the **net $ profit** at that bid. `thinFlag()` marks bids built on shaky price data (no market, low-listing-only, or wide spread).
 
+## The printing a card opens on
+
+Unlimited, never 1st Edition (Derek, 2026-12-29: "for 1st edition vs unlimted cards, default to unlimited on page open, im
+accidentally overbiding based on 1st edition on accident"). A card used to open, and its result tile used to bid, on the
+priciest printing, which is 1st Edition or Shadowless whenever the card has one (3,501 cards have a 1st Edition printing
+beside another). `openPrint` / `openKey` now take the priciest printing that is NOT 1st Edition or Shadowless (Shadowless is
+Claude's reading of the same trap, not Derek's words); holo / reverse cards are unchanged. A card with nothing else (2,635
+Japanese 1st Edition cards, 3 English) opens on what it has. A search that says "1st" or "shadowless", a chip he tapped and a
+log row's own printing still win. `topPrint` / `bestMarket` stay the priciest printing for old log rows without a printing.
+
 ## Condition multipliers (TIERS / tierFor in index.html)
 
 LP/MP/HP/DMG prices = NM x multiplier by era (and price band for 2020+). Measured 2026-10 from a TCGplayer Seller Portal pricing export of 13 full sets with every condition (Base Set, Shadowless, Neo Discovery, EX R&S, EX Magma/Aqua, XY, BREAKpoint, Crimson Invasion, Lost Thunder, Crown Zenith, Temporal Forces, Prismatic, Phantasmal Flames; ~13.5k prices). Era drives the discount; price band barely matters.
