@@ -331,8 +331,17 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
   guesses: only a product whose own SKU list holds the SKU counts, else nothing is shown. Same condition, printing and language; shipping
   added to listings; photo listings and photo sales out. His own listing can be among them ("maybe yours" when the price is the same).
 - Chinese and Korean come from photo-prices.json (their own language only); no market, since the English one doesn't fit.
-- Gold = the one to go by: the sales median when it sells often, else the 3 lowest when several sellers agree, else none. Cut-offs are private
-  (`facts` in console.json). It never changes a price, and no colour says good or bad: the plan can be above it on purpose.
+- Redone the same day into five boxes: sells for, lowest on Direct, market, others ask, you paid ("This view isn't showing me the lowest listed
+  on Direct"; "make it easier to grok important information"). The Direct price is the one of the last price read, not a live one.
+- "I'm also losing track of when we are pricing based off of direct and when we are pricing based off of overall market": every changed card
+  says "Priced off Direct" or "Priced off market" with one sentence (`basis`), from `by`, which `calcE` sets where the price is really decided.
+  `by` is never used in the math. Drops are listed apart for the two. The Direct status label shows only on cards whose price stays.
+- Gold = the one to go by, always on the same side as the label: the Direct price when Direct set the price; else the sales median when it
+  sells often, the 3 lowest when several sellers agree, or none. Cut-offs are private (`facts` in console.json).
+- You paid = the copies still for sale with a recorded cost, never a guess; "Makes / Loses" is after fees and postage. `keeps` copies netRegular
+  and netDirect of index.html, and console-check fails when they differ.
+- "I want to be able to tap a link and go to the relevant page on tcgplayer in a new tab": the product page only once TCGplayer said that
+  product holds the SKU, else a search by name.
 - The boxes have their room from the start, so nothing moves when the numbers arrive.
 
 ## CN / KR: the Pricing tab goes away mid-run (2026-12-30)
