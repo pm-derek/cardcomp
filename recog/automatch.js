@@ -473,8 +473,32 @@
     return "";
   }
   const autoMatch0 = autoMatch;
+  // "M" or "Mega", never both (Derek, 2026-12-29: "The scan often sees an M card and assumes it's a Mega card, and then the
+  // result doesn't include the M results. For example, M Steelix EX number 68"; then "if we detect 'm' then only show 'm',
+  // if its 'mega' then only show 'mega'"). XY-era cards print "M Steelix-EX", 2025+ cards print "Mega Steelix ex", and the
+  // reader wrote "Mega" for 10 of 47 confirmed M cards in December, which found nothing. The prompt now asks for the
+  // prefix as printed. This is the net under it: when the spelling read names NO card in the catalog and the other
+  // spelling does (there is no "Mega Steelix" card at all), the read can only be that card, so that group alone is
+  // matched and the note says so. When both groups exist for a Pokemon the read decides, and the two are never joined.
+  function megaOnly(m, read, ctx) {
+    if (!read || !read.name || read.game === "onepiece" || !m || m.sealed || (m.cards || []).length || m.kind !== "none" || typeof CARDS === "undefined") return m;
+    const q = norm(read.name), mm = q.match(/^(mega|m) (.+)$/); if (!mm) return m;
+    const altQ = (mm[1] === "m" ? "mega " : "m ") + mm[2];
+    const lg = m.lang || (/^(jp|ja)/i.test(read.language || "") ? "jp" : "en");   // per language: the Japanese catalog spells some XY cards "Mega"
+    const named = (x) => (c) => { if (c.sealed || (c.game || "pkmn") !== "pkmn" || (c.lang || "en") !== lg) return false; const n = norm(c.n); return n === x || n.startsWith(x + " "); };
+    if (CARDS.some(named(q)) || !CARDS.some(named(altQ))) return m;
+    const a = autoMatch0(Object.assign({}, read, { name: altQ }), ctx), isAlt = named(altQ);
+    if (!(a.cards || []).length || (a.lang || lg) !== lg || !a.cards.every(isAlt)) return m;
+    const said = mm[1] === "m" ? "M" : "Mega", is = mm[1] === "m" ? "Mega" : "M";
+    (a.why = a.why || []).push("read as \"" + said + "\", but only \"" + is + " " + mm[2] + "\" is in the catalog: matched as that");
+    a.note = "read as " + said + ", only " + a.cards[0].n.replace(/\s+\d.*$/, "") + " exists" + (a.note ? " · " + a.note : "");
+    if (a.strength === "strong") a.strength = "weak";   // the name was not read as printed: never a sure pick,
+    if (a.kind !== "exact") { a.kind = "ambiguous"; a.strength = null; a.suggestion = null; }   // and a pick only on number + set size
+    a.megaAlt = true;
+    return a;
+  }
   autoMatch = function (read, ctx) {
-    const m = autoMatch0(read, ctx);
+    const m = megaOnly(autoMatch0(read, ctx), read, ctx);
     const c = m.suggestion && typeof CARDS !== "undefined" ? CARDS.find((x) => x.id === m.suggestion) : null;
     m.printing = c && read ? finishKey(c, read.finish) : "";
     return m;

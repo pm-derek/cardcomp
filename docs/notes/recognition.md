@@ -67,6 +67,14 @@ used to read "no match" whenever no printing was read (branch order in `describe
 Read-now limit (Derek, 2026-12-29, live on desktop: "readnow liimt of 240 reached, lift it"): read now has its own allowance,
 `RECOG_MANUAL_CAP` 1,000 model calls an hour (a press can use two: the read and its zoom), there only to stop a stuck key.
 Automatic reads stay at `RECOG_HOURLY_CAP` 240 and can never use up the read-nows.
+"M" or "Mega", never both (Derek, 2026-12-29: "The scan often sees an M card and assumes it's a Mega card, and then the result
+doesn't include the M results. For example, M Steelix EX number 68"; asked whether to list both: "no if we detect 'm' then only
+show 'm', if its 'mega' then only show 'mega'"). The matcher always kept the two apart; the reader wrote "Mega" for 10 of 47
+confirmed M cards in December (all 70 Mega cards were read "Mega"). Two parts: the prompt asks for the prefix as printed (M + EX
+on 2014-2016 cards, Mega / メガ + ex from 2025; not tested offline, no API key here, so score it from the journal), and
+`megaOnly` in automatch.js: when the spelling read names no card at all in that language and the other spelling does (24 English
+Pokemon exist only as M, 28 only as Mega, 15 as both), that group alone is matched, the note says "read as Mega, only M Steelix-EX
+exists", and a card is picked only on number + set size, never sure. For the 15 with both, the read decides and nothing is joined.
 
 Language misread (awholes 2026-10-20, Mega Eelektross ex 266/217 read as Japanese): when number AND total exist only in
 the other language's catalog, `autoMatch` uses that language (`m.swapped`, never strong). Unattached read nows: a read
