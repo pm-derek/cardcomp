@@ -102,7 +102,7 @@
     else if (m.kind === "sealed") what = `best guess ${esc(sug.n)} <span style="color:var(--faint)">(sealed)</span>`;   // RECOG sealed: no number
     else if (sug) what = `best guess ${esc(sug.n)} &middot; ${esc(sug.s)} #${esc(sug.num)}` + (m.kind === "near" ? " (number read one off)" : m.kind === "unique" ? " (no number read)" : m.kind === "number" ? " (by the number: the name read differs)" : m.kind === "code" ? ` (${m.np} printings share ${esc(sug.num)}: the picture picks)` : "") + (m.game === "onepiece" && m.note && /not in the catalog/.test(m.note) ? ` <span class="bad">&middot; ${esc(m.note)}</span>` : "");
     if (sug && m.printing) {   // the finish read names a printing; warn when the collapsed bid is priced from another one
-      const c = typeof CARDS !== "undefined" && CARDS.find((x) => x.id === sug.id), top = c && typeof topPrint === "function" ? topPrint(c) : "";
+      const c = typeof CARDS !== "undefined" && CARDS.find((x) => x.id === sug.id), top = c && typeof openPrint === "function" ? openPrint(c) : c && typeof topPrint === "function" ? topPrint(c) : "";
       const pm = (k) => { const v = c && c.px && c.px[k]; return v ? (v.m != null ? v.m : v.l) || 0 : 0; };
       what += ` &middot; <b>${esc(m.printing)}</b>`;
       if (top && top !== m.printing) what += ` <span class="bad">&middot; tile bid is ${esc(top)} $${pm(top).toFixed(2)}, read ${esc(m.printing)} $${pm(m.printing).toFixed(2)}: open the card</span>`;
