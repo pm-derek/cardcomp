@@ -107,6 +107,8 @@
         st.textContent = "Loading CardComp's card list…";
         const r = await fetch(CATALOG, { cache: "no-cache" }); if (!r.ok) throw new Error("CardComp's card list didn't load (HTTP " + r.status + ")");
         const d = await r.json(); S.idx = lgIndex(d && d.cards);
+        // which Japanese set an English set came from: CardComp's own table, read from its page; without it the choices just carry no "Sifter agrees"
+        try { const h = await fetch(CATALOG.replace(/data\.json$/, "index.html"), { cache: "no-cache" }); if (h.ok) S.idx.twins = lgParseTwins(await h.text()); } catch (_) { /* no vote */ }
         if (S.idx.n < 5000) { S.idx = null; throw new Error("CardComp's card list looks incomplete"); }
       }
       const todo = S.items.filter((it) => !isRead(it.batchItemId));
@@ -177,14 +179,16 @@
     const ov = el("div", "picov"); ov.id = "picov";
     const cap = el("div", "picc"); cap.append(el("b", "", row.name), el("span", "", row.sub));
     const r = el("div", "picr");
-    for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; fg.append(im, el("figcaption", "", label)); r.append(fg); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else im.src = src; }
+    for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; fg.append(im, el("figcaption", "", label)); r.append(fg); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else { const m = /\/product\/(\d+)_in_/.exec(src); if (m) catPic(im, Number(m[1])); else im.src = src; } }
     ov.append(cap, r); ov.onclick = picHide; document.body.append(ov);
   }
   function picHide() { const o = $("picov"); if (o) o.remove(); }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
+  // a catalog picture: TCGplayer's large one, and when that address has none (2026-12-31: a choice showed a broken picture), its other size once
+  function catPic(im, pid) { const a = lgProductPic(pid); im.onerror = () => { im.onerror = null; if (a) im.src = "https://product-images.tcgplayer.com/fit-in/437x437/" + Number(pid) + ".jpg"; }; im.src = a; }
   const fig = (src, label, blank) => {
     const f = el("figure", "");
-    if (src) { const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = label; f.append(im); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else im.src = src; } else f.append(el("div", "blank", blank || "No match"));
+    if (src) { const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = label; f.append(im); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else { const m = /\/product\/(\d+)_in_/.exec(src); if (m) catPic(im, Number(m[1])); else im.src = src; } } else f.append(el("div", "blank", blank || "No match"));
     f.append(el("figcaption", "", label)); return f;
   };
   const stateOf = (r) => { const p = S.picks[r.id]; return p ? (p.none ? "none" : "ok") : "todo"; };
@@ -193,6 +197,9 @@
     if (!S.batch) return;
     S.rows = S.items.map((it) => lgPropose(it, S.reads[it.batchItemId] || null, S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
     const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
+    // Nothing read yet: the three steps and the one button, not 27 empty rows (Derek, 2026-12-31, on first opening it: "what am i supposed to do here?")
+    const fresh = !S.busy && S.rows.every((r) => r.waiting) && !n.ok && !n.none;
+    $("first").hidden = !fresh; ["tiles", "tabs", "rows", "endbar"].forEach((x) => { $(x).hidden = fresh; });
     const by = {}; S.rows.forEach((r) => { if (r.lang) by[r.lang] = (by[r.lang] || 0) + 1; });
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
     $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), tile("Japanese", by.jp || 0), tile("Chinese", by.zh || 0), tile("Korean", by.ko || 0), tile("English", by.en || 0));
@@ -234,8 +241,8 @@
     if (st === "todo" && r.also.length) {
       const alts = el("div", "alts");
       for (const c of r.also) {
-        const a = el("button", "alt"); a.type = "button"; a.disabled = S.busy; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; im.src = lgProductPic(c.pid);
-        a.append(im, el("span", "", c.name), el("span", "", c.set), el("span", "use", "This one")); a.onclick = () => choose(r, c); alts.append(a);
+        const a = el("button", "alt"); a.type = "button"; a.disabled = S.busy; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; catPic(im, c.pid);
+        a.append(im, el("span", "", c.name), el("span", "", c.set)); if (c.likely) a.append(el("span", "agree", "Sifter agrees")); a.append(el("span", "use", "This one")); a.onclick = () => choose(r, c); alts.append(a);
       }
       row.append(alts);
     }

@@ -21,10 +21,15 @@
   <section id="work" hidden>
     <h2 id="bname"></h2>
     <div class="bar"><button id="read" class="main" hidden>Read the scans</button><span id="rst" role="status"></span><button id="stop" class="sm" hidden>Stop reading</button></div>
+    <ol id="first" class="first" hidden>
+      <li><b>Press the gold "Read scans" button above.</b> CardComp reads each photo and proposes the card. Takes about a minute.</li>
+      <li>Check each scan against the card beside it and tap <b>Right card</b>. Leave it or set it aside when it's wrong.</li>
+      <li>Tap <b>Copy the confirmed list</b> at the bottom. That list, in stack order, is what you list from.</li>
+    </ol>
     <div id="tiles" class="tiles"></div>
     <nav id="tabs" class="tabs" aria-label="Which cards"></nav>
     <div id="rows"></div>
-    <div class="bar end"><button id="copy" class="main" disabled>Copy the confirmed list</button><span id="cst" role="status"></span></div>
+    <div class="bar end" id="endbar"><button id="copy" class="main" disabled>Copy the confirmed list</button><span id="cst" role="status"></span></div>
   </section>
 </main>
 <script src="../ui/ui.js"></script>
