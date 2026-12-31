@@ -236,15 +236,7 @@
     const big = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
     pair.onmouseenter = big; pair.onmouseleave = picHide; pair.onclick = () => ($("picov") ? picHide() : big());
     const info = el("div", "li");
-    const head = el("span", "lang", "#" + r.seq);
-    if (!r.waiting && r.read) {   // the language is his to change in one tap (Derek, 2026-12-31: "i should have a language verification feature as well")
-      const sel = el("select", "lgsel"); sel.setAttribute("aria-label", "Language of scan " + r.seq); sel.disabled = S.busy;
-      if (!r.lang) sel.append(new Option("Language?", ""));
-      for (const k of Object.keys(LANG)) sel.append(new Option(LANG[k], k));
-      sel.value = r.lang || ""; if ((S.fix[r.id] || {}).lang) sel.classList.add("fixed");
-      sel.onchange = () => { if (sel.value) setFix(r, { lang: sel.value }); };
-      head.append(" · ", sel);
-    }
+    const head = el("span", "lang", "#" + r.seq + (r.lang && (r.waiting || !r.read) ? " · " + LANG[r.lang] : ""));
     info.append(head, el("b", "", name));
     if (sub) info.append(el("span", "lsub", sub));
     if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
@@ -276,9 +268,16 @@
     const box = el("div", "chk"), strip = (cls, label) => { const w = el("div", "crop " + cls), im = document.createElement("img"); im.alt = label; im.referrerPolicy = "no-referrer"; w.append(im); ccScanInto(im, scan); return w; };
     const inp = (key, val, w, label) => { const i = el("input", "num"); i.type = "text"; i.value = val || ""; i.maxLength = key === "number" ? 12 : 6; i.size = w; i.spellcheck = false; i.autocomplete = "off"; i.setAttribute("aria-label", label + " of scan " + r.seq);
       i.disabled = S.busy; if ((S.fix[r.id] || {})[key] != null) i.classList.add("fixed"); i.onchange = () => setFix(r, { [key]: i.value }); i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); }; return i; };
-    const a = el("div", "chkrow"); a.append(el("span", "k", "Name"), strip("top", "Top of your scan"));
-    const b = el("div", "chkrow"), nums = el("span", "nums"); nums.append(inp("number", r.read.number, 6, "Number"), el("span", "slash", "/"), inp("total", r.read.total, 4, "Total"));
-    b.append(el("span", "k", "Number"), strip("bot", "Bottom of your scan"), nums);
+    // the language sits right beside the close-up of the name it is checked against (Derek, 2026-12-31: "the button for
+    // confirming language should be closer to the image"), the number boxes right beside the close-up of the number
+    const sel = el("select", "lgsel"); sel.setAttribute("aria-label", "Language of scan " + r.seq); sel.disabled = S.busy;
+    if (!r.lang) sel.append(new Option("Language?", ""));
+    for (const k of Object.keys(LANG)) sel.append(new Option(LANG[k], k));
+    sel.value = r.lang || ""; if ((S.fix[r.id] || {}).lang) sel.classList.add("fixed");
+    sel.onchange = () => { if (sel.value) setFix(r, { lang: sel.value }); };
+    const a = el("div", "chkrow"); a.append(strip("top", "The name on your scan"), sel);
+    const b = el("div", "chkrow"), nums = el("span", "nums"); nums.append(inp("number", r.read.number, 5, "Number"), el("span", "slash", "/"), inp("total", r.read.total, 3, "Total"));
+    b.append(strip("bot", "The number on your scan"), nums);
     box.append(a, b); return box;
   }
   /** His correction of a reading (language, number, total): kept with the batch, the reader's own answer stays untouched. */
