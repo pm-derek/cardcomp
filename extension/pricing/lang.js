@@ -14,7 +14,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const LANG = LG_LANGS;
-  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
+  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, price: {}, made: null, jp: null, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
 
   document.querySelectorAll("button.q").forEach((b) => { b.onclick = () => { const h = $(b.getAttribute("aria-controls")), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
 
@@ -99,7 +99,7 @@
     try {
       const s = await get(["recogKey", "recogModel", "lgB" + b.id]);
       if (!s.recogKey) throw new Error("no card reader key saved. Add it on the Home page, under the card reader.");
-      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {}; S.fix = saved.fix || {};
+      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {}; S.fix = saved.fix || {}; S.price = saved.price || {}; S.made = saved.made || null; S.jp = null; S.again = false;
       S.items = await allItems(b.id);
       if (!S.items.length) throw new Error("this batch has no scans");
       if (S.items.length > MAX_ITEMS) throw new Error("this batch has " + S.items.length + " scans, more than this page reads at once (" + MAX_ITEMS + ")");
@@ -173,7 +173,7 @@
     return { finish: String(d.finish || "").slice(0, 24), name: String(d.name || "").slice(0, 120), language: String(d.language || ""), number: String(d.number || "").slice(0, 12), total: String(d.total || "").slice(0, 6),
       set: String(d.set || "").slice(0, 16), card_visible: d.card_visible !== false };
   }
-  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, at: Date.now() } }) : Promise.resolve();
+  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, price: S.price, made: S.made, at: Date.now() } }) : Promise.resolve();
 
   // ---- the review ----
   function picShow(row) {
@@ -197,6 +197,8 @@
     if (src) { const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = label; f.append(im); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else { const m = /\/product\/(\d+)_in_/.exec(src); if (m) catPic(im, Number(m[1])); else im.src = src; } } else f.append(el("div", "blank", blank || "No match"));
     f.append(el("figcaption", "", label)); return f;
   };
+  /** The scan as the page reads it: the sifter's item, with the condition he chose on the row in place of the batch's. */
+  const itemOf = (it) => { const c = (S.fix[it.batchItemId] || {}).cond; return c && LG_CONDS[c] ? Object.assign({}, it, { condition: LG_CONDS[c] }) : it; };
   const stateOf = (r) => { const p = S.picks[r.id]; return p ? (p.none ? "none" : "ok") : "todo"; };
 
   /** The listing title of a card on the English page, from the row as it reads now (his fixes included): never a stored one. */
@@ -204,7 +206,7 @@
   function paint() {
     if (!S.batch) return;
     picHide();
-    S.rows = S.items.map((it) => lgPropose(it, lgFixed(S.reads[it.batchItemId] || null, S.fix[it.batchItemId]), S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
+    S.rows = S.items.map((it) => lgPropose(itemOf(it), lgFixed(S.reads[it.batchItemId] || null, S.fix[it.batchItemId]), S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
     const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
     // Nothing read yet: the three steps and the one button, not 27 empty rows (Derek, 2026-12-31, on first opening it: "what am i supposed to do here?")
     const fresh = !S.busy && S.rows.every((r) => r.waiting) && !n.ok && !n.none;
@@ -217,12 +219,13 @@
     const box = $("rows"); box.replaceChildren();
     for (const r of S.rows) { if (stateOf(r) !== S.tab2 && !S.keep.has(r.id)) continue; box.append(rowEl(r)); }
     if (!box.children.length) box.append(el("p", "dim", S.tab2 === "todo" ? (S.busy ? "Reading…" : "Nothing left to check.") : "None yet."));
+    paintJp();
     $("copy").disabled = !n.ok; $("cst").className = ""; $("cst").textContent = n.ok ? n.ok + " confirmed, in stack order." : "";
   }
   /** One scan's reading arrived: redraw that row only, so nothing else on the page moves. */
   function paintRow(id) {
     const i = S.items.findIndex((it) => it.batchItemId === id); if (i < 0) return;
-    const r = Object.assign(lgPropose(S.items[i], lgFixed(S.reads[id] || null, S.fix[id]), S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
+    const r = Object.assign(lgPropose(itemOf(S.items[i]), lgFixed(S.reads[id] || null, S.fix[id]), S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
     picHide();
     const old = $("rows").querySelector('.lr[data-id="' + id + '"]'); if (old) old.replaceWith(rowEl(r));
   }
@@ -279,6 +282,13 @@
     const b = el("div", "chkrow"), nums = el("span", "nums"); nums.append(inp("number", r.read.number, 5, "Number"), el("span", "slash", "/"), inp("total", r.read.total, 3, "Total"));
     // the number is bottom left on newer cards and bottom right on older ones: both corners, zoomed in (Derek, 2026-12-31: "can zoom more into the number, although sometimes its on left side, sometimes on right side")
     const two = el("div", "crop2"); two.append(strip("bl", "Bottom left of your scan"), strip("br", "Bottom right of your scan"));
+    // the condition is the sifter batch's, not read from the card: one tap changes it (it decides the listing id and the title)
+    const cs = el("select", "lgsel cond"); cs.setAttribute("aria-label", "Condition of scan " + r.seq); cs.disabled = S.busy;
+    if (!lgCondCode(r.cond)) cs.append(new Option("Condition?", ""));
+    for (const k of Object.keys(LG_CONDS)) cs.append(new Option(k, k));
+    cs.value = lgCondCode(r.cond); if ((S.fix[r.id] || {}).cond) cs.classList.add("fixed");
+    cs.onchange = () => { if (cs.value) setFix(r, { cond: cs.value }); };
+    nums.append(cs);
     b.append(two, nums);
     box.append(a, b); return box;
   }
@@ -288,14 +298,18 @@
     const raw = S.reads[r.id] || {}, f = Object.assign({}, S.fix[r.id], part);
     for (const k of ["number", "total"]) if (f[k] != null && String(f[k]).trim() === String(raw[k] || "").trim()) delete f[k];
     if (f.lang && f.lang === raw.language) delete f.lang;
+    const it = S.items.find((x) => x.batchItemId === r.id);
+    if (f.cond && f.cond === lgCondCode(it && it.condition)) delete f.cond;
+    if (part.cond) { delete S.price[r.id]; S.again = false; }   // a typed price was for the other condition
     if (Object.keys(f).length) S.fix[r.id] = f; else delete S.fix[r.id];
     // A confirmed card on the English page keeps its card when he fixes the number or picks another listing language: only
     // its title changes. Anything else he corrects says the reading the confirmation stood on was wrong (a Japanese card's
     // number, or the language moving between Japanese / English and the listing languages), so the row goes back to To do
     // for him to confirm again. Never a confirmed card that contradicts the row (review, 2026-12-31).
     const p = S.picks[r.id], lang = lgFixed(raw, S.fix[r.id]).language;
-    if (p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) delete S.picks[r.id];
-    else if (p && !p.none) { const rd = lgFixed(raw, S.fix[r.id]); p.title = lgTitle(lang, r.cond, p.name, { number: rd.number, total: rd.total }); }
+    const reading = "lang" in part || "number" in part || "total" in part, cond = (S.fix[r.id] || {}).cond ? LG_CONDS[S.fix[r.id].cond] : String(it && it.condition || "");
+    if (reading && p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) delete S.picks[r.id];
+    else if (p && !p.none && p.kind === "en") { const rd = lgFixed(raw, S.fix[r.id]); p.title = lgTitle(lang, cond, p.name, { number: rd.number, total: rd.total }); }
     S.keep.add(r.id); save(); paint();
   }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
@@ -311,6 +325,86 @@
     }
     save(); paint();
   }
+  // ---- the Japanese upload file (Derek, 2026-12-31: "listing japanese cards is easy its an upload csv file since tcgp has a
+  // sku for pokemon japan"). Reads only: TCGplayer's listing ids and market prices, and his price plan from the private repo.
+  // Nothing here writes to TCGplayer: the page makes a file, he imports it and moves it to Live himself. ----
+  const DATA = "https://api.github.com/repos/pm-derek/cardcomp-data/contents/", usd = (x) => "$" + Number(x).toFixed(2);
+  const jpRows = () => S.rows.filter((r) => { const p = S.picks[r.id]; return p && !p.none && p.kind === "jp"; });
+  async function priv(path) {
+    const t = (await get(["ghToken"])).ghToken; if (!t) throw new Error("no GitHub key saved on the Home page");
+    const r = await fetch(DATA + path + "?ref=main", { cache: "no-store", headers: { Authorization: "Bearer " + t, Accept: "application/vnd.github.raw" } });
+    if (!r.ok) throw new Error("GitHub answered " + r.status); return r.json();
+  }
+  /** One confirmed Japanese card as the table shows it: its listing id, market and the price that would go in the file. */
+  function jpLine(r) {
+    const p = S.picks[r.id], code = lgCondCode(r.cond), J = S.jp, out = { r, p, code, m: 0, pre: null, note: "", warn: false };
+    if (!J) return out;
+    const list = (J.skus[String(p.pid)] || []).filter((x) => x.c === code);
+    if (list.length === 1) {
+      const x = list[0]; out.m = Number(x.m) || 0;
+      const mine = J.pc && J.pc[x.s];
+      if (mine && mine[0] > 0 && mine[1] > 0) { out.pre = mine[1]; out.note = "You already list " + mine[0] + " at " + usd(mine[1]) + ". The import sets one price for all of them."; if (out.m && J.K && mine[1] < out.m * J.K.old - 0.005) { out.warn = true; out.note += " That is under your floor."; } }
+      else if (J.planWhy) out.note = "No plan price: " + J.planWhy + ". Type a price.";
+      else { const q = lgPlanPrice(out.m, code, p.set, J.start, J.K); if (q.why) out.note = "No plan price: " + q.why + ". Type a price."; else { out.pre = q.price; out.note = q.by === "plan" ? "From your price plan" + (q.check ? ". Over " + usd(J.start.to) + ": check it." : "") : "Market price. Too cheap for the plan."; out.warn = !!q.check; } }
+    }
+    return out;
+  }
+  const jpPrice = (L) => { const t = S.price[L.r.id]; return t > 0 ? t : L.pre; };
+  function jpBuild() {
+    const lines = jpRows().map(jpLine), prices = {}; lines.forEach((L) => { const v = jpPrice(L); if (v > 0) prices[L.r.id] = v; });
+    return { lines, file: S.jp ? lgJpFile(S.rows, S.picks, S.jp.skus, prices, S.idx) : null };
+  }
+  function paintJp() {
+    const rows = jpRows(), box = $("jp"); box.hidden = !rows.length || $("endbar").hidden; if (box.hidden) return;
+    $("jpget").disabled = S.busy || S.jpBusy; $("jpget").textContent = S.jp ? "Read ids and prices again" : "Get TCGplayer ids and prices"; $("jpget").className = S.jp ? "sm" : "main";
+    if (!S.jp && !S.jpBusy && !$("jst").textContent) $("jst").textContent = rows.length + " confirmed Japanese card" + (rows.length === 1 ? "" : "s") + ".";
+    const tb = $("jptab").tBodies[0]; tb.replaceChildren(); $("jptab").hidden = !S.jp; $("jpbar").hidden = !S.jp; $("jponce").hidden = !S.jp;
+    const made = S.made; $("jpmade").hidden = !made;
+    if (made) $("jpmade").textContent = "You already made this batch's file on " + when(made.at) + " (" + made.cards + " cards, " + made.copies + " copies). If you imported it, do not import another one: every copy would be listed twice.";
+    if (!S.jp) return;
+    const { lines, file } = jpBuild(), outBy = new Map(file.out.map((o) => [o.seq, o.why]));
+    for (const L of lines) {
+      const tr = document.createElement("tr"), td = (t, c) => { const d = el("td", c || "", t); tr.append(d); return d; }, why = outBy.get(L.r.seq);
+      td("#" + L.r.seq, "n"); const c = td(""); c.append(el("b", "", L.p.name), el("span", "lsub", [L.p.set, L.p.num].filter(Boolean).join(" · ")));
+      td(L.code ? LG_CONDS[L.code] : "Not chosen"); td(L.m ? usd(L.m) : "none", "n");
+      const pc = td("", "n"), i = el("input", "num price"); i.type = "text"; i.inputMode = "decimal"; i.size = 7; i.maxLength = 9; i.autocomplete = "off"; i.setAttribute("aria-label", "Your price for scan " + L.r.seq);
+      const v = jpPrice(L); i.value = v > 0 ? Number(v).toFixed(2) : ""; if (S.price[L.r.id] > 0) i.classList.add("fixed");
+      i.onchange = () => { const x = Math.round(parseFloat(String(i.value).replace(/[$,\s]/g, "")) * 100) / 100; if (x >= 0.01 && x <= 100000 && x !== L.pre) S.price[L.r.id] = x; else delete S.price[L.r.id]; S.again = false; save(); paintJp(); };
+      i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); }; pc.append(i);
+      const note = td(why ? "Left out: " + why + "." : L.note, why || L.warn ? "lflag" : "dim"); if (why && L.note && !/price/.test(why)) note.append(el("span", "dim", " " + L.note));
+      if (why) tr.className = "out"; tb.append(tr);
+    }
+    const n = file.cards, left = file.out.length;
+    $("jpdl").disabled = !n || S.busy; $("jpdl").textContent = made ? (S.again ? "Yes, make the file again" : "Make the file again") : "Download the upload file"; $("jpdl").className = made ? "sm" : "main";
+    $("jdst").className = left ? "warn" : ""; $("jdst").textContent = (n ? n + " card" + (n === 1 ? "" : "s") + ", " + file.copies + " cop" + (file.copies === 1 ? "y" : "ies") + " in the file." : "Nothing to put in the file yet.") + (left ? " " + left + " left out, see the notes." : "");
+  }
+  $("jpget").onclick = async () => {
+    if (S.busy || S.jpBusy || !S.batch) return;
+    const run = S.run, pids = [...new Set(jpRows().map((r) => String(S.picks[r.id].pid)))], st = $("jst"); if (!pids.length) return;
+    S.jpBusy = true; S.again = false; st.className = ""; st.textContent = "Reading TCGplayer's ids and market prices for " + pids.length + " card" + (pids.length === 1 ? "" : "s") + "…"; paintJp();
+    try {
+      const a = await new Promise((res) => chrome.runtime.sendMessage({ type: "cardcomp-tcg-skus", pids, market: true }, (x) => res(chrome.runtime.lastError ? null : x)));
+      if (run !== S.run) return;
+      if (!a || !a.ok || !a.skus || !Object.keys(a.skus).length) throw new Error("TCGplayer gave no listing ids" + (a && a.errs && a.errs[0] ? " (" + String(a.errs[0]).slice(0, 80) + ")" : "") + ". Open tcgplayer.com in a tab and try again.");
+      const J = { skus: a.skus, start: null, K: null, pc: null, planWhy: "" };
+      try { const [start, K, pc] = await Promise.all([priv("price-curve/start.json"), priv("price-curve/console.json"), priv("pricecheck.json")]);
+        J.start = start; J.K = K; J.pc = {}; for (const row of (pc && pc.rows) || []) J.pc[String(row[0])] = [Number(row[1]) || 0, Number(row[2]) || 0];
+      } catch (e) { J.planWhy = "your price plan couldn't be read (" + e.message + ")"; }
+      if (run !== S.run) return;
+      S.jp = J; st.className = J.planWhy ? "warn" : "ok"; st.textContent = J.planWhy ? "Ids read. Prices are blank: " + J.planWhy + "." : "✓ Ids and prices read. Check each price, then download.";
+    } catch (e) { st.className = "err"; st.textContent = "Stopped: " + e.message; }
+    S.jpBusy = false; paintJp();
+  };
+  $("jpdl").onclick = async () => {
+    if (S.busy || !S.jp || !S.batch) return;
+    if (S.made && !S.again) { S.again = true; paintJp(); $("jdst").className = "warn"; $("jdst").textContent = "Only if the first file was never imported. Press again to make it."; return; }
+    const { file } = jpBuild(); if (!file || !file.cards) return;
+    const a = document.createElement("a"), url = URL.createObjectURL(new Blob([file.csv], { type: "text/csv" }));
+    a.href = url; a.download = "japanese-upload-" + String(S.batch.name || S.batch.id).replace(/[^a-z0-9]+/gi, "-").slice(0, 40) + "-" + new Date().toISOString().slice(0, 10) + ".csv"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    S.made = { at: new Date().toISOString(), cards: file.cards, copies: file.copies }; S.again = false; await save(); paintJp();
+    $("jdst").className = "ok"; $("jdst").textContent = "✓ File made: " + file.cards + " cards, " + file.copies + " copies. Import it once.";
+  };
+
   $("copy").onclick = async () => {
     const fresh = {}; for (const r of S.rows) { const p = S.picks[r.id]; if (p) fresh[r.id] = Object.assign({}, p, { title: titleOf(r, p) }); }   // titles as the rows show them now, also for cards confirmed by an older version
     const text = lgList(S.rows, fresh);

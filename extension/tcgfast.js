@@ -145,6 +145,16 @@ async function tcgSkus(msg) {
     }
   };
   await Promise.all([work(), work(), work(), work()]);
+  // market: true also reads TCGplayer's market price of every one of those listing ids (the scans page's Japanese upload file)
+  if (msg.market === true) {
+    const all = Object.values(skus).flat();
+    for (let k = 0; k < all.length; k += 200) {
+      try {
+        const rows = tcgList(await tcgJson("https://mpgateway.tcgplayer.com/v1/pricepoints/marketprice/skus/search", { skuIds: all.slice(k, k + 200).map((x) => +x.s) }));
+        for (const x of all.slice(k, k + 200)) { const r = rows.find((y) => String(y.skuId) === x.s); if (r && +r.marketPrice > 0) x.m = +r.marketPrice; }
+      } catch (e) { if (errs.length < 5) errs.push("market prices: " + e.message); }
+    }
+  }
   return { ok: true, skus, errs, n: pids.length };
 }
 // Relay for CardComp's own TCGplayer requests (Chinese copy prices, index.html zhLookup): the page cannot call
