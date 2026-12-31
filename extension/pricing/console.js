@@ -73,7 +73,7 @@ function calcE(k){let s=why(k);if(s)return{s};const p=k.p,m=k.m,j=k.j,v=PLAN[k.l
  t=Math.max(t,cap);
  const least=Math.max(flo,cap,old||uc?0:Math.min(p,k.lo*n));
  if(!lead&&uc!=1&&!(uc==3&&t<k.dl)){for(const[lo,hi,to]of[...K.snaps,...(!old&&m<50?[[50,K.own50,49.99]]:[])])if(t>=lo-1e-9&&t<=hi+1e-9){if(to>=cap-.004&&to>=m*K.snapFloor&&to<p)return{t:to,fee:1,by};if(hi+.01<p)t=Math.max(t,K.snaps.some(q=>q[1]==hi)?hi+.01:t)}}
- if(!uc||uc==3){const x=nine(t);if(x>=least-.004&&(lead||!K.snaps.some(q=>x>=q[0]&&x<=q[1]||uc==3&&Math.abs(x-q[2])<.005)))t=x}t=up2(t);if(t>=p-.004||uc!=1&&uc!=3&&small(p,t))return{s:beat?'Another seller is lower on Direct':'Already at the right price'};return{t,by,far:uc==2,room:uc==3?1:0,part:goal<cap-.005,uc:goal<cap-.005?0:uc}}
+ if(!uc||uc==3){const x=nine(t);if(x>=least-.004&&(lead||!K.snaps.some(q=>uc==3&&t<k.dl?Math.abs(x-q[2])<.005:x>=q[0]&&x<=q[1])))t=x}t=up2(t);if(t>=p-.004||uc!=1&&uc!=3&&small(p,t))return{s:beat?'Another seller is lower on Direct':'Already at the right price'};return{t,by,far:uc==2,room:uc==3?1:0,part:goal<cap-.005,uc:goal<cap-.005?0:uc}}
 /** Chinese and Korean copies: % of what copies in the same language sell for. Down only: these are the ones to sell out. */
 function calcC(k){if(SENT.has(k.id))return{s:`Changed in the last ${K.gap} days`};if(!(k.m>0))return{s:'No recent sales to compare with'};if(k.look)return{s:'Needs your look: '+k.look};
  const p=k.p,flo=k.m*K.old,cap=p*.7;if(p<=flo+.005)return{s:'At your floor or under it, so it is left to sell'};let t=k.m*PLAN.C[0][k.j]/100;if(t>=p)return{s:'Already at the right price'};if(k.lo>0)t=Math.max(t,Math.min(p,k.lo*L.underLow));t=Math.max(t,flo,cap);
