@@ -277,7 +277,9 @@
     sel.onchange = () => { if (sel.value) setFix(r, { lang: sel.value }); };
     const a = el("div", "chkrow"); a.append(strip("top", "The name on your scan"), sel);
     const b = el("div", "chkrow"), nums = el("span", "nums"); nums.append(inp("number", r.read.number, 5, "Number"), el("span", "slash", "/"), inp("total", r.read.total, 3, "Total"));
-    b.append(strip("bot", "The number on your scan"), nums);
+    // the number is bottom left on newer cards and bottom right on older ones: both corners, zoomed in (Derek, 2026-12-31: "can zoom more into the number, although sometimes its on left side, sometimes on right side")
+    const two = el("div", "crop2"); two.append(strip("bl", "Bottom left of your scan"), strip("br", "Bottom right of your scan"));
+    b.append(two, nums);
     box.append(a, b); return box;
   }
   /** His correction of a reading (language, number, total): kept with the batch, the reader's own answer stays untouched. */

@@ -200,3 +200,5 @@ how about mouseover?", and on Spanish / German cards: "yes would title it the sa
 - Gem Pack numbers ("11 07/07" = 1107/07) are in the reader's prompt. Not proven on a real scan yet.
 - Not done: looking a number up online (Derek asked; a web lookup is not dependable enough for a buyer-facing title, and
   the number is on the scan), editing the condition (it is the sifter batch's, not read from the card).
+- 0.9.114 (Derek: "can zoom more into the number, although sometimes its on left side, sometimes on right side"): the number
+  close-up is two halves, the bottom left and bottom right corners (40% of the card's width each), in the same box size.
