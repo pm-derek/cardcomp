@@ -941,7 +941,7 @@
       const V = cvVal(i); tr.append(c, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); return tr;
     };
     if (cv) sorted("cv", cv.send, cvVal).forEach((i) => $("cvrows").append(cvLine(i)));
-    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s wait" : " waits") + " for your tick: over $" + PU_CURVE.tick + ", or the market fell 20% or more in 30 days. Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
+    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s wait" : " waits") + " for your tick: over $" + PU_CURVE.tick + ", or the market looks off (a sudden fall, or far from your price). Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
     if (asks.length) sorted("cva", asks, cvVal).forEach((i) => {
       const tr = cvLine(i), td = tr.firstChild, lb = el("label", "tick"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
       x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
@@ -952,7 +952,7 @@
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
-      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", cards whose market fell 20% or more, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
+      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", cards whose market looks off, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
       $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
     });
   }
