@@ -153,3 +153,16 @@ to the top of the stack face up."
 Derek opened the mixedlang batch and asked "what am i supposed to do here?": 27 empty rows, the Read button easy to miss. He had
 also looked for the page inside Intake. Now: before anything is read the page shows three numbered steps and no rows, and the
 Intake page's step 1 links to it. His real Chrome showed the scan photos on this page (0.9.108).
+
+### 2026-12-31: old Japanese cards (first real batch)
+Derek's mixedlang run: Poliwrath (Expansion Pack), Dark Magneton (Rocket Gang) and a Typhlosion missed. Old Japanese cards
+print the Pokedex number ("No. 062"), not a card number, and data.json lists them with `num: ""`, so the page's index (by
+number) never held them: Poliwrath was offered only the SV2a card numbered 62. Now:
+- `lgIndex` keeps `noNum`; with no set code and no total, `lgMatchJp` offers the unnumbered Japanese cards of the same name,
+  oldest first, as CHOICES. Never a pick: a name alone is never sure.
+- Derek: "you might be able to deduce it from the roca's identification of card name to help triangulate in addition to the
+  photo match". The sifter's English match votes: its product -> English set (`enSet`) -> the Japanese sets that set was made
+  from (`EN_TO_JP_NAMES`, read from index.html by `lgParseTwins`, one copy). A choice in such a set is marked "Sifter agrees"
+  and goes first, only when the sifter's name agrees with the scan's. Still his tap.
+- A catalog picture that fails at the large address falls back once to the other size (`catPic`).
+- Open: the Shaymin (11th Movie Commemoration Set) was "wrong"; what the reader read is not known yet.

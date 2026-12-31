@@ -53,17 +53,31 @@
     return !!a && a === b;
   }
 
+  /** CardComp's own table of which Japanese sets an English set was made from (EN_TO_JP_NAMES in index.html: one copy, read
+   *  from the page, never kept here). -> { "team rocket": ["Rocket Gang"], ... } or null when it can't be read. */
+  function lgParseTwins(html) {
+    const m = /const EN_TO_JP_NAMES = (\{[\s\S]*?\n\});/.exec(String(html || "")); if (!m) return null;
+    const t = m[1].split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "").replace(/\s\/\/ .*$/, "")).join("\n").replace(/,(\s*[}\]])/g, "$1");
+    try {
+      const o = JSON.parse(t), out = {};
+      for (const k of Object.keys(o)) if (Array.isArray(o[k]) && o[k].every((x) => typeof x === "string")) out[String(k).toLowerCase()] = o[k];
+      return Object.keys(out).length ? out : null;
+    } catch (_) { return null; }
+  }
+
   /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
   function lgIndex(cards) {
-    const by = new Map(), sets = {}; let n = 0;
+    const by = new Map(), sets = {}, noNum = [], enSet = new Map(); let n = 0;
     for (const c of cards || []) {
+      // English cards: product -> set name, so the sifter's English match can vote on which Japanese set (lgPropose)
+      if (c && (c.lang || "en") === "en" && c.s) { if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
       if (!c || c.lang !== "jp" || c.sealed || c.kind === "sealed" || !pidOk(c.pid)) continue;
-      const k = bare(c.num); if (!k) continue;
+      const k = bare(c.num); if (!k) { noNum.push(c); continue; }   // old sets (1996-2008) carry no card number
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(c); n++;
       const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
     }
-    return { by, n, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+    return { by, n, noNum, enSet, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
   }
 
   /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
@@ -74,9 +88,14 @@
   function lgMatchJp(read, idx) {
     const num = bare(read && read.number), tot = bare(read && read.total), code = String(read && read.set || "").trim().toLowerCase();
     const none = (why, also) => ({ pick: null, also: (also || []).slice(0, 6), why });
-    if (!num) return none("The number on the scan couldn't be read.");
+    // Old Japanese cards print the Pokedex number ("No. 062"), not a card number, and CardComp lists them with no number.
+    // Derek's first real batch, 2026-12-31: Poliwrath (Expansion Pack) read as "062" and was offered only the SV2a card
+    // numbered 62; Dark Magneton and Typhlosion the same way. A name is never a sure pick, so these are CHOICES, oldest first.
+    const old = !code && !tot ? ((idx && idx.noNum) || []).filter((c) => nameSame(read.name, c)).sort((a, b) => (a.y || 9999) - (b.y || 9999)) : [];
+    const OLD = "Old Japanese cards print a Pokedex number, not a card number, so the number can't pick the card. These are the Japanese cards with this name and no card number: pick the one that matches your scan, or none.";
+    if (!num) return none(old.length ? OLD : "The number on the scan couldn't be read.", old);
     const pool = (idx && idx.by.get(num)) || [];
-    if (!pool.length) return none("No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).");
+    if (!pool.length) return none(old.length ? OLD : "No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).", old);
     const named = pool.filter((c) => nameAgrees(read.name, c));
     let hit;
     if (code) {
@@ -86,7 +105,7 @@
       hit = tot ? byCode.filter((c) => !lgTotalOf(c) || lgTotalOf(c) === tot) : byCode;
       if (!hit.length) return none("The set code and the number on the scan don't fit the same card in CardComp.", named);
     } else {
-      if (!tot) return none(named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", named);
+      if (!tot) return none(old.length ? OLD + (named.length ? " The last " + (named.length === 1 ? "one is a newer card that carries" : named.length + " are newer cards that carry") + " this number." : "") : named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", old.slice(0, 6 - Math.min(named.length, 2)).concat(named));
       hit = pool.filter((c) => lgTotalOf(c) === tot);
       if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name or set.", named);
     }
@@ -127,6 +146,17 @@
       const m = lgMatchJp(read, idx), card = (c) => ({ kind: "jp", pid: String(c.pid), name: c.n, set: c.s, num: String(c.num), title: "" });
       out.pick = m.pick ? card(m.pick) : null; out.also = m.also.map(card);
       if (m.why) out.flags.push(m.why);
+      // Derek, 2026-12-31: "deduce it from the roca's identification of card name to help triangulate in addition to the photo
+      // match". The sifter matched the ART to an English card; when its name agrees with the scan's, the Japanese set that
+      // English set was made from goes first among the choices and says so. A vote only: it is never the pick.
+      if (!out.pick && out.also.length && roca.pid && idx && idx.twins && idx.enSet) {
+        const es = idx.enSet.get(roca.pid), js = es && idx.twins[es], clean = lgCleanName(roca.name);
+        if (js && (nameAgrees(read.name, { n: clean }) || nameAgrees(clean, { n: read.name }))) {
+          const hit = out.also.filter((c) => js.includes(c.set));
+          if (hit.length) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
+            out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". Check the set symbol before you tap."); }
+        }
+      }
       return out;
     }
     if (lang === "en") { out.flags.push("English card: it belongs in a normal intake batch, not here."); return out; }   // nothing to confirm on this page
@@ -154,6 +184,6 @@
     return out.join("\n");
   }
 
-  const api = { LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
+  const api = { LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
