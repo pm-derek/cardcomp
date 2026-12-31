@@ -25,6 +25,10 @@ const CARDS = [
   { id: "k", lang: "jp", n: "Pikachu 016 049", s: "SM11b: Dream League", num: "16", pid: 9011 },
   { id: "l", lang: "jp", n: "Sigilyph", s: "BW8: Spiral Force", num: "57", pid: 9012 },
   { id: "m", lang: "jp", n: "Golurk", s: "BW8: Thunder Knuckle", num: "12", pid: 9013 },
+  { id: "n", lang: "jp", n: "Poliwrath", s: "Expansion Pack", num: "", y: 1996, pid: 9014 },                 // old sets carry no card number
+  { id: "o", lang: "jp", n: "Poliwrath", s: "Crossing the Ruins...", num: "", y: 2000, pid: 9015 },
+  { id: "p", lang: "jp", n: "Poliwrath Master Ball Pattern", s: "SV2a: Pokemon Card 151", num: "62", y: 2023, pid: 9016 },
+  { id: "q", lang: "jp", n: "Dark Magneton", s: "Rocket Gang", num: "", y: 1997, pid: 9017 },
 ];
 const idx = L.lgIndex(CARDS);
 const ITEMS = [
@@ -53,11 +57,30 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   let m = jp(READS[501]); assert.strictEqual(m.pick.pid, 9001); ok("number + set code + the same name names one Japanese card");
   m = jp({ name: "Ditto", lang: "jp", num: "0309", total: "190", set: "" }); assert.strictEqual(m.pick.pid, 9001); ok("number + total works when the card prints no set code; leading zeros ignored");
   m = jp({ name: "Noctowl", lang: "jp", num: "309", total: "190", set: "sv4a" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9001]); assert(/Look closely/.test(m.why)); ok("a name that disagrees with the number's card: offered with a warning, never the pick");
+  // Derek's first real batch, 2026-12-31: old Japanese cards print the Pokedex number ("062"), and CardComp lists them with no number
+  m = jp({ name: "Poliwrath", lang: "jp", num: "062", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9014, 9015, 9016]); assert(/Pokedex number/.test(m.why));
+  m = jp({ name: "Dark Magneton", lang: "jp", num: "082", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9017]);
+  m = jp({ name: "Dark Magneton", lang: "jp", num: "", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9017]);
+  m = jp({ name: "Poliwrath", lang: "jp", num: "062", total: "165", set: "sv2a" }); assert(!m.also.some((c) => c.pid === 9014)); ok("old cards with no card number: offered by name, oldest first, never picked; a card that prints a set code is not offered them");
+  { // Derek, 2026-12-31: the sifter's English match votes on which old Japanese set; a vote, never the pick
+    const tw = L.lgParseTwins('x\nconst EN_TO_JP_NAMES = {\n // old sets\n "base":["Expansion Pack"], "team rocket":["Rocket Gang"],\n};\ny'); assert.deepStrictEqual(Object.assign({}, tw), { base: ["Expansion Pack"], "team rocket": ["Rocket Gang"] });
+    assert.strictEqual(L.lgParseTwins("nothing here"), null); assert.strictEqual(L.lgParseTwins('const EN_TO_JP_NAMES = {\n "a": alert(1)\n};'), null);
+    const ix = L.lgIndex(CARDS.concat([{ id: "e1", n: "Poliwrath", s: "Base", num: "13", pid: 8001 }, { id: "e2", n: "Dodrio", s: "Base", num: "34", pid: 8002 }])); ix.twins = tw;
+    const pr = (item) => L.lgPropose(Object.assign({ sequenceId: 1, batchItemId: 1, condition: "Near Mint", matched: true, confidence: "Good" }, item), { name: "Poliwrath", number: "062", total: "", set: "", language: "jp" }, ix);
+    let r = pr({ name: "Poliwrath", legacyId: 8001, setName: "Base Set" }); assert.strictEqual(r.pick, null); assert.deepStrictEqual(r.also.map((c) => [c.pid, !!c.likely]), [["9014", true], ["9015", false], ["9016", false]]); assert(/Sifter agrees/.test(r.flags.join(" ")));
+    r = pr({ name: "Dodrio", legacyId: 8002, setName: "Base Set" }); assert(!r.also.some((c) => c.likely), "a sifter name that disagrees with the scan gets no vote");
+    r = pr({ name: "Poliwrath", legacyId: 777777, setName: "XY - Evolutions" }); assert(!r.also.some((c) => c.likely) && r.pick === null);
+    r = pr({ name: "Poliwrath", legacyId: 8001, setName: "Base Set", matched: false }); assert(!r.also.some((c) => c.likely), "a scan the sifter did not identify gets no vote");
+    r = pr({ name: "Dark Poliwrath", legacyId: 8001, setName: "Base Set" }); assert(!r.also.some((c) => c.likely), "a longer sifter name is another card: no vote");
+    assert.strictEqual(L.lgParseTwins('const EN_TO_JP_NAMES = {\n "constructor":["X"]\n};').toString, undefined);
+    ix.twins = null; r = pr({ name: "Poliwrath", legacyId: 8001, setName: "Base Set" }); assert(!r.also.some((c) => c.likely));
+    ok("the sifter's English match votes for the Japanese set it was made from: marked, moved first, never picked; no vote when names disagree or the table can't be read");
+  }
   m = jp(READS[502]); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9002, 9003]); ok("two cards with the same number and set: no pick, both offered");
   m = jp({ name: "Mewtwo ex", lang: "jp", num: "134", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9004]); ok("number + name without set or total is offered, never picked");
   m = jp({ name: "Ditto", lang: "jp", num: "", total: "", set: "sv4a" }); assert.strictEqual(m.pick, null); assert.strictEqual(m.also.length, 0); ok("a name alone is never a pick");
   m = jp({ name: "Ditto", lang: "jp", num: "999", total: "190", set: "sv4a" }); assert.strictEqual(m.pick, null); assert(/under \$1\.50/.test(m.why)); ok("a number CardComp doesn't have stays blank and says why");
-  assert(!idx.by.get("309").some((c) => c.pid === 9006)); assert.strictEqual(idx.n, 11); ok("English cards and sealed products are never Japanese picks");
+  assert(!idx.by.get("309").some((c) => c.pid === 9006)); assert.strictEqual(idx.n, 12); assert.strictEqual(idx.noNum.length, 3); ok("English cards and sealed products are never Japanese picks");
   m = jp({ name: "Pidgey", lang: "jp", num: "016", total: "165", set: "sv2a" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9009]); assert(/only has "Pidgey Master Ball Pattern"/.test(m.why)); ok("a plain card is never proposed as its Master Ball version (the review's finding 1)");
   m = jp({ name: "Wailord", lang: "jp", num: "016", total: "049", set: "SM2+" }); assert.strictEqual(m.pick.pid, 9010); ok("a set code with a plus sign is read as a code");
   m = jp({ name: "Wailord", lang: "jp", num: "016", total: "049", set: "sm9z" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9010]); assert(/no card numbered 16 in set SM9Z/.test(m.why)); ok("a set code that fits no card is never ignored in favour of the total (finding 2)");
@@ -132,10 +155,10 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   const read = async () => { await page.click("#read"); await page.waitForFunction(() => document.getElementById("stop").hidden && /^✓|Stopped/.test(document.getElementById("rst").textContent)); };
   const row = (seq) => page.locator('#rows .lr[data-seq="' + seq + '"]'), tab = (name) => page.locator("#tabs button", { hasText: name }).click();
   await open();
-  assert.strictEqual(M.asks, 0); assert.strictEqual(await page.textContent("#read"), "Read 7 scans"); assert.strictEqual(await page.locator("#rows .lr button.main").count(), 0); ok("tapping a batch reads no photo: the count shows first, reading is a second tap");
+  assert.strictEqual(M.asks, 0); assert.strictEqual(await page.textContent("#read"), "Read 7 scans"); assert(await page.locator("#first").isVisible() && await page.locator("#rows").isHidden() && await page.locator("#copy").isHidden(), "before reading: the three steps, no empty rows"); if (SHOT) { fs.mkdirSync(SHOT, { recursive: true }); await page.screenshot({ path: path.join(SHOT, "lang-first.png") }); } assert.strictEqual(await page.locator("#rows .lr button.main").count(), 0); ok("tapping a batch reads no photo: the count shows first, reading is a second tap");
   M.slow = true; const going = read(); await page.waitForFunction(() => /Reading scan/.test(document.getElementById("rst").textContent)); await page.waitForFunction(() => document.querySelectorAll("#rows .lr button.main").length > 0);
   assert.strictEqual(await page.locator("#rows .lr button:not(.lp):not(:disabled)").count(), 0); M.slow = false; await going; ok("while scans are still being read, no card can be confirmed (rows fill in place)");
-  assert.strictEqual(await page.textContent("#rst"), "✓ All 7 scans read."); assert.strictEqual(await page.locator("#rows .lr").count(), 7); assert.strictEqual(M.asks, 7); ok("every scan of the batch, identified or not, is read and shown");
+  assert.strictEqual(await page.textContent("#rst"), "✓ All 7 scans read."); assert(await page.locator("#first").isHidden() && await page.locator("#rows").isVisible()); assert.strictEqual(await page.locator("#rows .lr").count(), 7); assert.strictEqual(M.asks, 7); ok("every scan of the batch, identified or not, is read and shown");
   assert(M.calls.every((c) => /^POST \/search\/batch\/(summaries|77\/(matched|unidentified)-items)$|^GET \/images\/77\/\d+\/thumb\.jpg$/.test(c)), M.calls.join()); ok("only the batch list, the batch's items and scan photos were asked of TCGplayer");
   assert.strictEqual(await page.locator("#tabs button.on").textContent(), "To do 7"); assert.strictEqual(M.store.lgB77 && Object.keys(M.store.lgB77.picks).length, 0); ok("nothing is confirmed before he taps");
   assert(/Ditto 309 190/.test(await row(1).textContent())); assert((await row(1).locator("img").nth(1).getAttribute("src")).includes("/product/9001_")); assert(/sifter called it: Noctowl/.test(await row(1).textContent())); ok("Japanese scan: CardComp's Japanese card beside the scan, the sifter's guess in grey");

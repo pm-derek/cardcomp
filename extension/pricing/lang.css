@@ -28,3 +28,7 @@ body.cc #lg .alt .use { color: var(--gold); font-weight: 600; } body.cc #lg .alt
 body.cc #lg .lr { min-height: 184px; }
 body.cc #lg .la .ok, body.cc #lg .la .dim { font-size: 13px; text-align: center; }
 body.cc #lg .lp .noscan { width: 112px; height: 156px; font-size: 12px; border-radius: 6px; }
+body.cc #lg .first { margin: 14px 0 0; padding: 14px 18px 14px 38px; border: 1px solid var(--line2); border-radius: 14px; background: var(--panel2); display: grid; gap: 8px; max-width: 720px; }
+body.cc #lg .first[hidden] { display: none; }
+body.cc #lg .first li:first-child { color: var(--gold); } body.cc #lg .first li:first-child b { color: inherit; }
+body.cc #lg .alt .agree { font: 600 10px var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--green); }

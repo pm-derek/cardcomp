@@ -323,7 +323,7 @@ rules and puts their changes in `over` of curve.json, beside `rows`.
 - The $75+ box of List at now moves these cards in the daily list as well, so changing it makes a list on screen stale, like the other boxes.
 - A list from before this has no `over`: the page works as before.
 
-## Guards before daily prices may send themselves (2026-12-31, 0.9.109)
+## Guards before daily prices may send themselves (2026-12-31, 0.9.111)
 Derek: "make sure that we don't accidentally do something that causes something to sell for a stupid low price." The switch stays off; the rules
 below were missing when the real code was attacked with wrong market prices.
 - The tick over $75 counts his price as well as the market (`puCurvePlan`), so a market that reads too low can't take it away. The private repo also
