@@ -42,7 +42,7 @@
         and checks every price against Live once more. Nothing is sent.</p>
       <p><b>Send</b> puts exactly the list below on TCGplayer: Staged must be empty, TCGplayer has to read every price the same, then it goes
         to Live. <b>Put back</b> undoes the latest send; those cards then keep their price here.</p>
-      <p>It covers Pokemon cards at $5 and up whose intake date is known. Cards with a market over $75 have their own list: each goes only when you tick it. A price you set yourself stays as you set it.</p>
+      <p>It covers Pokemon cards at $5 and up whose intake date is known. Cards over $75, and cards whose market fell 20% or more in 30 days, have their own list: each goes only when you tick it. A price you set yourself stays as you set it.</p>
     </div>
     <p class="note" id="cvnote" aria-live="polite"></p>
     <div id="cvlog"></div>
@@ -140,7 +140,9 @@
       <div class="help" id="h6" hidden>
         <p>With this on, CardComp sends the newest list (made after each automatic price check) without you, while Chrome is open on this computer and signed in to TCGplayer.
           It never cuts a card 15% or more in a day, never goes far under market, and sends nothing if Staged isn't empty or the
-          day's cuts pass 4% of your listed value. Cards with a market over $75 never go this way: they wait for your tick.</p>
+          day's cuts pass 1.5% of your listed value. Cards over $75, cards whose market fell 20% or more in 30 days, and drops on cards
+          under 30 days with no Direct price never go this way: they wait for you. After you change a price percentage, it waits until you
+          have pressed Send once. Turn it on in one computer only.</p>
       </div>
       <p class="note" id="cvlast"></p>
     </div>
