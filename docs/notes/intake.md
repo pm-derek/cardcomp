@@ -117,6 +117,15 @@ paradigm or format that I generally use for my Chinese and Korean listings".
   never a pick; a name that disagrees is flagged; two cards = both offered, none chosen. The sifter's English guess is shown in grey.
 - Chinese / Korean: shown on the sifter's English card with the title in his format, `**CHINESE** NM Excadrill Secret 152/150`
   (language, condition, English name, the number printed on that card). No title without a number read off the scan.
+- A separate review (2026-12-30) found two wrong-card paths, now closed and tested: the catalog has no cards under $1.50, so the
+  only card on a number is often its Master Ball / Mirror version (759 such keys): a pick needs the SAME name, a longer catalog
+  name is only offered. And a set code that fits no card must never fall back to the total (totals repeat across sets). A code two
+  sets share (bw8, sv ...) never picks. For Chinese / Korean, a guess the sifter did not identify, or whose name the scan
+  disagrees with, is a choice with the reason, never the pick, and gets no title.
+- Tapping a batch reads nothing paid: "Read N scans" is a second tap. It stops on a refused key and after 5 failures in a row,
+  saves every 10 readings, and no card can be confirmed while it runs (rows fill in place; a tapped row stays put until he
+  changes tabs). No nav tab (nine would not fit): the page opens from Home, and that card is inside RECOG-BEGIN / END because
+  the page needs `extension/recog/recog-read.js`.
 - Nothing is confirmed until he taps, one card at a time. Only a card the page just offered for that scan can be chosen. Taps and
   readings are kept in this browser (`lgB<batch>`), so a scan is never read (paid for) twice.
 - Not built: creating the photo listing. TCGplayer's page sends `admin/pricing/AddUpdateCustomProduct` and publishes straight to

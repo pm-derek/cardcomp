@@ -7,14 +7,14 @@
 (() => {
   const PORTAL = "https://sellerportal.tcgplayer.com/scan-identify";
   const CATALOG = "https://pm-derek.github.io/cardcomp/data.json";
-  const MAX_ITEMS = 600, AT_ONCE = 3;
+  const MAX_ITEMS = 600, AT_ONCE = 3, SAVE_EVERY = 10, FAILS_STOP = 5;
   const $ = (id) => document.getElementById(id);
   const get = (k) => new Promise((res) => chrome.storage.local.get(k, (x) => res(x || {})));
   const put = (o) => new Promise((res) => chrome.storage.local.set(o, () => res()));
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const LANG = { jp: "Japanese", zh: "Chinese", ko: "Korean", en: "English" };
-  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, idx: null, busy: false, stop: false, tab2: "todo", run: 0 };
+  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
 
   document.querySelectorAll("button.q").forEach((b) => { b.onclick = () => { const h = $(b.getAttribute("aria-controls")), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
 
@@ -89,10 +89,12 @@
     return out.sort((a, b) => (a.sequenceId || 0) - (b.sequenceId || 0));
   }
 
+  const isRead = (id) => { const r = S.reads[id]; return !!(r && (r.name || r.blank)); };
+  /** Tap on a batch: reads its list of scans (free) and shows what is saved. Reading the photos is a second tap. */
   async function openBatch(b) {
-    if (S.busy) { $("lst").className = "warn"; $("lst").textContent = "Still reading batch " + (S.batch ? S.batch.name : "") + ". Press Stop reading first."; return; }
-    S.busy = true; S.stop = false; S.batch = b; S.rows = []; S.items = []; const run = ++S.run;
-    $("work").hidden = false; $("bname").textContent = "Batch " + b.name; $("rows").replaceChildren(); $("tiles").replaceChildren(); $("tabs").replaceChildren();
+    if (S.busy) { $("lst").className = "warn"; $("lst").textContent = "Still working on batch " + (S.batch ? S.batch.name : "") + ". Press Stop reading first."; return; }
+    S.busy = true; S.stop = false; S.batch = b; S.rows = []; S.items = []; S.keep = new Set(); S.go = null; ++S.run;
+    $("work").hidden = false; $("bname").textContent = "Batch " + b.name; $("rows").replaceChildren(); $("tiles").replaceChildren(); $("tabs").replaceChildren(); $("read").hidden = true;
     const st = $("rst"); st.className = ""; st.textContent = "Reading the batch…";
     try {
       const s = await get(["recogKey", "recogModel", "lgB" + b.id]);
@@ -107,31 +109,49 @@
         const d = await r.json(); S.idx = lgIndex(d && d.cards);
         if (S.idx.n < 5000) { S.idx = null; throw new Error("CardComp's card list looks incomplete"); }
       }
+      const todo = S.items.filter((it) => !isRead(it.batchItemId));
+      S.go = { model: s.recogModel || "sonnet", key: s.recogKey };
+      st.textContent = todo.length ? S.items.length + " scans in this batch, " + todo.length + " not read yet. Reading uses your card reader key, about a cent a scan or less." : "✓ All " + S.items.length + " scans read.";
+      if (!todo.length) st.className = "ok";
+      $("read").hidden = !todo.length; $("read").textContent = "Read " + todo.length + " scan" + (todo.length === 1 ? "" : "s");
+    } catch (e) { st.className = "err"; st.textContent = "Stopped: " + e.message; }
+    S.busy = false; paint();
+  }
+  /** His second tap: read every scan photo not read yet. Stops on a refused key and after 5 failures in a row. */
+  $("read").onclick = async () => {
+    if (S.busy || !S.batch || !S.go) return;
+    S.busy = true; S.stop = false; const run = ++S.run, b = S.batch, go = S.go, st = $("rst");
+    $("read").hidden = true; st.className = "";
+    try {
       if (typeof recogReadOnce !== "function" || typeof RECOG_GAMES !== "object") throw new Error("the card reader isn't part of this extension");
       RECOG_GAMES.scan = { system: LG_SYSTEM, ask: LG_ASK, schema: RECOG_GAMES.pkmn.schema };
-      paint();
-      const todo = S.items.filter((it) => !(S.reads[it.batchItemId] && S.reads[it.batchItemId].name));
-      $("stop").hidden = !todo.length; let done = 0, bad = 0, i = 0;
+      const todo = S.items.filter((it) => !isRead(it.batchItemId));
+      $("stop").hidden = false; let done = 0, bad = 0, row = 0, i = 0, why = "";
+      st.textContent = "Reading scan 1 of " + todo.length + "…"; paint();
       const one = async () => {
         while (i < todo.length && !S.stop && run === S.run) {
           const it = todo[i++];
           let rd;
-          try { rd = await readScan(b.id, it.batchItemId, s.recogModel || "sonnet", s.recogKey); } catch (e) { rd = { error: e.message }; }
+          try { rd = await readScan(b.id, it.batchItemId, go.model, go.key); } catch (e) { rd = { error: e.message }; }
           if (run !== S.run) return;
-          if (rd && rd.name) S.reads[it.batchItemId] = rd; else { bad++; S.reads[it.batchItemId] = { error: (rd && rd.error) || "no reading" }; }
-          done++; st.textContent = "Reading scan " + done + " of " + todo.length + "…";
-          if (/API key|401|credit|billing/i.test((rd && rd.error) || "")) S.stop = true;
-          paint();
+          S.reads[it.batchItemId] = rd;
+          if (rd.error) { bad++; row++; why = rd.error; } else row = 0;
+          done++; st.textContent = "Reading scan " + Math.min(done + 1, todo.length) + " of " + todo.length + "…";
+          if (row >= FAILS_STOP || /API key|401|credit|billing/i.test(rd.error || "")) S.stop = true;
+          if (done % SAVE_EVERY === 0) save();
+          paintRow(it.batchItemId);
         }
       };
       await Promise.all(Array.from({ length: Math.min(AT_ONCE, todo.length) }, one));
       if (run !== S.run) return;
       await save();
-      st.className = bad ? "warn" : "ok";
-      st.textContent = (S.stop && done < todo.length ? "Stopped after " + done + " of " + todo.length + " scans. Tap the batch again to read the rest." : "✓ All " + S.items.length + " scans read.") + (bad ? " " + bad + " couldn't be read (shown under To do)." : "");
+      const left = S.items.filter((it) => !isRead(it.batchItemId)).length;
+      st.className = left ? "warn" : "ok";
+      st.textContent = left ? "Stopped with " + left + " scan" + (left === 1 ? "" : "s") + " not read" + (why ? " (" + why + ")" : "") + ". Press Read again for the rest." : "✓ All " + S.items.length + " scans read.";
+      $("read").hidden = !left; $("read").textContent = "Read " + left + " scan" + (left === 1 ? "" : "s");
     } catch (e) { st.className = "err"; st.textContent = "Stopped: " + e.message; }
     $("stop").hidden = true; S.busy = false; paint();
-  }
+  };
   $("stop").onclick = () => { S.stop = true; $("stop").hidden = true; };
 
   /** A scan photo -> the reader's answer in the shape lgPropose takes. The photo URL is built from numbers only. */
@@ -145,7 +165,8 @@
     const a = await recogReadOnce(img, model, key, null, "scan");
     if (!a || a.error || !a.read) return { error: (a && a.error) || "no reading" };
     const d = a.read;
-    return { name: String(d.name || "").slice(0, 120), language: String(d.language || ""), number: String(d.number || "").slice(0, 12), total: String(d.total || "").slice(0, 6),
+    if (d.card_visible === false || !d.name) return { blank: true };   // the reader answered: nothing to read on this photo (kept, never paid for twice)
+    return { finish: String(d.finish || "").slice(0, 24), name: String(d.name || "").slice(0, 120), language: String(d.language || ""), number: String(d.number || "").slice(0, 12), total: String(d.total || "").slice(0, 6),
       set: String(d.set || "").slice(0, 16), card_visible: d.card_visible !== false };
   }
   const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, at: Date.now() } }) : Promise.resolve();
@@ -176,51 +197,60 @@
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
     $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), tile("Japanese", by.jp || 0), tile("Chinese", by.zh || 0), tile("Korean", by.ko || 0), tile("English", by.en || 0));
     $("tabs").replaceChildren(...[["todo", "To do"], ["ok", "Confirmed"], ["none", "Set aside"]].map(([k, name]) => {
-      const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; paint(); }; return b; }));
+      const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; S.keep = new Set(); paint(); }; return b; }));
     const box = $("rows"); box.replaceChildren();
-    for (const r of S.rows) {
-      const st = stateOf(r); if (st !== S.tab2) continue;
-      const chosen = S.picks[r.id] && !S.picks[r.id].none ? S.picks[r.id] : null, show = chosen || r.pick;
-      const row = el("div", "lr"); row.dataset.st = st; row.dataset.seq = String(r.seq);
-      const scan = lgScanUrl(S.batch.id, r.id), pic = show ? lgProductPic(show.pid) : "";
-      const pair = el("button", "lp"); pair.type = "button"; pair.title = "See both large";
-      pair.append(fig(scan, "Your scan"), fig(pic, show ? (show.kind === "jp" ? "CardComp: Japanese card" : "Sifter: English card") : "No match", r.waiting ? "Reading…" : "No match"));
-      const name = show ? show.name : (r.read ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
-      pair.onclick = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
-      const info = el("div", "li");
-      info.append(el("span", "lang", "#" + r.seq + (r.lang ? " · " + LANG[r.lang] : "")), el("b", "", name));
-      if (sub) info.append(el("span", "lsub", sub));
-      if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set].filter(Boolean).join(" · ")));
-      if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
-      if (r.title && (!chosen || chosen.kind === "en")) info.append(el("span", "ttl", r.title));
-      if (st === "todo") r.flags.forEach((f) => info.append(el("span", "lflag", f)));
-      const act = el("div", "la");
-      if (st === "todo") {
-        if (r.pick) { const y = el("button", "main", "Right card"); y.onclick = () => choose(r, r.pick); act.append(y); }
-        const no = el("button", "sm", r.pick || r.also.length ? "None of these" : "Set aside"); no.onclick = () => choose(r, { none: true }); act.append(no);
-      } else { const u = el("button", "sm", "Undo"); u.onclick = () => choose(r, null); act.append(u); }
-      row.append(pair, info, act);
-      if (st === "todo" && r.also.length) {
-        const alts = el("div", "alts");
-        for (const c of r.also) {
-          const a = el("button", "alt"); a.type = "button"; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; im.src = lgProductPic(c.pid);
-          a.append(im, el("span", "", c.name), el("span", "", c.set)); a.onclick = () => choose(r, c); alts.append(a);
-        }
-        row.append(alts);
-      }
-      box.append(row);
-    }
+    for (const r of S.rows) { if (stateOf(r) !== S.tab2 && !S.keep.has(r.id)) continue; box.append(rowEl(r)); }
     if (!box.children.length) box.append(el("p", "dim", S.tab2 === "todo" ? (S.busy ? "Reading…" : "Nothing left to check.") : "None yet."));
-    $("copy").disabled = !n.ok; $("cst").textContent = n.ok ? n.ok + " confirmed, in stack order." : "";
+    $("copy").disabled = !n.ok; $("cst").className = ""; $("cst").textContent = n.ok ? n.ok + " confirmed, in stack order." : "";
+  }
+  /** One scan's reading arrived: redraw that row only, so nothing else on the page moves. */
+  function paintRow(id) {
+    const i = S.items.findIndex((it) => it.batchItemId === id); if (i < 0) return;
+    const r = Object.assign(lgPropose(S.items[i], S.reads[id] || null, S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
+    const old = $("rows").querySelector('.lr[data-id="' + id + '"]'); if (old) old.replaceWith(rowEl(r));
+  }
+  function rowEl(r) {
+    const st = stateOf(r), chosen = S.picks[r.id] && !S.picks[r.id].none ? S.picks[r.id] : null, show = chosen || r.pick;
+    const row = el("div", "lr"); row.dataset.st = st; row.dataset.seq = String(r.seq); row.dataset.id = String(r.id);
+    const scan = lgScanUrl(S.batch.id, r.id), pic = show ? lgProductPic(show.pid) : "";
+    const pair = el("button", "lp"); pair.type = "button"; pair.title = "See both large";
+    pair.append(fig(scan, "Your scan"), fig(pic, show ? (show.kind === "jp" ? "CardComp: Japanese card" : "Sifter: English card") : "No match", r.waiting ? (S.busy ? "Reading…" : "Not read yet") : "No match"));
+    const name = show ? show.name : (r.read ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
+    pair.onclick = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
+    const info = el("div", "li");
+    info.append(el("span", "lang", "#" + r.seq + (r.lang ? " · " + LANG[r.lang] : "")), el("b", "", name));
+    if (sub) info.append(el("span", "lsub", sub));
+    if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
+    if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
+    const title = chosen ? chosen.title : r.pick ? r.pick.title : "";
+    if (title) info.append(el("span", "ttl", title));
+    if (st === "todo" && !r.waiting) r.flags.forEach((f) => info.append(el("span", "lflag", f)));
+    const act = el("div", "la");
+    if (st === "todo") {
+      if (r.pick) { const y = el("button", "main", "Right card"); y.disabled = S.busy; y.onclick = () => choose(r, r.pick); act.append(y); }
+      if (!r.waiting) { const no = el("button", "sm", r.pick || r.also.length ? "None of these" : "Set aside"); no.disabled = S.busy; no.onclick = () => choose(r, { none: true }); act.append(no); }
+    } else { act.append(el("span", st === "ok" ? "ok" : "dim", st === "ok" ? "✓ Confirmed" : "Set aside")); const u = el("button", "sm", "Undo"); u.onclick = () => choose(r, null); act.append(u); }
+    row.append(pair, info, act);
+    if (st === "todo" && r.also.length) {
+      const alts = el("div", "alts");
+      for (const c of r.also) {
+        const a = el("button", "alt"); a.type = "button"; a.disabled = S.busy; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; im.src = lgProductPic(c.pid);
+        a.append(im, el("span", "", c.name), el("span", "", c.set), el("span", "use", "This one")); a.onclick = () => choose(r, c); alts.append(a);
+      }
+      row.append(alts);
+    }
+    return row;
   }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
   function choose(r, c) {
+    if (S.busy) return;
+    S.keep.add(r.id);   // the row stays where it is after his tap; it moves to its tab when he changes tabs
     if (!c) delete S.picks[r.id];
     else if (c.none) S.picks[r.id] = { none: true, at: Date.now() };
     else {
       const offered = [r.pick].concat(r.also).filter(Boolean).find((x) => x.pid === c.pid && x.kind === c.kind);
       if (!offered) return;
-      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, at: Date.now() };
+      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, title: offered.title || "", at: Date.now() };
     }
     save(); paint();
   }

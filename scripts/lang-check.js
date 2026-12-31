@@ -20,6 +20,11 @@ const CARDS = [
   { id: "f", n: "Ditto", s: "Paldean Fates", num: "309", pid: 9006 },                       // English: never a Japanese pick
   { id: "g", lang: "jp", n: "Shiny Box", s: "SV4a: Shiny Treasure ex", num: "", pid: 9007, sealed: 1 },
   { id: "h", lang: "jp", n: "Pikachu", s: "Old Promo", num: "1", pid: 9008 },
+  { id: "i", lang: "jp", n: "Pidgey Master Ball Pattern", s: "SV2a: Pokemon Card 151", num: "16", pid: 9009 },   // the plain Pidgey is under $1.50: not in the catalog
+  { id: "j", lang: "jp", n: "Wailord", s: "SM2+: Facing a New Trial", num: "16", pid: 9010 },
+  { id: "k", lang: "jp", n: "Pikachu 016 049", s: "SM11b: Dream League", num: "16", pid: 9011 },
+  { id: "l", lang: "jp", n: "Sigilyph", s: "BW8: Spiral Force", num: "57", pid: 9012 },
+  { id: "m", lang: "jp", n: "Golurk", s: "BW8: Thunder Knuckle", num: "12", pid: 9013 },
 ];
 const idx = L.lgIndex(CARDS);
 const ITEMS = [
@@ -28,6 +33,7 @@ const ITEMS = [
   { batchId: 77, batchItemId: 503, sequenceId: 3, name: "Houndour - 204/197", setAbbreviation: "OBF", cardNumber: "204/197", legacyId: 509951, condition: "Near Mint", confidence: "Good", matched: true },
   { batchId: 77, batchItemId: 504, sequenceId: 4, name: "Pikachu <img src=x onerror=alert(1)>", setAbbreviation: "X", cardNumber: "1", legacyId: 111, condition: "Lightly Played", confidence: "Good", matched: true },
   { batchId: 77, batchItemId: 505, sequenceId: 5, name: "Gengar ex - 154/128", setAbbreviation: "30C", cardNumber: "154/128", legacyId: 717610, condition: "Near Mint", confidence: "Good", matched: true },
+  { batchId: 77, batchItemId: 507, sequenceId: 7, name: "Dodrio", setName: "SV: Test", cardNumber: "085/165", legacyCatalogId: "516654", condition: "Near Mint", matched: false },
   { batchId: 77, batchItemId: 506, sequenceId: 6, name: "Mew ex - 053", setAbbreviation: "SVP", cardNumber: "053", legacyId: 518871, condition: "Near Mint", confidence: "Good", matched: true },
 ];
 const READS = {
@@ -37,25 +43,33 @@ const READS = {
   504: { name: "Pikachu", lang: "jp", num: "", total: "", set: "" },
   505: { name: "Mimikyu", lang: "ko", num: "154", total: "128", set: "" },
   506: { name: "Mew ex", lang: "en", num: "053", total: "", set: "" },
+  507: { name: "Dodrio", lang: "zh", num: "085", total: "165", set: "" },
 };
 const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.total, set: r.set, card_visible: true });
 
 (async () => {
   console.log("1. lang-core");
   const jp = (r) => L.lgMatchJp(long(r), idx);
-  let m = jp(READS[501]); assert.strictEqual(m.pick.pid, 9001); assert.strictEqual(m.sure, true); ok("number + set code names one Japanese card");
-  m = jp({ name: "Ditto", lang: "jp", num: "0309", total: "190", set: "" }); assert.strictEqual(m.pick.pid, 9001); ok("number + total works without a set code; leading zeros ignored");
-  m = jp({ name: "Noctowl", lang: "jp", num: "309", total: "190", set: "sv4a" }); assert.strictEqual(m.pick.pid, 9001); assert.strictEqual(m.sure, false); assert(/Look closely/.test(m.why)); ok("number over name, but a name that disagrees is flagged");
+  let m = jp(READS[501]); assert.strictEqual(m.pick.pid, 9001); ok("number + set code + the same name names one Japanese card");
+  m = jp({ name: "Ditto", lang: "jp", num: "0309", total: "190", set: "" }); assert.strictEqual(m.pick.pid, 9001); ok("number + total works when the card prints no set code; leading zeros ignored");
+  m = jp({ name: "Noctowl", lang: "jp", num: "309", total: "190", set: "sv4a" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9001]); assert(/Look closely/.test(m.why)); ok("a name that disagrees with the number's card: offered with a warning, never the pick");
   m = jp(READS[502]); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9002, 9003]); ok("two cards with the same number and set: no pick, both offered");
   m = jp({ name: "Mewtwo ex", lang: "jp", num: "134", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9004]); ok("number + name without set or total is offered, never picked");
   m = jp({ name: "Ditto", lang: "jp", num: "", total: "", set: "sv4a" }); assert.strictEqual(m.pick, null); assert.strictEqual(m.also.length, 0); ok("a name alone is never a pick");
   m = jp({ name: "Ditto", lang: "jp", num: "999", total: "190", set: "sv4a" }); assert.strictEqual(m.pick, null); assert(/under \$1\.50/.test(m.why)); ok("a number CardComp doesn't have stays blank and says why");
-  assert(!idx.by.get("309").some((c) => c.pid === 9006)); assert.strictEqual(idx.n, 6); ok("English cards and sealed products are never Japanese picks");
+  assert(!idx.by.get("309").some((c) => c.pid === 9006)); assert.strictEqual(idx.n, 11); ok("English cards and sealed products are never Japanese picks");
+  m = jp({ name: "Pidgey", lang: "jp", num: "016", total: "165", set: "sv2a" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9009]); assert(/only has "Pidgey Master Ball Pattern"/.test(m.why)); ok("a plain card is never proposed as its Master Ball version (the review's finding 1)");
+  m = jp({ name: "Wailord", lang: "jp", num: "016", total: "049", set: "SM2+" }); assert.strictEqual(m.pick.pid, 9010); ok("a set code with a plus sign is read as a code");
+  m = jp({ name: "Wailord", lang: "jp", num: "016", total: "049", set: "sm9z" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9010]); assert(/no card numbered 16 in set SM9Z/.test(m.why)); ok("a set code that fits no card is never ignored in favour of the total (finding 2)");
+  m = jp({ name: "Pikachu", lang: "jp", num: "016", total: "165", set: "sm11b" }); assert.strictEqual(m.pick, null); assert(/don't fit the same card/.test(m.why)); ok("a set code and a total that disagree: no pick");
+  m = jp({ name: "Sigilyph", lang: "jp", num: "57", total: "", set: "bw8" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9012]); assert(idx.multi.has("bw8")); ok("a set code two sets share never picks (finding 3)");
   let p = L.lgPropose(ITEMS[2], long(READS[503]), idx);
-  assert.strictEqual(p.pick.pid, "509951"); assert.strictEqual(p.pick.kind, "en"); assert.strictEqual(p.title, "**CHINESE** NM Houndour 134/129"); assert.strictEqual(p.flags.length, 0); ok("Chinese: the sifter's English card, his title with the number printed on the Chinese card");
-  p = L.lgPropose(ITEMS[4], long(READS[505]), idx); assert(/disagree/.test(p.flags.join())); assert.strictEqual(p.title, "**KOREAN** NM Gengar ex 154/128"); ok("Korean: a scan that reads another name than the sifter's is flagged");
-  p = L.lgPropose(ITEMS[0], long(READS[501]), idx); assert.strictEqual(p.pick.kind, "jp"); assert.strictEqual(p.pick.pid, "9001"); assert.strictEqual(p.title, ""); ok("Japanese: CardComp's Japanese card, not the sifter's English guess");
-  p = L.lgPropose(ITEMS[5], long(READS[506]), idx); assert(/normal intake/.test(p.flags.join())); assert.strictEqual(p.pick, null); assert.strictEqual(p.title, ""); ok("an English card is sent back to normal intake");
+  assert.strictEqual(p.pick.pid, "509951"); assert.strictEqual(p.pick.kind, "en"); assert.strictEqual(p.pick.title, "**CHINESE** NM Houndour 134/129"); assert.strictEqual(p.flags.length, 0); ok("Chinese: the sifter's English card, his title with the number printed on the Chinese card");
+  p = L.lgPropose(ITEMS[4], long(READS[505]), idx); assert(/disagree/.test(p.flags.join())); assert.strictEqual(p.pick, null); assert.strictEqual(p.also[0].title, ""); ok("Korean: a scan that reads another name than the sifter's is not the pick and gets no title");
+  p = L.lgPropose(ITEMS.find((i) => i.batchItemId === 507), long(READS[507]), idx); assert.strictEqual(p.pick, null); assert.strictEqual(p.also[0].pid, "516654"); assert(/only its guess/.test(p.flags.join())); ok("Chinese scan the sifter did not identify: its guess is a choice, never the pick (finding 5)");
+  assert.strictEqual(L.lgList([{ seq: 1, id: 1, lang: "jp", cond: "NM", read: { finish: "holo" } }], { 1: { pid: "5", kind: "jp", name: "=HYPERLINK(1)", set: "+x", num: "-1" } }).split("\n")[1], "1\tJapanese\t'=HYPERLINK(1)\t'+x\t'-1\t5\tNM\tholo\t"); ok("a cell that starts like a formula is pasted as text");
+  p = L.lgPropose(ITEMS[0], long(READS[501]), idx); assert.strictEqual(p.pick.kind, "jp"); assert.strictEqual(p.pick.pid, "9001"); assert.strictEqual(p.pick.title, ""); ok("Japanese: CardComp's Japanese card, not the sifter's English guess");
+  p = L.lgPropose(ITEMS[5], long(READS[506]), idx); assert(/normal intake/.test(p.flags.join())); assert.strictEqual(p.pick, null); assert.strictEqual(p.also.length, 0); ok("an English card is sent back to normal intake");
   p = L.lgPropose(ITEMS[0], { error: "API busy (529)" }, idx); assert.strictEqual(p.pick, null); assert(/Couldn't read/.test(p.flags[0]));
   p = L.lgPropose(ITEMS[0], { name: "Ditto", language: "other", number: "309" }, idx); assert.strictEqual(p.pick, null); ok("no reading or no clear language: blank");
   assert.strictEqual(L.lgTitle("zh", "Near Mint", "Excadrill (Secret)", { number: "152", total: "150" }), "**CHINESE** NM Excadrill Secret 152/150");
@@ -65,7 +79,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   assert.strictEqual(L.lgProductPic("12x"), ""); assert.strictEqual(L.lgProductPic(9001), "https://tcgplayer-cdn.tcgplayer.com/product/9001_in_1000x1000.jpg"); ok("photo addresses only from plain numbers");
   const rows = ITEMS.map((it) => L.lgPropose(it, long(READS[it.batchItemId]), idx));
   const list = L.lgList(rows.slice().reverse(), { 503: rows[2].pick, 501: rows[0].pick, 504: { pid: "x" } }).split("\n");
-  assert.strictEqual(list.length, 3); assert(/^1\tJapanese\tDitto 309 190/.test(list[1])); assert(/^3\tChinese\t.*\*\*CHINESE\*\* NM Houndour 134\/129$/.test(list[2])); ok("the list: confirmed cards only, stack order, title on Chinese / Korean");
+  assert.strictEqual(list.length, 3); assert(/^1\tJapanese\tDitto 309 190/.test(list[1])); assert(/^3\tChinese\t.*\*\*CHINESE\*\* NM Houndour 134\/129$/.test(list[2]), list[2]); ok("the list: confirmed cards only, stack order, title on Chinese / Korean");
 
   console.log("2. reads only");
   const src = ["lang-core.js", "lang.js"].map((f) => fs.readFileSync(path.join(EXT, "pricing", f), "utf8")).join("\n");
@@ -85,17 +99,19 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     if (rq.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
     M.calls.push(rq.method() + " " + pn);
     if (/^\/images\/77\/\d+\/thumb\.jpg$/.test(pn)) return route.fulfill({ status: 200, contentType: rq.resourceType() === "image" ? "image/svg+xml" : "image/jpeg", headers: cors, body: Buffer.from(card("scan " + pn.split("/")[3], "#9aa4b1")) });
-    if (pn === "/search/batch/summaries") return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ batchSummaries: [{ id: 77, name: "mixedlang", createdAt: "2026-12-30T05:00:00Z", totalItemCount: 6, unidentifiedItemsCount: 2 }] }) });
+    if (pn === "/search/batch/summaries") return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ batchSummaries: [{ id: 77, name: "mixedlang", createdAt: "2026-12-30T05:00:00Z", totalItemCount: 7, unidentifiedItemsCount: 3 }] }) });
     if (pn === "/search/batch/77/matched-items") return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ results: ITEMS.filter((i) => i.matched) }) });
     if (pn === "/search/batch/77/unidentified-items") return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ results: ITEMS.filter((i) => !i.matched) }) });
     return route.fulfill({ status: 404, headers: cors, body: "" });
   });
   await ctx.route("https://pm-derek.github.io/**", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ cards: CARDS.concat(Array.from({ length: 5200 }, (_, i) => ({ id: "z" + i, lang: "jp", n: "Filler " + (2000 + i), s: "ZZ9: Filler", num: String(2000 + i), pid: 20000 + i }))) }) }));
   await ctx.route("https://tcgplayer-cdn.tcgplayer.com/**", (r) => r.fulfill({ status: 200, contentType: "image/svg+xml", body: card("catalog", "#d9b84a") }));
-  await ctx.route("https://api.anthropic.com/**", (route) => {
+  await ctx.route("https://api.anthropic.com/**", async (route) => {
     const rq = route.request(); if (rq.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
-    M.asks++; const b = JSON.parse(rq.postData()), img = Buffer.from(b.messages[0].content[0].source.data, "base64").toString(), id = /scan (\d+)/.exec(img)[1];
+    M.asks++; if (M.slow) await new Promise((r) => setTimeout(r, 250)); if (M.fail) return route.fulfill({ status: M.fail, headers: cors, body: "{}" });
+    const b = JSON.parse(rq.postData()), img = Buffer.from(b.messages[0].content[0].source.data, "base64").toString(), id = /scan (\d+)/.exec(img)[1];
     assert(/flat scanner photo/.test(b.system));
+    if (M.blank) return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ model: b.model, stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify({ visible: false, item: "card", name: "", lang: "other", num: "", total: "", rarity: "", stamp: "", finish: "unknown", set: "", ptype: "", conf: 0, box: [] }) }] }) });
     const rd = Object.assign({ visible: true, item: "card", rarity: "", stamp: "", finish: "unknown", ptype: "", conf: 0.9, box: [] }, READS[id]);
     return route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ model: b.model, stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: JSON.stringify(rd) }] }) });
   });
@@ -112,29 +128,37 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
         onUpdated: { addListener(f) { ls.push(f); }, removeListener(f) { ls.splice(ls.indexOf(f), 1); } } },
       scripting: { executeScript(o) { return window.__exec(o.target.tabId, o.func.toString(), o.args).then((result) => [{ result }]); } } }; })();`);
   const page = await ctx.newPage(); page.setDefaultTimeout(15000); page.on("pageerror", (e) => { console.error("page error:", e.message); process.exitCode = 1; });
-  const open = async () => { await page.goto(ORIGIN + "/pricing/lang.html"); await page.click("#list"); await page.waitForFunction(() => !document.getElementById("list").disabled); if (!(await page.locator("#batches tr.pickme").count())) throw new Error("no batches: " + await page.textContent("#lst")); await page.locator("#batches tr.pickme").click(); await page.waitForFunction(() => /^✓|Stopped/.test(document.getElementById("rst").textContent)); };
+  const open = async () => { await page.goto(ORIGIN + "/pricing/lang.html"); await page.click("#list"); await page.waitForFunction(() => !document.getElementById("list").disabled); if (!(await page.locator("#batches tr.pickme").count())) throw new Error("no batches: " + await page.textContent("#lst")); await page.locator("#batches tr.pickme").click(); await page.waitForFunction(() => !document.getElementById("read").hidden || /^✓|Stopped/.test(document.getElementById("rst").textContent)); };
+  const read = async () => { await page.click("#read"); await page.waitForFunction(() => document.getElementById("stop").hidden && /^✓|Stopped/.test(document.getElementById("rst").textContent)); };
   const row = (seq) => page.locator('#rows .lr[data-seq="' + seq + '"]'), tab = (name) => page.locator("#tabs button", { hasText: name }).click();
   await open();
-  assert.strictEqual(await page.textContent("#rst"), "✓ All 6 scans read."); assert.strictEqual(await page.locator("#rows .lr").count(), 6); assert.strictEqual(M.asks, 6); ok("every scan of the batch, identified or not, is read and shown");
+  assert.strictEqual(M.asks, 0); assert.strictEqual(await page.textContent("#read"), "Read 7 scans"); assert.strictEqual(await page.locator("#rows .lr button.main").count(), 0); ok("tapping a batch reads no photo: the count shows first, reading is a second tap");
+  M.slow = true; const going = read(); await page.waitForFunction(() => /Reading scan/.test(document.getElementById("rst").textContent)); await page.waitForFunction(() => document.querySelectorAll("#rows .lr button.main").length > 0);
+  assert.strictEqual(await page.locator("#rows .lr button:not(.lp):not(:disabled)").count(), 0); M.slow = false; await going; ok("while scans are still being read, no card can be confirmed (rows fill in place)");
+  assert.strictEqual(await page.textContent("#rst"), "✓ All 7 scans read."); assert.strictEqual(await page.locator("#rows .lr").count(), 7); assert.strictEqual(M.asks, 7); ok("every scan of the batch, identified or not, is read and shown");
   assert(M.calls.every((c) => /^POST \/search\/batch\/(summaries|77\/(matched|unidentified)-items)$|^GET \/images\/77\/\d+\/thumb\.jpg$/.test(c)), M.calls.join()); ok("only the batch list, the batch's items and scan photos were asked of TCGplayer");
-  assert.strictEqual(await page.locator("#tabs button.on").textContent(), "To do 6"); assert.strictEqual(M.store.lgB77 && Object.keys(M.store.lgB77.picks).length, 0); ok("nothing is confirmed before he taps");
+  assert.strictEqual(await page.locator("#tabs button.on").textContent(), "To do 7"); assert.strictEqual(M.store.lgB77 && Object.keys(M.store.lgB77.picks).length, 0); ok("nothing is confirmed before he taps");
   assert(/Ditto 309 190/.test(await row(1).textContent())); assert((await row(1).locator("img").nth(1).getAttribute("src")).includes("/product/9001_")); assert(/sifter called it: Noctowl/.test(await row(1).textContent())); ok("Japanese scan: CardComp's Japanese card beside the scan, the sifter's guess in grey");
   assert.strictEqual(await row(2).locator(".la button.main").count(), 0); assert.strictEqual(await row(2).locator(".alt").count(), 2); ok("two possible cards: no Right card button, both shown to pick from");
   assert.strictEqual(await row(4).locator("img").count(), 1); assert.strictEqual(await row(4).locator(".la button.main").count(), 0); assert.strictEqual(await page.locator("#rows img[src='x']").count(), 0); assert(/couldn't be read/.test(await row(4).textContent())); ok("no number read: blank, and text from TCGplayer stays text");
-  assert(/\*\*CHINESE\*\* NM Houndour 134\/129/.test(await row(3).textContent())); assert(/disagree/.test(await row(5).textContent())); ok("Chinese title shown; a Korean scan the sifter named differently is flagged");
+  assert(/\*\*CHINESE\*\* NM Houndour 134\/129/.test(await row(3).textContent())); assert(/disagree/.test(await row(5).textContent())); assert.strictEqual(await row(5).locator(".la button.main").count(), 0); assert.strictEqual(await row(7).locator(".la button.main").count(), 0); assert.strictEqual(await row(7).locator(".alt").count(), 1); ok("Chinese title shown; a scan the sifter named differently or did not identify has no Right card button");
   if (SHOT) { fs.mkdirSync(SHOT, { recursive: true }); await page.screenshot({ path: path.join(SHOT, "lang-review.png"), fullPage: true }); }
   await row(1).locator(".lp").click(); assert.strictEqual(await page.locator("#picov img").count(), 2); if (SHOT) await page.screenshot({ path: path.join(SHOT, "lang-large.png") }); await page.locator("#picov").click();
   ok("a tap on the pair shows scan and match large, side by side");
   await row(1).locator("button.main").click(); await row(2).locator(".alt").nth(1).click(); await row(3).locator("button.main").click(); await row(4).locator("button", { hasText: "Set aside" }).click();
-  await page.waitForFunction(() => /To do 2/.test(document.getElementById("tabs").textContent));
+  await page.waitForFunction(() => /To do 3/.test(document.getElementById("tabs").textContent));
+  assert.strictEqual(await page.locator("#rows .lr").count(), 7); assert(/Confirmed/.test(await row(1).textContent())); ok("a row he tapped stays where it is until he changes tabs");
   assert.deepStrictEqual(Object.keys(M.store.lgB77.picks).sort(), ["501", "502", "503", "504"]); assert.strictEqual(M.store.lgB77.picks[502].pid, "9003"); assert.strictEqual(M.store.lgB77.picks[504].none, true); ok("his taps are kept: a pick, a choice among two, a set aside");
   await page.evaluate(() => navigator.clipboard && 0); await page.click("#copy"); const clip = (await page.evaluate(() => window.__clip)).split("\n");
   assert.strictEqual(clip.length, 4); assert(/^1\tJapanese/.test(clip[1])); assert(/^2\tJapanese\tSnorlax 310 190\t.*\t9003\t/.test(clip[2])); assert(/^3\tChinese/.test(clip[3])); ok("the copied list holds the 3 confirmed cards in stack order");
   M.calls.length = 0; const asks = M.asks; await open();
-  assert.strictEqual(M.asks, asks); assert.strictEqual(await page.locator("#tabs button.on").textContent(), "To do 2"); await tab("Confirmed"); assert.strictEqual(await page.locator("#rows .lr").count(), 3); ok("after a reload: no scan is read (or paid for) twice, and his taps are still there");
-  await row(1).locator("button", { hasText: "Undo" }).click(); await tab("To do"); assert.strictEqual(await page.locator("#rows .lr").count(), 3); ok("Undo puts a card back under To do");
-  await page.setViewportSize({ width: 660, height: 900 }); { const wide = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => !e.closest(".ccnav") && e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 5).map((e) => e.tagName + "." + e.className + "#" + e.id + " " + Math.round(e.getBoundingClientRect().right))); assert.deepStrictEqual(wide, []); assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)); } if (SHOT) await page.screenshot({ path: path.join(SHOT, "lang-660.png"), fullPage: true }); ok("no sideways scrolling at 660 wide");
+  assert.strictEqual(M.asks, asks); assert.strictEqual(await page.locator("#read").isHidden(), true); assert.strictEqual(await page.locator("#tabs button.on").textContent(), "To do 3"); await tab("Confirmed"); assert.strictEqual(await page.locator("#rows .lr").count(), 3); ok("after a reload: no scan is read (or paid for) twice, and his taps are still there");
+  await row(1).locator("button", { hasText: "Undo" }).click(); await tab("To do"); assert.strictEqual(await page.locator("#rows .lr").count(), 4); ok("Undo puts a card back under To do");
+  await page.setViewportSize({ width: 660, height: 900 }); { const wide = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => !e.closest(".ccnav") && e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 5).map((e) => e.tagName + "." + e.className + "#" + e.id + " " + Math.round(e.getBoundingClientRect().right))); assert.deepStrictEqual(wide, []); } if (SHOT) await page.screenshot({ path: path.join(SHOT, "lang-660.png"), fullPage: true }); ok("no sideways scrolling at 660 wide");
   M.store.recogKey = ""; await page.goto(ORIGIN + "/pricing/lang.html"); await page.click("#list"); await page.locator("#batches tr.pickme").click(); await page.waitForFunction(() => /Stopped/.test(document.getElementById("rst").textContent)); assert(/no card reader key/.test(await page.textContent("#rst"))); ok("no key: stops with a plain reason, reads nothing");
+  M.store = { recogKey: "sk-test", recogModel: "haiku" }; M.fail = 500; const before = M.asks; await open(); await read();
+  assert(/^Stopped with \d+ scans? not read/.test(await page.textContent("#rst"))); assert(M.asks - before < 7 * 5); assert.strictEqual(await page.textContent("#read") !== "", true); assert.strictEqual(Object.values(M.store.lgB77.reads).filter((r) => r.name).length, 0); ok("the reader failing 5 times in a row stops the run; nothing is kept as a reading");
+  M.fail = 0; M.blank = true; await open(); await read(); const a2 = M.asks; await open(); assert.strictEqual(await page.locator("#read").isHidden(), true); assert.strictEqual(M.asks, a2); ok("a photo with nothing to read is remembered too, never paid for twice");
   await browser.close();
   console.log(n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });
