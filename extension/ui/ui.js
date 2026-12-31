@@ -52,3 +52,35 @@
     .observe(main, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
   paint();
 })();
+
+/** A Roca scan photo, for looking (Derek, 2026-12-30: "the card image you show is the stock image, not the scanned image. We
+ *  need to show both"). A plain <img> on an extension page didn't show it on his Chrome: the photo most likely needs his
+ *  TCGplayer sign-in, which a picture tag on another site doesn't carry. So the page fetches it itself, signed in (the
+ *  manifest allows ql-api.tcgplayer.com/images/ only), and says why when it can't. -> Promise of a picture address. */
+const ccScanPic = (() => {
+  const got = new Map();
+  return (url) => {
+    if (!/^https:\/\/ql-api\.tcgplayer\.com\/images\/\d{1,12}\/\d{1,12}\/thumb\.jpg$/.test(String(url))) return Promise.reject(new Error("not a scan photo"));
+    if (!got.has(url)) {
+      const p = (async () => {
+        let r;
+        try { r = await fetch(url, { credentials: "include", referrerPolicy: "no-referrer" }); }
+        catch (_) { throw new Error("TCGplayer didn't answer for the scan photo. Reload the extension if you just updated it."); }
+        if (r.status === 401 || r.status === 403) throw new Error("TCGplayer wants a sign-in for the scan photo (" + r.status + "). Sign in to the Seller Portal in this Chrome, then read the batch again.");
+        if (!r.ok) throw new Error("The scan photo didn't load (TCGplayer answered " + r.status + ").");
+        const b = await r.blob();
+        if (!/^image\/(jpeg|png|webp)/i.test(b.type) || b.size > 5e6) throw new Error("The scan photo came back as something that isn't a picture.");
+        return URL.createObjectURL(b);
+      })();
+      got.set(url, p); p.catch(() => got.delete(url));
+    }
+    return got.get(url);
+  };
+})();
+/** Fill an <img> with a scan photo; when it can't load, the img is swapped for a small box that says so (reason on hover). */
+function ccScanInto(im, url) {
+  ccScanPic(url).then((src) => { im.src = src; }, (e) => {
+    const d = document.createElement("div"); d.className = "noscan"; d.textContent = "No scan photo"; d.title = String(e && e.message || e);
+    d.dataset.why = d.title; if (im.parentNode) im.replaceWith(d);
+  });
+}

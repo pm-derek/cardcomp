@@ -286,6 +286,7 @@
     const row = el("div", "picr");
     box.querySelectorAll("figure").forEach((f) => {
       const fg = el("figure", ""), im = document.createElement("img"), src = f.querySelector("img");
+      if (!src) return;   // a scan photo that didn't load has no large view
       im.referrerPolicy = "no-referrer"; im.alt = src.alt; im.src = src.src;
       fg.append(im, el("figcaption", "", src.alt === "scan" ? "Your scan" : "Matched to (TCGplayer's picture)")); row.append(fg);
     });
@@ -353,8 +354,9 @@
         [[pc.scan, "scan"], [pc.cat, "matched"]].forEach(([u, lab]) => {
           if (!u) return;
           const fg = el("figure", ""), im = document.createElement("img");
-          im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.alt = lab; im.src = u;
-          im.onerror = () => { fg.remove(); if (!box.querySelector("img")) { box.remove(); r.classList.remove("haspic"); } };
+          im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.alt = lab;
+          // the scan is fetched signed in and says so when it can't load (2026-12-30: only the stock picture showed); the catalog picture is a plain one
+          if (lab === "scan") ccScanInto(im, u); else { im.src = u; im.onerror = () => { fg.remove(); if (!box.querySelector("img, .noscan")) { box.remove(); r.classList.remove("haspic"); } }; }
           fg.append(im, el("figcaption", "", lab)); box.append(fg);
         });
         box.onclick = (e) => { e.stopPropagation(); picShow(c, box); };

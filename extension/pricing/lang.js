@@ -157,7 +157,7 @@
   /** A scan photo -> the reader's answer in the shape lgPropose takes. The photo URL is built from numbers only. */
   async function readScan(batchId, itemId, model, key) {
     const url = lgScanUrl(batchId, itemId); if (!url) throw new Error("bad scan id");
-    const r = await fetch(url, { credentials: "omit", cache: "force-cache" });
+    const r = await fetch(url, { credentials: "include", referrerPolicy: "no-referrer" });   // signed in: the photo most likely needs it (2026-12-30)
     if (!r.ok) throw new Error("the scan photo didn't load (HTTP " + r.status + ")");
     const blob = await r.blob();
     if (!/^image\/jpeg/i.test(blob.type) || blob.size > 3e6) throw new Error("the scan photo isn't a JPEG");
@@ -177,14 +177,14 @@
     const ov = el("div", "picov"); ov.id = "picov";
     const cap = el("div", "picc"); cap.append(el("b", "", row.name), el("span", "", row.sub));
     const r = el("div", "picr");
-    for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; im.src = src; fg.append(im, el("figcaption", "", label)); r.append(fg); }
+    for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; fg.append(im, el("figcaption", "", label)); r.append(fg); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else im.src = src; }
     ov.append(cap, r); ov.onclick = picHide; document.body.append(ov);
   }
   function picHide() { const o = $("picov"); if (o) o.remove(); }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
   const fig = (src, label, blank) => {
     const f = el("figure", "");
-    if (src) { const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = label; im.src = src; f.append(im); } else f.append(el("div", "blank", blank || "No match"));
+    if (src) { const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = label; f.append(im); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else im.src = src; } else f.append(el("div", "blank", blank || "No match"));
     f.append(el("figcaption", "", label)); return f;
   };
   const stateOf = (r) => { const p = S.picks[r.id]; return p ? (p.none ? "none" : "ok") : "todo"; };

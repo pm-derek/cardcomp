@@ -217,7 +217,8 @@ async function main() {
   await ctx.route("https://product-images.tcgplayer.com/**", (route) => { PICS.push(route.request().url()); return /\/506\.jpg$/.test(route.request().url()) ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); });
   await ctx.route("https://ql-api.tcgplayer.com/**", (route) => {
     const req = route.request(), u = new URL(req.url());
-    if (u.pathname.startsWith("/images/")) { PICS.push(req.url()); return route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); }
+    if (u.pathname.startsWith("/images/")) { PICS.push(req.url()); const h = { "access-control-allow-origin": req.headers().origin || "*", "access-control-allow-credentials": "true" };
+      return /\/9005\//.test(u.pathname) ? route.fulfill({ status: 401, headers: h, body: "" }) : route.fulfill({ status: 200, contentType: "image/png", headers: h, body: PNG1 }); }
     const cors = { "access-control-allow-origin": "https://sellerportal.tcgplayer.com", "access-control-allow-credentials": "true",
       "access-control-allow-headers": "Authorization, Cache-Control, Content-Type", "access-control-allow-methods": "POST,GET,OPTIONS" };
     if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
@@ -590,9 +591,14 @@ async function main() {
   assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items(\/export)?)$/.test(x)), QL.join(" | "));
   ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export, scan list");
   {
-    const pics = await page.$$eval("#mxg .cr, #flags .cr", (rs) => rs.map((r) => [r.dataset.seq, [...r.querySelectorAll(".crpic img")].map((i) => i.alt + " " + i.src)]));
+    await page.waitForFunction(() => { const i = document.querySelector('#mxg .cr[data-seq="4"] .crpic img[alt=scan]'); return i && /^blob:/.test(i.src) && i.naturalWidth > 0; }, null, { timeout: 15000 });
+    const pics = await page.$$eval("#mxg .cr, #flags .cr", (rs) => rs.map((r) => [r.dataset.seq, [...r.querySelectorAll(".crpic img")].map((i) => i.alt + " " + i.src.replace(/^blob:.*/, "blob"))]));
     const of = (q) => (pics.find((x) => x[0] === String(q)) || [0, []])[1];
-    assert.deepStrictEqual(of(4), ["scan https://ql-api.tcgplayer.com/images/81001/9004/thumb.jpg", "matched https://product-images.tcgplayer.com/fit-in/437x437/504.jpg"], JSON.stringify(pics));
+    // the scan is fetched by the page, signed in (2026-12-30: a plain picture tag showed only the stock picture on Derek's Chrome)
+    assert.deepStrictEqual(of(4), ["scan blob", "matched https://product-images.tcgplayer.com/fit-in/437x437/504.jpg"], JSON.stringify(pics));
+    assert(PICS.includes("https://ql-api.tcgplayer.com/images/81001/9004/thumb.jpg"));
+    { const rows = await page.$$eval(".cr", (rs) => rs.map((r) => [r.dataset.seq, (r.querySelector(".noscan") || { dataset: {} }).dataset.why || ""]));
+      const five = rows.find((x) => x[0] === "5"); if (five) assert(/wants a sign-in for the scan photo \(401\)/.test(five[1]), JSON.stringify(rows)); }
     assert(!PICS.some((u) => /9006|evil/.test(u)), "an image address that is not Scan & Identify's own is never loaded: " + PICS.join(" "));
     assert(PICS.length && PICS.every((u) => /^https:\/\/(ql-api\.tcgplayer\.com\/images\/81001\/90\d\d\/thumb\.jpg|product-images\.tcgplayer\.com\/fit-in\/437x437\/50\d\.jpg)$/.test(u)), PICS.join(" "));
     await page.$eval('#flags .cr[data-seq="6"]', (r) => r.scrollIntoView({ block: "center" }));
