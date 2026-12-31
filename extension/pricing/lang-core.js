@@ -67,17 +67,17 @@
 
   /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
   function lgIndex(cards) {
-    const by = new Map(), sets = {}, noNum = [], enSet = new Map(); let n = 0;
+    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(); let n = 0;
     for (const c of cards || []) {
       // English cards: product -> set name, so the sifter's English match can vote on which Japanese set (lgPropose)
-      if (c && (c.lang || "en") === "en" && c.s) { if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
+      if (c && (c.lang || "en") === "en" && c.s) { const sk = String(c.s).toLowerCase() + "|" + nameWords(c.n).sort().join(" "); enSame.set(sk, (enSame.get(sk) || 0) + 1); if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
       if (!c || c.lang !== "jp" || c.sealed || c.kind === "sealed" || !pidOk(c.pid)) continue;
       const k = bare(c.num); if (!k) { noNum.push(c); continue; }   // old sets (1996-2008) carry no card number
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(c); n++;
       const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
     }
-    return { by, n, noNum, enSet, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+    return { by, n, noNum, enSet, enSame, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
   }
 
   /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
@@ -99,6 +99,12 @@
     const pool = (idx && idx.by.get(num)) || [];
     if (!pool.length) return none(old.length ? OLD : "No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).", old, OLDCAP);
     const named = pool.filter((c) => nameAgrees(read.name, c));
+    // Derek's Shaymin, 2026-12-31: read "Shaymin (Sky Forme) 001/009", the catalog card is "Icy Skys Shaymin" number 1. The
+    // number fits and the names share the Pokemon's name but are not the same words: a CHOICE with the reason, never a pick.
+    const GEN = new Set(["forme", "form", "pattern", "ball", "master", "poke", "dark", "light", "shining", "mega", "team", "rocket", "full", "secret", "rare", "holo", "promo"]);
+    const rw = nameWords(read.name).filter((w) => w.length >= 4 && !GEN.has(w));
+    const near = named.length ? [] : pool.filter((c) => { const b = new Set(words(c.n)); return rw.some((w) => b.has(w)); });
+    const NEAR = "Number " + num + " fits " + (near.length === 1 ? "this card" : "these cards") + ", but CardComp's name is not the name read on the scan. Pick it only if the art matches, or none.";
     let hit;
     if (code) {
       const byCode = pool.filter((c) => codeOf(c.s) === code);
@@ -108,12 +114,12 @@
       if (!hit.length) return none("The set code and the number on the scan don't fit the same card in CardComp.", named);
     } else {
       if (!tot) {
-        if (!old.length) return none(named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", named);
+        if (!old.length) return none(named.length ? "No set code or total could be read. These share its number and name." : near.length ? NEAR : "Number " + num + " exists in CardComp, but not with this name.", named.length ? named : near);
         const newer = named.slice(0, 2);   // newer cards that happen to carry the Pokedex number, after the old ones
         return none(OLD + (newer.length ? " The last " + (newer.length === 1 ? "one is a newer card that carries" : newer.length + " are newer cards that carry") + " this number." : ""), old.slice(0, OLDCAP).concat(newer), OLDCAP + 2);
       }
       hit = pool.filter((c) => lgTotalOf(c) === tot);
-      if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name or set.", named);
+      if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : near.length ? NEAR : "Number " + num + " exists in CardComp, but not with this name or set.", named.length ? named : near);
     }
     if (hit.length > 1) { const fit = hit.filter((c) => nameAgrees(read.name, c)); return none(fit.length ? hit.length + " Japanese cards carry this number and set. Pick the one that matches, or none." : hit.length + " Japanese cards carry this number, none with this name.", fit); }
     const c = hit[0];
@@ -161,8 +167,13 @@
         const es = idx.enSet.get(roca.pid), js = es && idx.twins[es], clean = lgCleanName(roca.name);
         if (Array.isArray(js) && nameSame(read.name, { n: clean })) {
           const hit = out.also.filter((c) => js.includes(c.set));
-          if (hit.length) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
-            out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". Check the set symbol before you tap."); }
+          // Derek's Typhlosion, 2026-12-31: Neo Genesis has two Typhlosions with different art, CardComp's Japanese twin set
+          // only one, and the mark sat on the wrong art (his card was the Neo Premium File 1 reprint). A set can only vote
+          // for a card when it has ONE card of that name; otherwise the page says why it can't.
+          const same = (idx.enSame && idx.enSame.get(es + "|" + nameWords(clean).sort().join(" "))) || 0;
+          if (hit.length && same !== 1) out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", but that set has " + (same || "several") + " cards with this name, so it can't point to one. Compare the art.");
+          else if (hit.length) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
+            out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". The same art can be reprinted in another set: compare the art and the set symbol before you tap."); }
         }
       }
       return out;

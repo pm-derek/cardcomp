@@ -166,3 +166,13 @@ number) never held them: Poliwrath was offered only the SV2a card numbered 62. N
   and goes first, only when the sifter's name agrees with the scan's. Still his tap.
 - A catalog picture that fails at the large address falls back once to the other size (`catPic`).
 - Open: the Shaymin (11th Movie Commemoration Set) was "wrong"; what the reader read is not known yet.
+
+### 2026-12-31, later: Shaymin and Typhlosion from Derek's mixedlang run (0.9.111)
+- Shaymin: the reader read it right ("Shaymin (Sky Forme) 001/009"); the catalog card is "Icy Skys Shaymin", number 1, and its
+  name carries no total, so nothing was offered. Now: when no card on that number has the scan's name, cards on the number
+  that share the Pokemon's name word (4+ letters, not a generic word like "forme") are CHOICES with the reason. Never a pick.
+- Typhlosion: Derek confirmed Neo Premium File 1; "Sifter agrees" sat on "Gold, Silver, to a New World...", which has the
+  other art. Neo Genesis has two Typhlosions (17, 18). Rule now: the sifter's set votes only when the English set has exactly
+  ONE card of that name (`enSame`); otherwise the page says the set has N cards with this name and to compare the art.
+  The mark's text also says the same art can be reprinted in another set (Premium File reprints are not in `EN_TO_JP_NAMES`).
+  Cost: holo + non-holo pairs (Team Rocket's Dark cards) lose the mark too.

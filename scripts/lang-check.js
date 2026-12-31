@@ -61,6 +61,11 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   m = jp({ name: "Poliwrath", lang: "jp", num: "062", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9014, 9015, 9016]); assert(/Pokedex number/.test(m.why));
   m = jp({ name: "Dark Magneton", lang: "jp", num: "082", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9017]);
   m = jp({ name: "Dark Magneton", lang: "jp", num: "", total: "", set: "" }); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9017]);
+  // Derek's Shaymin, 2026-12-31: number fits, CardComp's name is other words around the same Pokemon: a choice with the reason, never a pick
+  { const ixs = L.lgIndex(CARDS.concat([{ id: "s1", n: "Icy Skys Shaymin", s: "11th Movie Commemoration Set", num: "777", pid: 9901, lang: "jp" }, { id: "s2", n: "Piplup", s: "Other Set", num: "777", pid: 9902, lang: "jp" }]));
+    let q = L.lgMatchJp({ name: "Shaymin (Sky Forme)", number: "777", total: "009", set: "" }, ixs); assert.strictEqual(q.pick, null); assert.deepStrictEqual(q.also.map((c) => c.pid), [9901]); assert(/not the name read on the scan/.test(q.why));
+    q = L.lgMatchJp({ name: "Victreebel", number: "777", total: "009", set: "" }, ixs); assert.strictEqual(q.pick, null); assert.strictEqual(q.also.length, 0);
+    q = L.lgMatchJp({ name: "Sky Forme", number: "777", total: "", set: "" }, ixs); assert.strictEqual(q.also.length, 0); ok("number fits but the name reads differently: offered only when the Pokemon's name is shared, never picked"); }
   m = jp({ name: "Poliwrath", lang: "jp", num: "062", total: "165", set: "sv2a" }); assert(!m.also.some((c) => c.pid === 9014)); ok("old cards with no card number: offered by name, oldest first, never picked; a card that prints a set code is not offered them");
   { // Derek, 2026-12-31: the sifter's English match votes on which old Japanese set; a vote, never the pick
     const tw = L.lgParseTwins('x\nconst EN_TO_JP_NAMES = {\n // old sets\n "base":["Expansion Pack"], "team rocket":["Rocket Gang"],\n};\ny'); assert.deepStrictEqual(Object.assign({}, tw), { base: ["Expansion Pack"], "team rocket": ["Rocket Gang"] });
@@ -74,6 +79,10 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     r = pr({ name: "Dark Poliwrath", legacyId: 8001, setName: "Base Set" }); assert(!r.also.some((c) => c.likely), "a longer sifter name is another card: no vote");
     assert.strictEqual(L.lgParseTwins('const EN_TO_JP_NAMES = {\n "constructor":["X"]\n};').toString, undefined);
     ix.twins = null; r = pr({ name: "Poliwrath", legacyId: 8001, setName: "Base Set" }); assert(!r.also.some((c) => c.likely));
+    // Derek's Typhlosion, 2026-12-31: an English set with two cards of that name can't point to one
+    const ix2 = L.lgIndex(CARDS.concat([{ id: "e1", n: "Poliwrath", s: "Base", num: "13", pid: 8001 }, { id: "e3", n: "Poliwrath", s: "Base", num: "38", pid: 8003 }])); ix2.twins = tw;
+    r = L.lgPropose({ sequenceId: 1, batchItemId: 1, condition: "Near Mint", matched: true, confidence: "Good", name: "Poliwrath", legacyId: 8001, setName: "Base Set" }, { name: "Poliwrath", number: "062", total: "", set: "", language: "jp" }, ix2);
+    assert(!r.also.some((c) => c.likely) && r.pick === null && /has 2 cards with this name/.test(r.flags.join(" ")), "two same-name cards in the English set: no mark, and it says why");
     ok("the sifter's English match votes for the Japanese set it was made from: marked, moved first, never picked; no vote when names disagree or the table can't be read");
   }
   m = jp(READS[502]); assert.strictEqual(m.pick, null); assert.deepStrictEqual(m.also.map((c) => c.pid), [9002, 9003]); ok("two cards with the same number and set: no pick, both offered");
