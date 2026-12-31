@@ -353,6 +353,9 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
   box like typing does, with the same floor, step and fee steps, and the tile says which one decided. Not offered: a change too small to matter, or a
   step that stops just above a Direct seller. The toast says when the price loses money. Every row keeps its line above the tiles, so a tap moves nothing.
 - Tracked postage starts at $50.00, not $49.99 (Derek's file 02), so `keeps` uses 50.
+- One switch for every % (Derek, 2026-12-30: "Add X% to every single percentage"): `BASE` is his plan, `PLAN` = BASE + `DX` points inside each box's limits
+  (`derive`). rules.json holds PLAN as ordinary rules, so the daily list and intake need no change, plus `dial: {x, w, base}` so 0 brings back exactly his
+  numbers. Change BASE, never PLAN, then `redo()`. A file whose rules don't match its dial starts the switch at 0 and says so.
 - "A little bit jarring when I type in a custom price that it suddenly jumps to a different section": list, section and order follow the plan's own
   answer (`x.b`), never the typed price. `PIN` keeps a card in the list it was opened from. The toast is shown inside the open dialog: behind it
   he couldn't see why a price was refused.
