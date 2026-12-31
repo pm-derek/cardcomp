@@ -70,3 +70,4 @@ body.cc #lg .jp td.lflag { color: var(--amber); }
 body.cc #lg .jpwarn { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--red); border-radius: 8px; color: var(--red); font-weight: 600; max-width: 720px; }
 body.cc #lg .jponce { max-width: 720px; font-size: 13.5px; }
 body.cc #lg .lgsel.cond { width: 62px; margin-left: 6px; }
+body.cc #lg .jp .lgsel.print { display: block; width: 150px; margin-top: 4px; }

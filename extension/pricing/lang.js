@@ -14,7 +14,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const LANG = LG_LANGS;
-  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, price: {}, made: null, jp: null, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
+  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, price: {}, print: {}, made: null, jp: null, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
 
   document.querySelectorAll("button.q").forEach((b) => { b.onclick = () => { const h = $(b.getAttribute("aria-controls")), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
 
@@ -99,7 +99,7 @@
     try {
       const s = await get(["recogKey", "recogModel", "lgB" + b.id]);
       if (!s.recogKey) throw new Error("no card reader key saved. Add it on the Home page, under the card reader.");
-      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {}; S.fix = saved.fix || {}; S.price = saved.price || {}; S.made = saved.made || null; S.jp = null; S.again = false;
+      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {}; S.fix = saved.fix || {}; S.price = saved.price || {}; S.print = saved.print || {}; S.made = saved.made || null; S.jp = null; S.again = false; S.jpBusy = false; $("jst").textContent = ""; $("jst").className = "";
       S.items = await allItems(b.id);
       if (!S.items.length) throw new Error("this batch has no scans");
       if (S.items.length > MAX_ITEMS) throw new Error("this batch has " + S.items.length + " scans, more than this page reads at once (" + MAX_ITEMS + ")");
@@ -173,7 +173,7 @@
     return { finish: String(d.finish || "").slice(0, 24), name: String(d.name || "").slice(0, 120), language: String(d.language || ""), number: String(d.number || "").slice(0, 12), total: String(d.total || "").slice(0, 6),
       set: String(d.set || "").slice(0, 16), card_visible: d.card_visible !== false };
   }
-  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, price: S.price, made: S.made, at: Date.now() } }) : Promise.resolve();
+  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, price: S.price, print: S.print, made: S.made, at: Date.now() } }) : Promise.resolve();
 
   // ---- the review ----
   function picShow(row) {
@@ -308,13 +308,14 @@
     // for him to confirm again. Never a confirmed card that contradicts the row (review, 2026-12-31).
     const p = S.picks[r.id], lang = lgFixed(raw, S.fix[r.id]).language;
     const reading = "lang" in part || "number" in part || "total" in part, cond = (S.fix[r.id] || {}).cond ? LG_CONDS[S.fix[r.id].cond] : String(it && it.condition || "");
-    if (reading && p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) delete S.picks[r.id];
+    if (reading && p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) { delete S.picks[r.id]; delete S.price[r.id]; delete S.print[r.id]; S.again = false; }
     else if (p && !p.none && p.kind === "en") { const rd = lgFixed(raw, S.fix[r.id]); p.title = lgTitle(lang, cond, p.name, { number: rd.number, total: rd.total }); }
     S.keep.add(r.id); save(); paint();
   }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
   function choose(r, c) {
     if (S.busy) return;
+    delete S.price[r.id]; delete S.print[r.id]; S.again = false;   // a typed price or a chosen printing belonged to the card he had confirmed
     S.keep.add(r.id);   // the row stays where it is after his tap; it moves to its tab when he changes tabs
     if (!c) delete S.picks[r.id];
     else if (c.none) S.picks[r.id] = { none: true, at: Date.now() };
@@ -339,7 +340,9 @@
   function jpLine(r) {
     const p = S.picks[r.id], code = lgCondCode(r.cond), J = S.jp, out = { r, p, code, m: 0, pre: null, note: "", warn: false };
     if (!J) return out;
-    const list = (J.skus[String(p.pid)] || []).filter((x) => x.c === code);
+    let list = (J.skus[String(p.pid)] || []).filter((x) => x.c === code);
+    out.prints = [...new Set(list.map((x) => x.p || ""))];
+    if (out.prints.length > 1) list = list.filter((x) => (x.p || "") === S.print[r.id]); else out.print = out.prints[0] || "";
     if (list.length === 1) {
       const x = list[0]; out.m = Number(x.m) || 0;
       const mine = J.pc && J.pc[x.s];
@@ -352,7 +355,7 @@
   const jpPrice = (L) => { const t = S.price[L.r.id]; return t > 0 ? t : L.pre; };
   function jpBuild() {
     const lines = jpRows().map(jpLine), prices = {}; lines.forEach((L) => { const v = jpPrice(L); if (v > 0) prices[L.r.id] = v; });
-    return { lines, file: S.jp ? lgJpFile(S.rows, S.picks, S.jp.skus, prices, S.idx) : null };
+    return { lines, file: S.jp ? lgJpFile(S.rows, S.picks, S.jp.skus, prices, S.idx, S.print) : null };
   }
   function paintJp() {
     const rows = jpRows(), box = $("jp"); box.hidden = !rows.length || $("endbar").hidden; if (box.hidden) return;
@@ -366,7 +369,11 @@
     for (const L of lines) {
       const tr = document.createElement("tr"), td = (t, c) => { const d = el("td", c || "", t); tr.append(d); return d; }, why = outBy.get(L.r.seq);
       td("#" + L.r.seq, "n"); const c = td(""); c.append(el("b", "", L.p.name), el("span", "lsub", [L.p.set, L.p.num].filter(Boolean).join(" · ")));
-      td(L.code ? LG_CONDS[L.code] : "Not chosen"); td(L.m ? usd(L.m) : "none", "n");
+      const cc = td(L.code ? LG_CONDS[L.code] : "Not chosen");
+      if (L.prints.length > 1) { const ps = el("select", "lgsel print"); ps.setAttribute("aria-label", "Printing of scan " + L.r.seq); if (!L.prints.includes(S.print[L.r.id])) ps.append(new Option("Which printing?", "")); L.prints.forEach((x) => ps.append(new Option(x || "Normal", x))); ps.value = L.prints.includes(S.print[L.r.id]) ? S.print[L.r.id] : "";
+        ps.onchange = () => { if (ps.value === "" && !L.prints.includes("")) return; S.print[L.r.id] = ps.value; delete S.price[L.r.id]; S.again = false; save(); paintJp(); }; cc.append(ps); }
+      else if (L.print) cc.append(el("span", "lsub", L.print));
+      td(L.m ? usd(L.m) : "none", "n");
       const pc = td("", "n"), i = el("input", "num price"); i.type = "text"; i.inputMode = "decimal"; i.size = 7; i.maxLength = 9; i.autocomplete = "off"; i.setAttribute("aria-label", "Your price for scan " + L.r.seq);
       const v = jpPrice(L); i.value = v > 0 ? Number(v).toFixed(2) : ""; if (S.price[L.r.id] > 0) i.classList.add("fixed");
       i.onchange = () => { const x = Math.round(parseFloat(String(i.value).replace(/[$,\s]/g, "")) * 100) / 100; if (x >= 0.01 && x <= 100000 && x !== L.pre) S.price[L.r.id] = x; else delete S.price[L.r.id]; S.again = false; save(); paintJp(); };
@@ -384,13 +391,13 @@
     S.jpBusy = true; S.again = false; st.className = ""; st.textContent = "Reading TCGplayer's ids and market prices for " + pids.length + " card" + (pids.length === 1 ? "" : "s") + "…"; paintJp();
     try {
       const a = await new Promise((res) => chrome.runtime.sendMessage({ type: "cardcomp-tcg-skus", pids, market: true }, (x) => res(chrome.runtime.lastError ? null : x)));
-      if (run !== S.run) return;
+      if (run !== S.run) { S.jpBusy = false; return; }
       if (!a || !a.ok || !a.skus || !Object.keys(a.skus).length) throw new Error("TCGplayer gave no listing ids" + (a && a.errs && a.errs[0] ? " (" + String(a.errs[0]).slice(0, 80) + ")" : "") + ". Open tcgplayer.com in a tab and try again.");
       const J = { skus: a.skus, start: null, K: null, pc: null, planWhy: "" };
       try { const [start, K, pc] = await Promise.all([priv("price-curve/start.json"), priv("price-curve/console.json"), priv("pricecheck.json")]);
         J.start = start; J.K = K; J.pc = {}; for (const row of (pc && pc.rows) || []) J.pc[String(row[0])] = [Number(row[1]) || 0, Number(row[2]) || 0];
       } catch (e) { J.planWhy = "your price plan couldn't be read (" + e.message + ")"; }
-      if (run !== S.run) return;
+      if (run !== S.run) { S.jpBusy = false; return; }
       S.jp = J; st.className = J.planWhy ? "warn" : "ok"; st.textContent = J.planWhy ? "Ids read. Prices are blank: " + J.planWhy + "." : "✓ Ids and prices read. Check each price, then download.";
     } catch (e) { st.className = "err"; st.textContent = "Stopped: " + e.message; }
     S.jpBusy = false; paintJp();

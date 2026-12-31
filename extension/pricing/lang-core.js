@@ -240,26 +240,25 @@
    *  idx: the catalog. A card goes in only with exactly ONE TCGplayer id for its condition and a price he can see on the
    *  row: anything less is left out with the reason (blank beats wrong). Copies of one id are added up; two copies of one id
    *  with different prices are both left out, because TCGplayer keeps one price per id. */
-  function lgJpFile(rows, picks, skus, prices, idx) {
+  function lgJpFile(rows, picks, skus, prices, idx, prints) {
     const lines = new Map(), out = [], leave = (r, p, why) => out.push({ seq: r.seq, name: p.name, why });
     for (const r of (rows || []).slice().sort((a, b) => a.seq - b.seq)) {
       const p = picks && picks[r.id]; if (!p || p.none || p.kind !== "jp" || !pidOk(p.pid)) continue;
-      const code = lgCondCode(r.cond), cat = idx && idx.jpPid && idx.jpPid.get(String(p.pid));
+      const code = lgCondCode(r.cond);
       if (!code) { leave(r, p, "no condition chosen"); continue; }
       let list = ((skus && skus[String(p.pid)]) || []).filter((x) => x && x.c === code && /^\d{1,12}$/.test(String(x.s)));
-      const prints = [...new Set(list.map((x) => printKey(x.p)))];
-      if (prints.length > 1) { const mine = Object.keys((cat && cat.px) || {}).map(printKey); list = mine.length === 1 ? list.filter((x) => printKey(x.p) === mine[0]) : []; if (!list.length) { leave(r, p, "TCGplayer lists more than one printing of this card: list it by hand"); continue; } }
+      // two printings on TCGplayer (1st Edition and Unlimited): never guessed, not even from the catalog. He picks it on the line.
+      if (new Set(list.map((x) => printKey(x.p))).size > 1) { const want = prints && prints[r.id]; list = want ? list.filter((x) => (x.p || "") === want) : []; if (!list.length) { leave(r, p, "TCGplayer lists more than one printing: pick yours on this line"); continue; } }
       if (list.length !== 1) { leave(r, p, list.length ? "TCGplayer lists this condition more than once: list it by hand" : "TCGplayer has no listing id for this card in " + LG_CONDS[code]); continue; }
       const price = Math.round(Number(prices && prices[r.id]) * 100) / 100;
       if (!(price >= 0.01 && price <= 100000)) { leave(r, p, "no price on the row"); continue; }
       const sku = String(list[0].s), L = lines.get(sku);
-      if (L && L.price !== price) { L.bad = true; leave(r, p, "another copy of this card has a different price"); continue; }
-      if (L) { L.qty++; L.seqs.push(r.seq); continue; }
-      lines.set(sku, { sku, price, qty: 1, seqs: [r.seq], r, p, bad: false, print: list[0].p || "", code, m: Number(list[0].m) > 0 ? Number(list[0].m) : "" });
+      if (L) { L.all.push([r, p]); if (L.price !== price) L.bad = true; L.qty++; continue; }
+      lines.set(sku, { sku, price, qty: 1, all: [[r, p]], r, p, bad: false, print: list[0].p || "", code, m: Number(list[0].m) > 0 ? Number(list[0].m) : "" });
     }
     const body = [];
     for (const L of lines.values()) {
-      if (L.bad) { leave(L.r, L.p, "another copy of this card has a different price"); continue; }
+      if (L.bad) { L.all.forEach(([r, p]) => leave(r, p, "another copy of this card has a different price")); continue; }
       body.push([L.sku, "Pokemon Japan", L.p.set, L.p.name, "", L.p.num, "", (LG_CONDS[L.code] + " " + L.print).trim(), L.m == null ? "" : L.m, "", "", "", "", L.qty, L.price.toFixed(2), ""]);
     }
     out.sort((a, b) => a.seq - b.seq);
@@ -285,7 +284,7 @@
     const fresh = Array.isArray(start.new) ? start.new.find((r) => Array.isArray(r) && r[0] === "J" && r[1] === setName) : null;
     const x = fresh ? fresh[2] : row ? row[1] : 0;
     if (!num(x) || x < K.old || x > K.top + 1e-9) return { why: "your price plan has no usable row for this card" };
-    let t = m * x;
+    let t = Math.ceil(m * x * 100 - 1e-6) / 100;
     const snap = (m < 50 && t >= 50 && t <= K.own50 ? [[50, K.own50, 49.99]] : []).concat(K.snaps).find((q) => t >= q[0] - 1e-9 && t <= q[1] + 1e-9);
     if (snap && snap[2] >= m * K.snapFloor - 1e-9) t = snap[2];
     else { const f = Math.floor(t + 1e-9) - 0.01; if (f > 0 && t - f <= t * K.charm + 1e-9 && f >= m * K.old && !K.snaps.some((q) => f >= q[0] && f <= q[1])) t = f; }
