@@ -35,6 +35,9 @@ const CARDS = [
   card("Beaten a cent", 10, 12.02, 10, 12.01, 9, 12),
   card("Beaten low", 10, 11, 10, 9.9, 9, 10.3),                       // follows down to 103% in its first 30 days
   card("Beaten far", 10, 10.2, 10, 8, 7.5, "Another seller is lower on Direct"),
+  card("Beaten over the room", 5, 15, 10, 14.9, 9, 13.8),             // that seller asks more than the 138% a cheapest-on-Direct copy may: stops there, already under them
+  card("Beaten by a hair", 5, 13.95, 10, 13.9, 9, 13.8),              // a change under 2% all the same, or it would stay beaten
+  card("Beaten near fifty", 5, 54, 36.4, 53.9, 35, 50.24),            // no $49.99 while it is the cheapest on Direct
   card("Beat in one", 5, 23, 15.5, 19.99, 14, 19.98),                 // one step of 12% stops at 20.24, just above Direct: 13.1% goes under it
   card("Beat too far", 5, 24, 15.5, 19.99, 14, "A drop would stop just above the lowest Direct price"),   // 16.8% away: waits
   card("Beat far off", 5, 30, 15.5, 19.99, 14, 26.4),                 // a step that ends well above Direct is an ordinary step
@@ -103,7 +106,7 @@ const reset = (o) => { R = Object.assign({ "cohorts/cohorts.json": data(), "pric
   assert.deepStrictEqual(errs, []); ok("a card's name is text, never code; no script error under the extension's own content rules");
 
   console.log("2. Direct or not, on every card");
-  assert.strictEqual(await txt('#dir [data-p="l"]'), "3 Cheapest on Direct"); assert.strictEqual(await txt('#dir [data-p="b"]'), "8 Beaten on Direct"); await page.click('#dir [data-p="b"]'); await openAll(); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 8); assert((await page.$$eval(".db .r", (r) => r.map((x) => x.textContent))).every((x) => /Lowest on Direct\$[\d.]+Another seller/.test(x)));
+  assert.strictEqual(await txt('#dir [data-p="l"]'), "3 Cheapest on Direct"); assert.strictEqual(await txt('#dir [data-p="b"]'), "11 Beaten on Direct"); await page.click('#dir [data-p="b"]'); await openAll(); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 11); assert((await page.$$eval(".db .r", (r) => r.map((x) => x.textContent))).every((x) => /Lowest on Direct\$[\d.]+Another seller/.test(x)));
   await page.click('.chips [data-d=""]'); await page.fill("#find", "wrong"); assert.strictEqual(await page.$$eval(".db .r", (r) => r.length), 1); await close(); for (const o of ["u", "d", "s"]) { await tile(o); await openAll(); assert.strictEqual(await page.$$eval(".db .r", (r) => r.filter((x) => !x.querySelector(".dc") === !x.querySelector(".by:not(.nc)")).length), 0); await close(); } ok("counts, a filter, one label on every row (what set the price, or its Direct status when the price stays), and find a card");
 
   console.log("3. one list, one hand-off");

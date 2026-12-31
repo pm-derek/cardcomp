@@ -341,6 +341,8 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
 - Beat Direct or wait (Derek, 2026-12-30, "wouldn't we want to beat that price?"): a step that would stop just above the lowest Direct price goes
   1 cent under it when a slightly bigger cut does that, else the card waits. `reach` and `wait` are private (console.json); the same rule is in
   curve_rule.py, so change both together. The send page refuses a cut over 15%, so `reach` can't be more.
+- Beaten on Direct by a seller who asks more than the `today.l` room (Derek, 2026-12-30, "let's fix that rule"): the drop stops at the top of the
+  room, which is under them already, not at the plan's number for a card that isn't the cheapest on Direct (`uc` 3). A small change still goes.
 - You paid = the copies still for sale with a recorded cost, never a guess; "Makes / Loses" is after fees and postage. `keeps` copies netRegular
   and netDirect of index.html, and console-check fails when they differ.
 - "I want to be able to tap a link and go to the relevant page on tcgplayer in a new tab": the product page only once TCGplayer said that
