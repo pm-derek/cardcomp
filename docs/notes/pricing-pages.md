@@ -348,6 +348,11 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
 - The boxes have their room from the start, so nothing moves when the numbers arrive.
 - "The scroll is just way too long top to bottom" (Derek, 2026-12-30): the list is in sections that fold (`secs`, `OPEN`), the first one open, with a bar
   to jump between them and a one-line-a-card view (`SHORT`). A folded heading still says how many of its cards are ticked.
+- Tap a number to price a card off it (Derek, 2026-12-30): `taps` / `aim` / `useTile`. Only the tiles of the strategy the card is on: his copy lowest on
+  Direct = none, beaten on Direct = only that tile (1 cent under), else Sells for / Market / Others ask (match, past one odd low listing). A tap fills the
+  box like typing does, with the same floor, step and fee steps, and the tile says which one decided. Not offered: a change too small to matter, or a
+  step that stops just above a Direct seller. The toast says when the price loses money. Every row keeps its line above the tiles, so a tap moves nothing.
+- Tracked postage starts at $50.00, not $49.99 (Derek's file 02), so `keeps` uses 50.
 - "A little bit jarring when I type in a custom price that it suddenly jumps to a different section": list, section and order follow the plan's own
   answer (`x.b`), never the typed price. `PIN` keeps a card in the list it was opened from. The toast is shown inside the open dialog: behind it
   he couldn't see why a price was refused.
