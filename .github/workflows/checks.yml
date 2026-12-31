@@ -73,3 +73,5 @@ jobs:
         if: success() || failure()
       - run: node scripts/photoprice-check.js
         if: success() || failure()
+      - run: node scripts/lang-check.js
+        if: success() || failure()

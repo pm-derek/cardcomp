@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardComp · Other languages</title>
+<link rel="stylesheet" href="../ui/ui.css">
+<link rel="stylesheet" href="lang.css">
+</head>
+<body class="cc">
+<main id="lg">
+  <h1>Japanese, Chinese and Korean scans</h1>
+  <div class="bar"><button id="list" class="main">Show my scan batches</button><button class="q" id="q1" title="How this works" aria-label="How this works" aria-expanded="false" aria-controls="h1">?</button><span id="lst" role="status"></span></div>
+  <div class="help" id="h1" hidden>
+    <p>The sifter only knows English cards. This page reads each scan photo and shows your scan beside the card CardComp thinks it is.</p>
+    <p>Nothing counts until you tap <b>Right card</b>. When CardComp isn't sure, it shows choices or nothing at all.</p>
+    <p><b>Japanese</b>: matched to the Japanese card by the number and set code printed on it. <b>Chinese and Korean</b>: shown on the English card the sifter matched, with the listing title in your format.</p>
+    <p>This page only reads. It lists nothing, prices nothing and pushes nothing. Don't push a batch like this to Staged from Scan &amp; Identify: it would list the cards as English.</p>
+  </div>
+  <div class="wrap"><table id="batches" hidden><thead><tr><th>Batch</th><th>Scanned</th><th class="n">Cards</th><th class="n">Not identified</th></tr></thead><tbody></tbody></table></div>
+  <section id="work" hidden>
+    <h2 id="bname"></h2>
+    <div class="bar"><button id="read" class="main" hidden>Read the scans</button><span id="rst" role="status"></span><button id="stop" class="sm" hidden>Stop reading</button></div>
+    <div id="tiles" class="tiles"></div>
+    <nav id="tabs" class="tabs" aria-label="Which cards"></nav>
+    <div id="rows"></div>
+    <div class="bar end"><button id="copy" class="main" disabled>Copy the confirmed list</button><span id="cst" role="status"></span></div>
+  </section>
+</main>
+<script src="../ui/ui.js"></script>
+<script src="../recog/recog-read.js"></script><!-- RECOG the card reader this page reads scans with -->
+<script src="intake-core.js"></script>
+<script src="lang-core.js"></script>
+<script src="lang.js"></script>
+</body>
+</html>

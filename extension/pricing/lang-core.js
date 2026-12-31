@@ -1,0 +1,159 @@
+// "Other languages" page, the parts with no page or network (tested by scripts/lang-check.js).
+// Derek, 2026-12-30: "I'm thinking about using the Roka Sifter to scan Japanese cards. It won't match it correctly to
+// English, so we can use our CardComp to look at every card and do some matching on our end ... I'll need to see the
+// scanned image compared to the CardComp image." Scan & Identify knows English Pokemon only: a Japanese, Chinese or Korean
+// scan comes back as an English card (often the same art) or as "not identified" with a guess (his test batch, 2026-12-30:
+// 4 of 5 such guesses were other cards). This page reads each scan photo, proposes the card, and he confirms every one.
+// Reads only. Nothing here lists, prices or pushes anything.
+(function (root) {
+  const LG_SCAN = "https://ql-api.tcgplayer.com/images/";
+  /** The scan photo of one batch item (446 x 600, no login needed), or "" when the ids are not plain numbers. */
+  function lgScanUrl(batchId, itemId) {
+    return /^\d{1,12}$/.test(String(batchId)) && /^\d{1,15}$/.test(String(itemId)) ? LG_SCAN + batchId + "/" + itemId + "/thumb.jpg" : "";
+  }
+  const pidOk = (p) => /^\d{1,9}$/.test(String(p == null ? "" : p));
+  /** TCGplayer's own picture of a product, large. */
+  function lgProductPic(pid) { return pidOk(pid) ? "https://tcgplayer-cdn.tcgplayer.com/product/" + pid + "_in_1000x1000.jpg" : ""; }
+
+  // What the reader is asked about a flat scan (the stream reader's prompt is about a hand-held card on camera).
+  const LG_SYSTEM = "You read one Pokemon trading card from a flat scanner photo. Read only what is printed on the card. Never guess a number or code you cannot read: return an empty string instead.";
+  const LG_ASK = `Return what is printed on this card:
+- visible: false if the photo shows no single card front
+- item: "card"
+- name: the card name in English (for a Japanese, Chinese or Korean card, the English name of that Pokemon or trainer card), with prefixes and suffixes such as Mega, Team Rocket's, ex, EX, GX, V, VMAX, VSTAR, LV.X
+- lang: en, jp, zh (Chinese) or ko (Korean), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). Never decide from the art or the layout
+- num: the collector number at the bottom, the part before the slash, exactly as printed (e.g. 309, 001, SV049); "" if unreadable
+- total: the digits after the slash (e.g. 190); "" if none or unreadable
+- rarity: the rarity letters or symbol printed beside the number (e.g. S, SR, HR, AR, SAR, UR, C, U, R); "" if none
+- stamp: any stamp or logo printed on the art or text box; "" if none
+- finish: holo, reverse holo, non-holo or unknown
+- set: the small set code printed in the bottom corner near the number (e.g. sv4a, SM12a, s8b, CSV5C); "" if there is none. Do not name a set you only think it is
+- ptype: ""
+- conf: 0 to 1 that name and number are right
+- box: []`;
+
+  const bare = (v) => String(v == null ? "" : v).trim().toUpperCase().replace(/^0+(?=.)/, "");
+  const words = (s) => String(s || "").toLowerCase().replace(/[’']/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  const codeOf = (set) => { const m = /^([A-Za-z0-9+-]+):/.exec(String(set || "")); return m ? m[1].toLowerCase() : ""; };
+  /** The total a Japanese catalog name carries ("Ditto 309 190" -> "190"), or "". */
+  function lgTotalOf(card) {
+    const m = /(?:^|\s)(\d{1,3})\s+(\d{1,3})\s*$/.exec(String(card && card.n || ""));
+    return m && bare(m[1]) === bare(card.num) ? bare(m[2]) : "";
+  }
+  const nameWords = (s) => words(s).filter((w) => !/^\d+$/.test(w));
+  /** Every word of the scan's name is in the card's name (the card may say more: "Pidgey Master Ball Pattern"). */
+  function nameAgrees(readName, card) {
+    const a = nameWords(readName), b = new Set(words(card && card.n));
+    return a.length > 0 && a.every((w) => b.has(w));
+  }
+  /** The two names are the same words. A catalog name that says more ("Master Ball Pattern", "Mirror Holofoil") is another
+   *  version of the card: cards under $1.50 are not in the catalog, so the special version is often the only one on a number. */
+  function nameSame(readName, card) {
+    const a = nameWords(readName).sort().join(" "), b = nameWords(card && card.n).sort().join(" ");
+    return !!a && a === b;
+  }
+
+  /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
+  function lgIndex(cards) {
+    const by = new Map(), sets = {}; let n = 0;
+    for (const c of cards || []) {
+      if (!c || c.lang !== "jp" || c.sealed || c.kind === "sealed" || !pidOk(c.pid)) continue;
+      const k = bare(c.num); if (!k) continue;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(c); n++;
+      const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
+    }
+    return { by, n, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+  }
+
+  /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
+   *  with no code on the card, the printed total) names exactly one catalog card AND that card's name is the scan's name
+   *  (his rules: for Japanese trust the number over the name; a name alone is never a pick; blank beats wrong).
+   *  A set code that was read and fits no card, a code two sets share, a total that disagrees, or a catalog name that says
+   *  more than the scan's (another version) never picks: those cards go to `also`, for him to choose or refuse. */
+  function lgMatchJp(read, idx) {
+    const num = bare(read && read.number), tot = bare(read && read.total), code = String(read && read.set || "").trim().toLowerCase();
+    const none = (why, also) => ({ pick: null, also: (also || []).slice(0, 6), why });
+    if (!num) return none("The number on the scan couldn't be read.");
+    const pool = (idx && idx.by.get(num)) || [];
+    if (!pool.length) return none("No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).");
+    const named = pool.filter((c) => nameAgrees(read.name, c));
+    let hit;
+    if (code) {
+      const byCode = pool.filter((c) => codeOf(c.s) === code);
+      if (!byCode.length) return none("CardComp has no card numbered " + num + " in set " + code.toUpperCase() + "." + (named.length ? " These share its number and name, in other sets." : ""), named);
+      if (idx.multi && idx.multi.has(code)) return none("More than one set uses the code " + code.toUpperCase() + ". Pick the one that matches, or none.", byCode.filter((c) => nameAgrees(read.name, c)));
+      hit = tot ? byCode.filter((c) => !lgTotalOf(c) || lgTotalOf(c) === tot) : byCode;
+      if (!hit.length) return none("The set code and the number on the scan don't fit the same card in CardComp.", named);
+    } else {
+      if (!tot) return none(named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", named);
+      hit = pool.filter((c) => lgTotalOf(c) === tot);
+      if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name or set.", named);
+    }
+    if (hit.length > 1) { const fit = hit.filter((c) => nameAgrees(read.name, c)); return none(fit.length ? hit.length + " Japanese cards carry this number and set. Pick the one that matches, or none." : hit.length + " Japanese cards carry this number, none with this name.", fit); }
+    const c = hit[0];
+    if (nameSame(read.name, c)) return { pick: c, also: [], why: "" };
+    if (nameAgrees(read.name, c)) return none("CardComp only has \"" + String(c.n).slice(0, 60) + "\" on this number. A plain copy may be a different, cheaper card that is not in CardComp.", [c]);
+    return none("The number fits this card, but the scan's name reads \"" + String(read.name || "").slice(0, 60) + "\". Look closely.", [c]);
+  }
+
+  /** "Excadrill (Secret)" / "Houndour - 204/197" -> "Excadrill Secret" / "Houndour": the name part of his photo-listing titles. */
+  function lgCleanName(name) {
+    return String(name || "").replace(/\s+-\s+[A-Za-z]{0,4}\d+[A-Za-z]?(?:\/[A-Za-z]{0,3}\d+)?\s*$/, "").replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
+  }
+  const COND = { "near mint": "NM", "lightly played": "LP", "moderately played": "MP", "heavily played": "HP", "damaged": "DMG" };
+  /** His photo-listing title ("**CHINESE** NM Excadrill Secret 152/150"): language, condition, English name, the number
+   *  printed on THIS card (2026-12-30 recording). "" when a part is missing: never a made-up number. */
+  function lgTitle(lang, cond, englishName, read) {
+    const tag = lang === "zh" ? "**CHINESE**" : lang === "ko" ? "**KOREAN**" : "";
+    const c = COND[String(cond || "").toLowerCase().replace(/\s+(holofoil|foil|reverse holofoil|unlimited.*|1st edition.*)$/, "")] || "";
+    const nm = lgCleanName(englishName), num = String(read && read.number || "").trim(), tot = String(read && read.total || "").trim();
+    if (!tag || !c || !nm || !num) return "";
+    return tag + " " + c + " " + nm + " " + num + (tot ? "/" + tot : "");
+  }
+
+  /** One row of the review: what CardComp proposes for a scan, from its reading and the sifter's own match.
+   *  item: a matched-items / unidentified-items row. Never returns a confirmed card: he taps. */
+  function lgPropose(item, read, idx) {
+    const roca = { name: String(item && item.name || ""), pid: pidOk(item && (item.legacyId || item.legacyCatalogId)) ? String(item.legacyId || item.legacyCatalogId) : "",
+      set: String(item && (item.setName || item.setAbbreviation) || ""), num: String(item && item.cardNumber || ""),
+      matched: !!(item && item.matched !== false), sure: !!(item && item.matched !== false && /^(good|great|excellent)$/i.test(String(item.confidence || ""))) };
+    const out = { seq: Number(item && item.sequenceId) || 0, id: Number(item && item.batchItemId) || 0, cond: String(item && item.condition || ""), roca, lang: "", pick: null, also: [], flags: [] };
+    if (!read || read.error || read.blank || read.card_visible === false || !read.name) { out.flags.push(read && read.error ? "Couldn't read this scan: " + read.error : "The scan couldn't be read."); return out; }
+    const lang = ["en", "jp", "zh", "ko"].includes(read.language) ? read.language : "";
+    out.lang = lang; out.read = { name: String(read.name || ""), number: String(read.number || ""), total: String(read.total || ""), set: String(read.set || ""), finish: String(read.finish || "") };
+    if (!lang) { out.flags.push("Language not clear on the scan."); return out; }
+    if (lang === "jp") {
+      const m = lgMatchJp(read, idx), card = (c) => ({ kind: "jp", pid: String(c.pid), name: c.n, set: c.s, num: String(c.num), title: "" });
+      out.pick = m.pick ? card(m.pick) : null; out.also = m.also.map(card);
+      if (m.why) out.flags.push(m.why);
+      return out;
+    }
+    if (lang === "en") { out.flags.push("English card: it belongs in a normal intake batch, not here."); return out; }   // nothing to confirm on this page
+    // Chinese / Korean: the listing goes on the English card's page. The sifter's art match names that card, but only a
+    // match it identified itself, whose name the scan agrees with, is offered as the pick (his test batch: 4 of 5 "not
+    // identified" guesses were other cards). Anything less is shown as a choice with the reason, never as the pick.
+    if (!roca.pid) { out.flags.push("The sifter gave no card for this scan."); return out; }
+    const clean = lgCleanName(roca.name), agrees = nameAgrees(read.name, { n: clean }) || nameAgrees(clean, { n: read.name });
+    const en = { kind: "en", pid: roca.pid, name: roca.name, set: roca.set, num: roca.num, title: lgTitle(lang, out.cond, roca.name, out.read) };
+    if (roca.matched && agrees) { out.pick = en; if (!roca.sure) out.flags.push("The sifter wasn't sure of this one."); if (!en.title) out.flags.push("No listing title: the number on the scan couldn't be read."); return out; }
+    en.title = agrees ? en.title : "";
+    out.also = [en];
+    out.flags.push(!agrees ? "The scan reads \"" + out.read.name.slice(0, 60) + "\", the sifter says \"" + roca.name.slice(0, 60) + "\". They disagree." : "The sifter didn't identify this scan. This is only its guess.");
+    return out;
+  }
+
+  const tsv = (v) => { const t = String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "); return /^[=+\-@]/.test(t) ? "'" + t : t; };   // never a sheet formula
+  /** The confirmed cards in stack order, tab-separated, for pasting into a sheet. picks: { itemId: {pid,...} }. */
+  function lgList(rows, picks) {
+    const out = [["#", "Language", "Card", "Set", "Number", "TCGplayer product", "Condition", "Finish on the scan", "Listing title"].join("\t")];
+    for (const r of rows.slice().sort((a, b) => a.seq - b.seq)) {
+      const p = picks && picks[r.id]; if (!p || !pidOk(p.pid)) continue;
+      out.push([r.seq, { jp: "Japanese", zh: "Chinese", ko: "Korean", en: "English" }[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : ""].map(tsv).join("\t"));
+    }
+    return out.join("\n");
+  }
+
+  const api = { LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
+})(this);

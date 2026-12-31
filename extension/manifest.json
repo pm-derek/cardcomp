@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CardComp to Whatnot",
-  "version": "0.9.107",
+  "version": "0.9.108",
   "description": "Tap a bid in CardComp and it lands in Whatnot's Custom bid box. You still place the bid.",
   "permissions": [
     "sidePanel",
@@ -25,6 +25,7 @@
     "https://api.cardsight.ai/*",
     "https://store.tcgplayer.com/*",
     "https://sellerportal.tcgplayer.com/*",
+    "https://ql-api.tcgplayer.com/images/*",
     "https://script.google.com/*",
     "https://script.googleusercontent.com/*"
   ],

@@ -187,7 +187,7 @@ async function main() {
     if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
     if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows, print: "4.40.test", batch: "82" });
     if (b.op === "batchsave" && b.push && M.pushWhy) return sj({ ok: false, why: M.pushWhy });
-    if (b.op === "batchsave") return sj({ ok: true, pushOk: b.push === true && !M.oldScript ? true : undefined, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3 });
+    if (b.op === "batchsave") return sj({ ok: true, pushOk: b.push === true && !M.oldScript ? true : undefined, rows: 6, kept: Object.keys(b.bins || {}).length, left: 2 - Object.keys(b.bins || {}).length, backedUp: 3, moved: b.b3top === true && !M.noTop ? Object.keys(b.bins || {}).length : undefined });
     return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify({ ok: true, logged: "Logged on \"Price Log\" (+" + (b.done || []).length + " rows)." }) });
   });
   await ctx.route("https://api.github.com/**", async (route) => {   // the reviewed prices (private repo)
@@ -217,7 +217,8 @@ async function main() {
   await ctx.route("https://product-images.tcgplayer.com/**", (route) => { PICS.push(route.request().url()); return /\/506\.jpg$/.test(route.request().url()) ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); });
   await ctx.route("https://ql-api.tcgplayer.com/**", (route) => {
     const req = route.request(), u = new URL(req.url());
-    if (u.pathname.startsWith("/images/")) { PICS.push(req.url()); return route.fulfill({ status: 200, contentType: "image/png", body: PNG1 }); }
+    if (u.pathname.startsWith("/images/")) { PICS.push(req.url()); const h = { "access-control-allow-origin": req.headers().origin || "*", "access-control-allow-credentials": "true" };
+      return /\/9005\//.test(u.pathname) ? route.fulfill({ status: 401, headers: h, body: "" }) : route.fulfill({ status: 200, contentType: "image/png", headers: h, body: PNG1 }); }
     const cors = { "access-control-allow-origin": "https://sellerportal.tcgplayer.com", "access-control-allow-credentials": "true",
       "access-control-allow-headers": "Authorization, Cache-Control, Content-Type", "access-control-allow-methods": "POST,GET,OPTIONS" };
     if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors, body: "" });
@@ -565,18 +566,43 @@ async function main() {
   fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6"]); assert.deepStrictEqual((await mixRows()).map((r) => r[3]), ["4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
   assert(/Saves 5 card\(s\).*1 bin 3 left out/.test(await page.$eval("#savesum", (e) => e.textContent)));
   ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
+  // Bin 3 pile on top (Derek, 2026-12-30): on by default; the kept bin 3 card is #1 of its bin; an older script is caught
+  assert(await page.$eval("#b3top", (e) => e.checked), "bin 3 on top starts on");
+  assert.deepStrictEqual(IN.inTopSeq(P.cards, { 1: "2", 2: "1" }), { 1: 7, 2: 8 });
+  { const t = IN.inPositions(P.cards, { 1: "2", 2: "out" }, true), o = IN.inPositions(P.cards, { 1: "2", 2: "out" });
+    assert.strictEqual(t[1], 1, "the kept bin 3 card is the front of its bin"); assert.strictEqual(o[1], 5); assert.strictEqual(t[2], undefined); }
+  assert(/Bin 2 #1$/.test(await page.$eval("#b3 tbody tr:nth-child(1) td:last-child", (e) => e.textContent)), "its spot shows in the bin 3 table");
+  assert(/lay it face up on top/.test(await page.$eval("#b3how", (e) => e.textContent)));
+  M.noTop = true; await page.click("#save");
+  await page.waitForFunction(() => /older than this page and can't put the bin 3 pile on top/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
+  assert(M.sheetCalls.filter((b) => b.op === "batchsave").every((b) => b.b3top === true)); M.noTop = false; M.sheetCalls = M.sheetCalls.filter((b) => b.op !== "batchsave");
+  const spot3 = () => page.$eval("#b3 tbody tr:nth-child(1) td:last-child", (e) => e.textContent);
+  assert(!(await page.$eval("#b3top", (e) => e.checked)) && /Bin 2 #5$/.test(await spot3()), "an older script saved at scan spots: the switch goes off and the spots shown are scan spots");
+  ok("bin 3 pile on top: on by default, kept card is #1; an older script is said in plain words and the page shows what the sheet really filed");
   await page.click("#save"); await page.waitForFunction(() => /Batch Import holds/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
-  const sv = M.sheetCalls.find((b) => b.op === "batchsave");
+  assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").b3top, undefined); M.sheetCalls = M.sheetCalls.filter((b) => b.op !== "batchsave");
+  ok("switched off: the card keeps its scan spot and the save asks for nothing new");
+  await page.click("#b3top");
+  assert(/Bin 2 #5$/.test(await spot3()) && /saved with the pile at scan spots.*Save again/.test(await page.$eval("#b3how", (e) => e.textContent)), "a switch flipped after saving doesn't move the spots: they follow the save");
+  await page.click("#save"); await page.waitForFunction(() => /Batch Import holds.*on top of the stack/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
+  assert(/Bin 2 #1$/.test(await spot3()) && !/Save again/.test(await page.$eval("#b3how", (e) => e.textContent)));
+  ok("the spots follow how the batch was saved, never a switch flipped afterwards");
+  const sv = M.sheetCalls.find((b) => b.op === "batchsave"); assert.strictEqual(sv.b3top, true);
   assert(/^\d+$/.test(sv.sid), "Save to Batch Import names the Scan & Identify batch id");
   assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
-  assert(/1 bin 3 kept, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
+  assert(/1 bin 3 kept on top of the stack, 1 bin 3 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
   assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items(\/export)?)$/.test(x)), QL.join(" | "));
   ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export, scan list");
   {
-    const pics = await page.$$eval("#mxg .cr, #flags .cr", (rs) => rs.map((r) => [r.dataset.seq, [...r.querySelectorAll(".crpic img")].map((i) => i.alt + " " + i.src)]));
+    await page.waitForFunction(() => { const i = document.querySelector('#mxg .cr[data-seq="4"] .crpic img[alt=scan]'); return i && /^blob:/.test(i.src) && i.naturalWidth > 0; }, null, { timeout: 15000 });
+    const pics = await page.$$eval("#mxg .cr, #flags .cr", (rs) => rs.map((r) => [r.dataset.seq, [...r.querySelectorAll(".crpic img")].map((i) => i.alt + " " + i.src.replace(/^blob:.*/, "blob"))]));
     const of = (q) => (pics.find((x) => x[0] === String(q)) || [0, []])[1];
-    assert.deepStrictEqual(of(4), ["scan https://ql-api.tcgplayer.com/images/81001/9004/thumb.jpg", "matched https://product-images.tcgplayer.com/fit-in/437x437/504.jpg"], JSON.stringify(pics));
+    // the scan is fetched by the page, signed in (2026-12-30: a plain picture tag showed only the stock picture on Derek's Chrome)
+    assert.deepStrictEqual(of(4), ["scan blob", "matched https://product-images.tcgplayer.com/fit-in/437x437/504.jpg"], JSON.stringify(pics));
+    assert(PICS.includes("https://ql-api.tcgplayer.com/images/81001/9004/thumb.jpg"));
+    { const rows = await page.$$eval(".cr", (rs) => rs.map((r) => [r.dataset.seq, (r.querySelector(".noscan") || { dataset: {} }).dataset.why || ""]));
+      const five = rows.find((x) => x[0] === "5"); if (five) assert(/wants a sign-in for the scan photo \(401\)/.test(five[1]), JSON.stringify(rows)); }
     assert(!PICS.some((u) => /9006|evil/.test(u)), "an image address that is not Scan & Identify's own is never loaded: " + PICS.join(" "));
     assert(PICS.length && PICS.every((u) => /^https:\/\/(ql-api\.tcgplayer\.com\/images\/81001\/90\d\d\/thumb\.jpg|product-images\.tcgplayer\.com\/fit-in\/437x437\/50\d\.jpg)$/.test(u)), PICS.join(" "));
     await page.$eval('#flags .cr[data-seq="6"]', (r) => r.scrollIntoView({ block: "center" }));

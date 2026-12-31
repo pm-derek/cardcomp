@@ -99,3 +99,52 @@ that shares most of its cards with one from the last 60 days reads as that batch
 Intake timing (Derek, 2026-12-22: "the intake process is way too slow, make this less than a minute"): `#took` under the steps, "Waiting so far on this batch: 1 m 52 s. Pull Sheet 1 m 20 s in 5 calls (save 6 s, Get Staged 12 s, file 55 s, read upload 7 s) · TCGplayer 18 s." (`TM`, `sheet` / `tcgTimed` in intake.js; reset on a batch switch). Display only, the first step: the cuts follow what it shows. Extension 0.9.65. 0.9.68 adds the sheet's own steps ("Inside file: ..."); 0.9.72 adds them up over every filing call (one per question the sheet asks, each starting over), shows each call's length and "outside the steps" (call time the sheet did not tick): Derek's second line named 1 m 47 s of a 4 m 1 s file. Costs after Send (0.9.78): the filing call carries `costs:"later"`, so the sheet leaves its cost matching and Shipped Log fill (about 80 s; they change no price) and answers `costsDue`; the page keeps localStorage `inCostsDue` and calls the web op `intakecosts` right after the sheet's "live" mark, not awaited (`costsRun`, `#costs` line, text only), or on a page load 20 minutes later when no Send followed. A failure keeps it due; the sheet does it itself with the next filing after 12 hours. An older script ignores the flag and matches costs inside the filing as before.
 Send ends at the move (same ask, 2026-12-23): once Move to Live answered and the sheet has its "live" mark, the page is free ("Done here"); the Live readout (`liveWatch`, `#livebg`, one line a batch, kept across a batch switch) runs on by itself and keeps the `pu-apply` lock until it ends, and the next Send, Check only or "Push to Staged and file" waits for it (`liveBg`, `liveDone`), so no check was dropped or reordered. Extension 0.9.66; priceupdate-check section 9. A readout is never only on screen (Derek, 2026-12-22: "what if the safety check returns an error but I had already navigated away"): each one is saved before it starts and when it ends (localStorage `inLiveLog`: checking / ok / look, with the batch's before-copies and expected prices); one that gave up, found more copies than expected, failed, or never finished (tab closed) shows a red box on the Intake page and Home (`#livebox`) with "Check Live again" and "I've looked at it on TCGplayer", and Send (not Check only) is refused until it is cleared. Send also reads Staged and Live and opens the Pricing tab together (same checks, same order).
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
+
+## Japanese, Chinese and Korean scans (`extension/pricing/lang*.js`, 2026-12-30)
+
+Derek: "I'm thinking about using the Roka Sifter to scan Japanese cards. It won't match it correctly to English, so we can use
+our CardComp to look at every card and do some matching on our end ... I'll need to see the scanned image compared to the
+CardComp image." And for Chinese / Korean: "grab a scan image ... and automatically list it in the English listing ... use the
+paradigm or format that I generally use for my Chinese and Korean listings".
+
+- Scan & Identify knows English Pokemon only. A Japanese / Chinese / Korean scan comes back as an English card (often the same
+  art) or as "not identified", which still carries a guess. His test batch: 4 of 5 such guesses were other cards. **Never push such
+  a batch to Staged**: it would list the cards as English. This page has no push.
+- The page **only reads**: the batch list and a batch's items (through the Seller Portal tab, `inAllowed`), each scan photo
+  (`ql-api.tcgplayer.com/images/<batch>/<item>/thumb.jpg`, 446 x 600; fetched signed in by `ccScanPic` in ui.js since 0.9.108, because his recordings were saved without cookies
+  and a plain picture tag showed nothing on his Chrome; the address check in `ccScanPic` is the fence, the manifest path is not),
+  the catalog, and the card reader with a flat-scan prompt (`LG_ASK`). `scripts/lang-check.js` fails if a write address appears.
+- Japanese: a pick needs the printed number plus the printed set code or total, naming exactly one catalog card. A name alone is
+  never a pick; a name that disagrees is flagged; two cards = both offered, none chosen. The sifter's English guess is shown in grey.
+- Chinese / Korean: shown on the sifter's English card with the title in his format, `**CHINESE** NM Excadrill Secret 152/150`
+  (language, condition, English name, the number printed on that card). No title without a number read off the scan.
+- A separate review (2026-12-30) found two wrong-card paths, now closed and tested: the catalog has no cards under $1.50, so the
+  only card on a number is often its Master Ball / Mirror version (759 such keys): a pick needs the SAME name, a longer catalog
+  name is only offered. And a set code that fits no card must never fall back to the total (totals repeat across sets). A code two
+  sets share (bw8, sv ...) never picks. For Chinese / Korean, a guess the sifter did not identify, or whose name the scan
+  disagrees with, is a choice with the reason, never the pick, and gets no title.
+- Tapping a batch reads nothing paid: "Read N scans" is a second tap. It stops on a refused key and after 5 failures in a row,
+  saves every 10 readings, and no card can be confirmed while it runs (rows fill in place; a tapped row stays put until he
+  changes tabs). No nav tab (nine would not fit): the page opens from Home, and that card is inside RECOG-BEGIN / END because
+  the page needs `extension/recog/recog-read.js`.
+- Nothing is confirmed until he taps, one card at a time. Only a card the page just offered for that scan can be chosen. Taps and
+  readings are kept in this browser (`lgB<batch>`), so a scan is never read (paid for) twice.
+- Not built: creating the photo listing. TCGplayer's page sends `admin/pricing/AddUpdateCustomProduct` and publishes straight to
+  Live; it refuses photos under 750 px wide and the sifter's photo is 446. That is a new write and waits for Derek.
+
+## Bin 3 pile on top of the stack (2026-12-30)
+
+Derek: "when cards end up in bin 3. I match to the correct card through scan identify, then I have to go through my entire
+stack and, one by one, figure out where the actual scan position is and put it back in ... when bin 3 is verified, just let me
+put it at the top of the stack. Then have the scan position be accommodating to the idea that I can just take bin 3 and put it
+to the top of the stack face up."
+
+- Switch "Bin 3 pile goes on top of the stack" in step 2, on by default, kept in this browser (`inB3Top`).
+- On: `batchsave` carries `b3top: true`; the Pull Sheet files each kept bin 3 card under the batch's highest Import Sequence
+  numbers, in scan order (`biSave_`). `inTopSeq` / `inPositions(cards, bins, true)` do the same sum for the spots on screen.
+- The sheet answers `moved`. When it is not the number of kept cards (an older script, which has already saved at scan spots),
+  the page says so, turns the switch off and shows scan spots; the one button stops once before any push.
+- The spots on screen follow how THIS batch was saved (`inB3Mode` per batch), never a switch flipped afterwards.
+- The sheet counts a batch as ONE stack (WORKFLOW step 12); the page's spots count per bin. Same thing when a batch is one bin.
+  Found by the review, older than this change, not settled with Derek.
+- Not confirmed by Derek yet: "top" = front of the bin's stack = last scanned, and the pile keeps the order it came out in.
