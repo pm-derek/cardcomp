@@ -527,6 +527,7 @@ async function pageTests() {
     await c6.close();
     console.log("7. customers.html: leaderboard, tiles, chart, quiet regulars, feedback");
     const c7 = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p7 = await c7.newPage();
+    await p7.clock.setFixedTime(new Date("2026-12-28T20:00:00Z")); // the made-up orders are dated: a real clock broke "too young" on Dec 31
     await p7.addInitScript(() => {
       const d = (s) => Date.parse(s);
       const buyers = { "chris thomas": { name: "Chris Thomas", orders: { A: { at: d("2026-03-01"), total: 5.39 }, B: { at: d("2026-06-01"), total: 21.9 }, C: { at: d("2026-11-09"), total: 10 } } }, "danny lu": { name: "danny lu", orders: { D: { at: d("2026-11-09"), total: 3.33 } } }, "brandon ayers": { name: "Brandon Ayers", orders: Object.fromEntries([...Array(6)].map((_, i) => ["E" + i, { at: d("2026-0" + (i + 1) + "-15"), total: 20 }])) }, "old regular": { name: "Old Regular", orders: { F: { at: d("2025-12-01"), total: 30 }, G: { at: d("2026-01-01"), total: 30 }, H: { at: d("2026-02-01"), total: 40 } } } };
