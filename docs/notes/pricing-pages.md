@@ -346,6 +346,11 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
 - "I want to be able to tap a link and go to the relevant page on tcgplayer in a new tab": the product page only once TCGplayer said that
   product holds the SKU, else a search by name.
 - The boxes have their room from the start, so nothing moves when the numbers arrive.
+- "The scroll is just way too long top to bottom" (Derek, 2026-12-30): the list is in sections that fold (`secs`, `OPEN`), the first one open, with a bar
+  to jump between them and a one-line-a-card view (`SHORT`). A folded heading still says how many of its cards are ticked.
+- "A little bit jarring when I type in a custom price that it suddenly jumps to a different section": list, section and order follow the plan's own
+  answer (`x.b`), never the typed price. `PIN` keeps a card in the list it was opened from. The toast is shown inside the open dialog: behind it
+  he couldn't see why a price was refused.
 
 ## CN / KR: the Pricing tab goes away mid-run (2026-12-30)
 
