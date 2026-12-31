@@ -215,7 +215,7 @@
   /** The reading with his own corrections on top (language, number, total typed on the row). Only those three can be changed. */
   function lgFixed(read, fix) {
     if (!read || !fix) return read;
-    const o = Object.assign({}, read), t = (v, n) => String(v == null ? "" : v).replace(/[^0-9A-Za-z-]/g, "").slice(0, n);
+    const o = Object.assign({}, read), t = (v, n) => String(v == null ? "" : v).replace(/[^0-9A-Za-z]/g, "").slice(0, n);
     if (Object.prototype.hasOwnProperty.call(LG_LANGS, fix.lang)) o.language = fix.lang;
     if (fix.number != null) o.number = t(fix.number, 12);
     if (fix.total != null) o.total = t(fix.total, 6);

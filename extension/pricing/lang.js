@@ -186,6 +186,10 @@
   }
   function picHide() { const o = $("picov"); if (o) o.remove(); }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
+  // The large pictures cover the page and let the mouse through, so while they are up a click anywhere but the pair only
+  // puts them away: it can never reach a button he cannot see (review, 2026-12-31). Scrolling puts them away too.
+  document.addEventListener("click", (e) => { if ($("picov") && !(e.target.closest && e.target.closest(".lp"))) { picHide(); e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener("scroll", picHide, true);
   // a catalog picture: TCGplayer's large one, and when that address has none (2026-12-31: a choice showed a broken picture), its other size once
   function catPic(im, pid) { const a = lgProductPic(pid); im.onerror = () => { im.onerror = null; if (a) im.src = "https://product-images.tcgplayer.com/fit-in/437x437/" + Number(pid) + ".jpg"; }; im.src = a; }
   const fig = (src, label, blank) => {
@@ -195,8 +199,11 @@
   };
   const stateOf = (r) => { const p = S.picks[r.id]; return p ? (p.none ? "none" : "ok") : "todo"; };
 
+  /** The listing title of a card on the English page, from the row as it reads now (his fixes included): never a stored one. */
+  const titleOf = (r, p) => p && !p.none && p.kind === "en" ? lgTitle(r.lang, r.cond, p.name, r.read) : "";
   function paint() {
     if (!S.batch) return;
+    picHide();
     S.rows = S.items.map((it) => lgPropose(it, lgFixed(S.reads[it.batchItemId] || null, S.fix[it.batchItemId]), S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
     const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
     // Nothing read yet: the three steps and the one button, not 27 empty rows (Derek, 2026-12-31, on first opening it: "what am i supposed to do here?")
@@ -204,7 +211,7 @@
     $("first").hidden = !fresh; ["tiles", "tabs", "rows", "endbar"].forEach((x) => { $(x).hidden = fresh; });
     const by = {}; S.rows.forEach((r) => { if (r.lang) by[r.lang] = (by[r.lang] || 0) + 1; });
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
-    $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), ...Object.keys(LANG).filter((k) => by[k] || ["jp", "zh", "ko"].includes(k)).map((k) => tile(LANG[k], by[k] || 0)));
+    $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), ...Object.keys(LANG).map((k) => tile(LANG[k], by[k] || 0)));   // every language from the start: a tile never appears later and pushes the rows
     $("tabs").replaceChildren(...[["todo", "To do"], ["ok", "Confirmed"], ["none", "Set aside"]].map(([k, name]) => {
       const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; S.keep = new Set(); paint(); }; return b; }));
     const box = $("rows"); box.replaceChildren();
@@ -216,6 +223,7 @@
   function paintRow(id) {
     const i = S.items.findIndex((it) => it.batchItemId === id); if (i < 0) return;
     const r = Object.assign(lgPropose(S.items[i], lgFixed(S.reads[id] || null, S.fix[id]), S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
+    picHide();
     const old = $("rows").querySelector('.lr[data-id="' + id + '"]'); if (old) old.replaceWith(rowEl(r));
   }
   function rowEl(r) {
@@ -226,7 +234,7 @@
     pair.append(fig(scan, "Your scan"), fig(pic, show ? (show.kind === "jp" ? "CardComp: Japanese card" : "Sifter: English card") : "No match", r.waiting ? (S.busy ? "Reading…" : "Not read yet") : "No match"));
     const name = show ? show.name : (r.read ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
     const big = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
-    pair.onmouseenter = big; pair.onmouseleave = picHide; pair.onfocus = big; pair.onblur = picHide; pair.onclick = () => ($("picov") ? picHide() : big());
+    pair.onmouseenter = big; pair.onmouseleave = picHide; pair.onclick = () => ($("picov") ? picHide() : big());
     const info = el("div", "li");
     const head = el("span", "lang", "#" + r.seq);
     if (!r.waiting && r.read) {   // the language is his to change in one tap (Derek, 2026-12-31: "i should have a language verification feature as well")
@@ -242,7 +250,7 @@
     if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
     if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
     if (r.read && !r.waiting) info.append(checkEl(r, scan));
-    const title = chosen ? (chosen.kind === "en" ? lgTitle(r.lang, r.cond, chosen.name, r.read) : "") : r.pick ? r.pick.title : "";
+    const title = chosen ? titleOf(r, chosen) : r.pick ? r.pick.title : "";
     if (title) info.append(el("span", "ttl", title));
     else if (chosen && chosen.kind === "en") info.append(el("span", "lflag", "No listing title yet: type the number printed on the card."));
     if (st === "todo" && !r.waiting) r.flags.forEach((f) => info.append(el("span", "lflag", f)));
@@ -280,9 +288,14 @@
     for (const k of ["number", "total"]) if (f[k] != null && String(f[k]).trim() === String(raw[k] || "").trim()) delete f[k];
     if (f.lang && f.lang === raw.language) delete f.lang;
     if (Object.keys(f).length) S.fix[r.id] = f; else delete S.fix[r.id];
-    // a Japanese card he already confirmed stays confirmed; a confirmed English-page card keeps its card and gets the new title
-    const p = S.picks[r.id]; if (p && !p.none && p.kind === "en") { const rd = lgFixed(S.reads[r.id], S.fix[r.id]); p.title = lgTitle(rd.language, r.cond, p.name, { number: rd.number, total: rd.total }); }
-    S.keep.add(r.id); save(); paintRow(r.id);
+    // A confirmed card on the English page keeps its card when he fixes the number or picks another listing language: only
+    // its title changes. Anything else he corrects says the reading the confirmation stood on was wrong (a Japanese card's
+    // number, or the language moving between Japanese / English and the listing languages), so the row goes back to To do
+    // for him to confirm again. Never a confirmed card that contradicts the row (review, 2026-12-31).
+    const p = S.picks[r.id], lang = lgFixed(raw, S.fix[r.id]).language;
+    if (p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) delete S.picks[r.id];
+    else if (p && !p.none) { const rd = lgFixed(raw, S.fix[r.id]); p.title = lgTitle(lang, r.cond, p.name, { number: rd.number, total: rd.total }); }
+    S.keep.add(r.id); save(); paint();
   }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
   function choose(r, c) {
@@ -293,12 +306,13 @@
     else {
       const offered = [r.pick].concat(r.also).filter(Boolean).find((x) => x.pid === c.pid && x.kind === c.kind);
       if (!offered) return;
-      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, title: offered.kind === "en" ? lgTitle(r.lang, r.cond, offered.name, r.read) : "", at: Date.now() };
+      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, title: titleOf(r, offered), at: Date.now() };
     }
     save(); paint();
   }
   $("copy").onclick = async () => {
-    const text = lgList(S.rows, S.picks);
+    const fresh = {}; for (const r of S.rows) { const p = S.picks[r.id]; if (p) fresh[r.id] = Object.assign({}, p, { title: titleOf(r, p) }); }   // titles as the rows show them now, also for cards confirmed by an older version
+    const text = lgList(S.rows, fresh);
     try { await navigator.clipboard.writeText(text); $("cst").className = "ok"; $("cst").textContent = "✓ Copied " + (text.split("\n").length - 1) + " cards. Paste into a sheet."; }
     catch (_) { $("cst").className = "err"; $("cst").textContent = "Couldn't copy. Click the page once and press it again."; }
   };

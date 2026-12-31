@@ -188,7 +188,10 @@ how about mouseover?", and on Spanish / German cards: "yes would title it the sa
   the sifter's photo has a white margin). No second request, no new reading.
 - His corrections live in `fix` beside `reads` and `picks` (chrome.storage `lgB<batch>`): language, number, total only
   (`lgFixed`, letters and digits). The reader's own answer is never overwritten; typing the read value back clears the fix.
-  A changed number re-runs the Japanese match; a Japanese card he already confirmed stays confirmed.
+  A changed number re-runs the Japanese match. A confirmed card on the English page keeps its card and gets the new title
+  when he fixes its number or picks another listing language; any other fix on a confirmed row (a Japanese card's number, a
+  language moving to or from Japanese / English) puts the row back under To do. Copy builds every title fresh from the row.
+- The large pictures let the mouse through, so while they are up a click anywhere but the pair only puts them away.
 - Titles: for a card on the English page the title is built from the SIFTER's card name + the printed number, at the time
   he confirms and again when he fixes a number or language. A name the reader got wrong no longer blanks it (Excadrill read
   as Gurdurr, Geeta as Jacq: both numbers were right). The row still says the names disagree and it is never the pick.
