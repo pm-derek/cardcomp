@@ -219,7 +219,8 @@
    * on:{sku:1}, rows}, or null. over: rows of the same kind that wait for his tick, one by one (dear cards); they come back with ask.
    * when anything in it is off. on = every card on the curve: the sheet's price doesn't go to those unless ticked.
    */
-  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, tick: 75, over: 1.3, under: 0.89, cut: 0.15, up: 0.15 };   // outer limits, whatever the list says
+  const PU_CURVE = { maxOn: 5000, maxRows: 400, staleMs: 24 * 3600e3, maxPrice: 150, tick: 75, over: 1.3, under: 0.89, cut: 0.15, up: 0.15,   // outer limits, whatever the list says
+    auto: 0.015, week: 0.04, young: 30 };   // with no one looking: of the listed value in a day and in 7 days; drops on newer cards with no Direct price wait for him
   // The List at table: a starting % of market per Direct position and price range (list-at.json in the private repo). base = the usual
   // number, typed = yours; each box moves its own cards by typed / base. curve_rule.py and the Pull Sheet hold the same 10% limit.
   const PU_LIST = { rows: ["low", "beat", "none"], cols: ["1", "5", "25", "75"], daily: ["5", "25", "75"], max: 0.10 };
@@ -249,7 +250,7 @@
       if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0 || !(r[4] >= PU_CURVE.under && r[4] <= 1.5)) return null;
       seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4], ask: n >= nRows });
     }
-    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd" };
+    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd", plan: /^[0-9a-f]{12}$/.test(j.plan) ? j.plan : "" };
   }
   /**
    * Which of the curve's steps go, each checked against Live as read now, whatever the list says: the card in stock at the price
@@ -275,10 +276,11 @@
       const why = !(qty > 0) ? "sold out" : String(r[15] || "").trim() ? "photo listing" : has(rv, c.sku) ? "reviewed price" : has(bk, c.sku) ? "you put its price back"
         : priceKey(cur) !== priceKey(c.was) ? "its price changed since" : !(market > 0) ? "no market price now"
         : priceKey(cur) === priceKey(c.p) ? "already there" : it.dir === "up" && c.p > PU_CURVE.maxPrice ? "over $" + PU_CURVE.maxPrice
-        : c.p < market * c.floor - 0.011 ? "too far under market" : it.dir === "down" && c.p < cur * (1 - PU_CURVE.cut) ? "cut over 15%"
+        : it.dir === "down" && c.p < market * c.floor - 0.011 ? "too far under market"   // a raise on its way back up to the floor may still be under it
+         : it.dir === "down" && c.p < cur * (1 - PU_CURVE.cut) ? "cut over 15%"
         : it.dir === "up" && c.p > market * PU_CURVE.over ? "too far over market"
         : it.dir === "up" && c.p > cur * (1 + PU_CURVE.up) + 0.011 && !(dl > 0 && Math.abs(dl - cur) < 0.005) ? "raise over 15% without the lowest Direct price" : "";
-      if (why) skip.push([it, why]); else (c.ask || market > PU_CURVE.tick ? ask : send).push(it);
+      if (why) skip.push([it, why]); else (c.ask || Math.max(market, cur) > PU_CURVE.tick ? ask : send).push(it);
     }
     if (!send.length && !ask.length) return out("no steps due", true);
     return out(puTooMuch(send, before));
@@ -287,6 +289,20 @@
   function puTooMuch(send, before) {
     const down = send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0);
     return before > 0 && down > before * PU_AUTO.value ? "today's steps take $" + Math.round(down).toLocaleString("en-US") + " (" + Math.round(down / before * 100) + "%) off your listed value, more than the curve may in a day (" + Math.round(PU_AUTO.value * 100) + "%)" : "";
+  }
+  /**
+   * What may go with no one looking (Derek, 2026-12-31: "make sure that we don't accidentally do something that causes something to sell
+   * for a stupid low price"). seen: the mark of the percentages he last pressed Send with. week: what rounds by themselves took off in 7 days.
+   * Drops under PU_CURVE.young days with no Direct price stay out: the Pricing page leaves those unticked for him too.
+   * -> { send, left, down, stop }
+   */
+  function puCurveAlone(cv, plan, seen, week) {
+    const mild = (i) => i.dir === "down" && !(i.dl > 0) && i.age < PU_CURVE.young, send = cv.send.filter((i) => !mild(i));
+    const down = r2(send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0)), pc = (x) => Math.round(x * 1000) / 10 + "%";
+    const stop = !plan || plan !== seen ? "your price percentages changed since you last pressed Send here, so look this list over and press Send once"
+      : down > cv.before * PU_CURVE.auto ? "today's steps take $" + Math.round(down).toLocaleString("en-US") + " off your listed value, more than " + pc(PU_CURVE.auto) + " in a day: look them over and press Send yourself"
+      : week + down > cv.before * PU_CURVE.week ? "rounds by themselves have taken over " + pc(PU_CURVE.week) + " off your listed value in 7 days with this one: look the steps over and press Send yourself" : "";
+    return { send, left: cv.send.length - send.length, down, stop };
   }
   /** What Send takes: the everyday steps plus the dear cards he ticked (tick: {sku: true}). -> { send, stop } */
   function puCurvePick(cv, tick) {
@@ -466,7 +482,7 @@
     return { ok, off };
   }
 
-  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puCurvePick, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puCurveAlone, puCurvePick, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
