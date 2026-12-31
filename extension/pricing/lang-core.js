@@ -59,7 +59,7 @@
     const m = /const EN_TO_JP_NAMES = (\{[\s\S]*?\n\});/.exec(String(html || "")); if (!m) return null;
     const t = m[1].split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "").replace(/\s\/\/ .*$/, "")).join("\n").replace(/,(\s*[}\]])/g, "$1");
     try {
-      const o = JSON.parse(t), out = {};
+      const o = JSON.parse(t), out = Object.create(null);   // no inherited keys: a set named "constructor" finds nothing
       for (const k of Object.keys(o)) if (Array.isArray(o[k]) && o[k].every((x) => typeof x === "string")) out[String(k).toLowerCase()] = o[k];
       return Object.keys(out).length ? out : null;
     } catch (_) { return null; }
@@ -87,15 +87,17 @@
    *  more than the scan's (another version) never picks: those cards go to `also`, for him to choose or refuse. */
   function lgMatchJp(read, idx) {
     const num = bare(read && read.number), tot = bare(read && read.total), code = String(read && read.set || "").trim().toLowerCase();
-    const none = (why, also) => ({ pick: null, also: (also || []).slice(0, 6), why });
+    const none = (why, also, cap) => ({ pick: null, also: (also || []).slice(0, cap || 6), why });
     // Old Japanese cards print the Pokedex number ("No. 062"), not a card number, and CardComp lists them with no number.
     // Derek's first real batch, 2026-12-31: Poliwrath (Expansion Pack) read as "062" and was offered only the SV2a card
     // numbered 62; Dark Magneton and Typhlosion the same way. A name is never a sure pick, so these are CHOICES, oldest first.
     const old = !code && !tot ? ((idx && idx.noNum) || []).filter((c) => nameSame(read.name, c)).sort((a, b) => (a.y || 9999) - (b.y || 9999)) : [];
-    const OLD = "Old Japanese cards print a Pokedex number, not a card number, so the number can't pick the card. These are the Japanese cards with this name and no card number: pick the one that matches your scan, or none.";
-    if (!num) return none(old.length ? OLD : "The number on the scan couldn't be read.", old);
+    // up to 10 old choices (Pikachu has 7; the catalog's year is wrong on some promos, so none may be cut silently): says so when more exist
+    const OLDCAP = 10, OLD = "Old Japanese cards print a Pokedex number, not a card number, so the number can't pick the card. These are the Japanese cards with this name and no card number: pick the one that matches your scan, or none." +
+      (old.length > OLDCAP ? " " + (old.length - OLDCAP) + " more are not shown: choose None of these if yours isn't here." : "");
+    if (!num) return none(old.length ? OLD : "The number on the scan couldn't be read.", old, OLDCAP);
     const pool = (idx && idx.by.get(num)) || [];
-    if (!pool.length) return none(old.length ? OLD : "No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).", old);
+    if (!pool.length) return none(old.length ? OLD : "No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).", old, OLDCAP);
     const named = pool.filter((c) => nameAgrees(read.name, c));
     let hit;
     if (code) {
@@ -105,7 +107,11 @@
       hit = tot ? byCode.filter((c) => !lgTotalOf(c) || lgTotalOf(c) === tot) : byCode;
       if (!hit.length) return none("The set code and the number on the scan don't fit the same card in CardComp.", named);
     } else {
-      if (!tot) return none(old.length ? OLD + (named.length ? " The last " + (named.length === 1 ? "one is a newer card that carries" : named.length + " are newer cards that carry") + " this number." : "") : named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", old.slice(0, 6 - Math.min(named.length, 2)).concat(named));
+      if (!tot) {
+        if (!old.length) return none(named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", named);
+        const newer = named.slice(0, 2);   // newer cards that happen to carry the Pokedex number, after the old ones
+        return none(OLD + (newer.length ? " The last " + (newer.length === 1 ? "one is a newer card that carries" : newer.length + " are newer cards that carry") + " this number." : ""), old.slice(0, OLDCAP).concat(newer), OLDCAP + 2);
+      }
       hit = pool.filter((c) => lgTotalOf(c) === tot);
       if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name or set.", named);
     }
@@ -149,9 +155,11 @@
       // Derek, 2026-12-31: "deduce it from the roca's identification of card name to help triangulate in addition to the photo
       // match". The sifter matched the ART to an English card; when its name agrees with the scan's, the Japanese set that
       // English set was made from goes first among the choices and says so. A vote only: it is never the pick.
-      if (!out.pick && out.also.length && roca.pid && idx && idx.twins && idx.enSet) {
+      // Only a scan the sifter identified itself votes (its "not identified" guesses were other cards 4 times of 5), and
+      // only when the two names are the same words: "Dark Raichu" never votes for Raichu.
+      if (!out.pick && out.also.length && roca.pid && roca.matched && idx && idx.twins && idx.enSet) {
         const es = idx.enSet.get(roca.pid), js = es && idx.twins[es], clean = lgCleanName(roca.name);
-        if (js && (nameAgrees(read.name, { n: clean }) || nameAgrees(clean, { n: read.name }))) {
+        if (Array.isArray(js) && nameSame(read.name, { n: clean })) {
           const hit = out.also.filter((c) => js.includes(c.set));
           if (hit.length) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
             out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". Check the set symbol before you tap."); }
