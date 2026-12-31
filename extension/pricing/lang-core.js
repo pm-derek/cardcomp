@@ -21,8 +21,8 @@
 - visible: false if the photo shows no single card front
 - item: "card"
 - name: the card name in English (for a Japanese, Chinese or Korean card, the English name of that Pokemon or trainer card), with prefixes and suffixes such as Mega, Team Rocket's, ex, EX, GX, V, VMAX, VSTAR, LV.X
-- lang: en, jp, zh (Chinese) or ko (Korean), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). Never decide from the art or the layout
-- num: the collector number at the bottom, the part before the slash, exactly as printed (e.g. 309, 001, SV049); "" if unreadable
+- lang: en, jp, zh (Chinese), ko (Korean), es (Spanish), de (German), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). For a card in Latin letters decide from the attack and rules text (Spanish: "Daño", "Energía"; German: "Schaden", "Energie", "Fähigkeit"), not from the Pokemon's name. Never decide from the art or the layout
+- num: the collector number at the bottom, the part before the slash, exactly as printed (e.g. 309, 001, SV049); "" if unreadable. Chinese Gem Pack cards print four digits, sometimes with a gap, before the slash ("11 07/07" is num 1107, total 07): return all four digits
 - total: the digits after the slash (e.g. 190); "" if none or unreadable
 - rarity: the rarity letters or symbol printed beside the number (e.g. S, SR, HR, AR, SAR, UR, C, U, R); "" if none
 - stamp: any stamp or logo printed on the art or text box; "" if none
@@ -67,17 +67,17 @@
 
   /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
   function lgIndex(cards) {
-    const by = new Map(), sets = {}, noNum = [], enSet = new Map(); let n = 0;
+    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(); let n = 0;
     for (const c of cards || []) {
       // English cards: product -> set name, so the sifter's English match can vote on which Japanese set (lgPropose)
-      if (c && (c.lang || "en") === "en" && c.s) { if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
+      if (c && (c.lang || "en") === "en" && c.s) { const sk = String(c.s).toLowerCase() + "|" + nameWords(c.n).sort().join(" "); enSame.set(sk, (enSame.get(sk) || 0) + 1); if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
       if (!c || c.lang !== "jp" || c.sealed || c.kind === "sealed" || !pidOk(c.pid)) continue;
       const k = bare(c.num); if (!k) { noNum.push(c); continue; }   // old sets (1996-2008) carry no card number
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(c); n++;
       const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
     }
-    return { by, n, noNum, enSet, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+    return { by, n, noNum, enSet, enSame, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
   }
 
   /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
@@ -99,6 +99,17 @@
     const pool = (idx && idx.by.get(num)) || [];
     if (!pool.length) return none(old.length ? OLD : "No Japanese card numbered " + num + " in CardComp (cards under $1.50 are not in it).", old, OLDCAP);
     const named = pool.filter((c) => nameAgrees(read.name, c));
+    // Derek's Shaymin, 2026-12-31: read "Shaymin (Sky Forme) 001/009", the catalog card is "Icy Skys Shaymin" number 1. The
+    // number fits and the names share the Pokemon's name but are not the same words: a CHOICE with the reason, never a pick.
+    // words many unrelated cards share (review, 2026-12-31: "Gyarados VMAX" on a misread number offered three other VMAX cards)
+    const GEN = new Set(("forme form pattern ball master poke dark light shining mega team rocket rockets full secret rare holo promo energy delta species vmax vstar union " +
+      "plasma alolan galarian hisuian paldean pokemon magmas magma aquas aqua professor professors technical machine basic tapu prism star trainer radiant origin gigantamax " +
+      "single rapid strike fusion tera ancient future special break prime level crystal lance stadium item supporter tool research orders gang galactic flare skull " +
+      "erikas brocks mistys surges sabrinas kogas blaines giovannis lillies marnies cynthias steves hops ethans iono ionos arvens").split(" "));
+    const rw = nameWords(read.name).filter((w) => w.length >= 4 && !GEN.has(w));
+    const nearAll = named.length ? [] : pool.filter((c) => { const b = new Set(words(c.n)); return rw.some((w) => b.has(w)); });
+    const near = nearAll.length > 6 ? [] : nearAll;   // more than 6 share the word: the word says nothing, offer none
+    const NEAR = (near.length === 1 ? "This card has" : "These cards have") + " number " + num + (tot ? ", but the set couldn't be matched from the scan and" : ", but") + " CardComp's name is not the name read on the scan. Pick only if the art matches, or none.";
     let hit;
     if (code) {
       const byCode = pool.filter((c) => codeOf(c.s) === code);
@@ -108,12 +119,12 @@
       if (!hit.length) return none("The set code and the number on the scan don't fit the same card in CardComp.", named);
     } else {
       if (!tot) {
-        if (!old.length) return none(named.length ? "No set code or total could be read. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name.", named);
+        if (!old.length) return none(named.length ? "No set code or total could be read. These share its number and name." : near.length ? NEAR : "Number " + num + " exists in CardComp, but not with this name.", named.length ? named : near);
         const newer = named.slice(0, 2);   // newer cards that happen to carry the Pokedex number, after the old ones
         return none(OLD + (newer.length ? " The last " + (newer.length === 1 ? "one is a newer card that carries" : newer.length + " are newer cards that carry") + " this number." : ""), old.slice(0, OLDCAP).concat(newer), OLDCAP + 2);
       }
       hit = pool.filter((c) => lgTotalOf(c) === tot);
-      if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : "Number " + num + " exists in CardComp, but not with this name or set.", named);
+      if (!hit.length) return none(named.length ? "The set on the scan couldn't be matched. These share its number and name." : near.length ? NEAR : "Number " + num + " exists in CardComp, but not with this name or set.", named.length ? named : near);
     }
     if (hit.length > 1) { const fit = hit.filter((c) => nameAgrees(read.name, c)); return none(fit.length ? hit.length + " Japanese cards carry this number and set. Pick the one that matches, or none." : hit.length + " Japanese cards carry this number, none with this name.", fit); }
     const c = hit[0];
@@ -126,11 +137,14 @@
   function lgCleanName(name) {
     return String(name || "").replace(/\s+-\s+[A-Za-z]{0,4}\d+[A-Za-z]?(?:\/[A-Za-z]{0,3}\d+)?\s*$/, "").replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
   }
+  // His photo-listing tag per language (Derek, 2026-12-31, on Spanish and German: "yes would title it the same way")
+  const LG_TAGS = { zh: "**CHINESE**", ko: "**KOREAN**", es: "**SPANISH**", de: "**GERMAN**" };
+  const LG_LANGS = { jp: "Japanese", zh: "Chinese", ko: "Korean", es: "Spanish", de: "German", en: "English" };
   const COND = { "near mint": "NM", "lightly played": "LP", "moderately played": "MP", "heavily played": "HP", "damaged": "DMG" };
   /** His photo-listing title ("**CHINESE** NM Excadrill Secret 152/150"): language, condition, English name, the number
    *  printed on THIS card (2026-12-30 recording). "" when a part is missing: never a made-up number. */
   function lgTitle(lang, cond, englishName, read) {
-    const tag = lang === "zh" ? "**CHINESE**" : lang === "ko" ? "**KOREAN**" : "";
+    const tag = LG_TAGS[lang] || "";
     const c = COND[String(cond || "").toLowerCase().replace(/\s+(holofoil|foil|reverse holofoil|unlimited.*|1st edition.*)$/, "")] || "";
     const nm = lgCleanName(englishName), num = String(read && read.number || "").trim(), tot = String(read && read.total || "").trim();
     if (!tag || !c || !nm || !num) return "";
@@ -145,9 +159,9 @@
       matched: !!(item && item.matched !== false), sure: !!(item && item.matched !== false && /^(good|great|excellent)$/i.test(String(item.confidence || ""))) };
     const out = { seq: Number(item && item.sequenceId) || 0, id: Number(item && item.batchItemId) || 0, cond: String(item && item.condition || ""), roca, lang: "", pick: null, also: [], flags: [] };
     if (!read || read.error || read.blank || read.card_visible === false || !read.name) { out.flags.push(read && read.error ? "Couldn't read this scan: " + read.error : "The scan couldn't be read."); return out; }
-    const lang = ["en", "jp", "zh", "ko"].includes(read.language) ? read.language : "";
+    const lang = Object.prototype.hasOwnProperty.call(LG_LANGS, read.language) ? read.language : "";
     out.lang = lang; out.read = { name: String(read.name || ""), number: String(read.number || ""), total: String(read.total || ""), set: String(read.set || ""), finish: String(read.finish || "") };
-    if (!lang) { out.flags.push("Language not clear on the scan."); return out; }
+    if (!lang) { out.flags.push("Language not clear on the scan. Choose it on the tag above the name."); return out; }
     if (lang === "jp") {
       const m = lgMatchJp(read, idx), card = (c) => ({ kind: "jp", pid: String(c.pid), name: c.n, set: c.s, num: String(c.num), title: "" });
       out.pick = m.pick ? card(m.pick) : null; out.also = m.also.map(card);
@@ -161,8 +175,13 @@
         const es = idx.enSet.get(roca.pid), js = es && idx.twins[es], clean = lgCleanName(roca.name);
         if (Array.isArray(js) && nameSame(read.name, { n: clean })) {
           const hit = out.also.filter((c) => js.includes(c.set));
-          if (hit.length) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
-            out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". Check the set symbol before you tap."); }
+          // Derek's Typhlosion, 2026-12-31: Neo Genesis has two Typhlosions with different art, CardComp's Japanese twin set
+          // only one, and the mark sat on the wrong art (his card was the Neo Premium File 1 reprint). A set can only vote
+          // for a card when it has ONE card of that name; otherwise the page says why it can't.
+          const same = (idx.enSame && idx.enSame.get(es + "|" + nameWords(clean).sort().join(" "))) || 0;
+          if (hit.length && same > 1) out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", but that set has " + same + " cards with this name, so it can't point to one. Compare the art.");
+          else if (hit.length && same === 1) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
+            out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". The same art can be reprinted in another set: compare the art and the set symbol before you tap."); }
         }
       }
       return out;
@@ -175,7 +194,8 @@
     const clean = lgCleanName(roca.name), agrees = nameAgrees(read.name, { n: clean }) || nameAgrees(clean, { n: read.name });
     const en = { kind: "en", pid: roca.pid, name: roca.name, set: roca.set, num: roca.num, title: lgTitle(lang, out.cond, roca.name, out.read) };
     if (roca.matched && agrees) { out.pick = en; if (!roca.sure) out.flags.push("The sifter wasn't sure of this one."); if (!en.title) out.flags.push("No listing title: the number on the scan couldn't be read."); return out; }
-    en.title = agrees ? en.title : "";
+    // Derek's Excadrill and Geeta, 2026-12-31: number read right, name read as another card; he confirmed the sifter's card and
+    // got no title. The title uses the SIFTER's card name and the printed number, so it stays; the row says the names differ.
     out.also = [en];
     out.flags.push(!agrees ? "The scan reads \"" + out.read.name.slice(0, 60) + "\", the sifter says \"" + roca.name.slice(0, 60) + "\". They disagree." : "The sifter didn't identify this scan. This is only its guess.");
     return out;
@@ -187,11 +207,21 @@
     const out = [["#", "Language", "Card", "Set", "Number", "TCGplayer product", "Condition", "Finish on the scan", "Listing title"].join("\t")];
     for (const r of rows.slice().sort((a, b) => a.seq - b.seq)) {
       const p = picks && picks[r.id]; if (!p || !pidOk(p.pid)) continue;
-      out.push([r.seq, { jp: "Japanese", zh: "Chinese", ko: "Korean", en: "English" }[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : ""].map(tsv).join("\t"));
+      out.push([r.seq, LG_LANGS[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : ""].map(tsv).join("\t"));
     }
     return out.join("\n");
   }
 
-  const api = { LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
+  /** The reading with his own corrections on top (language, number, total typed on the row). Only those three can be changed. */
+  function lgFixed(read, fix) {
+    if (!read || !fix) return read;
+    const o = Object.assign({}, read), t = (v, n) => String(v == null ? "" : v).replace(/[^0-9A-Za-z]/g, "").slice(0, n);
+    if (Object.prototype.hasOwnProperty.call(LG_LANGS, fix.lang)) o.language = fix.lang;
+    if (fix.number != null) o.number = t(fix.number, 12);
+    if (fix.total != null) o.total = t(fix.total, 6);
+    return o;
+  }
+
+  const api = { LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

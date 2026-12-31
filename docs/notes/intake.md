@@ -166,3 +166,37 @@ number) never held them: Poliwrath was offered only the SV2a card numbered 62. N
   and goes first, only when the sifter's name agrees with the scan's. Still his tap.
 - A catalog picture that fails at the large address falls back once to the other size (`catPic`).
 - Open: the Shaymin (11th Movie Commemoration Set) was "wrong"; what the reader read is not known yet.
+
+### 2026-12-31, later: Shaymin and Typhlosion from Derek's mixedlang run (0.9.112)
+- Shaymin: the reader read it right ("Shaymin (Sky Forme) 001/009"); the catalog card is "Icy Skys Shaymin", number 1, and its
+  name carries no total, so nothing was offered. Now: when no card on that number has the scan's name, cards on the number
+  that share the Pokemon's name word (4+ letters, not a generic word like "forme") are CHOICES with the reason. Never a pick.
+- Typhlosion: Derek confirmed Neo Premium File 1; "Sifter agrees" sat on "Gold, Silver, to a New World...", which has the
+  other art. Neo Genesis has two Typhlosions (17, 18). Rule now: the sifter's set votes only when the English set has exactly
+  ONE card of that name (`enSame`); otherwise the page says the set has N cards with this name and to compare the art.
+  The mark's text also says the same art can be reprinted in another set (Premium File reprints are not in `EN_TO_JP_NAMES`).
+  Cost: holo + non-holo pairs (Team Rocket's Dark cards) lose the mark too.
+- Review of that change: suffix / owner / region words (VMAX, Alolan, Team Rocket's ...) are not a shared name (`GEN`); more than 6
+  cards sharing the word = offer none; no mark and no flag when the sifter's set has no card of that name.
+
+### 2026-12-31, evening: check and fix a reading on the row (0.9.113)
+Derek, after his first list had four rows with no title and "11/07" for a Gem Pack Swinub: "i need an easy way to check the
+numbers with what you come up with. perhaps you do a zoom in on the scanned card number and place it next to the numbers you
+recognize", "i should have a language verification feature as well", "clicking to see zoomed in pictures is a bit annoying,
+how about mouseover?", and on Spanish / German cards: "yes would title it the same way".
+- Close-ups are CSS crops of the same scan photo (top 5-19% = name band, bottom 84-97% = number band, measured on his scans:
+  the sifter's photo has a white margin). No second request, no new reading.
+- His corrections live in `fix` beside `reads` and `picks` (chrome.storage `lgB<batch>`): language, number, total only
+  (`lgFixed`, letters and digits). The reader's own answer is never overwritten; typing the read value back clears the fix.
+  A changed number re-runs the Japanese match. A confirmed card on the English page keeps its card and gets the new title
+  when he fixes its number or picks another listing language; any other fix on a confirmed row (a Japanese card's number, a
+  language moving to or from Japanese / English) puts the row back under To do. Copy builds every title fresh from the row.
+- The large pictures let the mouse through, so while they are up a click anywhere but the pair only puts them away.
+- Titles: for a card on the English page the title is built from the SIFTER's card name + the printed number, at the time
+  he confirms and again when he fixes a number or language. A name the reader got wrong no longer blanks it (Excadrill read
+  as Gurdurr, Geeta as Jacq: both numbers were right). The row still says the names disagree and it is never the pick.
+- Spanish (es) and German (de): same path as Chinese / Korean, tags `LG_TAGS`. The scan reader gets its own copy of the
+  answer shape with those two languages; the stream reader's is untouched.
+- Gem Pack numbers ("11 07/07" = 1107/07) are in the reader's prompt. Not proven on a real scan yet.
+- Not done: looking a number up online (Derek asked; a web lookup is not dependable enough for a buyer-facing title, and
+  the number is on the scan), editing the condition (it is the sifter batch's, not read from the card).
