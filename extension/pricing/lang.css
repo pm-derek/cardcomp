@@ -1,0 +1,26 @@
+/* Other languages page: scan beside match. */
+body.cc #lg .lr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 14px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+body.cc #lg .lr[data-st=ok] { border-color: var(--green); }
+body.cc #lg .lr[data-st=none] { opacity: .6; }
+body.cc #lg .lp { all: unset; display: flex; gap: 8px; cursor: zoom-in; }
+body.cc #lg .lp figure { margin: 0; display: grid; justify-items: center; gap: 3px; }
+body.cc #lg .lp img, body.cc #lg .lp .blank { width: 112px; height: 156px; object-fit: contain; border-radius: 6px; border: 1px solid var(--line2); background: var(--panel2); display: block; }
+body.cc #lg .lp .blank { display: grid; place-items: center; color: var(--faint); font-size: 12px; text-align: center; }
+body.cc #lg .lp figcaption { font: 500 10px var(--body); letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+body.cc #lg .lp:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 8px; }
+body.cc #lg .li { min-width: 0; display: grid; gap: 4px; align-content: center; }
+body.cc #lg .li b { font-size: 16px; overflow-wrap: anywhere; }
+body.cc #lg .li .lsub { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+body.cc #lg .li .lflag { color: var(--amber); font-size: 13px; overflow-wrap: anywhere; }
+body.cc #lg .li .ttl { font: 500 12.5px ui-monospace, monospace; color: var(--ink); overflow-wrap: anywhere; }
+body.cc #lg .li .lang { font: 600 10.5px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
+body.cc #lg .la { display: grid; gap: 6px; justify-items: stretch; min-width: 132px; }
+body.cc #lg .alts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; }
+body.cc #lg .alt { all: unset; cursor: pointer; display: grid; gap: 3px; justify-items: center; width: 96px; padding: 6px; border: 1px solid var(--line2); border-radius: 8px; font-size: 11.5px; color: var(--dim); text-align: center; overflow-wrap: anywhere; }
+body.cc #lg .alt:hover, body.cc #lg .alt:focus-visible { border-color: var(--gold); color: var(--ink); }
+body.cc #lg .alt img { width: 84px; height: 117px; object-fit: contain; border-radius: 4px; background: var(--panel2); }
+body.cc #lg .end { margin-top: 16px; }
+@media (max-width: 700px) { body.cc #lg .lr { grid-template-columns: 1fr; } body.cc #lg .lp img, body.cc #lg .lp .blank { width: 96px; height: 134px; } }
+body.cc #lg .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 14px; }
+body.cc #lg .tabs button { height: 42px; padding: 0 16px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); font-size: 15px; margin-bottom: -1px; }
+body.cc #lg .tabs button:hover { color: var(--ink); } body.cc #lg .tabs button.on { color: var(--ink); border-bottom-color: var(--gold); }

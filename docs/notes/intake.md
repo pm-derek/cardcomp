@@ -99,3 +99,25 @@ that shares most of its cards with one from the last 60 days reads as that batch
 Intake timing (Derek, 2026-12-22: "the intake process is way too slow, make this less than a minute"): `#took` under the steps, "Waiting so far on this batch: 1 m 52 s. Pull Sheet 1 m 20 s in 5 calls (save 6 s, Get Staged 12 s, file 55 s, read upload 7 s) · TCGplayer 18 s." (`TM`, `sheet` / `tcgTimed` in intake.js; reset on a batch switch). Display only, the first step: the cuts follow what it shows. Extension 0.9.65. 0.9.68 adds the sheet's own steps ("Inside file: ..."); 0.9.72 adds them up over every filing call (one per question the sheet asks, each starting over), shows each call's length and "outside the steps" (call time the sheet did not tick): Derek's second line named 1 m 47 s of a 4 m 1 s file. Costs after Send (0.9.78): the filing call carries `costs:"later"`, so the sheet leaves its cost matching and Shipped Log fill (about 80 s; they change no price) and answers `costsDue`; the page keeps localStorage `inCostsDue` and calls the web op `intakecosts` right after the sheet's "live" mark, not awaited (`costsRun`, `#costs` line, text only), or on a page load 20 minutes later when no Send followed. A failure keeps it due; the sheet does it itself with the next filing after 12 hours. An older script ignores the flag and matches costs inside the filing as before.
 Send ends at the move (same ask, 2026-12-23): once Move to Live answered and the sheet has its "live" mark, the page is free ("Done here"); the Live readout (`liveWatch`, `#livebg`, one line a batch, kept across a batch switch) runs on by itself and keeps the `pu-apply` lock until it ends, and the next Send, Check only or "Push to Staged and file" waits for it (`liveBg`, `liveDone`), so no check was dropped or reordered. Extension 0.9.66; priceupdate-check section 9. A readout is never only on screen (Derek, 2026-12-22: "what if the safety check returns an error but I had already navigated away"): each one is saved before it starts and when it ends (localStorage `inLiveLog`: checking / ok / look, with the batch's before-copies and expected prices); one that gave up, found more copies than expected, failed, or never finished (tab closed) shows a red box on the Intake page and Home (`#livebox`) with "Check Live again" and "I've looked at it on TCGplayer", and Send (not Check only) is refused until it is cleared. Send also reads Staged and Live and opens the Pricing tab together (same checks, same order).
 of it pricing)" under the tiles (`S.last.took`), and each line of an apply run ends "+N s" since its first line. Display only.
+
+## Japanese, Chinese and Korean scans (`extension/pricing/lang*.js`, 2026-12-30)
+
+Derek: "I'm thinking about using the Roka Sifter to scan Japanese cards. It won't match it correctly to English, so we can use
+our CardComp to look at every card and do some matching on our end ... I'll need to see the scanned image compared to the
+CardComp image." And for Chinese / Korean: "grab a scan image ... and automatically list it in the English listing ... use the
+paradigm or format that I generally use for my Chinese and Korean listings".
+
+- Scan & Identify knows English Pokemon only. A Japanese / Chinese / Korean scan comes back as an English card (often the same
+  art) or as "not identified", which still carries a guess. His test batch: 4 of 5 such guesses were other cards. **Never push such
+  a batch to Staged**: it would list the cards as English. This page has no push.
+- The page **only reads**: the batch list and a batch's items (through the Seller Portal tab, `inAllowed`), each scan photo
+  (`ql-api.tcgplayer.com/images/<batch>/<item>/thumb.jpg`, 446 x 600, loads with no login; the manifest allows that path only),
+  the catalog, and the card reader with a flat-scan prompt (`LG_ASK`). `scripts/lang-check.js` fails if a write address appears.
+- Japanese: a pick needs the printed number plus the printed set code or total, naming exactly one catalog card. A name alone is
+  never a pick; a name that disagrees is flagged; two cards = both offered, none chosen. The sifter's English guess is shown in grey.
+- Chinese / Korean: shown on the sifter's English card with the title in his format, `**CHINESE** NM Excadrill Secret 152/150`
+  (language, condition, English name, the number printed on that card). No title without a number read off the scan.
+- Nothing is confirmed until he taps, one card at a time. Only a card the page just offered for that scan can be chosen. Taps and
+  readings are kept in this browser (`lgB<batch>`), so a scan is never read (paid for) twice.
+- Not built: creating the photo listing. TCGplayer's page sends `admin/pricing/AddUpdateCustomProduct` and publishes straight to
+  Live; it refuses photos under 750 px wide and the sifter's photo is 446. That is a new write and waits for Derek.

@@ -1,0 +1,232 @@
+// "Other languages" page (Derek, 2026-12-30): Japanese, Chinese and Korean cards run through the sifter, read by
+// CardComp, shown scan beside match, confirmed by him one at a time. Runs in the extension page.
+// READS ONLY: the Scan & Identify batch list and a batch's items through a background Seller Portal tab (inAllowed in
+// intake-core.js lists the requests; this page has no push), each scan photo, CardComp's catalog, and the card reader
+// (his own API key). It writes nothing to TCGplayer or the Pull Sheet; his taps are kept in this browser only.
+// Everything from TCGplayer or the reader is shown with textContent.
+(() => {
+  const PORTAL = "https://sellerportal.tcgplayer.com/scan-identify";
+  const CATALOG = "https://pm-derek.github.io/cardcomp/data.json";
+  const MAX_ITEMS = 600, AT_ONCE = 3;
+  const $ = (id) => document.getElementById(id);
+  const get = (k) => new Promise((res) => chrome.storage.local.get(k, (x) => res(x || {})));
+  const put = (o) => new Promise((res) => chrome.storage.local.set(o, () => res()));
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const LANG = { jp: "Japanese", zh: "Chinese", ko: "Korean", en: "English" };
+  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, idx: null, busy: false, stop: false, tab2: "todo", run: 0 };
+
+  document.querySelectorAll("button.q").forEach((b) => { b.onclick = () => { const h = $(b.getAttribute("aria-controls")), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
+
+  // ---- TCGplayer reads, through a background Seller Portal tab (as the Intake page does) ----
+  function portalTab() {
+    if (S.tab) return new Promise((res) => chrome.tabs.get(S.tab, (t) => { if (chrome.runtime.lastError || !t || !/^https:\/\/sellerportal\.tcgplayer\.com\//i.test(t.url || "")) { S.tab = null; res(portalTab()); } else res(S.tab); }));
+    return new Promise((res, rej) => {
+      chrome.tabs.create({ url: PORTAL, active: false }, (tab) => {
+        if (!tab) return rej(new Error("couldn't open the Seller Portal"));
+        const stop = setTimeout(() => { chrome.tabs.onUpdated.removeListener(on); rej(new Error("the Seller Portal didn't load in 60 s")); }, 60000);
+        function on(id, info, t) {
+          if (id !== tab.id || info.status !== "complete") return;
+          chrome.tabs.onUpdated.removeListener(on); clearTimeout(stop);
+          if (!/^https:\/\/sellerportal\.tcgplayer\.com\/scan-identify/i.test(t.url || "")) { chrome.tabs.remove(tab.id); return rej(new Error("the Seller Portal went to another page (signed out?)")); }
+          S.tab = tab.id; res(tab.id);
+        }
+        chrome.tabs.onUpdated.addListener(on);
+      });
+    });
+  }
+  window.addEventListener("pagehide", () => { if (S.tab) chrome.tabs.remove(S.tab, () => void chrome.runtime.lastError); });
+  /** One read from Scan & Identify. Only the reads this page needs, and only if the Intake page's own list allows them. */
+  const LG_READS = [/^search\/batch\/summaries$/, /^search\/batch\/\d{1,12}\/matched-items$/, /^search\/batch\/\d{1,12}\/unidentified-items$/];
+  async function ql(path, body) {
+    const url = QL + path;
+    if (!LG_READS.some((r) => r.test(path)) || !inAllowed("POST", url)) throw new Error("not an allowed read: " + path);
+    const tabId = await portalTab();
+    const out = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", args: [{ url, body: JSON.stringify(body) }],
+      func: async (a) => {
+        try {
+          const r = await fetch(a.url, { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json" }, body: a.body });
+          return { status: r.status, text: await r.text() };
+        } catch (e) { return { status: 0, text: String(e && e.message || e) }; }
+      } });
+    const r = out && out[0] && out[0].result;
+    if (!r) throw new Error("the Seller Portal tab gave no answer");
+    if (r.status === 401 || r.status === 403) throw new Error("TCGplayer refused: sign in to the Seller Portal in this Chrome, then try again");
+    if (r.status !== 200) throw new Error("TCGplayer answered HTTP " + r.status);
+    try { return JSON.parse(r.text); } catch (_) { throw new Error("TCGplayer's answer wasn't readable"); }
+  }
+
+  // ---- batches ----
+  $("list").onclick = async () => {
+    if (S.busy) return;
+    $("list").disabled = true; $("lst").className = ""; $("lst").textContent = "Reading your batches…";
+    try {
+      const r = await ql("search/batch/summaries", { pageIndex: 0, pageSize: 15, sortBy: "CreatedAt", isAscending: false, filters: [] });
+      const tb = $("batches").tBodies[0]; tb.replaceChildren();
+      for (const b of (r && r.batchSummaries) || []) {
+        if (!(Number(b.id) > 0)) continue;
+        const tr = el("tr", "pickme");
+        tr.append(el("td", "", String(b.name || b.id)), el("td", "", b.createdAt ? when(b.createdAt) : ""), el("td", "n", String(b.totalItemCount || 0)), el("td", "n", String(b.unidentifiedItemsCount || 0)));
+        tr.onclick = () => openBatch({ id: Number(b.id), name: String(b.name || b.id) });
+        tb.append(tr);
+      }
+      $("batches").hidden = false; $("lst").textContent = tb.rows.length ? "Tap the batch with the Japanese, Chinese or Korean cards." : "No batches found.";
+    } catch (e) { $("lst").className = "err"; $("lst").textContent = "Couldn't read your batches: " + e.message; }
+    $("list").disabled = false;
+  };
+
+  async function allItems(id) {
+    const out = [], seen = new Set();
+    for (const kind of ["matched-items", "unidentified-items"]) {
+      for (let page = 1; page <= 10; page++) {
+        const body = kind === "matched-items" ? { page, pageSize: 100, q: "", sortColumn: "sequenceId", sortDirection: "desc" } : { page, pageSize: 100, sortColumn: "sequenceId", sortDirection: "desc" };
+        const r = await ql("search/batch/" + id + "/" + kind, body);
+        const list = (r && r.results) || [];
+        for (const it of list) { const k = Number(it.batchItemId); if (!(k > 0) || seen.has(k) || Number(it.batchId || id) !== id) continue; seen.add(k); out.push(Object.assign({}, it, kind === "unidentified-items" ? { matched: false, confidence: "None" } : {})); }
+        if (list.length < 100) break;
+      }
+    }
+    return out.sort((a, b) => (a.sequenceId || 0) - (b.sequenceId || 0));
+  }
+
+  async function openBatch(b) {
+    if (S.busy) { $("lst").className = "warn"; $("lst").textContent = "Still reading batch " + (S.batch ? S.batch.name : "") + ". Press Stop reading first."; return; }
+    S.busy = true; S.stop = false; S.batch = b; S.rows = []; S.items = []; const run = ++S.run;
+    $("work").hidden = false; $("bname").textContent = "Batch " + b.name; $("rows").replaceChildren(); $("tiles").replaceChildren(); $("tabs").replaceChildren();
+    const st = $("rst"); st.className = ""; st.textContent = "Reading the batch…";
+    try {
+      const s = await get(["recogKey", "recogModel", "lgB" + b.id]);
+      if (!s.recogKey) throw new Error("no card reader key saved. Add it on the Home page, under the card reader.");
+      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {};
+      S.items = await allItems(b.id);
+      if (!S.items.length) throw new Error("this batch has no scans");
+      if (S.items.length > MAX_ITEMS) throw new Error("this batch has " + S.items.length + " scans, more than this page reads at once (" + MAX_ITEMS + ")");
+      if (!S.idx) {
+        st.textContent = "Loading CardComp's card list…";
+        const r = await fetch(CATALOG, { cache: "no-cache" }); if (!r.ok) throw new Error("CardComp's card list didn't load (HTTP " + r.status + ")");
+        const d = await r.json(); S.idx = lgIndex(d && d.cards);
+        if (S.idx.n < 5000) { S.idx = null; throw new Error("CardComp's card list looks incomplete"); }
+      }
+      if (typeof recogReadOnce !== "function" || typeof RECOG_GAMES !== "object") throw new Error("the card reader isn't part of this extension");
+      RECOG_GAMES.scan = { system: LG_SYSTEM, ask: LG_ASK, schema: RECOG_GAMES.pkmn.schema };
+      paint();
+      const todo = S.items.filter((it) => !(S.reads[it.batchItemId] && S.reads[it.batchItemId].name));
+      $("stop").hidden = !todo.length; let done = 0, bad = 0, i = 0;
+      const one = async () => {
+        while (i < todo.length && !S.stop && run === S.run) {
+          const it = todo[i++];
+          let rd;
+          try { rd = await readScan(b.id, it.batchItemId, s.recogModel || "sonnet", s.recogKey); } catch (e) { rd = { error: e.message }; }
+          if (run !== S.run) return;
+          if (rd && rd.name) S.reads[it.batchItemId] = rd; else { bad++; S.reads[it.batchItemId] = { error: (rd && rd.error) || "no reading" }; }
+          done++; st.textContent = "Reading scan " + done + " of " + todo.length + "…";
+          if (/API key|401|credit|billing/i.test((rd && rd.error) || "")) S.stop = true;
+          paint();
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(AT_ONCE, todo.length) }, one));
+      if (run !== S.run) return;
+      await save();
+      st.className = bad ? "warn" : "ok";
+      st.textContent = (S.stop && done < todo.length ? "Stopped after " + done + " of " + todo.length + " scans. Tap the batch again to read the rest." : "✓ All " + S.items.length + " scans read.") + (bad ? " " + bad + " couldn't be read (shown under To do)." : "");
+    } catch (e) { st.className = "err"; st.textContent = "Stopped: " + e.message; }
+    $("stop").hidden = true; S.busy = false; paint();
+  }
+  $("stop").onclick = () => { S.stop = true; $("stop").hidden = true; };
+
+  /** A scan photo -> the reader's answer in the shape lgPropose takes. The photo URL is built from numbers only. */
+  async function readScan(batchId, itemId, model, key) {
+    const url = lgScanUrl(batchId, itemId); if (!url) throw new Error("bad scan id");
+    const r = await fetch(url, { credentials: "omit", cache: "force-cache" });
+    if (!r.ok) throw new Error("the scan photo didn't load (HTTP " + r.status + ")");
+    const blob = await r.blob();
+    if (!/^image\/jpeg/i.test(blob.type) || blob.size > 3e6) throw new Error("the scan photo isn't a JPEG");
+    const img = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = () => rej(new Error("the scan photo couldn't be read")); f.readAsDataURL(blob); });
+    const a = await recogReadOnce(img, model, key, null, "scan");
+    if (!a || a.error || !a.read) return { error: (a && a.error) || "no reading" };
+    const d = a.read;
+    return { name: String(d.name || "").slice(0, 120), language: String(d.language || ""), number: String(d.number || "").slice(0, 12), total: String(d.total || "").slice(0, 6),
+      set: String(d.set || "").slice(0, 16), card_visible: d.card_visible !== false };
+  }
+  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, at: Date.now() } }) : Promise.resolve();
+
+  // ---- the review ----
+  function picShow(row) {
+    picHide();
+    const ov = el("div", "picov"); ov.id = "picov";
+    const cap = el("div", "picc"); cap.append(el("b", "", row.name), el("span", "", row.sub));
+    const r = el("div", "picr");
+    for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; im.src = src; fg.append(im, el("figcaption", "", label)); r.append(fg); }
+    ov.append(cap, r); ov.onclick = picHide; document.body.append(ov);
+  }
+  function picHide() { const o = $("picov"); if (o) o.remove(); }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
+  const fig = (src, label, blank) => {
+    const f = el("figure", "");
+    if (src) { const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = label; im.src = src; f.append(im); } else f.append(el("div", "blank", blank || "No match"));
+    f.append(el("figcaption", "", label)); return f;
+  };
+  const stateOf = (r) => { const p = S.picks[r.id]; return p ? (p.none ? "none" : "ok") : "todo"; };
+
+  function paint() {
+    if (!S.batch) return;
+    S.rows = S.items.map((it) => lgPropose(it, S.reads[it.batchItemId] || null, S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
+    const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
+    const by = {}; S.rows.forEach((r) => { if (r.lang) by[r.lang] = (by[r.lang] || 0) + 1; });
+    const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
+    $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), tile("Japanese", by.jp || 0), tile("Chinese", by.zh || 0), tile("Korean", by.ko || 0), tile("English", by.en || 0));
+    $("tabs").replaceChildren(...[["todo", "To do"], ["ok", "Confirmed"], ["none", "Set aside"]].map(([k, name]) => {
+      const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; paint(); }; return b; }));
+    const box = $("rows"); box.replaceChildren();
+    for (const r of S.rows) {
+      const st = stateOf(r); if (st !== S.tab2) continue;
+      const chosen = S.picks[r.id] && !S.picks[r.id].none ? S.picks[r.id] : null, show = chosen || r.pick;
+      const row = el("div", "lr"); row.dataset.st = st; row.dataset.seq = String(r.seq);
+      const scan = lgScanUrl(S.batch.id, r.id), pic = show ? lgProductPic(show.pid) : "";
+      const pair = el("button", "lp"); pair.type = "button"; pair.title = "See both large";
+      pair.append(fig(scan, "Your scan"), fig(pic, show ? (show.kind === "jp" ? "CardComp: Japanese card" : "Sifter: English card") : "No match", r.waiting ? "Reading…" : "No match"));
+      const name = show ? show.name : (r.read ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
+      pair.onclick = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
+      const info = el("div", "li");
+      info.append(el("span", "lang", "#" + r.seq + (r.lang ? " · " + LANG[r.lang] : "")), el("b", "", name));
+      if (sub) info.append(el("span", "lsub", sub));
+      if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set].filter(Boolean).join(" · ")));
+      if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
+      if (r.title && (!chosen || chosen.kind === "en")) info.append(el("span", "ttl", r.title));
+      if (st === "todo") r.flags.forEach((f) => info.append(el("span", "lflag", f)));
+      const act = el("div", "la");
+      if (st === "todo") {
+        if (r.pick) { const y = el("button", "main", "Right card"); y.onclick = () => choose(r, r.pick); act.append(y); }
+        const no = el("button", "sm", r.pick || r.also.length ? "None of these" : "Set aside"); no.onclick = () => choose(r, { none: true }); act.append(no);
+      } else { const u = el("button", "sm", "Undo"); u.onclick = () => choose(r, null); act.append(u); }
+      row.append(pair, info, act);
+      if (st === "todo" && r.also.length) {
+        const alts = el("div", "alts");
+        for (const c of r.also) {
+          const a = el("button", "alt"); a.type = "button"; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; im.src = lgProductPic(c.pid);
+          a.append(im, el("span", "", c.name), el("span", "", c.set)); a.onclick = () => choose(r, c); alts.append(a);
+        }
+        row.append(alts);
+      }
+      box.append(row);
+    }
+    if (!box.children.length) box.append(el("p", "dim", S.tab2 === "todo" ? (S.busy ? "Reading…" : "Nothing left to check.") : "None yet."));
+    $("copy").disabled = !n.ok; $("cst").textContent = n.ok ? n.ok + " confirmed, in stack order." : "";
+  }
+  /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
+  function choose(r, c) {
+    if (!c) delete S.picks[r.id];
+    else if (c.none) S.picks[r.id] = { none: true, at: Date.now() };
+    else {
+      const offered = [r.pick].concat(r.also).filter(Boolean).find((x) => x.pid === c.pid && x.kind === c.kind);
+      if (!offered) return;
+      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, at: Date.now() };
+    }
+    save(); paint();
+  }
+  $("copy").onclick = async () => {
+    const text = lgList(S.rows, S.picks);
+    try { await navigator.clipboard.writeText(text); $("cst").className = "ok"; $("cst").textContent = "✓ Copied " + (text.split("\n").length - 1) + " cards. Paste into a sheet."; }
+    catch (_) { $("cst").className = "err"; $("cst").textContent = "Couldn't copy. Click the page once and press it again."; }
+  };
+})();
