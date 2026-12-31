@@ -918,7 +918,7 @@
     if (!S.curve.list) return no("no cards on the curve yet", true);
     if (!S.appr.list || S.appr.why) return no("your reviewed prices couldn't be checked (" + (S.appr.why || "no list") + ")");
     if (!S.curve.list.rows.length) return no("no steps due", true);   // rows holds the ones that wait for a tick too
-    return Object.assign(puCurvePlan(await readLive(), S.curve.list, S.appr.list, Date.now(), await backGet()), { at: Date.now() });
+    return Object.assign(puCurvePlan(await readLive(), S.curve.list, S.appr.list, Date.now(), await backGet()), { at: Date.now(), plan: S.curve.list.plan });
   }
   const curvePlan = (cv, auto) => ({ curve: true, auto: !!auto, send: cv.send, held: [], kept: [], photo: [], custom: [] });
   const cvVal = (i) => ({ name: i.name, cur: i.cur, nw: i.nw, d: i.diff, pct: pctOf(i.diff, i.cur), market: i.market, age: i.age });
@@ -930,7 +930,7 @@
     if (!S.busy) $("cvnote").textContent = cv && cv.stop ? "Nothing to send: " + cv.stop + "." + out
       : S.curve && S.curve.why ? "Couldn't read the curve's list: " + S.curve.why + "."
       : !n ? "No cards on it yet." : n.toLocaleString("en-US") + " card" + (n > 1 ? "s" : "") + " on it. " +
-        (cv ? (go.length + " price change" + (go.length === 1 ? "" : "s") + " ready, " + sgn(r2(go.reduce((t, i) => t + i.usd, 0))) + " in total." + (left ? " " + left + " more over $" + PU_CURVE.tick + " wait" + (left > 1 ? "" : "s") + " for your tick below." : "") + (fresh ? "" : " This list is over 30 minutes old: get the prices again to send.")) +
+        (cv ? (go.length + " price change" + (go.length === 1 ? "" : "s") + " ready, " + sgn(r2(go.reduce((t, i) => t + i.usd, 0))) + " in total." + (left ? " " + left + " more wait" + (left > 1 ? "" : "s") + " for your tick below." : "") + (fresh ? "" : " This list is over 30 minutes old: get the prices again to send.")) +
           out
           : "Press the button for today's list.");
     $("cvsee").textContent = cv ? "Get them again" : "Get today's prices"; $("cvsee").className = cv && (cv.send.length || (cv.ask && cv.ask.length)) && fresh ? "" : "main";
@@ -941,7 +941,7 @@
       const V = cvVal(i); tr.append(c, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); return tr;
     };
     if (cv) sorted("cv", cv.send, cvVal).forEach((i) => $("cvrows").append(cvLine(i)));
-    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s" : "") + " over $" + PU_CURVE.tick + ". Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
+    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s wait" : " waits") + " for your tick: over $" + PU_CURVE.tick + ", or the market looks off (a sudden fall, or far from your price). Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
     if (asks.length) sorted("cva", asks, cvVal).forEach((i) => {
       const tr = cvLine(i), td = tr.firstChild, lb = el("label", "tick"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
       x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
@@ -952,7 +952,7 @@
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
-      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + " always wait for your tick." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
+      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", cards whose market looks off, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
       $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
     });
   }
@@ -1073,14 +1073,16 @@
       // the numbers can have changed in another tab since this list was made
       try { await listRead(); if (laChanged()) throw new Error("a List at number isn't saved yet: get the prices again"); listFits(S.curve); }
       catch (e) { S.cv = null; paintCurve(); log("Stopped, nothing was sent: " + e.message, "err"); return; }
-      S.cv = null; await applyRun(go.send, null, false, false, curvePlan(Object.assign({}, cv, { send: go.send }))); paintCurve(); });
+      const mark = cv.plan; S.cv = null; await applyRun(go.send, null, false, false, curvePlan(Object.assign({}, cv, { send: go.send })));
+      if (RAN && !RAN.stop) await set({ puCurveSeen: mark });      // these percentages he has seen: from here on the switch may use them
+      paintCurve(); });
   };
   $("cvundo").onclick = () => {
     const u = undoGet(true); if (!u || (S.busy && !CD)) return;
     place(true); if (!u.rows.every(UNDO_OK)) { log("Stopped: the saved old prices don't look right, so nothing was put back.", "err"); return; }
     if (!CD && cvBusy()) return;
     countdown($("cvundo"), $("cvundo").textContent, async () => {
-      S.cv = null; const b = await backGet(); u.rows.forEach(([sku]) => { b[sku] = 1; }); await set({ puCurveBack: b });   // before the send: a run that dies midway can't be repeated by tomorrow's
+      S.cv = null; const b = await backGet(); u.rows.forEach(([sku]) => { b[sku] = 1; }); await set({ puCurveBack: b, puCurveSeen: "" });   // before the send: a run that dies midway can't be repeated by tomorrow's
       await applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true, curvePlan({ send: [] })); paintCurve();
     });
   };
@@ -1106,16 +1108,17 @@
       try { if (S.curve && S.curve.list && !S.curve.list.why) listFits(S.curve); } catch (e) { old = e.message; }
       if (old && LA.saved) { lockUI(true); try { const got = await freshList((t) => { $("cvnote").textContent = t; }); listFits(got); cv = await curveLook(got); } finally { lockUI(false); } }
       if (cv.stop) return cv.quiet ? end("nothing to change") : stop(cv.stop);
-      if (!cv.send.length) return end("nothing to change, " + cv.ask.length + " over $" + PU_CURVE.tick + " wait for your tick");      // those never go by themselves
+      if (!cv.send.length) return end("nothing to change, " + cv.ask.length + " wait for your tick");      // those never go by themselves
       listFits(S.curve);
-      // counted with the full rounds by themselves: together at most 8% off the listed value in 7 days
-      const down = r2(cv.send.reduce((t, i) => t + (i.dir === "down" ? -i.usd : 0), 0));
+      // counted with the full rounds by themselves
       const sum = ((await get(["puAutoSum"])).puAutoSum || []).filter((r) => Array.isArray(r) && Date.now() - r[0] < 7 * 864e5 && r[1] >= 0);
-      if (sum.reduce((t, r) => t + r[1], 0) + down > cv.before * PU_AUTO.week) return stop("rounds by themselves have taken over " + Math.round(PU_AUTO.week * 100) + "% off your listed value in 7 days with this one: look the steps over and press Send yourself");
-      await applyRun(cv.send, null, false, false, curvePlan(cv, true));
+      const al = puCurveAlone(cv, S.curve.list.plan, (await get(["puCurveSeen"])).puCurveSeen, sum.reduce((t, r) => t + r[1], 0));
+      if (!al.send.length) return end("nothing to change, " + (al.left + cv.ask.length) + " wait for you");
+      if (al.stop) return stop(al.stop);
+      await applyRun(al.send, null, false, false, curvePlan(Object.assign({}, cv, { send: al.send }), true));
       const r = RAN || { stop: "the run ended without a result" };
-      if (!r.stop) await set({ puAutoSum: sum.concat([[Date.now(), down]]).slice(-30) });
-      return r.stop ? stop(r.stop, true) : end("sent " + r.sent.length + " prices" + (cv.skip.length ? ", " + cv.skip.length + " left out" : ""));
+      if (!r.stop) await set({ puAutoSum: sum.concat([[Date.now(), al.down]]).slice(-30) });
+      return r.stop ? stop(r.stop, true) : end("sent " + r.sent.length + " prices" + (cv.skip.length ? ", " + cv.skip.length + " left out" : "") + (al.left ? ", " + al.left + " drops on newer cards wait for you" : ""));
     } catch (e) { return stop(e.message); }
   }
 

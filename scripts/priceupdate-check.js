@@ -1137,8 +1137,8 @@ async function main() {
 
   // ---- 13: the new-card price curve (Derek, 2026-12-23: "try it out on the next cohort of cards") ----
   console.log("13. new-card curve: the private list's steps, each checked against Live, on their own button and their own switch");
-  const nowS = new Date().toISOString(), CL = () => ({ v: 1, at: nowS, start: "2026-12-24", on: ["7001", "7002", "7003", "7004", "7005", "7006", "7007"],
-    rows: [["7001", 9, 10, 8, 0.9], ["7002", 9, 10.5, 8, 0.9], ["7003", 8, 10, 8, 0.9], ["7004", 12.5, 10, 0, 0.99], ["7005", 12.5, 10, 0, 0.99], ["7006", 9.5, 10, 8, 0.9]], wait: [["7007", "thin"]] });
+  const nowS = new Date().toISOString(), CL = () => ({ v: 1, at: nowS, start: "2026-12-24", plan: "0123456789ab", on: ["7001", "7002", "7003", "7004", "7005", "7006", "7007"],
+    rows: [["7001", 9, 10, 31, 0.9], ["7002", 9, 10.5, 8, 0.9], ["7003", 8, 10, 8, 0.9], ["7004", 12.5, 10, 0, 0.99], ["7005", 12.5, 10, 0, 0.99], ["7006", 9.5, 10, 8, 0.9]], wait: [["7007", "thin"]] });
   const cvRow = (id, n, p, o) => card(id, n, p, o);
   // enough other stock that the steps are small beside the listed value; 7004 has his price as the lowest Direct, 7005 doesn't
   const DLc = PU.PU_HEAD.indexOf("TCG Direct Low"), MKc = PU.PU_HEAD.indexOf("TCG Market Price"); assert(DLc > 0 && MKc > 0);
@@ -1155,7 +1155,7 @@ async function main() {
   if (process.env.SHOT_CURVE) await (await page.$("#curve")).screenshot({ path: process.env.SHOT_CURVE });
   ok("shows the steps that pass; moved since, over 15%, a raise over 15% without the lowest Direct price and a reviewed card are left out");
   await press("#cvgo"); await waitLog(/new prices are Live|Stopped/, 60000);
-  assert.deepStrictEqual(["7001", "7002", "7003", "7004", "7005", "7006", "7007", "7100"].map(price), [9, 10, 10, 12.5, 10, 10, 10, 200], await logText());
+  assert.deepStrictEqual(["7001", "7002", "7003", "7004", "7005", "7006", "7007", "7100"].map(price), [9, 10, 10, 12.5, 10, 10, 10, 200], await logText()); await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("__cs") || "{}").puCurveSeen === "0123456789ab", null, { timeout: 8000 });
   await page.waitForSelector("#cvundo:not([hidden])"); assert.strictEqual(M.sheetCalls.filter((c) => c.op === "applied").length, 0); rd = await stored("puRound");
   assert(rd.kind === "curve" && rd.auto === false && rd.sent.length === 2, JSON.stringify(rd)); assert.strictEqual(AB.paClean(rd).kind, "curve"); assert.strictEqual(await page.evaluate(() => localStorage.getItem("puUndo")), null);
   ok("Send: exactly those two go Live, filed as a curve round, its own way back kept apart from Apply's");
@@ -1174,9 +1174,9 @@ async function main() {
   const LD = () => L7().concat([[7201, "Dear drop", 110], [7202, "Dear drop two", 120], [7203, "Dear, not marked", 110], [7204, "Dear raise", 148]].map(([id, n, p]) => { const r = cvRow(id, n, p); r[MKc] = "100"; r[DLc] = ""; return r; }));
   const CD75 = (o) => { const c = CL(); c.on = c.on.concat(["7201", "7202", "7203", "7204"]); c.rows = c.rows.concat([["7203", 99.99, 110, 31, 0.99]]); c.over = [["7201", 99.99, 110, 31, 0.99], ["7202", 109.99, 120, 0, 0.99], ["7204", 159.99, 148, 0, 0.99]]; return Object.assign(c, o); };
   CURVE = CD75(); await auto({ live: LD(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /11 cards on it/.test(document.getElementById("cvnote").textContent)); await press("#cvsee"); await page.waitForSelector("#cvask:not([hidden])");
-  cn = await cvNote(); assert(/2 price changes ready/.test(cn) && /3 more over \$75 wait for your tick/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.checked).length), 0);
+  cn = await cvNote(); assert(/2 price changes ready/.test(cn) && /3 more wait for your tick/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.checked).length), 0);
   assert.strictEqual(await page.$$eval("#cvarows tr", (r) => r.length), 3); assert(/Send 2 prices/.test(await page.$eval("#cvgo", (e) => e.textContent)));
-  await page.click('#cvarows [data-sku="7201"]'); assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); assert(/3 price changes ready, -\$8\.51 in total\. 2 more over/.test(await cvNote()), await cvNote());
+  await page.click('#cvarows [data-sku="7201"]'); assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); assert(/3 price changes ready, -\$8\.51 in total\. 2 more wait/.test(await cvNote()), await cvNote());
   await page.click("#cvgo"); await page.waitForFunction(() => /tap to cancel/.test(document.getElementById("cvgo").textContent)); await page.click("#cvask th[data-s=name]"); await page.click("#cvgo"); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.disabled).length), 0);
   await page.click('#cvarows [data-sku="7202"]'); await page.click('#cvarows [data-sku="7202"]');
   assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); if (process.env.SHOT_OVER) await (await page.$("#curve")).screenshot({ path: process.env.SHOT_OVER });
@@ -1187,13 +1187,22 @@ async function main() {
   { const cv = { send: [], ask: [{ sku: "1", dir: "down", usd: -50 }, { sku: "2", dir: "down", usd: -5 }], before: 1000 }; assert(/off your listed value/.test(PU.puCurvePick(cv, { 1: true }).stop)); assert.strictEqual(PU.puCurvePick(cv, { 2: true }).stop, ""); assert.strictEqual(PU.puCurvePick(cv, { 2: "yes" }).send.length, 0);
     assert.strictEqual(PU.puCurve(CD75({ over: [["7201", 99.99, 110, 31, 0.5]] }), Date.now()), null); assert.strictEqual(PU.puCurve(CD75({ over: [["7001", 9, 10, 8, 0.9]] }), Date.now()), null); assert.strictEqual(PU.puCurve(CD75({ over: "x" }), Date.now()), null); ok("ticks count toward the day's limit; an odd dear row, or one in both lists, refuses the whole list"); }
 
-  const CON = { puAuto: { on: false, curve: true, hour: 6 }, puAutoGo: "now" };
+  const CON = { puAuto: { on: false, curve: true, hour: 6 }, puAutoGo: "now", puCurveSeen: "0123456789ab" };
   CURVE = CD75(); await auto({ live: LD(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent 2 prices/); assert.deepStrictEqual(["7001", "7201", "7202", "7203"].map(price), [9, 110, 120, 110]);
-  CURVE = CD75({ rows: [] }); await auto({ live: LD(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^nothing to change, 2 over \$75 wait/); assert.deepStrictEqual(writes(), []); ok("its switch on: dear cards never go by themselves"); CURVE = CL();
+  CURVE = CD75({ rows: [] }); await auto({ live: LD(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^nothing to change, 2 wait for your tick/); assert.deepStrictEqual(writes(), []); ok("its switch on: dear cards never go by themselves"); CURVE = CL();
   await auto({ live: L7(), sheet: SH7, appr: AP7() }, { puAuto: { on: false, curve: false, hour: 6 }, puAutoGo: "now" }); await page.waitForTimeout(1200); assert.deepStrictEqual(writes(), []); ok("both switches off: a ticket sends nothing");
   await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent 2 prices, 4 left out/);
   assert.strictEqual(price("7001"), 9); assert.strictEqual(price("7100"), 200, "the full round's switch is off"); assert.strictEqual(M.sheetCalls.length, 0, "the Pull Sheet isn't asked for anything");
   await page.waitForFunction(() => sessionStorage.getItem("__closedSelf") === "1", null, { timeout: 8000 }); ok("its switch on: the two steps go by themselves, old stock untouched, tab closed");
+  // guards before it may ever run alone (Derek, 2026-12-31: nothing "to sell for a stupid low price")
+  await auto({ live: L7(), sheet: SH7, appr: AP7() }, Object.assign({}, CON, { puCurveSeen: "ba9876543210" })); await cvLast(/^stopped.*percentages changed/); assert.deepStrictEqual(writes(), []); ok("his percentages changed since his last Send: nothing goes by itself");
+  CURVE = Object.assign(CL(), { plan: undefined }); await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^stopped.*percentages changed/); assert.deepStrictEqual(writes(), []); CURVE = CL();
+  CURVE.rows[0][3] = 12; await auto({ live: L7(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent 1 prices, 4 left out, 1 drops on newer cards wait/); assert.strictEqual(price("7001"), 10); assert.notStrictEqual(price("7004"), 10); CURVE = CL(); ok("a drop on a card under 30 days with no Direct price waits for him");
+  { const cv = (usd, before) => ({ send: [{ sku: "1", dir: "down", usd, dl: 0, age: 40 }], before }), A = PU.puCurveAlone;
+    assert(/1\.5% in a day/.test(A(cv(-16, 1000), "a", "a", 0).stop)); assert.strictEqual(A(cv(-14, 1000), "a", "a", 0).stop, ""); assert(/in 7 days/.test(A(cv(-14, 1000), "a", "a", 30).stop)); assert(/percentages/.test(A(cv(-1, 1000), "", "", 0).stop));
+    const lv = L7(); lv[7][MKc] = "60"; const x = PU.puCurvePlan(lv, { at: nowS, why: "", on: { 7100: 1 }, rows: [{ sku: "7100", p: 180, was: 200, age: 40, floor: 0.95 }] }, {}, Date.now()); assert.strictEqual(x.send.length, 0); assert.strictEqual(x.ask.length, 1);
+    lv[0][PU.PU_HEAD.indexOf("TCG Marketplace Price")] = "8"; const u = PU.puCurvePlan(lv, { at: nowS, why: "", on: { 7001: 1 }, rows: [{ sku: "7001", p: 9.1, was: 8, age: 40, floor: 0.95 }] }, {}, Date.now()); assert.strictEqual(u.send.length, 1, JSON.stringify(u.skip));
+    ok("1.5% a day and 4% in 7 days by itself; a $200 card whose market reads $60 needs his tick; a step back up to the floor isn't refused for being under it"); }
   for (const [what, set, o, rx] of [["Staged holds something", {}, { staged: [card(1, "Something else", 5)] }, /^stopped.*Staged/], ["the list can't be read", { fail: true }, {}, /^stopped.*couldn't be read/],
     ["one bad row in the list", { rows: CL().rows.concat([["7007", -1, 10, 3, 0.99]]) }, {}, /^stopped.*can't be right/], ["a row for a card not on the curve", { rows: [["7100", 180, 200, 9, 0.9]] }, {}, /^stopped.*can't be right/],
     ["a list over a day old", { at: new Date(Date.now() - 25 * 36e5).toISOString() }, {}, /^stopped.*over a day old/], ["the reviewed list can't be read", {}, { appr: { fail: true } }, /^stopped.*reviewed prices/]]) {
