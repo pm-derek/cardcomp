@@ -59,3 +59,15 @@ body.cc .picov.hov { pointer-events: none; cursor: default; }
 body.cc #lg .tiles { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 body.cc #lg .tile { padding: 10px 10px 9px; } body.cc #lg .tile .k { font-size: 10px; letter-spacing: .05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { body.cc #lg .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* the Japanese upload file: sits under the list, so nothing above it moves when it fills in */
+body.cc #lg .jp { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
+body.cc #lg .jp h3 { margin: 0 0 4px; font-size: 16px; }
+body.cc #lg .jp table { width: 100%; margin-top: 10px; }
+body.cc #lg .jp td .lsub { display: block; color: var(--dim); font-size: 12.5px; }
+body.cc #lg .jp tr.out td { opacity: .75; }
+body.cc #lg .jp input.price { width: 84px; text-align: right; }
+body.cc #lg .jp td.lflag { color: var(--amber); }
+body.cc #lg .jpwarn { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--red); border-radius: 8px; color: var(--red); font-weight: 600; max-width: 720px; }
+body.cc #lg .jponce { max-width: 720px; font-size: 13.5px; }
+body.cc #lg .lgsel.cond { width: 62px; margin-left: 6px; }
+body.cc #lg .jp .lgsel.print { display: block; width: 150px; margin-top: 4px; }

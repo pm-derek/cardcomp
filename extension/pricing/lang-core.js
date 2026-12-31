@@ -67,17 +67,18 @@
 
   /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
   function lgIndex(cards) {
-    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(); let n = 0;
+    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(), jpPid = new Map(); let n = 0;
     for (const c of cards || []) {
       // English cards: product -> set name, so the sifter's English match can vote on which Japanese set (lgPropose)
       if (c && (c.lang || "en") === "en" && c.s) { const sk = String(c.s).toLowerCase() + "|" + nameWords(c.n).sort().join(" "); enSame.set(sk, (enSame.get(sk) || 0) + 1); if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
       if (!c || c.lang !== "jp" || c.sealed || c.kind === "sealed" || !pidOk(c.pid)) continue;
+      jpPid.set(String(c.pid), c);
       const k = bare(c.num); if (!k) { noNum.push(c); continue; }   // old sets (1996-2008) carry no card number
       if (!by.has(k)) by.set(k, []);
       by.get(k).push(c); n++;
       const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
     }
-    return { by, n, noNum, enSet, enSame, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+    return { by, n, noNum, jpPid, enSet, enSame, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
   }
 
   /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
@@ -222,6 +223,76 @@
     return o;
   }
 
-  const api = { LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
+  // ---- the Japanese upload file (Derek, 2026-12-31: "listing japanese cards is easy its an upload csv file since tcgp has a sku
+  // for pokemon japan"). The page only MAKES the file: he imports it into Staged and moves it to Live himself. ----
+  const LG_CONDS = { NM: "Near Mint", LP: "Lightly Played", MP: "Moderately Played", HP: "Heavily Played", DMG: "Damaged" };
+  /** "Near Mint Holofoil" / "Lightly Played" -> "NM" / "LP"; "" when it names none of the five. */
+  function lgCondCode(text) {
+    const t = String(text || "").toLowerCase();
+    return Object.keys(LG_CONDS).find((k) => t === k.toLowerCase() || t.startsWith(LG_CONDS[k].toLowerCase())) || "";
+  }
+  const LG_FILE_HEAD = ["TCGplayer Id", "Product Line", "Set Name", "Product Name", "Title", "Number", "Rarity", "Condition", "TCG Market Price", "TCG Direct Low",
+    "TCG Low Price With Shipping", "TCG Low Price", "Total Quantity", "Add to Quantity", "TCG Marketplace Price", "Photo URL"];
+  const csvCell = (v) => { let t = String(v == null ? "" : v).replace(/[\r\n]+/g, " "); if (/^[=+\-@\t]/.test(t)) t = "'" + t; return /[",]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const printKey = (p) => String(p || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  /** The upload file for the confirmed JAPANESE cards. rows: lgPropose rows (cond = the condition he sees on the row);
+   *  picks: his confirmed cards; skus: { pid: [{ s, c, p }] } as TCGplayer lists them (tcgSkus); prices: { itemId: dollars };
+   *  idx: the catalog. A card goes in only with exactly ONE TCGplayer id for its condition and a price he can see on the
+   *  row: anything less is left out with the reason (blank beats wrong). Copies of one id are added up; two copies of one id
+   *  with different prices are both left out, because TCGplayer keeps one price per id. */
+  function lgJpFile(rows, picks, skus, prices, idx, prints) {
+    const lines = new Map(), out = [], leave = (r, p, why) => out.push({ seq: r.seq, name: p.name, why });
+    for (const r of (rows || []).slice().sort((a, b) => a.seq - b.seq)) {
+      const p = picks && picks[r.id]; if (!p || p.none || p.kind !== "jp" || !pidOk(p.pid)) continue;
+      const code = lgCondCode(r.cond);
+      if (!code) { leave(r, p, "no condition chosen"); continue; }
+      let list = ((skus && skus[String(p.pid)]) || []).filter((x) => x && x.c === code && /^\d{1,12}$/.test(String(x.s)));
+      // two printings on TCGplayer (1st Edition and Unlimited): never guessed, not even from the catalog. He picks it on the line.
+      if (new Set(list.map((x) => printKey(x.p))).size > 1) { const want = prints && prints[r.id]; list = want ? list.filter((x) => (x.p || "") === want) : []; if (!list.length) { leave(r, p, "TCGplayer lists more than one printing: pick yours on this line"); continue; } }
+      if (list.length !== 1) { leave(r, p, list.length ? "TCGplayer lists this condition more than once: list it by hand" : "TCGplayer has no listing id for this card in " + LG_CONDS[code]); continue; }
+      const price = Math.round(Number(prices && prices[r.id]) * 100) / 100;
+      if (!(price >= 0.01 && price <= 100000)) { leave(r, p, "no price on the row"); continue; }
+      const sku = String(list[0].s), L = lines.get(sku);
+      if (L) { L.all.push([r, p]); if (L.price !== price) L.bad = true; L.qty++; continue; }
+      lines.set(sku, { sku, price, qty: 1, all: [[r, p]], r, p, bad: false, print: list[0].p || "", code, m: Number(list[0].m) > 0 ? Number(list[0].m) : "" });
+    }
+    const body = [];
+    for (const L of lines.values()) {
+      if (L.bad) { L.all.forEach(([r, p]) => leave(r, p, "another copy of this card has a different price")); continue; }
+      body.push([L.sku, "Pokemon Japan", L.p.set, L.p.name, "", L.p.num, "", (LG_CONDS[L.code] + " " + L.print).trim(), L.m == null ? "" : L.m, "", "", "", "", L.qty, L.price.toFixed(2), ""]);
+    }
+    out.sort((a, b) => a.seq - b.seq);
+    return { csv: body.length ? [LG_FILE_HEAD].concat(body).map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n" : "", cards: body.length, copies: body.reduce((n, b) => n + b[13], 0), out };
+  }
+
+  /** Where a Japanese card STARTS on his price plan, from the two private files the Pricing page reads (price-curve/start.json
+   *  = the day-0 multiple per row, console.json = his steps). Every number comes from those files: none belongs here.
+   *  market: TCGplayer's market price of THAT condition. Returns { price, by: "plan" | "market", check } or { why }. A file
+   *  that is missing, odd or stale gives { why } and no price (blank beats wrong). Under the plan's lowest price the
+   *  market price itself comes back, marked "market". */
+  function lgPlanPrice(market, code, setName, start, K, today) {
+    const m = Number(market), num = (x) => typeof x === "number" && isFinite(x) && x > 0;
+    if (!(m > 0)) return { why: "TCGplayer has no market price for this condition" };
+    if (!start || start.v !== 1 || !Array.isArray(start.rows) || !Array.isArray(start.big) || !num(start.from) || !num(start.to) || !/^\d{4}-\d\d-\d\d$/.test(start.day || "")) return { why: "your price plan couldn't be read" };
+    if (!K || K.v !== 1 || !Array.isArray(K.snaps) || !["snapFloor", "charm", "own50", "old", "top"].every((k) => num(K[k])) || !K.snaps.every((q) => Array.isArray(q) && q.length === 3 && q.every(num))) return { why: "your price limits couldn't be read" };
+    const age = (Date.parse(today || new Date().toISOString().slice(0, 10)) - Date.parse(start.day)) / 864e5;
+    if (!(age >= -1 && age <= 4)) return { why: "your price plan's daily numbers are more than 4 days old" };
+    const c2 = (x) => Math.round(x * 100) / 100;
+    if (m < start.from) return { price: c2(m), by: "market" };
+    const key = (code === "NM" || code === "LP" ? "o" : "p") + (m < 25 ? 2 : m < 50 ? 3 : m < 100 ? 4 : 5) + "J";
+    const row = start.rows.concat(start.big).find((r) => Array.isArray(r) && r[0] === key);
+    const fresh = Array.isArray(start.new) ? start.new.find((r) => Array.isArray(r) && r[0] === "J" && r[1] === setName) : null;
+    const x = fresh ? fresh[2] : row ? row[1] : 0;
+    if (!num(x) || x < K.old || x > K.top + 1e-9) return { why: "your price plan has no usable row for this card" };
+    let t = Math.ceil(m * x * 100 - 1e-6) / 100;
+    const snap = (m < 50 && t >= 50 && t <= K.own50 ? [[50, K.own50, 49.99]] : []).concat(K.snaps).find((q) => t >= q[0] - 1e-9 && t <= q[1] + 1e-9);
+    if (snap && snap[2] >= m * K.snapFloor - 1e-9) t = snap[2];
+    else { const f = Math.floor(t + 1e-9) - 0.01; if (f > 0 && t - f <= t * K.charm + 1e-9 && f >= m * K.old && !K.snaps.some((q) => f >= q[0] && f <= q[1])) t = f; }
+    t = Math.ceil(t * 100 - 1e-6) / 100;
+    if (t < m * K.old - 0.005) return { why: "the plan's price would fall under your floor" };
+    return { price: c2(t), by: "plan", check: m > start.to };
+  }
+
+  const api = { LG_CONDS, lgCondCode, lgJpFile, lgPlanPrice, LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

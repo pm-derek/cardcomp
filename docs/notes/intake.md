@@ -202,3 +202,13 @@ how about mouseover?", and on Spanish / German cards: "yes would title it the sa
   the number is on the scan), editing the condition (it is the sifter batch's, not read from the card).
 - 0.9.114 (Derek: "can zoom more into the number, although sometimes its on left side, sometimes on right side"): the number
   close-up is two halves, the bottom left and bottom right corners (40% of the card's width each), in the same box size.
+
+### 2026-12-31: Japanese upload file on the scans page (0.9.115)
+Derek: "listing japanese cards is easy its an upload csv file since tcgp has a sku for pokemon japan." The page MAKES a file, nothing more: he imports it and moves it to Live himself. No write to TCGplayer was added.
+- `lgJpFile` (lang-core.js): confirmed Japanese cards only, one line per TCGplayer id, copies added up in "Add to Quantity". A card goes in only with exactly one id for its condition and a price shown on its line. No condition, no id, no price, or copies of one id at different prices: left out with the reason. Two printings on TCGplayer (1st Edition and Unlimited): left out until he picks the printing on the line, never taken from the catalog (the skeptic review found 1,723 Japanese cards the catalog knows only as 1st Edition).
+- Condition is the sifter batch's, not read from the card, so each row has a condition picker (`fix.cond`). It also feeds the Chinese / Korean titles. A typed price is dropped when the condition changes.
+- Ids and market per condition: the `cardcomp-tcg-skus` message with `market: true` (tcgfast.js). Asked only on his button.
+- Price: `lgPlanPrice` reads where a Japanese card starts on his plan from the private repo (price-curve/start.json, console.json), the way the Pricing page reads them. No plan number is in this repo. Under the plan's lowest price: TCGplayer market, said so on the line. A card he already lists (pricecheck.json) keeps today's price, because the import sets one price for every copy. Files missing, odd or over 4 days old: price blank, card left out until he types one.
+- Listing twice is the risk ("Add to Quantity" adds on every import). The page cannot see Staged, so this is a warning, not a lock: it remembers the file was made (`made` in `lgB<batch>`), shows a red box, and a second file takes a second press. The page says to import once, with Staged empty.
+- Not built: the Chinese / Korean photo listing (a new write, waits for his hand test and OK).
+
