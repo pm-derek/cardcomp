@@ -21,8 +21,8 @@
 - visible: false if the photo shows no single card front
 - item: "card"
 - name: the card name in English (for a Japanese, Chinese or Korean card, the English name of that Pokemon or trainer card), with prefixes and suffixes such as Mega, Team Rocket's, ex, EX, GX, V, VMAX, VSTAR, LV.X
-- lang: en, jp, zh (Chinese) or ko (Korean), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). Never decide from the art or the layout
-- num: the collector number at the bottom, the part before the slash, exactly as printed (e.g. 309, 001, SV049); "" if unreadable
+- lang: en, jp, zh (Chinese), ko (Korean), es (Spanish), de (German), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). For a card in Latin letters decide from the attack and rules text (Spanish: "Daño", "Energía"; German: "Schaden", "Energie", "Fähigkeit"), not from the Pokemon's name. Never decide from the art or the layout
+- num: the collector number at the bottom, the part before the slash, exactly as printed (e.g. 309, 001, SV049); "" if unreadable. Chinese Gem Pack cards print four digits, sometimes with a gap, before the slash ("11 07/07" is num 1107, total 07): return all four digits
 - total: the digits after the slash (e.g. 190); "" if none or unreadable
 - rarity: the rarity letters or symbol printed beside the number (e.g. S, SR, HR, AR, SAR, UR, C, U, R); "" if none
 - stamp: any stamp or logo printed on the art or text box; "" if none
@@ -137,11 +137,14 @@
   function lgCleanName(name) {
     return String(name || "").replace(/\s+-\s+[A-Za-z]{0,4}\d+[A-Za-z]?(?:\/[A-Za-z]{0,3}\d+)?\s*$/, "").replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
   }
+  // His photo-listing tag per language (Derek, 2026-12-31, on Spanish and German: "yes would title it the same way")
+  const LG_TAGS = { zh: "**CHINESE**", ko: "**KOREAN**", es: "**SPANISH**", de: "**GERMAN**" };
+  const LG_LANGS = { jp: "Japanese", zh: "Chinese", ko: "Korean", es: "Spanish", de: "German", en: "English" };
   const COND = { "near mint": "NM", "lightly played": "LP", "moderately played": "MP", "heavily played": "HP", "damaged": "DMG" };
   /** His photo-listing title ("**CHINESE** NM Excadrill Secret 152/150"): language, condition, English name, the number
    *  printed on THIS card (2026-12-30 recording). "" when a part is missing: never a made-up number. */
   function lgTitle(lang, cond, englishName, read) {
-    const tag = lang === "zh" ? "**CHINESE**" : lang === "ko" ? "**KOREAN**" : "";
+    const tag = LG_TAGS[lang] || "";
     const c = COND[String(cond || "").toLowerCase().replace(/\s+(holofoil|foil|reverse holofoil|unlimited.*|1st edition.*)$/, "")] || "";
     const nm = lgCleanName(englishName), num = String(read && read.number || "").trim(), tot = String(read && read.total || "").trim();
     if (!tag || !c || !nm || !num) return "";
@@ -156,9 +159,9 @@
       matched: !!(item && item.matched !== false), sure: !!(item && item.matched !== false && /^(good|great|excellent)$/i.test(String(item.confidence || ""))) };
     const out = { seq: Number(item && item.sequenceId) || 0, id: Number(item && item.batchItemId) || 0, cond: String(item && item.condition || ""), roca, lang: "", pick: null, also: [], flags: [] };
     if (!read || read.error || read.blank || read.card_visible === false || !read.name) { out.flags.push(read && read.error ? "Couldn't read this scan: " + read.error : "The scan couldn't be read."); return out; }
-    const lang = ["en", "jp", "zh", "ko"].includes(read.language) ? read.language : "";
+    const lang = Object.prototype.hasOwnProperty.call(LG_LANGS, read.language) ? read.language : "";
     out.lang = lang; out.read = { name: String(read.name || ""), number: String(read.number || ""), total: String(read.total || ""), set: String(read.set || ""), finish: String(read.finish || "") };
-    if (!lang) { out.flags.push("Language not clear on the scan."); return out; }
+    if (!lang) { out.flags.push("Language not clear on the scan. Choose it on the tag above the name."); return out; }
     if (lang === "jp") {
       const m = lgMatchJp(read, idx), card = (c) => ({ kind: "jp", pid: String(c.pid), name: c.n, set: c.s, num: String(c.num), title: "" });
       out.pick = m.pick ? card(m.pick) : null; out.also = m.also.map(card);
@@ -191,7 +194,8 @@
     const clean = lgCleanName(roca.name), agrees = nameAgrees(read.name, { n: clean }) || nameAgrees(clean, { n: read.name });
     const en = { kind: "en", pid: roca.pid, name: roca.name, set: roca.set, num: roca.num, title: lgTitle(lang, out.cond, roca.name, out.read) };
     if (roca.matched && agrees) { out.pick = en; if (!roca.sure) out.flags.push("The sifter wasn't sure of this one."); if (!en.title) out.flags.push("No listing title: the number on the scan couldn't be read."); return out; }
-    en.title = agrees ? en.title : "";
+    // Derek's Excadrill and Geeta, 2026-12-31: number read right, name read as another card; he confirmed the sifter's card and
+    // got no title. The title uses the SIFTER's card name and the printed number, so it stays; the row says the names differ.
     out.also = [en];
     out.flags.push(!agrees ? "The scan reads \"" + out.read.name.slice(0, 60) + "\", the sifter says \"" + roca.name.slice(0, 60) + "\". They disagree." : "The sifter didn't identify this scan. This is only its guess.");
     return out;
@@ -203,11 +207,21 @@
     const out = [["#", "Language", "Card", "Set", "Number", "TCGplayer product", "Condition", "Finish on the scan", "Listing title"].join("\t")];
     for (const r of rows.slice().sort((a, b) => a.seq - b.seq)) {
       const p = picks && picks[r.id]; if (!p || !pidOk(p.pid)) continue;
-      out.push([r.seq, { jp: "Japanese", zh: "Chinese", ko: "Korean", en: "English" }[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : ""].map(tsv).join("\t"));
+      out.push([r.seq, LG_LANGS[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : ""].map(tsv).join("\t"));
     }
     return out.join("\n");
   }
 
-  const api = { LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
+  /** The reading with his own corrections on top (language, number, total typed on the row). Only those three can be changed. */
+  function lgFixed(read, fix) {
+    if (!read || !fix) return read;
+    const o = Object.assign({}, read), t = (v, n) => String(v == null ? "" : v).replace(/[^0-9A-Za-z-]/g, "").slice(0, n);
+    if (Object.prototype.hasOwnProperty.call(LG_LANGS, fix.lang)) o.language = fix.lang;
+    if (fix.number != null) o.number = t(fix.number, 12);
+    if (fix.total != null) o.total = t(fix.total, 6);
+    return o;
+  }
+
+  const api = { LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

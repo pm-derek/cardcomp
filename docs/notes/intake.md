@@ -178,3 +178,22 @@ number) never held them: Poliwrath was offered only the SV2a card numbered 62. N
   Cost: holo + non-holo pairs (Team Rocket's Dark cards) lose the mark too.
 - Review of that change: suffix / owner / region words (VMAX, Alolan, Team Rocket's ...) are not a shared name (`GEN`); more than 6
   cards sharing the word = offer none; no mark and no flag when the sifter's set has no card of that name.
+
+### 2026-12-31, evening: check and fix a reading on the row (0.9.113)
+Derek, after his first list had four rows with no title and "11/07" for a Gem Pack Swinub: "i need an easy way to check the
+numbers with what you come up with. perhaps you do a zoom in on the scanned card number and place it next to the numbers you
+recognize", "i should have a language verification feature as well", "clicking to see zoomed in pictures is a bit annoying,
+how about mouseover?", and on Spanish / German cards: "yes would title it the same way".
+- Close-ups are CSS crops of the same scan photo (top 5-19% = name band, bottom 84-97% = number band, measured on his scans:
+  the sifter's photo has a white margin). No second request, no new reading.
+- His corrections live in `fix` beside `reads` and `picks` (chrome.storage `lgB<batch>`): language, number, total only
+  (`lgFixed`, letters and digits). The reader's own answer is never overwritten; typing the read value back clears the fix.
+  A changed number re-runs the Japanese match; a Japanese card he already confirmed stays confirmed.
+- Titles: for a card on the English page the title is built from the SIFTER's card name + the printed number, at the time
+  he confirms and again when he fixes a number or language. A name the reader got wrong no longer blanks it (Excadrill read
+  as Gurdurr, Geeta as Jacq: both numbers were right). The row still says the names disagree and it is never the pick.
+- Spanish (es) and German (de): same path as Chinese / Korean, tags `LG_TAGS`. The scan reader gets its own copy of the
+  answer shape with those two languages; the stream reader's is untouched.
+- Gem Pack numbers ("11 07/07" = 1107/07) are in the reader's prompt. Not proven on a real scan yet.
+- Not done: looking a number up online (Derek asked; a web lookup is not dependable enough for a buyer-facing title, and
+  the number is on the scan), editing the condition (it is the sifter batch's, not read from the card).

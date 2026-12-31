@@ -13,8 +13,8 @@
   const put = (o) => new Promise((res) => chrome.storage.local.set(o, () => res()));
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const LANG = { jp: "Japanese", zh: "Chinese", ko: "Korean", en: "English" };
-  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
+  const LANG = LG_LANGS;
+  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
 
   document.querySelectorAll("button.q").forEach((b) => { b.onclick = () => { const h = $(b.getAttribute("aria-controls")), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
 
@@ -99,7 +99,7 @@
     try {
       const s = await get(["recogKey", "recogModel", "lgB" + b.id]);
       if (!s.recogKey) throw new Error("no card reader key saved. Add it on the Home page, under the card reader.");
-      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {};
+      const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {}; S.fix = saved.fix || {};
       S.items = await allItems(b.id);
       if (!S.items.length) throw new Error("this batch has no scans");
       if (S.items.length > MAX_ITEMS) throw new Error("this batch has " + S.items.length + " scans, more than this page reads at once (" + MAX_ITEMS + ")");
@@ -126,7 +126,9 @@
     $("read").hidden = true; st.className = "";
     try {
       if (typeof recogReadOnce !== "function" || typeof RECOG_GAMES !== "object") throw new Error("the card reader isn't part of this extension");
-      RECOG_GAMES.scan = { system: LG_SYSTEM, ask: LG_ASK, schema: RECOG_GAMES.pkmn.schema };
+      const sch = JSON.parse(JSON.stringify(RECOG_GAMES.pkmn.schema));   // the stream reader's answer shape, plus the two languages he also scans (2026-12-31)
+      if (sch.properties && sch.properties.lang && Array.isArray(sch.properties.lang.enum)) sch.properties.lang.enum = ["en", "jp", "zh", "ko", "es", "de", "other"];
+      RECOG_GAMES.scan = { system: LG_SYSTEM, ask: LG_ASK, schema: sch };
       const todo = S.items.filter((it) => !isRead(it.batchItemId));
       $("stop").hidden = false; let done = 0, bad = 0, row = 0, i = 0, why = "";
       st.textContent = "Reading scan 1 of " + todo.length + "…"; paint();
@@ -171,7 +173,7 @@
     return { finish: String(d.finish || "").slice(0, 24), name: String(d.name || "").slice(0, 120), language: String(d.language || ""), number: String(d.number || "").slice(0, 12), total: String(d.total || "").slice(0, 6),
       set: String(d.set || "").slice(0, 16), card_visible: d.card_visible !== false };
   }
-  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, at: Date.now() } }) : Promise.resolve();
+  const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, at: Date.now() } }) : Promise.resolve();
 
   // ---- the review ----
   function picShow(row) {
@@ -180,7 +182,7 @@
     const cap = el("div", "picc"); cap.append(el("b", "", row.name), el("span", "", row.sub));
     const r = el("div", "picr");
     for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; fg.append(im, el("figcaption", "", label)); r.append(fg); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else { const m = /\/product\/(\d+)_in_/.exec(src); if (m) catPic(im, Number(m[1])); else im.src = src; } }
-    ov.append(cap, r); ov.onclick = picHide; document.body.append(ov);
+    ov.append(cap, r); ov.classList.add("hov"); document.body.append(ov);   // shown while the mouse is on the pair (Derek, 2026-12-31: clicking was annoying); it never takes the mouse
   }
   function picHide() { const o = $("picov"); if (o) o.remove(); }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
@@ -195,14 +197,14 @@
 
   function paint() {
     if (!S.batch) return;
-    S.rows = S.items.map((it) => lgPropose(it, S.reads[it.batchItemId] || null, S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
+    S.rows = S.items.map((it) => lgPropose(it, lgFixed(S.reads[it.batchItemId] || null, S.fix[it.batchItemId]), S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
     const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
     // Nothing read yet: the three steps and the one button, not 27 empty rows (Derek, 2026-12-31, on first opening it: "what am i supposed to do here?")
     const fresh = !S.busy && S.rows.every((r) => r.waiting) && !n.ok && !n.none;
     $("first").hidden = !fresh; ["tiles", "tabs", "rows", "endbar"].forEach((x) => { $(x).hidden = fresh; });
     const by = {}; S.rows.forEach((r) => { if (r.lang) by[r.lang] = (by[r.lang] || 0) + 1; });
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
-    $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), tile("Japanese", by.jp || 0), tile("Chinese", by.zh || 0), tile("Korean", by.ko || 0), tile("English", by.en || 0));
+    $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), ...Object.keys(LANG).filter((k) => by[k] || ["jp", "zh", "ko"].includes(k)).map((k) => tile(LANG[k], by[k] || 0)));
     $("tabs").replaceChildren(...[["todo", "To do"], ["ok", "Confirmed"], ["none", "Set aside"]].map(([k, name]) => {
       const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; S.keep = new Set(); paint(); }; return b; }));
     const box = $("rows"); box.replaceChildren();
@@ -213,24 +215,36 @@
   /** One scan's reading arrived: redraw that row only, so nothing else on the page moves. */
   function paintRow(id) {
     const i = S.items.findIndex((it) => it.batchItemId === id); if (i < 0) return;
-    const r = Object.assign(lgPropose(S.items[i], S.reads[id] || null, S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
+    const r = Object.assign(lgPropose(S.items[i], lgFixed(S.reads[id] || null, S.fix[id]), S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
     const old = $("rows").querySelector('.lr[data-id="' + id + '"]'); if (old) old.replaceWith(rowEl(r));
   }
   function rowEl(r) {
     const st = stateOf(r), chosen = S.picks[r.id] && !S.picks[r.id].none ? S.picks[r.id] : null, show = chosen || r.pick;
     const row = el("div", "lr"); row.dataset.st = st; row.dataset.seq = String(r.seq); row.dataset.id = String(r.id);
     const scan = lgScanUrl(S.batch.id, r.id), pic = show ? lgProductPic(show.pid) : "";
-    const pair = el("button", "lp"); pair.type = "button"; pair.title = "See both large";
+    const pair = el("button", "lp"); pair.type = "button"; pair.setAttribute("aria-label", "Scan and match, large while the mouse is on them");
     pair.append(fig(scan, "Your scan"), fig(pic, show ? (show.kind === "jp" ? "CardComp: Japanese card" : "Sifter: English card") : "No match", r.waiting ? (S.busy ? "Reading…" : "Not read yet") : "No match"));
     const name = show ? show.name : (r.read ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
-    pair.onclick = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
+    const big = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
+    pair.onmouseenter = big; pair.onmouseleave = picHide; pair.onfocus = big; pair.onblur = picHide; pair.onclick = () => ($("picov") ? picHide() : big());
     const info = el("div", "li");
-    info.append(el("span", "lang", "#" + r.seq + (r.lang ? " · " + LANG[r.lang] : "")), el("b", "", name));
+    const head = el("span", "lang", "#" + r.seq);
+    if (!r.waiting && r.read) {   // the language is his to change in one tap (Derek, 2026-12-31: "i should have a language verification feature as well")
+      const sel = el("select", "lgsel"); sel.setAttribute("aria-label", "Language of scan " + r.seq); sel.disabled = S.busy;
+      if (!r.lang) sel.append(new Option("Language?", ""));
+      for (const k of Object.keys(LANG)) sel.append(new Option(LANG[k], k));
+      sel.value = r.lang || ""; if ((S.fix[r.id] || {}).lang) sel.classList.add("fixed");
+      sel.onchange = () => { if (sel.value) setFix(r, { lang: sel.value }); };
+      head.append(" · ", sel);
+    }
+    info.append(head, el("b", "", name));
     if (sub) info.append(el("span", "lsub", sub));
     if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
     if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
-    const title = chosen ? chosen.title : r.pick ? r.pick.title : "";
+    if (r.read && !r.waiting) info.append(checkEl(r, scan));
+    const title = chosen ? (chosen.kind === "en" ? lgTitle(r.lang, r.cond, chosen.name, r.read) : "") : r.pick ? r.pick.title : "";
     if (title) info.append(el("span", "ttl", title));
+    else if (chosen && chosen.kind === "en") info.append(el("span", "lflag", "No listing title yet: type the number printed on the card."));
     if (st === "todo" && !r.waiting) r.flags.forEach((f) => info.append(el("span", "lflag", f)));
     const act = el("div", "la");
     if (st === "todo") {
@@ -248,6 +262,28 @@
     }
     return row;
   }
+  /** The close-ups he checks a reading against (Derek, 2026-12-31: "zoom in on the scanned card number and place it next to the
+   *  numbers you recognize"): the top of his scan beside the language, the bottom beside the number, which he can retype. */
+  function checkEl(r, scan) {
+    const box = el("div", "chk"), strip = (cls, label) => { const w = el("div", "crop " + cls), im = document.createElement("img"); im.alt = label; im.referrerPolicy = "no-referrer"; w.append(im); ccScanInto(im, scan); return w; };
+    const inp = (key, val, w, label) => { const i = el("input", "num"); i.type = "text"; i.value = val || ""; i.maxLength = key === "number" ? 12 : 6; i.size = w; i.spellcheck = false; i.autocomplete = "off"; i.setAttribute("aria-label", label + " of scan " + r.seq);
+      i.disabled = S.busy; if ((S.fix[r.id] || {})[key] != null) i.classList.add("fixed"); i.onchange = () => setFix(r, { [key]: i.value }); i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); }; return i; };
+    const a = el("div", "chkrow"); a.append(el("span", "k", "Name"), strip("top", "Top of your scan"));
+    const b = el("div", "chkrow"), nums = el("span", "nums"); nums.append(inp("number", r.read.number, 6, "Number"), el("span", "slash", "/"), inp("total", r.read.total, 4, "Total"));
+    b.append(el("span", "k", "Number"), strip("bot", "Bottom of your scan"), nums);
+    box.append(a, b); return box;
+  }
+  /** His correction of a reading (language, number, total): kept with the batch, the reader's own answer stays untouched. */
+  function setFix(r, part) {
+    if (S.busy) return;
+    const raw = S.reads[r.id] || {}, f = Object.assign({}, S.fix[r.id], part);
+    for (const k of ["number", "total"]) if (f[k] != null && String(f[k]).trim() === String(raw[k] || "").trim()) delete f[k];
+    if (f.lang && f.lang === raw.language) delete f.lang;
+    if (Object.keys(f).length) S.fix[r.id] = f; else delete S.fix[r.id];
+    // a Japanese card he already confirmed stays confirmed; a confirmed English-page card keeps its card and gets the new title
+    const p = S.picks[r.id]; if (p && !p.none && p.kind === "en") { const rd = lgFixed(S.reads[r.id], S.fix[r.id]); p.title = lgTitle(rd.language, r.cond, p.name, { number: rd.number, total: rd.total }); }
+    S.keep.add(r.id); save(); paintRow(r.id);
+  }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
   function choose(r, c) {
     if (S.busy) return;
@@ -257,7 +293,7 @@
     else {
       const offered = [r.pick].concat(r.also).filter(Boolean).find((x) => x.pid === c.pid && x.kind === c.kind);
       if (!offered) return;
-      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, title: offered.title || "", at: Date.now() };
+      S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, title: offered.kind === "en" ? lgTitle(r.lang, r.cond, offered.name, r.read) : "", at: Date.now() };
     }
     save(); paint();
   }
