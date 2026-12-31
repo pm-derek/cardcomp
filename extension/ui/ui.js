@@ -54,33 +54,41 @@
 })();
 
 /** A Roca scan photo, for looking (Derek, 2026-12-30: "the card image you show is the stock image, not the scanned image. We
- *  need to show both"). A plain <img> on an extension page didn't show it on his Chrome: the photo most likely needs his
- *  TCGplayer sign-in, which a picture tag on another site doesn't carry. So the page fetches it itself, signed in (the
- *  manifest allows ql-api.tcgplayer.com/images/ only), and says why when it can't. -> Promise of a picture address. */
+ *  need to show both"). A plain <img> on an extension page didn't show it on his Chrome (before the extension had leave to
+ *  read that host): the photo most likely needs his TCGplayer sign-in, which a picture tag on another site doesn't carry.
+ *  So the page fetches it itself, signed in, and says why when it can't. Chrome's host permission covers the whole host
+ *  whatever path the manifest names, so the fence is the address check here: digits only, this one file name.
+ *  -> Promise of a picture address. A failure is remembered for a minute, so a redraw doesn't ask again. */
 const ccScanPic = (() => {
-  const got = new Map();
+  const got = new Map(), bad = new Map();
   return (url) => {
-    if (!/^https:\/\/ql-api\.tcgplayer\.com\/images\/\d{1,12}\/\d{1,12}\/thumb\.jpg$/.test(String(url))) return Promise.reject(new Error("not a scan photo"));
+    if (!/^https:\/\/ql-api\.tcgplayer\.com\/images\/\d{1,15}\/\d{1,15}\/thumb\.jpg$/.test(String(url))) return Promise.reject(new Error("not a scan photo"));
+    const b = bad.get(url); if (b && Date.now() - b.at < 60000) return Promise.reject(b.e);
     if (!got.has(url)) {
       const p = (async () => {
         let r;
         try { r = await fetch(url, { credentials: "include", referrerPolicy: "no-referrer" }); }
         catch (_) { throw new Error("TCGplayer didn't answer for the scan photo. Reload the extension if you just updated it."); }
-        if (r.status === 401 || r.status === 403) throw new Error("TCGplayer wants a sign-in for the scan photo (" + r.status + "). Sign in to the Seller Portal in this Chrome, then read the batch again.");
+        if (r.redirected || r.status === 401 || r.status === 403) throw new Error("TCGplayer wants a sign-in for the scan photo" + (r.redirected ? "" : " (" + r.status + ")") + ". Sign in to the Seller Portal in this Chrome, then read the batch again.");
         if (!r.ok) throw new Error("The scan photo didn't load (TCGplayer answered " + r.status + ").");
-        const b = await r.blob();
-        if (!/^image\/(jpeg|png|webp)/i.test(b.type) || b.size > 5e6) throw new Error("The scan photo came back as something that isn't a picture.");
-        return URL.createObjectURL(b);
+        const bl = await r.blob();
+        if (!/^image\/(jpeg|png|webp)/i.test(bl.type) || bl.size > 5e6) throw new Error("The scan photo came back as something that isn't a picture.");
+        return URL.createObjectURL(bl);
       })();
-      got.set(url, p); p.catch(() => got.delete(url));
+      got.set(url, p); p.catch((e) => { got.delete(url); bad.set(url, { at: Date.now(), e }); });
     }
     return got.get(url);
   };
 })();
-/** Fill an <img> with a scan photo; when it can't load, the img is swapped for a small box that says so (reason on hover). */
+/** Fill an <img> with a scan photo once it is near the screen (a 600-scan batch doesn't ask for 600 at once). When it can't
+ *  load, the img is swapped for a box of the same size that says so (reason on hover). */
+const ccScanSee = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => {
+  es.forEach((e) => { if (!e.isIntersecting) return; ccScanSee.unobserve(e.target); const f = e.target.ccLoad; e.target.ccLoad = null; if (f) f(); });
+}, { rootMargin: "600px" }) : null;
 function ccScanInto(im, url) {
-  ccScanPic(url).then((src) => { im.src = src; }, (e) => {
+  const load = () => ccScanPic(url).then((src) => { im.src = src; }, (e) => {
     const d = document.createElement("div"); d.className = "noscan"; d.textContent = "No scan photo"; d.title = String(e && e.message || e);
     d.dataset.why = d.title; if (im.parentNode) im.replaceWith(d);
   });
+  if (ccScanSee) { im.ccLoad = load; ccScanSee.observe(im); } else load();
 }

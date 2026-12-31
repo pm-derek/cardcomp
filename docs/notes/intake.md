@@ -111,7 +111,8 @@ paradigm or format that I generally use for my Chinese and Korean listings".
   art) or as "not identified", which still carries a guess. His test batch: 4 of 5 such guesses were other cards. **Never push such
   a batch to Staged**: it would list the cards as English. This page has no push.
 - The page **only reads**: the batch list and a batch's items (through the Seller Portal tab, `inAllowed`), each scan photo
-  (`ql-api.tcgplayer.com/images/<batch>/<item>/thumb.jpg`, 446 x 600, loads with no login; the manifest allows that path only),
+  (`ql-api.tcgplayer.com/images/<batch>/<item>/thumb.jpg`, 446 x 600; fetched signed in by `ccScanPic` in ui.js since 0.9.108, because his recordings were saved without cookies
+  and a plain picture tag showed nothing on his Chrome; the address check in `ccScanPic` is the fence, the manifest path is not),
   the catalog, and the card reader with a flat-scan prompt (`LG_ASK`). `scripts/lang-check.js` fails if a write address appears.
 - Japanese: a pick needs the printed number plus the printed set code or total, naming exactly one catalog card. A name alone is
   never a pick; a name that disagrees is flagged; two cards = both offered, none chosen. The sifter's English guess is shown in grey.
@@ -141,6 +142,9 @@ to the top of the stack face up."
 - Switch "Bin 3 pile goes on top of the stack" in step 2, on by default, kept in this browser (`inB3Top`).
 - On: `batchsave` carries `b3top: true`; the Pull Sheet files each kept bin 3 card under the batch's highest Import Sequence
   numbers, in scan order (`biSave_`). `inTopSeq` / `inPositions(cards, bins, true)` do the same sum for the spots on screen.
-- The sheet answers `moved`. When it is not the number of kept cards (an older script), the save is refused in plain words and
-  nothing is pushed: the page would otherwise show spots the sheet did not file.
+- The sheet answers `moved`. When it is not the number of kept cards (an older script, which has already saved at scan spots),
+  the page says so, turns the switch off and shows scan spots; the one button stops once before any push.
+- The spots on screen follow how THIS batch was saved (`inB3Mode` per batch), never a switch flipped afterwards.
+- The sheet counts a batch as ONE stack (WORKFLOW step 12); the page's spots count per bin. Same thing when a batch is one bin.
+  Found by the review, older than this change, not settled with Derek.
 - Not confirmed by Derek yet: "top" = front of the bin's stack = last scanned, and the pile keeps the order it came out in.

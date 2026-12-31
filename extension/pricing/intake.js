@@ -298,7 +298,7 @@
     if (!S.batch) { $("s2").hidden = true; $("s3").hidden = true; return; }   // "Start the next batch": nothing picked yet
     const C = S.cards, by = {}; C.forEach((c) => { by[c.seq] = c; });
     $("bname").textContent = "Batch " + S.batch.name + " · " + C.length + " scans";
-    const pos = inPositions(C, S.bins, b3Top()), tot = inTotals(C, S.bins);
+    const pos = inPositions(C, S.bins, topNow()), tot = inTotals(C, S.bins);
     const b3 = C.filter((c) => c.bin === "3");
     const flags = S.flags.filter((f) => by[f.seq] && inBin(by[f.seq], S.bins) !== "out");   // undecided bin 3 cards show, to help decide
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); return t; };
@@ -326,12 +326,13 @@
       tb3.append(tr);
     }
     // Bin 3 on top (Derek, 2026-12-30): the kept pile goes on its bin's stack as it is, instead of card by card at scan spots
-    const kept3 = b3.filter((c) => /^[12]$/.test(inBin(c, S.bins))), nb = (b) => kept3.filter((c) => inBin(c, S.bins) === b).reduce((t, c) => t + c.qty, 0);
+    const sv3 = b3Saved();
     $("b3top").checked = b3Top(); $("b3top").disabled = locked();
-    $("b3how").textContent = b3Top()
-      ? "Keep the pile in the order it came out of bin 3 and lay it face up on top of its bin's stack. The last bin 3 card scanned becomes #1." +
-        (kept3.length ? " On top of Bin 1: " + nb("1") + " card" + (nb("1") === 1 ? "" : "s") + ". On top of Bin 2: " + nb("2") + "." : "")
-      : "Off: each bin 3 card goes back at its own scan spot in the stack.";
+    $("b3how").textContent = (b3Top()
+      ? "Keep the pile in the order it came out of bin 3 and lay it face up on top of the stack. The last bin 3 card scanned becomes #1."
+      : "Off: each bin 3 card goes back at its own scan spot in the stack.") +
+      // the spots on screen follow how the batch was SAVED, never a switch flipped afterwards (review, 2026-12-30)
+      (sv3 !== undefined && sv3 !== b3Top() ? " This batch is saved with the pile " + (sv3 ? "on top" : "at scan spots") + ", and the spots shown follow that. Save again (step 3) to change it." : "");
 
     // Common mix-ups, then the other checks (Derek, 2026-12-26). Redrawn 2026-12-27 ("way too text-heavy ... too hard to skim", "the
     // overflagging for base and unlimited seems like it will be a problem"): one question a KIND of check with its cards under it, so 12
@@ -428,8 +429,20 @@
   $("b3top").onchange = () => { if (locked()) return paint(); try { localStorage.setItem("inB3Top", $("b3top").checked ? "1" : "0"); } catch (_) { /* stays on */ } paint(); };
   /** What a save asks of the sheet for bin 3, and the check that the sheet did it: an older script ignores b3top and would
    *  file the pile at its scan spots while this page shows it on top. */
+  // how THIS batch was last saved from this browser (true = pile on top); undefined = not saved here yet
+  function b3Saved() { try { const m = JSON.parse(localStorage.getItem("inB3Mode") || "{}"); return S.batch && typeof m[S.batch.id] === "boolean" ? m[S.batch.id] : undefined; } catch (_) { return undefined; } }
+  function b3Mark(id, on) { try { const m = JSON.parse(localStorage.getItem("inB3Mode") || "{}"); const ks = Object.keys(m); if (ks.length > 60) delete m[ks[0]]; m[id] = !!on; localStorage.setItem("inB3Mode", JSON.stringify(m)); } catch (_) { /* the switch stands */ } }
+  function topNow() { const sv = b3Saved(); return sv !== undefined ? sv : b3Top(); }
+  /** After a save: note how the sheet filed the pile. An older script ignores b3top and has ALREADY saved at scan spots, so
+   *  the page says so, shows scan spots and turns the switch off; it never shows spots the sheet didn't file. -> true when old. */
+  function b3After(id, b3, r) {
+    const old = !!(b3.want && r.moved !== b3.want);
+    b3Mark(id, !!b3.want && !old);
+    if (old) { try { localStorage.setItem("inB3Top", "0"); } catch (_) { /* this batch is marked anyway */ } }
+    return old;
+  }
   function b3Ask(bins) { const kept = Object.keys(inSaveBins(S.cards, bins)).length; return b3Top() && kept ? { b3top: true, want: kept } : { want: 0 }; }
-  const B3_OLD = "your Pull Sheet's script is older than this page and can't put the bin 3 pile on top. Switch \"Bin 3 pile goes on top\" off in step 2 and save again, or update the script.";
+  const B3_OLD = "Your Pull Sheet's script is older than this page and can't put the bin 3 pile on top, so this batch is saved with bin 3 cards at their scan spots. The switch is now off and the spots shown are scan spots.";
 
   document.querySelectorAll("button[data-all]").forEach((b) => {
     b.onclick = () => { if (locked() || S.cardsFor !== S.batch.id) return; S.cards.filter((c) => c.bin === "3").forEach((c) => { S.bins[c.seq] = b.dataset.all; }); binsSave(); paint(); };
@@ -445,12 +458,12 @@
     const b3 = b3Ask(S.bins);
     const r = await sheet(Object.assign({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name, sid: String(S.batch.id) }, b3.b3top ? { b3top: true } : {}));
     if (!r.ok) { $("sst").textContent = "Not saved: " + r.why; $("sst").className = "err"; $("save").disabled = false; return; }
-    if (b3.want && r.moved !== b3.want) { $("sst").textContent = "Saved, but not usable: " + B3_OLD; $("sst").className = "err"; $("save").disabled = false; return; }
+    if (b3After(S.batch.id, b3, r)) { $("sst").textContent = "Saved. " + B3_OLD + " Next: push to Staged in Scan & Identify."; $("sst").className = "err"; $("save").disabled = false; paint(); return; }
     $("sst").className = "ok";
     $("sst").textContent = "✓ Batch Import holds batch " + S.batch.name + ": " + r.rows + " scans" + (r.kept ? ", " + r.kept + " bin 3 kept" + (r.moved ? " on top of the stack" : "") : "") +
       (r.left ? ", " + r.left + " bin 3 left out" : "") + (r.backedUp ? ". The " + r.backedUp + " row(s) it held are in Batch Import backup." : ".") +
       " Next: push to Staged in Scan & Identify.";
-    $("save").disabled = false;
+    $("save").disabled = false; paint();   // the spots now follow how it was saved
   };
 
   // ---- step 3, one button (Derek, 2026-12-21: "some of these steps don't require me ... couldn't 3, 4, and 5 be merged
@@ -512,8 +525,8 @@
         const b3 = b3Ask(BINS);
         const r = await sheet(Object.assign({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, BINS), batch: batch.name, sid: String(id) }, skip ? {} : { push: true }, b3.b3top ? { b3top: true } : {}));
         if (!r.ok) throw new Error("the Pull Sheet said no: " + r.why + (/[.!?]$/.test(r.why) ? "" : "."));
-        if (b3.want && r.moved !== b3.want) throw new Error(B3_OLD + " Nothing was pushed.");
         saved = true;
+        if (b3After(id, b3, r)) throw new Error(B3_OLD + " Press the button again to go on that way.");
         if (skip) return;
         if (r.pushOk !== true) throw new Error("your Pull Sheet's script is older than this page, so it can't check this batch before a push: paste the newest script and deploy a New version, or push in Scan & Identify yourself and press Get Staged.");
         const pre = json(await ql("POST", "batch/" + id + "/push/presale-summary", { isPushAll: true }), "the pre-push check");

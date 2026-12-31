@@ -27,3 +27,4 @@ body.cc #lg .tabs button:hover { color: var(--ink); } body.cc #lg .tabs button.o
 body.cc #lg .alt .use { color: var(--gold); font-weight: 600; } body.cc #lg .alt:disabled, body.cc #lg .alt[disabled] { opacity: .5; cursor: default; }
 body.cc #lg .lr { min-height: 184px; }
 body.cc #lg .la .ok, body.cc #lg .la .dim { font-size: 13px; text-align: center; }
+body.cc #lg .lp .noscan { width: 112px; height: 156px; font-size: 12px; border-radius: 6px; }
