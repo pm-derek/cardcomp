@@ -167,7 +167,7 @@ number) never held them: Poliwrath was offered only the SV2a card numbered 62. N
 - A catalog picture that fails at the large address falls back once to the other size (`catPic`).
 - Open: the Shaymin (11th Movie Commemoration Set) was "wrong"; what the reader read is not known yet.
 
-### 2026-12-31, later: Shaymin and Typhlosion from Derek's mixedlang run (0.9.111)
+### 2026-12-31, later: Shaymin and Typhlosion from Derek's mixedlang run (0.9.112)
 - Shaymin: the reader read it right ("Shaymin (Sky Forme) 001/009"); the catalog card is "Icy Skys Shaymin", number 1, and its
   name carries no total, so nothing was offered. Now: when no card on that number has the scan's name, cards on the number
   that share the Pokemon's name word (4+ letters, not a generic word like "forme") are CHOICES with the reason. Never a pick.
@@ -176,3 +176,5 @@ number) never held them: Poliwrath was offered only the SV2a card numbered 62. N
   ONE card of that name (`enSame`); otherwise the page says the set has N cards with this name and to compare the art.
   The mark's text also says the same art can be reprinted in another set (Premium File reprints are not in `EN_TO_JP_NAMES`).
   Cost: holo + non-holo pairs (Team Rocket's Dark cards) lose the mark too.
+- Review of that change: suffix / owner / region words (VMAX, Alolan, Team Rocket's ...) are not a shared name (`GEN`); more than 6
+  cards sharing the word = offer none; no mark and no flag when the sifter's set has no card of that name.

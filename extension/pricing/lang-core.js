@@ -101,10 +101,15 @@
     const named = pool.filter((c) => nameAgrees(read.name, c));
     // Derek's Shaymin, 2026-12-31: read "Shaymin (Sky Forme) 001/009", the catalog card is "Icy Skys Shaymin" number 1. The
     // number fits and the names share the Pokemon's name but are not the same words: a CHOICE with the reason, never a pick.
-    const GEN = new Set(["forme", "form", "pattern", "ball", "master", "poke", "dark", "light", "shining", "mega", "team", "rocket", "full", "secret", "rare", "holo", "promo"]);
+    // words many unrelated cards share (review, 2026-12-31: "Gyarados VMAX" on a misread number offered three other VMAX cards)
+    const GEN = new Set(("forme form pattern ball master poke dark light shining mega team rocket rockets full secret rare holo promo energy delta species vmax vstar union " +
+      "plasma alolan galarian hisuian paldean pokemon magmas magma aquas aqua professor professors technical machine basic tapu prism star trainer radiant origin gigantamax " +
+      "single rapid strike fusion tera ancient future special break prime level crystal lance stadium item supporter tool research orders gang galactic flare skull " +
+      "erikas brocks mistys surges sabrinas kogas blaines giovannis lillies marnies cynthias steves hops ethans iono ionos arvens").split(" "));
     const rw = nameWords(read.name).filter((w) => w.length >= 4 && !GEN.has(w));
-    const near = named.length ? [] : pool.filter((c) => { const b = new Set(words(c.n)); return rw.some((w) => b.has(w)); });
-    const NEAR = "Number " + num + " fits " + (near.length === 1 ? "this card" : "these cards") + ", but CardComp's name is not the name read on the scan. Pick it only if the art matches, or none.";
+    const nearAll = named.length ? [] : pool.filter((c) => { const b = new Set(words(c.n)); return rw.some((w) => b.has(w)); });
+    const near = nearAll.length > 6 ? [] : nearAll;   // more than 6 share the word: the word says nothing, offer none
+    const NEAR = (near.length === 1 ? "This card has" : "These cards have") + " number " + num + (tot ? ", but the set couldn't be matched from the scan and" : ", but") + " CardComp's name is not the name read on the scan. Pick only if the art matches, or none.";
     let hit;
     if (code) {
       const byCode = pool.filter((c) => codeOf(c.s) === code);
@@ -171,8 +176,8 @@
           // only one, and the mark sat on the wrong art (his card was the Neo Premium File 1 reprint). A set can only vote
           // for a card when it has ONE card of that name; otherwise the page says why it can't.
           const same = (idx.enSame && idx.enSame.get(es + "|" + nameWords(clean).sort().join(" "))) || 0;
-          if (hit.length && same !== 1) out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", but that set has " + (same || "several") + " cards with this name, so it can't point to one. Compare the art.");
-          else if (hit.length) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
+          if (hit.length && same > 1) out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", but that set has " + same + " cards with this name, so it can't point to one. Compare the art.");
+          else if (hit.length && same === 1) { hit.forEach((c) => { c.likely = true; }); out.also = hit.concat(out.also.filter((c) => !c.likely));
             out.flags.push("The sifter matched this art to " + roca.name.slice(0, 60) + " in " + (roca.set || es).slice(0, 40) + ", which points to the choice marked \"Sifter agrees\". The same art can be reprinted in another set: compare the art and the set symbol before you tap."); }
         }
       }
