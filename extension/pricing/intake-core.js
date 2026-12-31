@@ -72,11 +72,21 @@
   /** The bin each card ends up in: bin 3 cards take your choice ("1" / "2" / "out"), the rest keep theirs. */
   function inBin(c, bins) { if (c.bin !== "3") return c.bin; const b = bins && bins[c.seq]; return b === "1" || b === "2" ? b : b === "out" ? "out" : ""; }
 
-  /** # from the front of each bin's stack (front = last scanned), counting copies, with the bins as chosen. Like the sheet. */
-  function inPositions(cards, bins) {
-    const by = {}, pos = {};
+  /** Bin 3 pile on top (Derek, 2026-12-30: "when bin 3 is verified, just let me put it at the top of the stack"): the scan
+   *  number each kept bin 3 card is filed under, the batch's highest numbers in the order they were scanned. The Pull
+   *  Sheet's batchsave (b3top) does the same sum; inPositions below then puts them at the front of their bin's stack. */
+  function inTopSeq(cards, bins) {
+    let n = cards.reduce((m, c) => Math.max(m, c.seq), 0); const o = {};
+    cards.filter((c) => c.bin === "3" && /^[12]$/.test(inBin(c, bins))).sort((x, y) => x.seq - y.seq).forEach((c) => { o[c.seq] = ++n; });
+    return o;
+  }
+
+  /** # from the front of each bin's stack (front = last scanned), counting copies, with the bins as chosen. Like the sheet.
+   *  top: the kept bin 3 cards count as the last ones scanned (the pile sits on top of its bin's stack). */
+  function inPositions(cards, bins, top) {
+    const by = {}, pos = {}, mv = top ? inTopSeq(cards, bins) : {}, at = (c) => mv[c.seq] || c.seq;
     cards.forEach((c) => { const b = inBin(c, bins); if (b && b !== "out") (by[b] = by[b] || []).push(c); });
-    for (const b of Object.keys(by)) { let n = 0; by[b].slice().sort((x, y) => y.seq - x.seq).forEach((c) => { pos[c.seq] = n + 1; n += c.qty; }); }
+    for (const b of Object.keys(by)) { let n = 0; by[b].slice().sort((x, y) => at(y) - at(x)).forEach((c) => { pos[c.seq] = n + 1; n += c.qty; }); }
     return pos;
   }
 
@@ -294,7 +304,7 @@
     return "";
   }
 
-  const api = { IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inPositions, inBlock, inSaveBins, inTotals,
+  const api = { IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

@@ -130,3 +130,17 @@ paradigm or format that I generally use for my Chinese and Korean listings".
   readings are kept in this browser (`lgB<batch>`), so a scan is never read (paid for) twice.
 - Not built: creating the photo listing. TCGplayer's page sends `admin/pricing/AddUpdateCustomProduct` and publishes straight to
   Live; it refuses photos under 750 px wide and the sifter's photo is 446. That is a new write and waits for Derek.
+
+## Bin 3 pile on top of the stack (2026-12-30)
+
+Derek: "when cards end up in bin 3. I match to the correct card through scan identify, then I have to go through my entire
+stack and, one by one, figure out where the actual scan position is and put it back in ... when bin 3 is verified, just let me
+put it at the top of the stack. Then have the scan position be accommodating to the idea that I can just take bin 3 and put it
+to the top of the stack face up."
+
+- Switch "Bin 3 pile goes on top of the stack" in step 2, on by default, kept in this browser (`inB3Top`).
+- On: `batchsave` carries `b3top: true`; the Pull Sheet files each kept bin 3 card under the batch's highest Import Sequence
+  numbers, in scan order (`biSave_`). `inTopSeq` / `inPositions(cards, bins, true)` do the same sum for the spots on screen.
+- The sheet answers `moved`. When it is not the number of kept cards (an older script), the save is refused in plain words and
+  nothing is pushed: the page would otherwise show spots the sheet did not file.
+- Not confirmed by Derek yet: "top" = front of the bin's stack = last scanned, and the pile keeps the order it came out in.
