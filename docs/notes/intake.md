@@ -148,3 +148,8 @@ to the top of the stack face up."
 - The sheet counts a batch as ONE stack (WORKFLOW step 12); the page's spots count per bin. Same thing when a batch is one bin.
   Found by the review, older than this change, not settled with Derek.
 - Not confirmed by Derek yet: "top" = front of the bin's stack = last scanned, and the pile keeps the order it came out in.
+
+### 2026-12-31: first look at the scans page
+Derek opened the mixedlang batch and asked "what am i supposed to do here?": 27 empty rows, the Read button easy to miss. He had
+also looked for the page inside Intake. Now: before anything is read the page shows three numbered steps and no rows, and the
+Intake page's step 1 links to it. His real Chrome showed the scan photos on this page (0.9.108).

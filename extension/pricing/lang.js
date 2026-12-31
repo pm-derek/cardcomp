@@ -193,6 +193,9 @@
     if (!S.batch) return;
     S.rows = S.items.map((it) => lgPropose(it, S.reads[it.batchItemId] || null, S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
     const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
+    // Nothing read yet: the three steps and the one button, not 27 empty rows (Derek, 2026-12-31, on first opening it: "what am i supposed to do here?")
+    const fresh = !S.busy && S.rows.every((r) => r.waiting) && !n.ok && !n.none;
+    $("first").hidden = !fresh; ["tiles", "tabs", "rows", "endbar"].forEach((x) => { $(x).hidden = fresh; });
     const by = {}; S.rows.forEach((r) => { if (r.lang) by[r.lang] = (by[r.lang] || 0) + 1; });
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
     $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), tile("Japanese", by.jp || 0), tile("Chinese", by.zh || 0), tile("Korean", by.ko || 0), tile("English", by.en || 0));
