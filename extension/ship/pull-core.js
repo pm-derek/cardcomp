@@ -109,7 +109,8 @@
   }
   const PL_BOLD = ["Batch", "Seq", "Slip"];
   // Letter upright, .35 in margins, in CSS px; the same numbers as pull.css (@media print).
-  const PAPER = { w: 7.8 * 96, h: 10.3 * 96, padX: 4 * 96 / 72 + 1, padY: 5 * 96 / 72, lh: 1.25, head: 22, title: 20 };
+  // w: letter less the .35in page margins and the .3in kept clear on the left (Derek, 2027-01-01: "some of the numbers in the batch column are cut off")
+  const PAPER = { w: 7.5 * 96, h: 10.3 * 96, padX: 4 * 96 / 72 + 1, padY: 5 * 96 / 72, lh: 1.25, head: 22, title: 20 };
   /** Column widths and font size for these rows (Derek, 2026-12-23: "manually change the size of columns so that I can have
    *  fewer pages printed while maintaining a good font size"). Short columns get what their longest value needs, Product
    *  Name and Set share the rest in the split that takes the fewest lines; then the largest of these font sizes that
@@ -124,7 +125,8 @@
         for (const w of t.split(/\s+/)) { let c = m(w, b); if (x && x + sp + c <= px) { x += sp + c; continue; } if (x) n++; while (c > px) { n++; c -= px; } x = c; }
         return n;
       };
-      const cap = (h) => (PL_BOLD.indexOf(h) >= 0 ? 1.1 : 1.25) * 96;
+      // Derek, 2027-01-01: "the sequence column is a little bit too wide, and so is the slip column": a long value there wraps instead of widening the column
+      const cap = (h) => (h === "Seq" ? 0.6 : h === "Slip" ? 0.8 : PL_BOLD.indexOf(h) >= 0 ? 1.1 : 1.25) * 96;
       const w = head.map((h, i) => Math.ceil(Math.min(cap(h), Math.max(measure(h, 8, true), ...rows.map((r) => m(r[i], PL_BOLD.indexOf(h) >= 0)))) + PAPER.padX));
       const other = head.map((h, i) => i).filter((i) => flex.indexOf(i) < 0);
       const fixed = other.map((i) => rows.map((r) => lines(r[i], w[i] - PAPER.padX, PL_BOLD.indexOf(head[i]) >= 0)));

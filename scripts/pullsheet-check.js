@@ -51,7 +51,7 @@ console.log("1. rules (pull-core.js)");
     const rows = (k, nm, st) => Array.from({ length: k }, () => ["12", "101", "1", "3", nm, "4/102", "NM RH", "SIR", st]);
     const few = C.plFit(H, rows(10, "Testachu", "Base Set"), m), many = C.plFit(H, rows(400, "Testachu", "Base Set"), m), longSet = C.plFit(H, rows(50, "Mew", "A set with quite a long name of many words"), m), longName = C.plFit(H, rows(50, "A card with quite a long name of many words", "Mew"), m);
     assert.strictEqual(few.pages, 1); assert(few.pt > 9.5); assert(many.pages > 5 && many.pt >= 9.5); assert(longSet.widths[8] > longName.widths[8]);
-    for (const f of [few, many, longSet, longName]) assert(Math.abs(f.widths.reduce((a, b) => a + b, 0) - 7.8 * 96) < 1);
+    for (const f of [few, many, longSet, longName]) assert(Math.abs(f.widths.reduce((a, b) => a + b, 0) - 7.5 * 96) < 1);
     }
   ok("print layout: no Also or Profit, columns follow the cards, never under 9.5 pt, larger when it costs no page");
   { const sh = ["Order ID", "Name", "Address 1", "Address 2", "City", "State", "Zip", "Country", "Weight (oz)", "Rubber Stamp 1", "Rubber Stamp 2"], row = ["O1", 'Test "T" Buyer, Jr', "1 Test St", "", "Town", "CA", "02134", "US", 0.9, "Slip 1", "O1"];
@@ -139,7 +139,8 @@ console.log("1. rules (pull-core.js)");
       return { nav: vis(document.querySelector(".ccnav")), btn: vis(document.getElementById("prt")) && document.getElementById("prt").offsetParent !== null, head: getComputedStyle(p.tHead).display, col: getComputedStyle(p.tBodies[0].rows[0].cells[4]).color,
         band: [0, 1, 2, 7].map((i) => getComputedStyle(p.tBodies[0].rows[16].cells[i]).backgroundColor).join(" "), scheme: getComputedStyle(document.documentElement).colorScheme, bold: getComputedStyle(p.tBodies[0].rows[0].cells[3]).fontWeight, wide: p.scrollWidth > p.clientWidth + 1 }; });
     // on paper no batch, quantity, number, rarity or profit breaks onto a second line or runs into the next column
-    await pg.setViewportSize({ width: Math.round(7.8 * 96), height: 1000 });
+    await pg.setViewportSize({ width: Math.round(7.8 * 96), height: 1000 });   // the page between its margins; the sheet keeps .3in clear on the left
+    assert.strictEqual(await pg.evaluate(() => Math.round(document.getElementById("pull").getBoundingClientRect().left - document.getElementById("paper").getBoundingClientRect().left)), Math.round(0.3 * 96), "the sheet starts .3in in from the left");
     const broke = await pg.evaluate(() => [...document.querySelectorAll("#pull th, #pull td")].filter((c) => { const i = c.cellIndex, r = document.createRange(); if (!c.firstChild || (c.tagName === "TD" && ![0, 2, 3, 5, 6].includes(i))) return false;
       r.selectNodeContents(c); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1 || c.scrollWidth > c.clientWidth + 1; }).map((c) => c.textContent));
     assert.deepStrictEqual(broke, [], "cells that break on paper"); await pg.setViewportSize({ width: 1200, height: 900 });
