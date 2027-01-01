@@ -203,7 +203,7 @@
   let WRONG = null;
   const wrongShown = () => !!WRONG && Date.now() - WRONG.at < 180000;
   P.wrongTap = function () {
-    const w = WRONG; if (!wrongShown()) return;
+    const w = WRONG; if (!w || (!wrongShown() && !(w.sig && document.querySelector("#phonebar .pkw")))) return;   // the pick row tile outlives the 3 minutes, so it must still work
     let fc = null, top = []; try { fc = focusCard(); top = cands().slice(0, 3).map((c) => c.dataset.id); } catch (_) {}
     const mark = { at: Date.now(), shown: fc ? fc.dataset.id : null, top };
     if (w.e) { w.on = !w.on; if (w.on) w.e.wrong = mark; else delete w.e.wrong; }
@@ -1138,6 +1138,7 @@
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
     "#phonebar .pwr{position:absolute;left:2px;top:42%;transform:translateY(-50%);z-index:2;width:26px;height:26px;border-radius:13px;font-size:13px;line-height:26px;text-align:center;background:rgba(13,16,20,.5);opacity:.6;-webkit-user-select:none;user-select:none}" +
     "#phonebar .pks.pkw{flex:0 0 38px;position:sticky;left:0;z-index:2;background:var(--panel);font-size:9px}#phonebar .pks.pkw b{font-size:14px;opacity:.7}#phonebar .pks.pkw.on{border-style:solid;border-color:var(--gold);color:var(--gold)}#phonebar .pks.pkw.on b{opacity:1}" +
+    "#phonebar .pkrow.hw{scroll-padding-left:44px}#phonebar .pks.pkw{scroll-snap-align:none}#phonecard.nw #phonebar .pimg .pwr.lo{top:54%;width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px}" +
     "#phonebar .pimg .pwr.lo{top:60%}#phonecard.s3 #phonebar .pimg .pwr.lo{display:none}" +
     "#phonebar .pwr.on{opacity:1;background:var(--gold);box-shadow:0 0 0 2px rgba(0,0,0,.5)}#phonecard.s3 #phonebar .pwr{width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px;left:1px}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
@@ -2004,7 +2005,7 @@
     const sig = order.slice(0, 10).map((c) => c.dataset.id).join(",");
     if (WRONG && !WRONG.sig && wrongShown()) WRONG.sig = sig;
     const wt = WRONG && WRONG.sig === sig ? `<span class="pks pkw${WRONG.on ? " on" : ""}" data-t="wrong" title="none of these is the card? tap to mark the scan"><b>\uD83D\uDC4E</b>${WRONG.on ? "marked" : "wrong"}</span>` : "";
-    const html = `<div class="pk"><div class="pkrow">${wt}${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
+    const html = `<div class="pk"><div class="pkrow${wt ? " hw" : ""}">${wt}${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
     if (el.innerHTML !== html) {
       el.innerHTML = html; el.dataset.id = "";
       const wx = el.querySelector('[data-t="wrong"]'); if (wx) wx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); P.wrongTap(); };   // RECOG

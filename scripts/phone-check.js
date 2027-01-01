@@ -472,10 +472,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(!w2.on && !w2.st.on, "a second tap takes it back");
   // QA: on the pick row the tile is in sight at the row's start, and a tap on it while the row is scrolled does not send the row back
   const pr = await page.evaluate(async () => { const row = document.querySelector("#phonebar .pkrow"), t = document.querySelector("#phonebar .pkw"); if (!row || !t) return null;
+    row.scrollLeft = 0; await new Promise((r) => setTimeout(r, 120)); const k1 = row.querySelector(".pki"), gap0 = k1 ? k1.getBoundingClientRect().left - t.getBoundingClientRect().right : -99;
     const x0 = t.getBoundingClientRect().left - row.getBoundingClientRect().left; row.scrollLeft = 120; await new Promise((r) => setTimeout(r, 80)); const sl0 = row.scrollLeft;
     const x1 = t.getBoundingClientRect().left - row.getBoundingClientRect().left; t.click(); await new Promise((r) => setTimeout(r, 150));
-    const t2 = document.querySelector("#phonebar .pkw"), out = { x0, x1, sl0, sl1: row.scrollLeft, same: t2 === t, on: t2.classList.contains("on"), txt: t2.textContent, conn: row.isConnected };
+    const t2 = document.querySelector("#phonebar .pkw"), out = { gap0, x0, x1, sl0, sl1: row.scrollLeft, same: t2 === t, on: t2.classList.contains("on"), txt: t2.textContent, conn: row.isConnected };
     t2.click(); await new Promise((r) => setTimeout(r, 150)); out.off = !document.querySelector("#phonebar .pkw").classList.contains("on"); out.sl2 = row.scrollLeft; row.scrollLeft = 0; return out; });
+  ok(pr && pr.gap0 >= 0, "pick row: at rest the first candidate is clear of the wrong tile, not under it (gap " + (pr && pr.gap0) + " px)");
   ok(pr && pr.x0 < 8 && (pr.sl0 === 0 || (pr.x1 < 8 && pr.sl1 === pr.sl0 && pr.sl2 === pr.sl0)) && pr.same && pr.conn && pr.on && /marked/.test(pr.txt) && pr.off,
     "pick row: the wrong tile is first and stays at the left edge; a tap while scrolled marks it in place, the row does not jump: " + JSON.stringify(pr));
   await page.evaluate(() => { const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); }); await page.waitForTimeout(400);
