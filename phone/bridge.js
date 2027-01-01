@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.46";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.48";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1175,7 +1175,7 @@
     "#phonebar .pb.lot{background:rgba(245,179,1,.30);border-width:2px}" +
     "#phonebar .prow.zp .pb{flex:1 1 0;max-width:140px}" +
     "#phonebar .pb small i{font-style:normal;color:var(--faint);margin-right:3px}" +
-    "#phonebar .pb em .pnm{font-weight:700;font-size:10px}#phonebar .pb small .ppm{color:var(--ink)}#phonebar .pb small i.pof{margin:0 2px}" +
+    "#phonebar .pb em .pnm{font-weight:700;font-size:10px}#phonebar .pb small .ppm{color:var(--ink)}#phonebar .pb small i.pof{margin:0 2px}#phonebar .pb small.pby i.pof{color:var(--gold);font-style:normal;font-weight:600}#phonecard.nof #phonebar .pb small.pby{letter-spacing:-.35px}#phonecard.nof #phonebar .pb small.pby i.pof{font-size:inherit;margin:0 1px}" +
     "#phonebar .zl.z1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}" +
     "#phonebar .prow.zp .pb em{color:var(--gold)}#phonebar .prow.zp .pb.alt{border-style:dashed;background:none}#phonebar .prow.zp .pb.alt em,#phonebar .prow.zp .pb.alt b{color:var(--dim)}" +
     "#phonebar .prow.dim .pb{opacity:.45;border-style:dashed}#phonebar .pb.wait{opacity:.55}#phonebar .pb.fl{background:var(--green);border-color:var(--green)}#phonebar .pb.fl b{color:#000;font-size:12px}#phonebar .pb.fl em,#phonebar .pb.fl small{color:#000!important}" +
@@ -1475,7 +1475,9 @@
   const readOf = (bid, mkt, ctx) => { try { const v = typeof bid === "number" ? bid : Math.floor(parseFloat(String(bid).replace(/[^0-9.]/g, "")) || 0); return v >= 1 && mkt > 0 && typeof bidRead === "function" ? bidRead(v, mkt, npOf(mkt, ctx)) : null; } catch (_) { return null; } };
   const nmTag = (o) => (o ? ` <span class="pnm" style="color:${nmCol(o)}">${nmTxt(o)}</span>` : "");
   const kM = (v, m$) => (v >= 1000 ? "$" + (v >= 10000 ? Math.round(v / 1000) : (Math.round(v / 100) / 10)) + "k" : m$(v));   // $100,000 -> $100k: the % must not be cut off
-  const mktLine = (o, mkt, m$) => (o ? `<small title="the bid is ${o.pm}% of the ${m$(mkt)} market"><span class="ppm">${o.pm}%</span><i class="pof">of</i>${kM(mkt, m$)}</small>` : `<small><i>mkt</i>${mkt > 0 ? m$(mkt) : "–"}</small>`);
+  // by: "sold" / "listed" when the price is not TCG's market but recent sales or what 3+ sellers list (Derek, 2027-01-01: "$24 but
+  // then 71% of $19: shouldn't it be the same number?"); the word sits where "of" was, so the tile grows no wider
+  const mktLine = (o, mkt, m$, by) => (o ? `<small class="${by ? "pby" : ""}" title="the bid is ${o.pm}% of ${by ? "the " + m$(mkt) + (by === "sold" ? " recent sales (TCG market is higher)" : " that 3+ sellers list") : "the " + m$(mkt) + " market"}"><span class="ppm">${o.pm}%</span><i class="pof">${by || "of"}</i>${kM(mkt, m$)}</small>` : `<small><i>${by || "mkt"}</i>${mkt > 0 ? m$(mkt) : "–"}</small>`);
   const beOf = (mkt, ctx) => { try { const v = mkt > 0 && typeof bidForProfit === "function" ? bidForProfit(mkt, 0, ctx) : 0; return v > 0 ? "$" + (v >= 100 ? Math.floor(v).toLocaleString("en-US") : v.toFixed(2)) : "–"; } catch (_) { return "–"; } };
   // Every card shown gets the TCGplayer fast read in the background (Derek, 2026-10-23): LP / MP / HP / DMG then come
   // from TCGplayer's own market, listings and sales instead of the usual shares of NM. Same request a condition link
@@ -1765,7 +1767,7 @@
       rows = [{ c: "SEALED", mkt: m, bid: mb ? "$" + Math.floor(+mb.dataset.bid || 0).toLocaleString("en-US") : "…", b: mb }];
     } else if (btns.length) {
       const whole = (t) => { const v = Math.floor(parseFloat(String(t).replace(/[^0-9.]/g, "")) || 0); return v >= 1 ? "$" + v.toLocaleString("en-US") : "<$1"; };   // what copyAmt copies
-      rows = SHOW.map((c) => { const b = btns.find((x) => x.dataset.cond === c); return b ? { c, mkt: +b.dataset.mkt || 0, bid: whole(b.dataset.bid || b.textContent), b } : null; }).filter(Boolean);
+      rows = SHOW.map((c) => { const b = btns.find((x) => x.dataset.cond === c); return b ? { c, mkt: +b.dataset.mkt || 0, by: b.dataset.by || "", bid: whole(b.dataset.bid || b.textContent), b } : null; }).filter(Boolean);
     } else {   // grid still loading: NM from the tile, the others from the usual condition shares
       const m = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0, chip = card.querySelector(".bids .bm b.rounded");
       rows = SHOW.map((c) => ({ c, mkt: m * (typeof condMult === "function" ? condMult(c, r.y, m) : 1), bid: c === "NM" && chip ? chip.textContent.trim() : "…", b: null }));
@@ -1809,7 +1811,7 @@
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
             `<b class="${sz.trim()}">${esc(bt)}</b>` +
-            mktLine(rd, x.mkt, money) + `<small><i>b/e</i>${esc(beOf(x.mkt, cx))}</small></span>`; }).join("") +
+            mktLine(rd, x.mkt, money, x.by) + `<small><i>b/e</i>${esc(beOf(x.mkt, cx))}</small></span>`; }).join("") +
         `</div>` +
       `</div>` +
       (miss ? `<div class="pmiss">${esc(miss)}</div>` : "") +
