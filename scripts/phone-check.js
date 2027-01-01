@@ -450,6 +450,58 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.evaluate(() => window.__phone.journalNow()); await page.waitForTimeout(400);
   const fp2 = await page.evaluate(() => ({ f: window.__fputs.length, j: window.__puts.length }));
   ok(fp2.f === 0 && fp2.j >= 1, `after the end date no frame is saved, the text journal still is (${fp2.f} frames, ${fp2.j} journal)`);
+  // "wrong results" mark (Derek, 2027-01-01): a small thumbs-down on the picture after his own scan; saved with the scan; nothing moves
+  console.log("3f. wrong results mark, and scans that did nothing are journaled");
+  const scan1 = async (src) => { await page.evaluate((s) => window.__phone.readNow(s), src || "bubble"); await page.waitForTimeout(100);
+    await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+    await page.waitForTimeout(1800); };
+  const geo = () => page.evaluate(() => { const r = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().top * 10) / 10 + "/" + Math.round(e.getBoundingClientRect().height * 10) / 10 : "-"; };
+    const w = document.querySelector('#phonebar [data-t="wrong"]'); return { card: r("#phonecard"), bid: r("#phonebar .pb"), img: r("#phonebar .pimg"), row: r("#phonebar .pkrow"), pick: !!document.querySelector("#phonebar .pk"), pwr: !!w, on: !!w && w.classList.contains("on"), st: window.__phone.wrongState() }; });
+  await page.evaluate(() => { const of = window.fetch; window.__wputs = [];
+    window.fetch = (u, o) => { if (/cardcomp-data\/contents\/phone-wrong\//.test(String(u))) { window.__wputs.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); } return of(u, o); }; });
+  await scan1();
+  const w0 = await geo();
+  ok(w0.pwr && !w0.on && w0.st && w0.st.open, "after his scan the wrong-results mark shows, off (" + (w0.pick ? "on the pick row " : "on the picture ") + JSON.stringify(w0.st) + ")");
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="wrong"]').click()); await page.waitForTimeout(150);
+  const w1 = await geo();
+  ok(w1.on && w1.st.on && w1.card === w0.card && w1.bid === w0.bid && w1.img === w0.img && w1.row === w0.row, `a tap marks it and nothing moves (card ${w0.card} -> ${w1.card}, bid ${w0.bid} -> ${w1.bid})`);
+  const pkW = await page.evaluate(() => !!document.querySelector("#phonepeek"));
+  ok(!pkW, "the tap does not open the large picture");
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="wrong"]').click()); await page.waitForTimeout(150);
+  const w2 = await geo();
+  ok(!w2.on && !w2.st.on, "a second tap takes it back");
+  await page.evaluate(() => { const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); }); await page.waitForTimeout(400);
+  const c0 = await geo();
+  await page.evaluate(() => { const b = document.querySelector("#phonebar .pimg .pwr"); if (b) b.click(); }); await page.waitForTimeout(150);
+  const c1 = await geo();
+  ok(c0.pwr && !c0.pick && !c0.on && c1.on && c0.bid !== "-" && c1.bid === c0.bid && c1.card === c0.card && c1.img === c0.img && !(await page.evaluate(() => !!document.querySelector("#phonepeek"))),
+    `with a card up the mark sits on the picture; a tap marks it, no bid moves, no large picture (bid ${c0.bid} -> ${c1.bid}, card ${c0.card} -> ${c1.card})`);
+  await page.evaluate(() => { const b = document.querySelector("#phonebar .pimg .pwr"); if (b) b.click(); }); await page.waitForTimeout(150);
+  await page.evaluate(() => { window.__puts.length = 0; document.querySelector('#phonebar [data-t="wrong"]').click(); window.__phone.journalNow(); }); await page.waitForTimeout(300);
+  const wj = await page.evaluate(() => window.__puts.map((x) => ({ u: x.u.split("/contents/")[1], e: JSON.parse(decodeURIComponent(escape(atob(x.b.content)))) })));
+  const wje = (wj[wj.length - 1] || {}).e || {};
+  ok(wje.wrong && wje.wrong.at && Array.isArray(wje.wrong.top) && wje.wrong.top.length <= 3 && "shown" in wje.wrong && !(await page.evaluate(() => window.__wputs.length)), "the mark is saved inside that scan's journal entry: " + JSON.stringify(wje.wrong));
+  await scan1(); await page.evaluate(() => { window.__puts.length = 0; window.__phone.journalNow(); }); await page.waitForTimeout(300);
+  const wj2 = await page.evaluate(() => window.__puts.map((x) => x.u.split("/contents/")[1]));
+  await page.evaluate(() => { const b = document.querySelector('#phonebar [data-t="wrong"]'); b.click(); }); await page.waitForTimeout(150);
+  await page.evaluate(() => { const b = document.querySelector('#phonebar [data-t="wrong"]'); b.click(); }); await page.waitForTimeout(200);
+  const wp = await page.evaluate(() => window.__wputs.map((x) => ({ u: x.u.split("/contents/")[1], e: JSON.parse(decodeURIComponent(escape(atob(x.b.content)))) })));
+  ok(wp.length === 1 && wj2.length === 1 && wp[0].u === wj2[0].replace("phone-reads/", "phone-wrong/") && wp[0].e.read === wj2[0] && wp[0].e.scan && (await geo()).on,
+    "marked after the entry was saved: one small file in phone-wrong/ with the same name, and a second tap sends nothing more (" + (wp[0] && wp[0].u) + ")");
+  // scans that did nothing: no picture, and a scan his next tap cut off, each leave a journal entry that says so
+  await page.evaluate(() => { window.__puts.length = 0; window.__phone.readNow("bubble"); window.__phone.frameFail(window.__lastReq, "capture not running"); }); await page.waitForTimeout(300);
+  const nj = await page.evaluate(() => window.__puts.map((x) => JSON.parse(decodeURIComponent(escape(atob(x.b.content))))));
+  ok(nj.some((e) => /^no picture: capture not running/.test(e.err || "")), "a tap that got no picture is journaled: " + JSON.stringify(nj.map((e) => e.err)));
+  await page.waitForTimeout(900);
+  await page.evaluate(() => { window.__puts.length = 0; window.__rr3 = window.recogRead;
+    window.recogRead = (img, mk, key, onPartial) => new Promise((res) => setTimeout(() => res({ read: { card_visible: true, name: "Charizard", number: "4", total: "102", language: "en", confidence: 0.95, box: [] }, ms: 3000 }), 3000));
+    window.__phone.readNow("bubble"); const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900);
+    window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+  await page.waitForTimeout(900);
+  await page.evaluate(() => { window.__phone.stillReading(); window.recogRead = window.__rr3; const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+  await page.waitForTimeout(3600);
+  const cj = await page.evaluate(() => window.__puts.map((x) => JSON.parse(decodeURIComponent(escape(atob(x.b.content))))));
+  ok(cj.some((e) => e.err === "cut off by his next tap" && !e.read), "a scan his next tap cut off is journaled as that, not as a bare 'none': " + JSON.stringify(cj.map((e) => e.err || (e.read && e.read.name) || "none")));
   // a small picture of the card is kept from each read; a win saves the newest one taken during its lot (Derek, 2026-12-15:
   // "i want to see the image of what was scanned")
   const spc = await page.evaluate(async () => {

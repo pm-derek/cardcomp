@@ -149,3 +149,19 @@ Grid out of step with the printing chip (Derek, 2026-12-18, Vileplume δ Holon P
 
 - Printing on the tiles (Derek, 2027-01-01: "I need to see Holo type from this screen as well"): each picker tile and each row of the matches list names the printing its one price is for, under the price (`pricePrint` in bridge.js: the printing the card opens on, "Unl" kept when it has editions, the holo kind from the name, "+2" = other printings). phone-check section 1. Bridge 0.16.47.
 - Which price a tile's % is of (Derek, 2027-01-01, Sylveon: "$24 but then 71% of $19, shouldn't it be the same number?"): when a condition is priced from recent sales or the crowd instead of TCG's market (`overSales` / `crowdCut` / rising), the grid's bid carries `data-by` and the phone tile reads "71% sold $19.80" ("listed" for the crowd), gold, where "of" was, so it grows no wider. Desktop: the price's tag says "sales" / "listed" (was the code word), the % under the net says "of sales". phone-check 22b. Bridge 0.16.48.
+
+**2027-01-01, "wrong results" mark and scans that did nothing (bridge 0.16.49).** Derek: "I've had some scans not do anything, see
+if we can fix that. Also I think we should have a subtle button for when the scan isn't showing correct results so that data can
+be used. It likely certainly means it's not 1 of the first 3 cards but false negatives can happen on this button usage too".
+- The mark: a small thumbs-down on the picture (left edge, inside the picture, so no height and no bid moves), or a "wrong" tile
+  after "search" on the pick row. Only after his own scan, for 3 minutes. A tap sets `wrong: {at, shown, top: first 3 ids}` on that
+  scan's phone-reads entry; a second tap takes it back. Once the entry is saved the mark goes to `phone-wrong/<same path>`
+  (`{v, scan, read, at, shown, top}`), once, no take-back. It is not in the shrunk panel without a picture (s4 and smaller).
+  Treat it as a strong hint, not proof (his words). It never changes what is shown. `P.wrongTap`, `WRONG`; phone-check 3f.
+- Scans that did nothing, from the journal (Dec 30 to Jan 1, 544 of his scans): no scan failed silently that the journal could
+  see. 21 bare "none" entries were all scans his own next tap cut off about 1.5 s in (9 before the first answer, 12 during the
+  second look). The second look fired on 121 scans (22%), which then take about 4 s; it ended sure 45 times, still shaky 54,
+  empty 8. It earns its wait: of 33 second looks he then tapped, the card was the second's top 29 times, the first's 7.
+  The blind spot: a tap that got no picture (capture not running, grab error) left no entry at all. Now `noPicture` journals
+  `err: "no picture: <why>"`, and a cut-off scan says `err: "cut off by his next tap"`.
+
