@@ -58,18 +58,19 @@
       <div class="callout" id="block" hidden></div>
       <div class="bar"><button id="again">Read again</button><a id="fix" target="_blank" rel="noopener">Open this batch in Scan &amp; Identify ↗</a><span id="rst" class="dim"></span></div>
       <div id="cdwrap" hidden>
-        <div class="callout stop twins" id="cdtw" hidden></div>
-        <div class="bar cdout" id="cdout" hidden></div>
         <details class="cdd" id="cdd">
           <summary><b>Conditions</b> <span class="dim" id="cdline"></span> <span class="lnk">change</span></summary>
-          <p class="note">Scanned a few piles in one go? Find the first card of a pile, pick its condition, then tap
-            <b>Also the cards scanned after it</b>. One stray card: just pick its condition. Cards are in the order you scanned them.
+          <p class="note">Scanned a few piles in one go? Find the first card of a pile and pick its condition. A button then shows
+            at the bottom to give the cards scanned after it the same condition. If that first card already has the right
+            condition, start on the second. One stray card: just pick its condition. Cards are in the order you scanned them.
             Nothing changes on TCGplayer until you press the gold button.</p>
           <p class="note warn" id="cdpin" hidden>This batch was pushed to Staged, so its conditions can't change here now.</p>
           <div id="cdl" class="crl"></div>
         </details>
+        <div class="bar cdbar" id="cdbar" hidden><button id="cdpile" class="sm pile" hidden></button><button id="cdgo" class="main"></button><button id="cdundo" class="sm">Undo my changes</button><span id="cdst"></span></div>
         <p class="note warn" id="cdwarn" hidden></p>
-        <div class="bar" id="cdbar" hidden><button id="cdgo" class="main"></button><button id="cdundo" class="sm">Undo my changes</button><span id="cdst"></span></div>
+        <div class="callout stop twins" id="cdtw" hidden></div>
+        <div class="bar cdout" id="cdout" hidden></div>
       </div>
       <div id="b3wrap" hidden>
         <h3>Bin 3 <span class="dim" id="b3n"></span></h3>

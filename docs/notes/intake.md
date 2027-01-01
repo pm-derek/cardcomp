@@ -266,8 +266,10 @@ separate. There are exceptions where I will sometimes find a card along the way 
 entire batch. Yes mod play, heavy play, and damage can be mixed together. I think it's okay for the intake page to change
 conditions on my behalf in a way that's really easy".
 - Step 2, "Conditions": one quiet line (copies per condition) until opened. Open: every scan in scan order with a condition
-  picker. Picking changes that card only; "Also the N scanned after it" on the same row gives the rest of the pile the same
-  condition (`inCondFill`). Choices live on the page (`S.cw`) and survive Read again; step 3 is blocked while any is unsent.
+  picker. Picking changes that card only; a button in the bar at the bottom of the window then offers "Also the N scanned after
+  scan X", which stops at the next card he already chose (his next pile) and passes over left-out cards (`inCondReach`,
+  `inCondFill`). Choices live on the page (`S.cw`) and survive Read again; step 3 is blocked while any is unsent.
+- A scan with two copies or a condition outside the five is shown but never picked or sent (`inCondCan`).
 - The write (second request that changes Scan & Identify, after the push): `POST batch/<id>/update-items-with-version`, the call
   TCGplayer's own page makes (his capture of batch 497105). Gate `inCondAllowed`, body only from `inCondBody` (six fields a scan,
   five condition names, the card id never changes), built only in `qlCond`, called only from `condRun`. On his button, after a
@@ -282,7 +284,16 @@ conditions on my behalf in a way that's really easy".
 - One card left out by itself: `bins["x" + seq] = "out"`; `inBin` answers "out", so totals, spots, the push, the Staged check and
   the sheet (marked Bin3, set aside, via `inSheetCsv`) all agree. Locked with the bins once pushed (`pin`).
 - `inCondMix`: amber line when Near Mint, Lightly Played and played cards mix beyond one stray card. Never blocks.
-- The rows are built once per read and only the condition cell is redrawn (`CDR`): a full redraw reloaded the pictures, the list
-  jumped and a click missed its button (found by the check).
+- Nothing moves under the mouse: rows are built once per read and only the condition cell is redrawn (`CDR`); every row has its
+  height from the start; the red box, the left-out line, the status and the buttons sit BELOW the list, the button bar stuck to
+  the bottom of the window. (A full redraw reloaded the pictures, the list jumped and a click missed its button: found by the check.)
+- Two reviews (security, and code + layout), 2027-01-01. Fixed from them: pickers lock during the countdown and while changes are
+  sent and checked (`condOff`, `CDRUN`); a pile no longer replaces choices further down; Undo after a send that was not fully
+  shown reads the batch again (`S.cwUnsure`); one at a time only after "won't take a list" (HTTP 400 / 404 / 405 / 413 / 422) or
+  an answer that leaves scans out, never after 429 or 5xx, and at most 200; the saved-to-Batch-Import line is cleared after a
+  change; another batch can't be picked during the countdown.
+- Known, not fixed: a second tab can rewrite the bins without the pushed mark (`binsSave` writes the whole entry; the push mark
+  and `isPushed` still stop a change); a hand push in Scan & Identify in the second between the last read and the call is
+  only caught by TCGplayer's version number, if it counts a push.
 - Not done yet: the Pull Sheet still refuses a mixed scan behind an older batch, and "Where it goes" offers only a new batch for one.
 

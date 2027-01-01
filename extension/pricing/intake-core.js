@@ -38,14 +38,29 @@
   /** The condition each card will have: what he chose (want: {seq: condition}), else what the scan batch says. */
   const inCondOf = (c, want) => { const w = want && want[c.seq]; return IN_CONDS.indexOf(w) >= 0 ? w : c.cond; };
   /** His choices with everything dropped that is not a real change on a card of this batch. */
+  /** A card whose condition this page can change: one copy, in one of the five conditions. */
+  const inCondCan = (c) => c.qty === 1 && IN_CONDS.indexOf(c.cond) >= 0;
   function inCondClean(cards, want) {
-    const o = {}; cards.forEach((c) => { const w = want && want[c.seq]; if (IN_CONDS.indexOf(w) >= 0 && w !== c.cond) o[c.seq] = w; }); return o;
+    const o = {}; cards.forEach((c) => { const w = want && want[c.seq]; if (inCondCan(c) && IN_CONDS.indexOf(w) >= 0 && w !== c.cond) o[c.seq] = w; }); return o;
   }
-  /** "This card and every card scanned after it": piles are scanned one after another, so a pile is a run of scan numbers. */
-  function inCondFill(cards, want, seq, cond, after) {
+  /** The cards a pile tap on scan `seq` reaches: the ones scanned after it, up to the next card he already chose a
+   *  condition for (that is where his next pile starts; review, 2027-01-01: a pile tap replaced 200 earlier choices without
+   *  a word). Cards left out of the intake and cards this page can't change are passed over. { seqs, stop } */
+  function inCondReach(cards, want, seq, bins) {
+    const w = inCondClean(cards, want), seqs = []; let stop = false;
+    for (const c of cards.slice().sort((x, y) => x.seq - y.seq)) {
+      if (c.seq <= seq) continue;
+      if (w[c.seq]) { stop = true; break; }
+      if (inCondCan(c) && inBin(c, bins) !== "out") seqs.push(c.seq);
+    }
+    return { seqs, stop };
+  }
+  /** His choices after a pick on scan `seq`; after: also the cards inCondReach names. */
+  function inCondFill(cards, want, seq, cond, after, bins) {
     const o = Object.assign({}, want);
-    if (IN_CONDS.indexOf(cond) < 0) return o;
-    cards.forEach((c) => { if (c.seq === seq || (after && c.seq > seq)) o[c.seq] = cond; });
+    if (IN_CONDS.indexOf(cond) < 0) return inCondClean(cards, o);
+    const reach = after ? inCondReach(cards, Object.assign({}, want, { [seq]: undefined }), seq, bins).seqs : [];
+    o[seq] = cond; reach.forEach((q) => { o[q] = cond; });
     return inCondClean(cards, o);
   }
   /** What to send to Scan & Identify for his choices, from its own list of the batch's scans read just now:
@@ -68,12 +83,12 @@
     for (const c of cards) {
       const it = by[c.seq];
       if (!it) return { why: "scan #" + c.seq + " (" + c.name + ") is no longer in the batch: press Read again" };
-      if (String(it.productConditionId == null ? "" : it.productConditionId) !== String(c.id) || it.condition !== c.cond) return { why: "scan #" + c.seq + " (" + c.name + ") was changed since you reviewed it: press Read again" };
+      if (!/^\d+$/.test(String(c.id)) || String(it.productConditionId == null ? "" : it.productConditionId) !== String(c.id) || it.condition !== c.cond) return { why: "scan #" + c.seq + " (" + c.name + ") was changed since you reviewed it: press Read again" };
       if (!w[c.seq]) continue;
       if (c.qty !== 1) return { why: "scan #" + c.seq + " has quantity " + c.qty + ": change it in Scan & Identify yourself" };
       if (IN_CONDS.indexOf(it.condition) < 0) return { why: "scan #" + c.seq + " (" + c.name + ") has a condition this page doesn't know (" + String(it.condition).slice(0, 30) + ")" };
-      if (typeof it.productCatalogId !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(it.productCatalogId)) return { why: "scan #" + c.seq + " (" + c.name + ") has no card id" };
-      if (!Number.isInteger(it.version) || it.version < 0) return { why: "scan #" + c.seq + " (" + c.name + ") has no version number" };
+      if (typeof it.productCatalogId !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(it.productCatalogId)) return { why: "scan #" + c.seq + " (" + c.name + ") is missing a detail this page needs (card id): change it in Scan & Identify" };
+      if (!Number.isInteger(it.version) || it.version < 0) return { why: "scan #" + c.seq + " (" + c.name + ") is missing a detail this page needs (version): change it in Scan & Identify" };
       updates.push({ batchItemId: Number(it.batchItemId), productCatalogId: it.productCatalogId, condition: w[c.seq], version: it.version,
         prevProductCatalogId: it.productCatalogId, prevCondition: it.condition });
     }
@@ -465,7 +480,7 @@
     return /^\d+$/.test(t) && parseInt(t, 10) === w.fresh.batch;
   }
 
-  const api = { IN_CONDS, IN_COND_SHORT, inCondAllowed, inCondOf, inCondClean, inCondFill, inCondPlan, inCondBody, inCondDone, inCondTwins, inCondMix, inWhereAsk, inWhereRead, inWhereLine, inWhereFiled, IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
+  const api = { IN_CONDS, IN_COND_SHORT, inCondCan, inCondReach, inCondAllowed, inCondOf, inCondClean, inCondFill, inCondPlan, inCondBody, inCondDone, inCondTwins, inCondMix, inWhereAsk, inWhereRead, inWhereLine, inWhereFiled, IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

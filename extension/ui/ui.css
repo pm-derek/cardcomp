@@ -360,11 +360,15 @@ body.cc .where .warn { color: var(--amber); font-size: 13.5px; }
 /* Intake: conditions (2027-01-01) */
 body.cc details.cdd { margin: 2px 0 12px; } body.cc details.cdd > summary { cursor: pointer; width: fit-content; border-radius: 6px; }
 body.cc details.cdd > summary .lnk { color: var(--blue); font-size: 12.5px; margin-left: 6px; } body.cc details.cdd[open] > summary .lnk { display: none; }
-body.cc .cr .cdc { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font: 500 12.5px var(--body); flex-wrap: nowrap; }
-body.cc .cr .cdc select { height: 30px; font-size: 12.5px; } body.cc .cr.chg { border-color: var(--gold); background: rgba(245, 179, 1, .07); }
-body.cc .cr.chg .cdc select { border-color: var(--gold); color: var(--gold); font-weight: 600; } body.cc .cr .cdc .pile { border-color: var(--gold); color: var(--gold); }
+/* every row has its full height from the start (pictures or not), so nothing moves when they load */
+body.cc #cdl .cr { min-height: 96px; box-sizing: border-box; }
+body.cc .cr .cdc { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; font: 500 12.5px var(--body); max-width: 260px; white-space: normal; }
+body.cc .cr .cdc select { height: 30px; font-size: 12.5px; max-width: 100%; } body.cc .cr.chg { border-color: var(--gold); background: rgba(245, 179, 1, .07); }
+body.cc .cr.chg .cdc select { border-color: var(--gold); color: var(--gold); font-weight: 600; } body.cc .cr.outc { opacity: .55; }
+/* the button bar stays at the bottom of the window while the list is long */
+body.cc .cdbar { position: sticky; bottom: 0; z-index: 3; flex-wrap: wrap; background: var(--bg, #0b0d10); padding: 10px 0; margin: 0 0 8px; border-top: 1px solid var(--line); }
+body.cc .cdbar .pile { border-color: var(--gold); color: var(--gold); height: 36px; }
+body.cc .step[data-state=ok] button#cdgo.main:not(:disabled) { background: var(--gold); border-color: var(--gold); color: #16130a; font-weight: 700; }
 body.cc .twins .note { margin: 2px 0 8px; } body.cc .twr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 body.cc .twr > b { font-weight: 600; } body.cc .twc { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
 body.cc .cdout { flex-wrap: wrap; font-size: 12.5px; }
-body.cc .cr.outc { opacity: .55; }
-body.cc .step[data-state=ok] button#cdgo.main:not(:disabled) { background: var(--gold); border-color: var(--gold); color: #16130a; font-weight: 700; }

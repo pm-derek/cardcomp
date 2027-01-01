@@ -240,7 +240,8 @@ async function main() {
       return js({ page: b.page, results: all.slice((b.page - 1) * per, b.page * per), totalResults: all.length }); }
     if (u.pathname === "/batch/81001/update-items-with-version") {
       const b = JSON.parse(req.postData()); (QLP.conds = QLP.conds || []).push(b);
-      if (QLP.condOne && b.updates.length > 1) return route.fulfill({ status: 400, headers: cors, body: "" });   // a server that takes one scan a call
+      if (QLP.condOne && b.updates.length > 1) return route.fulfill({ status: 400, headers: cors, body: "" });
+      if (QLP.cond500) return route.fulfill({ status: 500, headers: cors, body: "" });   // a server that takes one scan a call
       const now = scanItems(), good = [], bad = [];
       for (const x of b.updates) { const it = now.find((i) => i.batchItemId === x.batchItemId);
         if (!it || it.version !== x.version || it.condition !== x.prevCondition || it.productCatalogId !== x.productCatalogId || QLP.condFail === it.sequenceId) { bad.push({ batchItemId: x.batchItemId }); continue; }
@@ -631,16 +632,22 @@ async function main() {
     // piles by scan order; a choice equal to what the batch has is no change; unknown names are dropped
     assert.deepStrictEqual(IN.inCondFill(C6, {}, 3, "Moderately Played", true), { 3: "Moderately Played", 4: "Moderately Played", 5: "Moderately Played", 6: "Moderately Played" });
     assert.deepStrictEqual(IN.inCondFill(C6, {}, 3, "Damaged", true), { 3: "Damaged", 5: "Damaged" }); assert.deepStrictEqual(IN.inCondFill(C6, { 1: "Near Mint" }, 6, "Lightly Played", false), { 1: "Near Mint", 6: "Lightly Played" });
-    assert.deepStrictEqual(IN.inCondFill(C6, {}, 3, "Mint", true), {}); assert.deepStrictEqual(IN.inCondClean(C6, { 1: "Damaged", 2: "Poor", 99: "Near Mint", 4: "Near Mint" }), { 4: "Near Mint" });
+    assert.deepStrictEqual(IN.inCondFill(C6, {}, 3, "Mint", true), {});
+    // a pile stops at his next pile, passes over a left-out card, two copies in one scan and a condition outside the five
+    assert.deepStrictEqual(IN.inCondReach(C6, { 5: "Near Mint" }, 2, {}), { seqs: [3, 4], stop: true }); assert.deepStrictEqual(IN.inCondFill(C6, { 5: "Near Mint" }, 2, "Lightly Played", true, {}), { 2: "Lightly Played", 3: "Lightly Played", 4: "Lightly Played", 5: "Near Mint" });
+    assert.deepStrictEqual(IN.inCondReach(C6, {}, 2, { x4: "out", bin2: "out" }).seqs, []); assert.deepStrictEqual(IN.inCondReach(C6, {}, 2, { x4: "out" }).seqs, [3, 5, 6]);
+    { const odd = C6.map((c) => (c.seq === 4 ? Object.assign({}, c, { qty: 2 }) : c.seq === 5 ? Object.assign({}, c, { cond: "Unopened" }) : c));
+      assert.deepStrictEqual(IN.inCondFill(odd, {}, 3, "Near Mint", true, {}), { 3: "Near Mint", 6: "Near Mint" }); assert.deepStrictEqual(IN.inCondClean(odd, { 4: "Near Mint", 5: "Near Mint" }), {}); } assert.deepStrictEqual(IN.inCondClean(C6, { 1: "Damaged", 2: "Poor", 99: "Near Mint", 4: "Near Mint" }), { 4: "Near Mint" });
     const w = { 4: "Near Mint", 6: "Lightly Played" }, pl = IN.inCondPlan(C6, w, items());
     assert.deepStrictEqual(pl.updates, [{ batchItemId: 9004, productCatalogId: "catAbC4", condition: "Near Mint", version: 0, prevProductCatalogId: "catAbC4", prevCondition: "Damaged" },
       { batchItemId: 9006, productCatalogId: "catAbC6", condition: "Lightly Played", version: 0, prevProductCatalogId: "catAbC6", prevCondition: "Damaged" }]);
     assert.deepStrictEqual(IN.inCondBody(pl.updates), { updates: pl.updates, waitForIndexing: true });
     const bad = (f, rx) => { const it = items(); f(it); const r = IN.inCondPlan(C6, w, it); assert(!r.updates && rx.test(r.why), JSON.stringify(r)); };
     bad((it) => it.pop(), /lists 5 scans/); bad((it) => { it[3].condition = "Heavily Played"; }, /changed since you reviewed/); bad((it) => { it[0].productConditionId = 7; }, /changed since you reviewed/);
-    bad((it) => { it[3].isPushed = true; }, /already pushed/); bad((it) => { it[0].pushStatus = "x"; }, /already pushed/); bad((it) => { it[3].productCatalogId = "a b"; }, /no card id/); bad((it) => { it[3].version = "1"; }, /no version/);
+    bad((it) => { it[3].isPushed = true; }, /already pushed/); bad((it) => { it[0].pushStatus = "x"; }, /already pushed/); bad((it) => { it[3].productCatalogId = "a b"; }, /card id/); bad((it) => { it[3].version = "1"; }, /version/);
     bad((it) => { it[5].batchItemId = it[4].batchItemId; }, /listed twice/); bad((it) => { it[3].sequenceId = 0; }, /no usable id/);
-    assert(/no condition to change/.test(IN.inCondPlan(C6, {}, items()).why)); assert(/quantity 2/.test(IN.inCondPlan(C6.map((c) => (c.seq === 4 ? Object.assign({}, c, { qty: 2 }) : c)), w, items()).why));
+    assert(/no condition to change/.test(IN.inCondPlan(C6, {}, items()).why)); assert.deepStrictEqual(IN.inCondPlan(C6.map((c) => (c.seq === 4 ? Object.assign({}, c, { qty: 2 }) : c)), w, items()).updates.map((u) => u.batchItemId), [9006], "two copies in one scan are never sent");
+    assert(/changed since you reviewed/.test(IN.inCondPlan(C6.map((c) => (c.seq === 1 ? Object.assign({}, c, { id: "" }) : c)), w, items().map((it) => (it.sequenceId === 1 ? Object.assign({}, it, { productConditionId: "" }) : it))).why), "a scan with no TCGplayer Id stops it");
     for (const f of [(u) => { u[0].condition = "Mint"; }, (u) => { u[0].prevProductCatalogId = "catAbC9"; }, (u) => { u[0].condition = u[0].prevCondition; }, (u) => { u[1].batchItemId = u[0].batchItemId; }, (u) => { u[0].version = -1; }, (u) => { u[0].batchItemId = "9004"; }, (u) => { u.length = 0; }]) {
       const u = JSON.parse(JSON.stringify(pl.updates)); f(u); assert.strictEqual(IN.inCondBody(u), null); }
     assert.deepStrictEqual(Object.keys(IN.inCondBody([Object.assign({ price: 1, extra: "x" }, pl.updates[0])]).updates[0]), ["batchItemId", "productCatalogId", "condition", "version", "prevProductCatalogId", "prevCondition"], "nothing but the six fields goes out");
@@ -664,24 +671,38 @@ async function main() {
     assert.strictEqual(await cd("#cdline"), "2 HP · 3 DMG"); assert(await page.$eval("#cdbar", (e) => e.hidden) && await page.$eval("#cdtw", (e) => e.hidden) && !(await page.$eval("#cdd", (e) => e.open)), "quiet until opened");
     await page.click("#cdd summary"); await page.waitForSelector("#cdl .cr");
     assert.deepStrictEqual(await page.$$eval("#cdl .cr", (l) => l.map((r) => r.dataset.seq + ":" + r.querySelector("select").value)), ["1:Damaged", "2:Damaged", "3:Heavily Played", "4:Damaged", "5:Heavily Played", "6:Damaged"]);
+    assert(/^scan 4$/.test(await cd('#cdl .cr[data-seq="4"] .crw span')) && /scan 2 · left out/.test(await cd('#cdl .cr[data-seq="2"] .crw span')) && await page.$eval('#cdl select[data-cond="2"]', (e) => e.disabled), "each row names its scan; a left-out card can't be picked");
+    // nothing moves under the mouse: the rows keep their place through a pick, the pile tap and the red box (review, 2027-01-01)
+    const ys = () => page.$$eval("#cdl .cr", (l) => l.map((r) => Math.round(r.getBoundingClientRect().top + scrollY) + "/" + Math.round(r.getBoundingClientRect().height)).join(" ")), y0 = await ys();
     // a pile: pick on the first card, then one tap for the rest
     await page.selectOption('#cdl select[data-cond="4"]', "Moderately Played");
-    assert.strictEqual(await cd('#cdl button[data-pile="4"]'), "Also the 2 scanned after it"); assert.strictEqual(await cd("#cdgo"), "Change 1 condition in Scan & Identify");
-    await page.click('#cdl button[data-pile="4"]');
+    assert.strictEqual(await cd("#cdpile"), "Also the 2 scanned after scan 4: MP"); assert.strictEqual(await cd("#cdgo"), "Change 1 condition in Scan & Identify"); assert.strictEqual(await ys(), y0, "the list stays put after a pick");
+    await page.click("#cdpile");
     assert.deepStrictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.map((r) => r.dataset.seq + ":" + r.querySelector("select").value)), ["4:Moderately Played", "5:Moderately Played", "6:Moderately Played"]);
-    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG after your 3 changes"); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify");
+    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG after your 3 changes"); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify"); assert(await page.$eval("#cdpile", (e) => e.hidden));
     // the two Gammas (scan 3 Heavily Played, scan 5 now Moderately Played) are the same card in two conditions
-    assert(/same card is in this batch in two conditions/.test(await cd("#cdtw")) && /Gamma/.test(await cd("#cdtw")));
-    assert(await page.$eval("#go", (e) => e.disabled) && /3 condition changes are not in Scan & Identify yet/.test(await cd("#block")), "step 3 waits for the changes");
+    assert(/same card is in this batch in two conditions/.test(await cd("#cdtw")) && /Gamma/.test(await cd("#cdtw"))); assert.strictEqual(await ys(), y0, "the list stays put when the red box shows");
+    assert(await page.$eval("#go", (e) => e.disabled) && /3 condition changes are not in Scan & Identify yet/.test(await cd("#savesum")) && await page.$eval("#block", (e) => e.hidden), "step 3 waits for the changes, and says so in step 3");
     assert.strictEqual((QLP.conds || []).length, 0, "choosing sends nothing");
-    if (process.env.SHOTC) { await page.evaluate(() => document.querySelectorAll("body *").forEach((e) => { if (/fixed|sticky/.test(getComputedStyle(e).position)) e.style.visibility = "hidden"; })); await page.locator("#cdwrap").screenshot({ path: process.env.SHOTC }); }
-    // the button counts down and can be cancelled
-    await page.click("#cdgo"); assert(/^Cancel \(changing in/.test(await cd("#cdgo"))); await page.click("#cdgo"); assert(/Cancelled\. Nothing was changed/.test(await cd("#cdst"))); assert.strictEqual((QLP.conds || []).length, 0);
+    // a second pile started above stops at the one below
+    await page.selectOption('#cdl select[data-cond="1"]', "Lightly Played"); assert.strictEqual(await cd("#cdpile"), "Also the 1 scanned after scan 1 (up to your next pile): LP");
+    await page.selectOption('#cdl select[data-cond="1"]', "Damaged"); assert(await page.$eval("#cdpile", (e) => e.hidden)); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify");
+    if (process.env.SHOTC) { await page.evaluate(() => document.querySelectorAll("body *").forEach((e) => { if (/fixed|sticky/.test(getComputedStyle(e).position) && !e.closest("#cdwrap")) e.style.visibility = "hidden"; })); await page.locator("#cdwrap").screenshot({ path: process.env.SHOTC }); }
+    // narrow window: no row grows or overflows
+    { await page.setViewportSize({ width: 660, height: 900 }); const hs = await page.$$eval("#cdl .cr", (l) => l.map((r) => [Math.round(r.getBoundingClientRect().height), r.scrollWidth <= r.clientWidth + 1]));
+      assert(hs.every((h) => h[0] <= 140 && h[1]), JSON.stringify(hs)); await page.setViewportSize({ width: 1280, height: 900 }); }
+    // the button counts down and can be cancelled; during the countdown nothing can be picked, so what he confirmed is what goes
+    await page.click("#cdgo"); assert(/^Cancel \(changing in/.test(await cd("#cdgo"))); assert(await page.$eval('#cdl select[data-cond="1"]', (e) => e.disabled) && await page.$eval("#cdundo", (e) => e.disabled), "locked during the countdown");
+    await page.click("#cdgo"); assert(/Cancelled\. Nothing was changed/.test(await cd("#cdst"))); assert.strictEqual((QLP.conds || []).length, 0); assert(!(await page.$eval('#cdl select[data-cond="1"]', (e) => e.disabled)));
+    // a push on record for this batch: nothing is sent
+    await page.evaluate(() => localStorage.setItem("inPushAt", JSON.stringify({ 81001: Date.now() })));
+    await page.click("#cdgo"); await page.waitForFunction(() => /Stopped: this page pushed this batch to Staged.*Nothing was changed/.test(document.getElementById("cdst").textContent), null, { timeout: 30000 }); assert.strictEqual((QLP.conds || []).length, 0);
+    await page.evaluate(() => localStorage.removeItem("inPushAt"));
     await page.click("#cdgo"); await page.waitForFunction(() => /^✓ 3 conditions changed/.test(document.getElementById("cdst").textContent), null, { timeout: 30000 });
     assert.strictEqual(QLP.conds.length, 1); assert.deepStrictEqual(QLP.conds[0], { updates: [4, 5, 6].map((q) => ({ batchItemId: 9000 + q, productCatalogId: "catAbC" + q, condition: "Moderately Played", version: 0, prevProductCatalogId: "catAbC" + q, prevCondition: q === 5 ? "Heavily Played" : "Damaged" })), waitForIndexing: true });
-    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG"); assert.strictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.length), 0); assert(await page.$eval("#cdgo", (e) => e.hidden));
-    assert(!(await page.$eval("#go", (e) => e.disabled)) || /where|spot/i.test(await cd("#savesum")), "step 3 opens again"); assert(!/condition change/.test(await cd("#block")));
-    ok("a pile in two taps, a countdown he can cancel, one call with exactly those scans, then the batch read fresh: the page shows what Scan & Identify holds");
+    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG"); assert.strictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.length), 0); assert(await page.$eval("#cdgo", (e) => e.hidden) && await page.$eval("#cdpile", (e) => e.hidden));
+    assert(!/condition change/.test(await cd("#savesum")), "step 3 opens again");
+    ok("a pile in two taps that stops at the next pile, rows that never move, a countdown he can cancel with the pickers locked, one call with exactly those scans, then the batch read fresh");
     // leave one of the two Gammas out, and put it back
     await page.click('#cdtw button[data-out="5"]'); assert(await page.$eval("#cdtw", (e) => e.hidden)); assert(/Left out of this intake:.*Gamma · MP · scan 5/.test(await cd("#cdout"))); assert(/Saves 4 card/.test(await cd("#savesum")));
     await page.click('#cdout button[data-back="5"]'); assert(!(await page.$eval("#cdtw", (e) => e.hidden)) && await page.$eval("#cdout", (e) => e.hidden));
@@ -691,10 +712,13 @@ async function main() {
     await page.selectOption('#cdl select[data-cond="3"]', "Moderately Played"); await page.selectOption('#cdl select[data-cond="1"]', "Heavily Played");
     await page.click("#cdgo"); await page.waitForFunction(() => /^✓ 2 conditions changed/.test(document.getElementById("cdst").textContent), null, { timeout: 30000 });
     assert.deepStrictEqual(QLP.conds.map((b) => b.updates.length), [2, 1, 1]); assert.strictEqual(await cd("#cdline"), "4 MP · 1 HP"); assert(await page.$eval("#cdtw", (e) => e.hidden), "both Gammas are Moderately Played now");
-    // TCGplayer says yes but the batch does not show it: the page believes the batch, keeps his choice and says so
-    QLP.condOne = false; QLP.condLost = true; QLP.conds = [];
+    // server trouble is not a reason to go one at a time
+    QLP.condOne = false; QLP.cond500 = true; QLP.conds = [];
     await page.selectOption('#cdl select[data-cond="6"]', "Damaged"); await page.click("#cdgo");
-    await page.waitForFunction(() => /0 of 1 changed\. 1 still show/.test(document.getElementById("cdst").textContent), null, { timeout: 40000 });
+    await page.waitForFunction(() => /Stopped: TCGplayer answered HTTP 500.*0 of 1 changed/.test(document.getElementById("cdst").textContent), null, { timeout: 40000 }); assert.strictEqual(QLP.conds.length, 1);
+    // TCGplayer says yes but the batch does not show it: the page believes the batch, keeps his choice and says so
+    QLP.cond500 = false; QLP.condLost = true; QLP.conds = []; await page.click("#cdgo");
+    await page.waitForFunction(() => /^0 of 1 changed\. 1 still show/.test(document.getElementById("cdst").textContent), null, { timeout: 40000 });
     assert.strictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.length), 1); assert(await page.$eval("#go", (e) => e.disabled));
     // a refusal on one scan
     QLP.condLost = false; QLP.condFail = 6; QLP.conds = []; await page.click("#cdgo");
@@ -702,8 +726,11 @@ async function main() {
     // the batch changed under him: nothing is sent
     QLP.condFail = 0; QLP.conds = []; QLP.cond[2] = "Near Mint"; await page.click("#cdgo");
     await page.waitForFunction(() => /Stopped: the batch changed since you reviewed it.*Nothing was changed/.test(document.getElementById("cdst").textContent), null, { timeout: 30000 }); assert.strictEqual(QLP.conds.length, 0);
-    await page.click("#cdundo"); assert.strictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.length), 0);
-    ok("one scan a call is handled by itself; an answer the batch does not bear out, a refusal, and a batch that changed meanwhile each stop with the choice kept and a plain line");
+    // Undo after changes were sent and not all shown: the batch is read fresh before step 3 can go
+    const rd0 = QL.filter((x) => /matched-items\/export$/.test(x)).length;
+    await page.click("#cdundo"); await rdy(); await page.waitForFunction(() => !document.querySelector("#cdl .cr.chg"));
+    assert(QL.filter((x) => /matched-items\/export$/.test(x)).length > rd0, "Undo read the batch again");
+    ok("one scan a call is handled by itself; server trouble, an answer the batch does not bear out, a refusal and a batch that changed meanwhile each stop with the choice kept and a plain line");
     QLP.cond = null; QLP.ver = null; QLP.conds = []; await page.click("#cdd summary"); await page.click("#again"); await rdy(); QL.length = ql0;
     assert.strictEqual(await cd("#cdline"), "2 HP · 3 DMG");
   }
