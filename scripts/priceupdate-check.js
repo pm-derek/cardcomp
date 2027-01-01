@@ -634,11 +634,22 @@ async function main() {
     assert(await page.$("#picov") && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))), "Enter on the picture opens it and marks nothing");
     await page.keyboard.press("Escape");
     assert.strictEqual(QL.filter((x) => /\/matched-items$/.test(x)).length, 2, "one scan-list read (2 pages in the mock) for the pictures");
-    await page.click('#mxg .cr[data-seq="4"] .crpic');
-    assert(await page.$eval("#picov", (o) => o.querySelectorAll("img").length === 2 && /Delta/.test(o.textContent)) && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))));
-    await page.keyboard.press("Escape"); assert(!(await page.$("#picov")));
+    // 2027-01-01: the large view comes up on mouseover, with no click, and goes when the mouse leaves; a click elsewhere while it is up only closes it
+    await page.hover('#mxg .cr[data-seq="4"] .crpic');
+    assert(await page.$eval("#picov", (o) => o.querySelectorAll("img").length === 2 && /Delta/.test(o.textContent) && getComputedStyle(o).pointerEvents === "none") && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))), "mouseover shows both pictures large and marks nothing");
+    const tk = await page.$eval('#mxg .cr[data-seq="4"]', (r) => { const b = r.getBoundingClientRect(); return { x: b.right - 20, y: b.top + b.height / 2, fix: r.classList.contains("fix") }; });
+    await page.mouse.move(2, 2); assert(!(await page.$("#picov")), "moving the mouse off puts the large view away");
+    // a finger has no hover: its pointer events never open or close the view, so a tap elsewhere is caught by the guard
+    await page.$eval('#mxg .cr[data-seq="4"] .crpic', (b) => b.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch", clientX: 5, clientY: 5 })));
+    assert(!(await page.$("#picov")), "a touch never opens it by hover");
+    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.keyboard.press("Enter"); assert(await page.$("#picov"));   // opened from the keyboard, it stays up with the mouse elsewhere
+    await page.$eval('#mxg .cr[data-seq="4"] .crpic', (b) => b.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "touch" })));
+    assert(await page.$("#picov"), "opened by a tap or the keyboard, it is not closed by a pointer leaving");
+    await page.mouse.click(tk.x, tk.y);
+    assert(!(await page.$("#picov")) && (await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))) === tk.fix, "a click while the large view is up only closes it");
+
     assert(await page.evaluate(() => [...document.querySelectorAll("#flags, #mxg")].every((e) => e.scrollWidth <= e.clientWidth + 1)));
-    ok("review rows show the scan beside the matched card's picture: built addresses only, a row whose pictures fail goes back to text, a click enlarges and marks nothing");
+    ok("review rows show the scan beside the matched card's picture: built addresses only, a row whose pictures fail goes back to text, mouseover enlarges and marks nothing");
   }
   for (const [m, u, want] of [["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged", true], ["GET", "https://ql-api.tcgplayer.com/batch/81001/push/staged", false],
     ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/live", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged?x=1", false], ["POST", "https://ql-api.tcgplayer.com/batch/81001/push/staged/x", false],

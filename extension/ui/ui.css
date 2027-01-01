@@ -328,6 +328,7 @@ body.cc .cr .crpic img { width: 46px; height: 64px; object-fit: cover; border-ra
 body.cc .cr .crpic figcaption { font: 500 9.5px var(--body); letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
 body.cc .cr .crpic:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
 body.cc .picov { position: fixed; inset: 0; z-index: 200; background: rgba(8, 10, 13, .92); display: grid; align-content: center; justify-items: center; gap: 14px; padding: 24px; cursor: zoom-out; }
+body.cc .picov.hov { pointer-events: none; cursor: default; }
 body.cc .picov .picc { display: grid; justify-items: center; gap: 2px; } body.cc .picov .picc b { font-size: 18px; } body.cc .picov .picc span { color: var(--dim); font-size: 13.5px; }
 body.cc .picov .picr { display: flex; gap: 20px; justify-content: center; max-width: 100%; }
 body.cc .picov figure { margin: 0; display: grid; justify-items: center; gap: 8px; min-width: 0; }
