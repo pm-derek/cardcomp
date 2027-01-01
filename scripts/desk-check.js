@@ -78,9 +78,11 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
       await lot({ cur: 4, next: 5 }); await p.waitForTimeout(300); const a2 = await strip();
       ok(tapped && /^now \$4 · 00:24 · you can bid up to \$\d+$/.test(a2.t) && /your max \$\d+: \d+% /.test(a2.tip) && a2.h === a1.h, `${w}: after a bid tap, one plain status against his max, and the % of market is on hover (${a2.t})`);
       await lot({ cur: 99999, next: 100000 }); await p.waitForTimeout(300); const a3 = await strip();
-      ok(/over your \$\d+/.test(a3.t) && a3.btn === "bid $100000" && !/% mkt|net$/.test(a3.t) && a3.h === a1.h && !a3.cut, `${w}: priced out: "over your max", the one-tap next bid and what it nets, same height, nothing cut (${a3.t})`);
+      ok(/over your \$\d+/.test(a3.t) && /nets [+−]\$/.test(a3.t) && a3.btn === "bid $100000" && !/% mkt|net$/.test(a3.t) && a3.h === a1.h && !a3.cut, `${w}: priced out: "over your max", the one-tap next bid and what it nets, same height, nothing cut (${a3.t})`);
       await lot({ cur: 5, ended: true, sold: "someone", timer: "" }); await p.waitForTimeout(300); const a4 = await strip();
-      ok(/^now \$5 · sold$/.test(a4.t) && /sold to someone/.test(a4.tip) && a4.h === a1.h, `${w}: sold: two words, the buyer on hover (${a4.t})`);
+      ok(/^sold at \$5$/.test(a4.t) && /sold to someone/.test(a4.tip) && !/next bid/.test(a4.tip) && a4.h === a1.h, `${w}: sold: "sold at $5", the buyer on hover (${a4.t})`);
+      const mx = await p.evaluate(() => Math.floor(LAST_TAP.bid)); await lot({ cur: mx - 1, next: mx + 3, ship: 4.5 }); await p.waitForTimeout(300); const a5 = await strip();
+      ok(new RegExp("next bid \\$" + (mx + 3) + " is over your \\$" + mx).test(a5.t) && /shipping \$4\.50/.test(a5.t) && !/you can bid/.test(a5.t) && a5.h === a1.h, `${w}: the next bid already over his max says so, and a shipping charge shows before the first win (${a5.t})`);
       await lot(); await p.waitForTimeout(200); }
     const two = await p.evaluate(() => { render(CARDS.filter((c) => !c.sealed && nmPrice(c) > 1500 && nmPrice(c) < 9000).slice(0, 8)); return [...document.querySelectorAll("#results .card .bids")].filter((b) => { const m = b.querySelector(".bm b.rounded"), e = b.querySelector(".bp b"); return m && e && (Math.abs(m.getBoundingClientRect().top + m.offsetHeight / 2 - e.getBoundingClientRect().top - e.offsetHeight / 2) > 4 || e.scrollWidth > e.clientWidth + 1 || m.scrollWidth > m.clientWidth + 1); }).length; });
     ok(two === 0, `${w}: $1,000+ tiles show the bid and break-even whole, on one line (${two} broken)`);
@@ -191,6 +193,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     await p.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
     await p.goto(base + "/index.html" + (phone ? "?phone=1" : ""));
     await p.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    { await p.waitForTimeout(600); const al = await p.evaluate(() => (document.querySelector("#autoline") || {}).textContent || ""); if (al) ok(phone ? !/card reader is off/.test(al) : !/reads the card on stream \(experiment\)/.test(al), `${phone ? "phone" : w}: the card reader line ${phone ? "keeps its full text on the phone (no hover there)" : "is short on desktop"} (${al.replace(/\s+/g, " ").slice(0, 60)})`); }
     const T = `editions ${w}: `;
     const r = await p.evaluate(async () => {
       const mk = (c, k) => { const v = c.px[k]; return (v.m != null ? v.m : v.l) || 0; }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
