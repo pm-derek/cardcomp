@@ -564,7 +564,7 @@ async function main() {
   assert.strictEqual(fr[0][2], "#1"); ok("flags priciest first, with # from front; an undecided bin 3 card shows its flag");
   await page.click("button[data-all='2']"); await page.click("#b3 tbody tr:nth-child(2) label:nth-child(3) input");
   fr = await flagRows(); assert.deepStrictEqual(fr.map((r) => r[3]), ["6"]); assert.deepStrictEqual((await mixRows()).map((r) => r[3]), ["4"]); assert(!(await page.$eval("#save", (e) => e.disabled)));
-  assert(/Saves 5 card\(s\).*\(1 left out\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
+  assert(/Saves 5 card\(s\).*\(1 copy left out\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
   ok("All to Bin 2, then leave one out: its flag goes, save opens (5 kept, 1 left out)");
   // Derek, 2027-01-01: "i only want to do the 48 but it says its about to do 60 ... i want the ability to pick which bin"
   {
@@ -580,13 +580,13 @@ async function main() {
     ok("a left-out bin: its cards are out of the totals, the spots and the push, and go to the sheet marked set aside; nothing else in the export changes");
     const ql0 = QL.length; M.mixed = true; await page.click("#again"); await page.waitForFunction(() => !document.getElementById("binpick").hidden && /^Read /.test(document.getElementById("rst").textContent));
     assert.deepStrictEqual(await page.$$eval("#binpick label", (l) => l.map((x) => x.textContent)), ["Bin 1 · 1 card", "Bin 2 · 3 cards"]); assert(/Saves 5 card/.test(await page.$eval("#savesum", (e) => e.textContent)));
-    await page.click('#binpick input[data-bin="1"]'); assert(/Saves 4 card\(s\).*\(2 left out\)/.test(await page.$eval("#savesum", (e) => e.textContent))); assert(/Bin 1 is not pushed, saved or listed/.test(await page.$eval("#binpick", (e) => e.textContent)));
+    await page.click('#binpick input[data-bin="1"]'); assert(/Saves 4 card\(s\).*\(2 copies left out\)/.test(await page.$eval("#savesum", (e) => e.textContent))); assert(/Bin 1 is not pushed, saved or listed/.test(await page.$eval("#binpick", (e) => e.textContent)));
     assert(await page.$eval("#b3 tbody tr:nth-child(1) label:nth-child(1) input", (e) => e.disabled), "bin 3 can't be kept into the left-out bin");
     await page.click("#save"); await page.waitForFunction(() => /Batch Import holds|older than/.test(document.getElementById("sst").textContent), null, { timeout: 20000 });
     const bs = M.sheetCalls.find((b) => b.op === "batchsave"); assert(/,1,3,Bin3,Set B,1003/.test(bs.csv) && /,1,4,Bin2,/.test(bs.csv) && /"Epsilon, the ""big"" one"/.test(bs.csv), bs.csv); assert.deepStrictEqual(bs.bins, { 1: "2" }); M.sheetCalls = M.sheetCalls.filter((b) => b.op !== "batchsave");
     await page.click('#binpick input[data-bin="1"]'); M.mixed = false; await page.click("#again"); await page.waitForFunction(() => document.getElementById("binpick").hidden && /^Read /.test(document.getElementById("rst").textContent));
     QL.length = ql0;   // these two extra reads are not part of what the checks below count
-    assert(/Saves 5 card\(s\).*\(1 left out\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
+    assert(/Saves 5 card\(s\).*\(1 copy left out\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
     ok("he unticks a bin on the page: the count follows, the sheet gets that bin marked set aside, and a batch with one bin shows no picker");
   }
   // Bin 3 pile on top (Derek, 2026-12-30): on by default; the kept bin 3 card is #1 of its bin; an older script is caught
@@ -613,7 +613,7 @@ async function main() {
   const sv = M.sheetCalls.find((b) => b.op === "batchsave"); assert.strictEqual(sv.b3top, true);
   assert(/^\d+$/.test(sv.sid), "Save to Batch Import names the Scan & Identify batch id");
   assert.deepStrictEqual(sv.bins, { 1: "2" }); assert.strictEqual(sv.csv, INTAKE_CSV); assert.strictEqual(sv.batch, "PKM-TEST");
-  assert(/1 bin 3 kept on top of the stack, 1 left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
+  assert(/1 bin 3 kept on top of the stack, 1 scan left out\. The 3 row\(s\) it held are in Batch Import backup/.test(await page.$eval("#sst", (e) => e.textContent)));
   ok("save sends the export as read and only the kept bin 3 choice; says what was backed up");
   assert(QL.length && QL.every((x) => /^(POST \/search\/batch\/summaries|GET \/batch\/81001|POST \/search\/batch\/81001\/matched-items(\/export)?)$/.test(x)), QL.join(" | "));
   ok("TCGplayer saw only reads (" + QL.length + "): batch list, batch, export, scan list");
@@ -979,6 +979,7 @@ async function main() {
   assert(M.sheetCalls.filter((b) => b.op === "intakerun").every((b) => b.costs === "later"), "every filing call asks for costs later");
   assert(Number(await page.evaluate(() => localStorage.getItem("inCostsDue"))) > Date.now() - 60000, "the filing's costsDue is remembered"); await page.evaluate(() => localStorage.removeItem("inCostsDue"));
   ok("File this batch asks the sheet to leave cost matching for after Send, and remembers it is due");
+  assert.strictEqual(await page.evaluate(() => (JSON.parse(localStorage.getItem("inBins") || "{}")[81001] || {}).pin), "1", "once pushed, the batch's bins are settled");
   assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").push, true); assert.strictEqual(M.sheetCalls.find((b) => b.op === "batchsave").sid, "81001");
   assert(/Calculate! holds Staged/.test(await stTxt())); assert(/Filed as batch 82/.test(await fTxt()));
   await page.waitForFunction(() => /matches Staged/.test(document.getElementById("ust").textContent));
