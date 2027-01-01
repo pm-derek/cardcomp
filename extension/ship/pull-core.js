@@ -80,10 +80,32 @@
 
   // ---- on paper ----
   const PL_DROP = ["Also", "Profit"];   // an older Pull Sheet script still sends them; Derek deleted both by hand every day
-  /** The columns that print. */
-  function plCols(head, rows) {
-    const keep = head.map((h, i) => i).filter((i) => PL_DROP.indexOf(head[i]) < 0);
-    return { head: keep.map((i) => head[i]), rows: rows.map((r) => keep.map((i) => String(r[i] == null ? "" : r[i]).trim())) };
+  /** The columns that print. Derek, 2027-01-01: the jump from a long name to the Number column is "too much of a jump for my
+   *  eye", so the card number sits right behind the name in the same cell ("Pikachu 58/102"), bold, and the Number column is
+   *  gone. The Pull Sheet now sends the name that way plus nums (the number behind each row's name); an older script still
+   *  sends a Number column, which is folded in here. tails[k] = the part of row k's name cell to print bold, "" for none. */
+  function plCols(head, rows, nums) {
+    const iN = head.indexOf("Product Name"), iK = head.indexOf("Number");
+    const join = iN >= 0 && iK >= 0;
+    const keep = head.map((h, i) => i).filter((i) => PL_DROP.indexOf(head[i]) < 0 && !(join && i === iK));
+    const given = !join && iN >= 0 && Array.isArray(nums) && nums.length === rows.length;
+    const tails = [];
+    const out = rows.map((r, k) => {
+      const c = r.map((v) => String(v == null ? "" : v).trim());
+      let tail = "";
+      if (join && c[iK]) {
+        const num = c[iK], low = c[iN].toLowerCase(), end = " - " + num.toLowerCase();
+        if (low.endsWith(end)) { c[iN] = c[iN].slice(0, c[iN].length - end.length).trim(); tail = num; }
+        else if (!new RegExp("(^|[^0-9a-z])" + num.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^0-9a-z])").test(low)) tail = num;
+        if (tail) c[iN] = c[iN] + " " + tail;
+      } else if (given) {
+        const num = String(nums[k] == null ? "" : nums[k]).trim();
+        if (num && num.length <= 24 && c[iN].length > num.length + 1 && c[iN].endsWith(" " + num)) tail = num;
+      }
+      tails.push(tail);
+      return keep.map((i) => c[i]);
+    });
+    return { head: keep.map((i) => head[i]), rows: out, tails: join || given ? tails : null };
   }
   const PL_BOLD = ["Batch", "Seq", "Slip"];
   // Letter upright, .35 in margins, in CSS px; the same numbers as pull.css (@media print).
@@ -92,7 +114,7 @@
    *  fewer pages printed while maintaining a good font size"). Short columns get what their longest value needs, Product
    *  Name and Set share the rest in the split that takes the fewest lines; then the largest of these font sizes that
    *  doesn't add a page. measure(text, pt, bold) -> px. -> { pt, widths (px), pages } */
-  function plFit(head, rows, measure) {
+  function plFit(head, rows, measure, tails) {
     const flex = [head.indexOf("Product Name"), head.indexOf("Set")];
     const at = (pt) => {
       const memo = new Map();
@@ -108,7 +130,18 @@
       const fixed = other.map((i) => rows.map((r) => lines(r[i], w[i] - PAPER.padX, PL_BOLD.indexOf(head[i]) >= 0)));
       const base = rows.map((r, k) => Math.max(1, ...fixed.map((f) => f[k])));
       const lh = pt * 96 / 72 * PAPER.lh;
-      const split = (a, b) => rows.map((r, k) => Math.max(base[k], flex[0] < 0 ? 1 : lines(r[flex[0]], a - PAPER.padX), flex[1] < 0 ? 1 : lines(r[flex[1]], b - PAPER.padX)));
+      // the number behind a name prints bold: measure those words bold, so the page count shown is what prints
+      const nameLines = (r, k, px) => {
+        const tail = tails && tails[k] ? tails[k] : "";
+        if (!tail) return lines(r[flex[0]], px);
+        const nm = r[flex[0]].slice(0, r[flex[0]].length - tail.length).trim();
+        const sp = m(" ", false); let n = 1, x = 0;
+        const put = (c) => { if (x && x + sp + c <= px) { x += sp + c; return; } if (x) n++; while (c > px) { n++; c -= px; } x = c; };
+        for (const w of nm.split(/\s+/).filter(Boolean)) put(m(w, false));
+        put(m(tail, true));
+        return n;
+      };
+      const split = (a, b) => rows.map((r, k) => Math.max(base[k], flex[0] < 0 ? 1 : nameLines(r, k, a - PAPER.padX), flex[1] < 0 ? 1 : lines(r[flex[1]], b - PAPER.padX)));
       const room = PAPER.w - other.reduce((t, i) => t + w[i], 0);
       if (room < 200) return null;
       let best = null;
