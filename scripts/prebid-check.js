@@ -66,29 +66,37 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
 
     // 1. a button beside each condition row (Derek, 2027-01-01), none at the bottom
     const rec = await cc.evaluate(() => Math.floor(+document.querySelector('.card.open .bd[data-cond="NM"]').dataset.bid));
-    const g1 = await cc.evaluate(() => { const c = document.querySelector(".card.open"), R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
-      const rows = [...c.querySelectorAll(".condgrid .cpre")].map((b) => { const bd = c.querySelector('.bd.cpy[data-cond="' + b.dataset.cond + '"]'), be = [...c.querySelectorAll(".be.cpy")].find((x) => x.dataset.cond === b.dataset.cond), mg = b.nextElementSibling.nextElementSibling; return { cond: b.dataset.cond, off: b.disabled, vis: getComputedStyle(b).visibility, p: R(b), bd: R(bd), be: be ? R(be) : null, mg: R(mg) }; });
-      const g = R(c.querySelector(".condgrid")), o = c.querySelector(".obody").getBoundingClientRect();
-      return { rows, grid: g, body: { l: o.left, r: o.right }, bottom: c.querySelector("button.ovrpre") ? 1 : 0, st: c.querySelector(".ovrpre").tagName, over: c.querySelector(".condgrid").scrollWidth - c.querySelector(".condgrid").clientWidth }; });
-    ok(g1.rows.length >= 4 && g1.rows.every((r) => r.vis === "visible" && r.p.w >= 38 && r.p.h >= 28) && !g1.bottom && g1.st === "SPAN", `a pre-bid button on each of the ${g1.rows.length} condition rows, and no pre-bid button at the bottom`);
-    ok(g1.rows.every((r) => r.p.l >= r.bd.r + 8 && (!r.be || r.p.l >= r.be.r + 8) && r.p.r <= r.mg.l && r.p.t >= r.bd.t - 1 && r.p.b <= r.bd.b + 1) && g1.over <= 0 && g1.grid.r <= g1.body.r + 0.5, `at 660 px each sits on its row, clear of the max bid and the break-even chip, and the grid still fits (NM: bid ends ${Math.round(g1.rows[0].bd.r)}, pre-bid ${Math.round(g1.rows[0].p.l)} to ${Math.round(g1.rows[0].p.r)}, bid ${Math.round(g1.rows[0].bd.w)} px wide)`);
-    ok(await btn() === "", "the line under the bids is empty until a pre-bid is tapped");
-    const fit = await cc.evaluate(() => [...document.querySelectorAll(".card.open .cpre,.card.open .be.cpy,.card.open .bd.cpy")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.className + " " + b.textContent));
-    ok(!fit.length, "no bid, break-even or pre-bid label is cut at 660 px " + fit.join(" | "));
+    const geo1 = () => cc.evaluate(() => { const c = document.querySelector(".card.open"), R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; }, g = c.querySelector(".condgrid");
+      const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+      const taps = [...c.querySelectorAll(".bd.cpy,.be.cpy,.cadd,.ovr button,.ovr input")].map(R);
+      const pos = () => JSON.stringify([...c.querySelectorAll(".condgrid>*,.ovr>*,.ovrgo,.tcglink")].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left * 10), Math.round(r.top * 10), Math.round(r.width * 10), Math.round(r.height * 10)]; }));
+      const rows = [...g.querySelectorAll(".cpre")].map((b) => { const d = b.parentElement, t = document.createRange(); t.selectNodeContents(d.querySelector(".cs") || d); const tr = [...t.getClientRects()].filter((x) => x.width > 0).map((x) => ({ l: x.left, r: x.right, t: x.top, b: x.bottom }));
+        return { cond: b.dataset.cond, vis: getComputedStyle(b).visibility, p: R(b), d: R(d), inLine: d.classList.contains("cdet"), hits: taps.filter((x) => hit(R(b), x)).length, onText: tr.some((x) => hit(R(b), x)) }; });
+      const with1 = pos(); g.querySelectorAll(".cpre").forEach((b) => { b.style.display = "none"; }); const without = pos(); g.querySelectorAll(".cpre").forEach((b) => { b.style.display = ""; });
+      document.body.classList.remove("wnext"); const noExt = pos(); document.body.classList.add("wnext");
+      return { rows, n: g.querySelectorAll(".bd.cpy").length, cols: getComputedStyle(g).gridTemplateColumns.split(" ").length, over: Math.max(g.scrollWidth - g.clientWidth, c.querySelector(".detail").scrollWidth - c.querySelector(".detail").clientWidth), same: with1 === without && with1 === noExt, bottom: c.querySelector("button.ovrpre") ? 1 : 0, st: c.querySelector(".ovrpre").tagName }; });
+    for (const w of [660, 1280]) { await cc.setViewportSize({ width: w, height: 900 }); await cc.waitForTimeout(350); const g1 = await geo1();
+      ok(g1.rows.length === g1.n && g1.n >= 4 && g1.rows.every((r) => r.vis === "visible" && r.inLine && r.p.w >= 50 && r.p.h >= 17) && !g1.bottom && g1.st === "SPAN", `${w} px: a pre-bid button at the end of the grey line under each of the ${g1.n} condition rows, none at the bottom`);
+      ok(g1.cols === 6 && g1.over <= 0 && g1.same && g1.rows.every((r) => !r.hits && !r.onText && r.p.r <= r.d.r + 0.5 && r.p.t >= r.d.t - 0.5), `${w} px: the grid is the same 6 columns, nothing sticks out, no bid / break-even / cart / row moves with or without the buttons or the extension, and no button sits on a bid or on the line's words (${JSON.stringify({ cols: g1.cols, over: g1.over, same: g1.same, nm: g1.rows[0] })})`);
+      if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await cc.screenshot({ path: SHOTS + "/open-" + w + ".png" }); } }
+    await cc.setViewportSize({ width: 660, height: 900 }); await cc.waitForTimeout(350);
+    ok(await btn() === "", "the line beside send is empty until a pre-bid is tapped");
     await cc.evaluate((v) => { const i = document.querySelector(".card.open .ovrin"); i.value = v; i.dispatchEvent(new Event("input")); }, String(rec + 50));
-    console.log("     geometry " + JSON.stringify({ grid: g1.grid, body: g1.body, over: g1.over, nm: g1.rows[0] }));
     // 2. fills, never confirms
     const a1 = await tap(); let b = await box();
     await cc.evaluate((v) => { const i = document.querySelector(".card.open .ovrin"); i.value = v; i.dispatchEvent(new Event("input")); }, String(rec));
-    ok(b.open && b.v === String(rec) && /* a bigger "your bid" never raises it */ b.go === "Confirm & bid $" + rec && !b.conf.length && /^pre-bid \$\d+ on "… Up Singles \| Starts L001": confirm in Whatnot$/.test(a1), `the box opens with $${rec} filled in and nothing is placed (${a1})`);
+    ok(b.open && b.v === String(rec) && /* a bigger "your bid" never raises it */ b.go === "Confirm & bid $" + rec && !b.conf.length && /^\$\d+ on "….*L001": confirm in Whatnot$/.test(a1), `the box opens with $${rec} filled in and nothing is placed (${a1})`);
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await wn.screenshot({ path: SHOTS + "/whatnot-box.png" }); await cc.evaluate(() => document.querySelector(".card.open").scrollIntoView()); await cc.waitForTimeout(3700); await cc.screenshot({ path: SHOTS + "/cardcomp-660.png" }); }
     ok(/NEXT lot.*can't be cancelled/.test(await toast()), "the message says it buys the next lot and can't be cancelled");
     ok(await cc.evaluate(() => { const t = TAPS_THIS_LOT[TAPS_THIS_LOT.length - 1]; return t && t.lot === "next" && t.snap && /umbreon/i.test(t.n); }), "the tap labels the next lot with this card");
     await wn.focus("#amt"); await wn.keyboard.press("Enter"); ok(!(await box()).conf.length, "Enter in the box places nothing");
 
+    const fits = () => cc.evaluate(() => { const l = document.querySelector(".card.open .ovrpre"); return l.scrollWidth <= l.clientWidth + 1; });
+    ok(await fits(), "the answer fits its line at 660 px, nothing cut");
+
     // 3. the auction starts while the box is open
     await live(119); await wn.waitForTimeout(700); await shut(/auction started/, "the box closes when the auction starts");
-    const a2 = await tap(); await shut(/./, "a tap during a live auction opens nothing", /lot is live, use the bid/.test(a2));
+    const a2 = await tap(); await shut(/./, "a tap during a live auction opens nothing", /lot is live: use the bid/.test(a2));
     await sold(119); await cc.waitForTimeout(3200); await reset();
     await tap(); const raced = await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #120", b: 0, c: 1, tm: "00:20" }); document.getElementById("go").click(); return CONF.length; });
     await wn.waitForTimeout(200); ok(raced === 0 && !(await box()).open, "a click on Confirm in the same instant the auction starts is stopped");
@@ -155,8 +163,15 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await refuse([37, 39, 40], {}, /#37 is still open.*not going in order/, "an older number still open = refused");
     await refuse([39, 39, 40], {}, /two Shop listings are called #39/, "two listings called #39 = refused");
     await refuse([39, 40], { name: "Made Up Ones: Slabs" }, /not in the Shop/, "only another series (slabs) is numbered 39 = refused");
-    await refuse([39, 40], { lot: { sold: 0, b: 0, lead: "" } }, /has not sold yet/, "#38 on screen but not sold, with no listing of its own = refused");
-    await reset(); await one([38, 39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap(); await shut(/still lists.*just sold/, "the Shop still lists the one-card #38 that just sold = refused (the list is behind)");
+    await refuse([39, 40], { lot: { sold: 0, b: 0, lead: "" } }, /does not show as sold/, "#38 on screen but not sold, with no listing of its own = refused");
+    await reset(); await one([38, 39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap(); await shut(/still offers a pre-bid.*just sold/, "the Shop still offers a pre-bid on the one-card #38 that just sold = refused (the list is behind)");
+    // what the skeptic broke (2027-01-01)
+    await reset(); await one([39, 40, 41]); await lotOne(38); await cc.waitForTimeout(2900);
+    await one([40, 41]); await W(() => { window.lot({ t: "Made Up Ones: NM - DMG #39", b: 0 }); document.getElementById("lead").innerHTML = "<span>someone_else won the auction!</span>"; }); await cc.waitForTimeout(3300);
+    { const a = await tap(); await shut(/#39 does not show as sold/, "#39 is up next with its tile gone and the last \"won the auction!\" still on the page = refused, never #40 [" + a + "]"); }
+    await reset(); await one([39, 40]); await lotOne(38); await W(() => { const d = document.createElement("div"); d.dataset.testid = "listing-card"; d.innerHTML = "<strong title='Made Up Ones: NM - DMG #38'>Made Up Ones</strong><span>Qty. 0</span><span>Sold</span>"; document.getElementById("shop").prepend(d); }); await cc.waitForTimeout(2900);
+    await tap(); ok((await box()).open && await boxName() === "Made Up Ones: NM - DMG #39", "the sold #38 left in the Shop with no Pre-bid button does not block #39");
+    await reset(); await one([39, 40], { more: ["Made Up Ones: NM - DMG"] }); await lotOne(38); await cc.waitForTimeout(2900); await tap(); await shut(/quantity listing and numbered listings share this name/, "a quantity listing of the bare name beside numbered ones = refused");
     await reset(); await one([39, 40]); await lotOne(38); await W(() => { const b = document.querySelector("#shop button"); b.textContent = "Bid"; b.disabled = true; }); await cc.waitForTimeout(2900); await tap(); await shut(/no Pre-bid button on #39/, "#39 has no Pre-bid button = refused");
     await reset(); await one([39, 40], { more: ["Made Up Ones: Slabs #39"] }); await lotOne(38); await cc.waitForTimeout(2900); await tap();
     ok((await box()).open && await boxName() === "Made Up Ones: NM - DMG #39", "slabs #39 listed beside singles #39: the singles one is taken");
@@ -191,7 +206,7 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
 
     // 6. the card that just sold, and the normal bid
     await cc.waitForTimeout(2600);
-    ok(/just sold. tap pre-bid again/.test(await tap1()) && !(await box()).open, "the card that just sold asks for a second tap");
+    ok(/just sold: tap pre-bid again/.test(await tap1()) && !(await box()).open, "the card that just sold asks for a second tap");
     await tap1(); ok((await box()).open, "the second tap opens it"); 
     await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #136", b: 0, c: 1, tm: "00:20" }); }); await wn.waitForTimeout(700);
     await cc.evaluate(() => document.querySelector(".card.open .ovrsend").click()); await wn.waitForTimeout(1500);
@@ -224,35 +239,65 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await W(() => { sessionStorage.clear(); }); await wn.reload(); await wn.waitForTimeout(800); await reset(); await sold(150); await cc.waitForTimeout(3200);
     const shut2 = () => cc.evaluate(() => { const o = document.querySelector("#results .card.open .row .nm"); if (o) o.click(); });
     await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(400);
-    const tg = async (w) => { await cc.setViewportSize({ width: w, height: 900 }); await cc.waitForTimeout(350); return cc.evaluate(() => { const c = document.querySelector("#results .card:not(.open)"), R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width }; };
-      const t = c.querySelector(".tpre"), bm = c.querySelector(".bids .bm .rounded"), bp = c.querySelector(".bids .bp b"), cr = R(c);
-      document.body.classList.remove("wnext"); const h0 = c.getBoundingClientRect().height, bm0 = R(bm), bp0 = R(bp); document.body.classList.add("wnext");
-      const cut = [t, bm, bp].filter((e) => e.scrollWidth > e.clientWidth + 1).length;
-      return { vis: getComputedStyle(t).visibility, t: R(t), bm: R(bm), bp: R(bp), card: cr, h0, h1: c.getBoundingClientRect().height, same: JSON.stringify(bm0) === JSON.stringify(R(bm)) && JSON.stringify(bp0) === JSON.stringify(R(bp)), cut, txt: t.textContent }; }); };
-    for (const w of [660, 1280]) { const g = await tg(w); const clear = (a, b) => a.r <= b.l - 3 || b.r <= a.l - 3 || a.b <= b.t || b.b <= a.t;
-      ok(g.vis === "visible" && g.txt === "pre-bid NM" && g.t.w > 30 && clear(g.t, g.bm) && clear(g.t, g.bp) && g.t.r <= g.card.r && g.t.l >= g.card.l && !g.cut, `${w} px: a "pre-bid NM" button on the closed result, inside its tile, clear of the bid and break-even chips, nothing cut (${JSON.stringify({ t: g.t, bm: g.bm, bp: g.bp, card: g.card })})`);
-      ok(g.same && g.h0 === g.h1, `${w} px: its room is there before the extension says hello, so no bid on the tile moves`);
-      if (SHOTS) await cc.screenshot({ path: SHOTS + "/tile-" + w + ".png" }); }
+    const tg = (view) => cc.evaluate((view) => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const snap = () => JSON.stringify([...document.querySelectorAll("#results .card,#results .card .cpy,#results .card .nm,#results .card .tags")].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left * 10), Math.round(r.top * 10), Math.round(r.width * 10), Math.round(r.height * 10)]; }));
+      const T = [...document.querySelectorAll("#results .card:not(.open) .tpre")], a = snap(); T.forEach((t) => { t.style.display = "none"; }); const b0 = snap(); T.forEach((t) => { t.style.display = ""; });
+      document.body.classList.remove("wnext"); const c0 = snap(); document.body.classList.add("wnext");
+      let bad = 0, out = 0, near = 1e9; const words = (el) => { const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter((x) => x.width > 0); };
+      for (const t of T) { const c = t.closest(".card"), tr = t.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        if (tr.left < cr.left || tr.right > cr.right || tr.top < cr.top || tr.bottom > cr.bottom) out++;
+        for (const x of c.querySelectorAll(".cpy")) { const r = x.getBoundingClientRect(); if (!r.width) continue; if (hit(tr, r)) bad++; const dx = Math.max(r.left - tr.right, tr.left - r.right, 0), dy = Math.max(r.top - tr.bottom, tr.top - r.bottom, 0); near = Math.min(near, Math.hypot(dx, dy)); }
+        for (const el of c.querySelectorAll(".nm,.tags")) if (words(el).some((r) => hit(tr, r))) bad++; }
+      return { n: T.length, sealed: [...document.querySelectorAll("#results .card")].length - T.length, same: a === b0 && a === c0, bad, out, near: Math.round(near), txt: T[0] ? T[0].textContent : "", vis: T[0] ? getComputedStyle(T[0]).visibility : "" }; }, view);
+    const views = [["list", null]]; for (const n of [2, 3, 4]) views.push(["tiles " + n, n]);
+    for (const w of [660, 1280]) { await cc.setViewportSize({ width: w, height: 900 });
+      for (const [name, cols] of views) {
+        const had = await cc.evaluate((cols) => { const r = document.querySelector("#results"); if (cols) { r.classList.add("grid"); r.dataset.cols = String(cols); } else { r.classList.remove("grid"); delete r.dataset.cols; } return true; }, cols); await cc.waitForTimeout(250);
+        const g = await tg(name);
+        ok(had && g.n >= 2 && g.vis === "visible" && g.txt === "pre-bid NM" && g.same && !g.bad && !g.out && g.near >= 6, `${w} px, ${name}: "pre-bid NM" on each closed result, inside it, on no chip, name or set line, at least 6 px from any bid chip (${g.near}), and no result, chip or name is a pixel different with it, without it or without the extension`);
+        if (SHOTS) await cc.screenshot({ path: SHOTS + "/results-" + w + "-" + name.replace(" ", "") + ".png" }); } }
+    await cc.evaluate(() => { const r = document.querySelector("#results"); r.classList.remove("grid"); delete r.dataset.cols; });
     await cc.setViewportSize({ width: 660, height: 900 }); await cc.waitForTimeout(300);
     const tileTap = async (waitMs) => { await cc.evaluate(() => document.querySelector("#results .card:not(.open) .tpre").click()); await cc.waitForTimeout(waitMs || 1500); await cc.waitForFunction(() => !PRE_REQ, null, { timeout: 9000 }); await cc.waitForTimeout(120); return cc.evaluate(() => ({ open: !!document.querySelector("#results .card.open"), line: (document.querySelector(".card.open .ovrpre") || {}).textContent || "", ask: !!document.querySelector(".card.open .cpre.ask") })); };
     // the harness has no TCGplayer: the read fails
     let t8 = await tileTap(4000);
-    ok(t8.open && /not started: the live price (could not be read|did not come back)\. Tap pre-bid on the NM row/.test(t8.line) && t8.ask && !(await box()).open, `the live price could not be read: the card opens, nothing is filled, and it asks for his own tap on the row (${t8.line})`);
-    await shut2(); await cc.waitForTimeout(300); t8 = await tileTap(1500);
-    ok(/not started/.test(t8.line) && !(await box()).open, "a read that failed is not taken as a fresh price on the next press");
-    const fresh = () => cc.evaluate(() => { FAST_OK[fastKey(document.querySelector(".card.open .condgrid"))] = Date.now(); });
-    await fresh(); await shut2(); await cc.waitForTimeout(300);
+    ok(t8.open && /^live price not read: tap NM pre-bid \(\$\d+\)$/.test(t8.line) && await fits() && t8.ask && !(await box()).open, `the live price could not be read: the card opens, nothing is filled, and it asks for his own tap on the row (${t8.line})`);
+    await shut2(); await cc.waitForTimeout(300); t8 = await tileTap(2600);
+    ok(/live price not read/.test(t8.line) && !(await box()).open, "a read that failed is not taken as a fresh price on the next press");
+    // a read that priced another condition only is not a Near Mint price (skeptic)
+    const ack = (conds) => cc.evaluate(async (conds) => { const k = fastKey(document.querySelector(".card.open .condgrid")).split("|"); FAST_REQ = { req: 987654, pid: k[0], printing: k[1] || "", cond: "", auto: true }; FAST_DONE = null; delete FAST_OK[k.join("|")];
+      window.postMessage({ type: "cardcomp-tcg-fast-ack", req: 987654, ok: true, ms: 900, conds }, location.origin); await new Promise((r) => setTimeout(r, 250)); return { done: FAST_DONE && FAST_DONE.ok, ok: !!FAST_OK[k.join("|")] }; }, conds);
+    const hpOnly = await ack({ HP: { market: 1.23 } });
+    ok(hpOnly.done === false && !hpOnly.ok, "a live read that priced only HP does not count as a Near Mint price read");
+    const nmMkt = await cc.evaluate(() => +(/\$([\d,.]+)/.exec(document.querySelector(".card.open .condgrid .mk:not(.h)").textContent) || [])[1].replace(/,/g, ""));
+    const nmOk = await ack({ NM: { market: nmMkt } }); ok(nmOk.done === true && nmOk.ok, "one that stored the Near Mint market price does");
+    await shut2(); await cc.waitForTimeout(300);
     t8 = await tileTap(1500); b = await box();
     ok(b.open && b.v === String(rec) && !b.conf.length && /confirm in Whatnot/.test(t8.line), `price read and the max is what the tile showed: it goes on as the NM row's pre-bid, filled, not placed (${t8.line})`);
     await wn.click("#cx"); await wn.waitForTimeout(1700); await shut2(); await cc.waitForTimeout(300);
     await cc.evaluate(() => { const b = document.querySelector("#results .card:not(.open) .bids .bm .rounded"); b.dataset.bid = String(+b.dataset.bid + 7); });   // the tile showed another number than the read gives
     t8 = await tileTap(1500);
-    ok(new RegExp("NM max is \\$" + rec + " now \\(the tile said \\$" + (rec + 7) + "\\)").test(t8.line) && t8.ask && !(await box()).open, `the max changed with the live price: old and new shown, nothing filled until he taps the row (${t8.line})`);
+    ok(new RegExp("^NM max now \\$" + rec + ", was \\$" + (rec + 7) + ": tap pre-bid$").test(t8.line) && await fits() && t8.ask && !(await box()).open, `the max changed with the live price: old and new shown, nothing filled until he taps the row (${t8.line})`);
     await cc.evaluate(() => document.querySelector('.card.open .cpre[data-cond="NM"]').click()); await settle(); ok((await box()).open, "his tap on the row then opens it");
     await wn.click("#cx"); await wn.waitForTimeout(1700); await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(500);
     await cc.evaluate(() => document.querySelector("#results .card:not(.open) .tpre").click()); await cc.waitForTimeout(250);
-    await W(() => window.lot({ t: "Made Up Slabs L001 #9", b: 2, c: 3, sold: 1, lead: "someone_else" })); await cc.waitForTimeout(1600); await settle(); await cc.waitForTimeout(150);
-    ok(!(await box()).open && /lot changed|another lot came up|just sold/.test(await btn() + (await toast())), `another lot came up while the price was being read: nothing opened (${await btn()})`);
+    await W(() => window.lot({ t: "Made Up Slabs L001 #9", b: 0 })); await cc.waitForTimeout(2200); await settle(); await cc.waitForTimeout(150);
+    ok(!(await box()).open && /not entered: lot changed/.test(await btn()) && /another lot came up/.test(await toast()), `another lot came up while the price was being read: the extension refuses it (${await btn()})`);
+    // the lot at the press is carried by that one tap only
+    await sold(151); await cc.waitForTimeout(3200); await reset(); await cc.evaluate(() => { PRE_EXPECT = { title: "Some Other Lot #1", at: Date.now() - 4000 }; });
+    await tap(); ok((await box()).open, "a lot title left over from an earlier press does not ride on a later tap"); await wn.click("#cx"); await wn.waitForTimeout(1700);
+    // his own tap on a row while the price is read: the flow does not tap again after it
+    await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(500);
+    await cc.evaluate(() => { const k0 = Object.keys(FAST_OK); for (const k of k0) delete FAST_OK[k]; for (const k of Object.keys(FAST_AUTO)) delete FAST_AUTO[k]; document.querySelector("#results .card:not(.open) .tpre").click(); }); await cc.waitForTimeout(300);
+    await tap(); const callsA = await cc.evaluate(() => PRE_CALLS); await cc.waitForTimeout(9500);
+    ok(await cc.evaluate((c) => PRE_CALLS === c, callsA) && (await box()).open, "his own tap on the NM row during the read: the result's flow stops, it does not tap a second time");
+    await wn.click("#cx"); await wn.waitForTimeout(1700);
+    // sealed: no button
+    let sl = { n: 0 }; for (const tog of [false, true]) { if (tog) await cc.evaluate(() => document.querySelector("#sealedtoggle").click());
+      await cc.evaluate(() => window.run("flowing fists booster box")); await cc.waitForTimeout(600);
+      sl = await cc.evaluate(() => { const c = [...document.querySelectorAll("#results .card")].filter((x) => /booster box/i.test(x.textContent)); return { n: c.length, pre: c.filter((x) => x.querySelector(".tpre")).length }; }); if (sl.n) { if (tog) await cc.evaluate(() => document.querySelector("#sealedtoggle").click()); break; } }
+    ok(sl.n > 0 && sl.pre === 0, `a sealed product has no pre-bid button (${JSON.stringify(sl)})`);
+    await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(500);
     await cc.evaluate(() => document.querySelector("#results .card:not(.open), #results .card").scrollIntoView()); await cc.waitForTimeout(3000);
 
     // 7. never confirms anywhere in the code

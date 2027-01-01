@@ -352,7 +352,7 @@ function readLot() {
     else if (LOT_RX.money.test(t) && !el.closest("button")) { if (st.cur == null) st.cur = parseFloat(LOT_RX.money.exec(t)[1].replace(/,/g, "")); }
     else if (LOT_RX.timer.test(t)) st.timer = t;
     else if ((m = LOT_RX.ship.exec(t))) st.ship = m[2] ? 0 : parseFloat(m[1]);   // "Shipping is FREE" = $0 (blank stays unknown); the line is what this lot adds for you in this show
-    else if (/^sold$/i.test(t)) st.ended = true;
+    else if (/^sold$/i.test(t)) { st.ended = true; st.soldRow = true; }   // soldRow: "Sold" in this lot's own row, not a "won!" left on the page (prebid.js)
     else if (t.length > 1 && t.length < 120 && /[A-Za-z0-9]/.test(t) && !LOT_RX.skip.test(t) && !inBtn(el)) texts.push(t);   // icon-only text ("💀") is not a title; a role=button lot row is fine
   }
   // Still no title: look one or two levels above the row, taking only multi-word lines (a bare "nick0217" is a name)

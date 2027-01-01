@@ -66,7 +66,9 @@ function pbNext(title, st) {
   if (n == null) return { why: "open the Shop", txt: `"${short}" is not in the Shop list on this page. Open Shop, All.` };
   const all = pbSeries(title);
   if (!all.length) return { why: "open the Shop", txt: `"${short}" is not in the Shop list on this page. Open Shop, All.` };
-  if (!(st && st.ended)) return { why: "lot not sold yet", txt: `lot #${n} has not sold yet and has no listing of its own, so the next one is not certain.` };
+  // proof that THIS lot sold: "Sold" in its own row, with bids. A "won!" still on the page from the lot before does not count:
+  // with #39 already up (and its tile gone) that read as "#39 sold" and the box opened for #40 (skeptic, 2027-01-01).
+  if (!(st && st.soldRow && st.bids > 0)) return { why: "lot not sold yet", txt: `lot #${n} does not show as sold and has no listing of its own, so the next one is not certain.` };
   const open = all.filter((t) => pbLive(t));
   const back = open.filter((t) => t.n <= n).map((t) => t.n).sort((a, b) => a - b);
   if (back.length) return { why: "not in order", txt: `#${back[0]} is still open in the Shop although #${n} just sold: this seller is not going in order, so the next lot is not certain.` };
@@ -146,15 +148,21 @@ async function pbOpen(msg) {
   const title = (st && st.title) || (st && lot && lot.title !== "(untitled lot)" && lot.title) || "";   // between lots the row can be empty: the last lot read
   if (!title) return no("no lot read", "the last lot's title could not be read.");
   // pressed on a result tile: the price was read first, which takes a second or two. Another lot on screen by now = not the moment he pressed.
-  if (msg.expect && pbNorm(msg.expect) !== pbNorm(title)) return no("lot changed", "another lot came up while the live price was read. Tap pre-bid again.");
+  if (msg.expect && pbNorm(msg.expect) !== pbNorm(st.title || "")) return no("lot changed", "another lot came up while the live price was read. Tap pre-bid again.");
   if (st.giveawayScreen) return no("giveaway on", "a giveaway is on screen.");
   if (pbRunning(st)) return no("already running", "this auction is already running. Use the normal bid.");
   let tiles = pbTiles(title), series = null;
+  // a one-card listing under the very name of the lot that shows as sold: with a Pre-bid button the Shop list is behind (refuse);
+  // without one it is only the sold tile left in the list, and the next number is looked for
+  if (tiles.length === 1 && pbNum(title) != null && pbNorm(tiles[0].name) === pbNorm(title) && st.soldRow && (pbQty(tiles[0]) || 0) <= 1) {
+    if (pbLive(tiles[0])) return no("that lot just sold", `the Shop still offers a pre-bid on "${title.slice(0, 40)}", the lot that just sold. Wait a second and tap again.`);
+    tiles = [];
+  }
+  // a quantity listing with the bare name AND numbered one-card listings of that name: the lot could be from either
+  if (tiles.some((t) => pbNorm(t.name) === pbBase(title) && pbNorm(t.name) !== pbNorm(title)) && pbSeries(title).some((t) => pbNorm(t.name) !== pbNorm(title))) return no("2 kinds of listing", "a quantity listing and numbered listings share this name, so the right one is not certain.");
   if (!tiles.length) {   // no listing of this name: maybe one listing per card, numbered
     const nx = pbNext(title, st); if (!nx.tile) return no(nx.why, nx.txt);
     series = { n: nx.n, prev: pbNorm(title) }; tiles = [nx.tile];
-  } else if (tiles.length === 1 && pbNum(title) != null && pbNorm(tiles[0].name) === pbNorm(title) && st.ended && (pbQty(tiles[0]) || 0) <= 1) {
-    return no("that lot just sold", `the Shop still lists "${title.slice(0, 40)}", the lot that just sold. Wait a second and tap again.`);   // a one-card listing that is gone: the list is behind
   }
   if (tiles.length > 1) return no("2 listings match", "two Shop listings have this name, so the right one is not certain.");
   if (!tiles[0].btn) return no("no pre-bid here", "Whatnot shows no Pre-bid button on this listing right now.");
