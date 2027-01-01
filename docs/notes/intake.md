@@ -232,3 +232,28 @@ Esc put it away too. Nothing is marked by looking.
 Review (separate agent): the hover is for a real mouse only (`pointerType`), because a finger's made-up "mouse left" closed the view
 just before the tap landed on what was under it; `paint()` puts the view away; after a scroll it stays away until the mouse itself
 moves (`picQuiet`), so the next row sliding under a still mouse does not black out the page; a tap or Enter opens and closes it.
+
+## 2027-01-01: the page says where the batch goes (0.9.119)
+
+Derek, after asking in chat where 42 LP cards go: "at what point can cardcomp start doing this without me messaging you each time
+for it?" and "lets put into an existing column if possible".
+
+- Step 3 has a "Where it goes" box. After a read the page asks the Pull Sheet `intakewhere` with the kept copies and their
+  conditions (`inWhereAsk`). The sheet only reads (Locations + the Box tab) and answers up to 6 older batches plus the new batch.
+  The sheet's first spot is ticked and marked Suggested; the second spot and the new batch sit under it; one tap changes it.
+- The rule lives in the sheet (`boxWhere_`), not here: one condition only, a batch whose cards left are all that condition, a
+  closed column with room for the block, batches that still have cards before sold-out ones, then the fewest cards to shift back.
+- Filing: when the sheet asks its "Intake batch" question, the page answers it once with the pick (a batch number, or blank for
+  new). Every other question still comes to him. The sheet works the block's numbers out again itself; when they are not what the
+  box showed, the filing log says so in plain words (`inWhereFiled`). Never swapped silently.
+- `inWhereRead` takes whole numbers and short column names only; anything else shows no spot and the sheet asks as before.
+  An older script answers "unknown request": the box says the sheet will ask.
+- The box has its height from the start (180 px, one line per choice), so the gold button never moves when the spot arrives.
+- Not asked while a step runs; asked again on Read again and when the kept count or conditions change (bins, bin 3).
+- It trusts the Box tab's "Full at". Derek, same night: "all columns are about the same ... column 8 ... ive cleared them all out".
+- Review (separate agent, real script in a mock sheet): block numbers, conditions and the one-time answer held. Fixed from it: the
+  gold button waits while the spot is being found (a pick he never saw is never sent; after 25 s the sheet's own question comes
+  back instead); only a spot found for the batch and cards on screen is used (`whereNow`), and "Start the next batch" clears it;
+  in the sheet, a batch that already took a block today is not offered, the call never writes, and the column is the one that
+  holds the block's first number.
+

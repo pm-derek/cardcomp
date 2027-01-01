@@ -156,7 +156,7 @@ async function main() {
   const ctx = await browser.newContext(process.env.SHOT ? { deviceScaleFactor: 2, viewport: { width: 1100, height: 900 } } : {});   // SHOT=<file>: a picture of the Intake page after a send
   const tabs = {}; let tabN = 0;
   await ctx.route("https://store.tcgplayer.com/**", portal);
-  await ctx.route("https://script.google.com/**", (route) => {   // the Pull Sheet web app: logs what went live
+  await ctx.route("https://script.google.com/**", async (route) => {   // the Pull Sheet web app: logs what went live
     const b = JSON.parse(route.request().postData() || "{}"); M.sheetCalls.push(b);
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "propose" && M.propose) return sj(M.propose);
@@ -184,6 +184,7 @@ async function main() {
     if (b.op === "intakeupload" && M.sent === "moving") return sj({ ok: false, sent: true, moving: true, print: "4.40.test", ids: M.mvLive.map((r) => r[0]), why: "not handed over: a Send of exactly these cards started at Dec 21, 3:05 PM and never reported back, so they may already be Live." });
     if (b.op === "intakeupload" && M.noPrint) return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows });
     if (b.op === "intakecosts") { (M.seq = M.seq || []).push("costs"); return sj(M.costsWhy ? { ok: false, why: M.costsWhy } : { ok: true, costs: "Costs: Matched now: 3 card(s), $12.00 of cost. Left blank: 2 (Cost Review tab). <b>x</b>" }); }
+    if (b.op === "intakewhere") { while (M.whereHold) await new Promise((r) => setTimeout(r, 50)); return sj(M.where ? M.where(b) : { ok: false, why: "unknown request" }); }
     if (b.op === "intakerun") return sj(M.run ? M.run(b) : { ok: false, why: "unknown request" });
     if (b.op === "intakeupload") return sj({ ok: true, tab: "Upload batch 82", head: PU.PU_HEAD, rows: M.upRows, print: "4.40.test", batch: "82" });
     if (b.op === "batchsave" && b.push && M.pushWhy) return sj({ ok: false, why: M.pushWhy });
@@ -575,6 +576,19 @@ async function main() {
     const its = () => MIX.trim().split("\r\n").slice(1).map((l) => { const m = l.match(/,1,(\d+),Bin\d,[^,]+,(\d+)$/); return { sequenceId: Number(m[1]), batchItemId: 9000 + Number(m[1]), productConditionId: Number(m[2]) }; });
     assert.deepStrictEqual(IN.inPushPlan(mc, bb, its()).ids.slice().sort(), [9001, 9004, 9005, 9006], "the left-out bin's scans are never pushed");
     const stg = (ids) => ids.map((id) => ({ id: String(id), add: 1 }));
+    { // where the batch goes: what is asked, what is accepted from the sheet, and whether filing landed there
+      const cs = [{ seq: 1, bin: "1", qty: 2, cond: "Lightly Played" }, { seq: 2, bin: "2", qty: 1, cond: "Near Mint" }, { seq: 3, bin: "3", qty: 4, cond: "Damaged" }];
+      assert.deepStrictEqual(IN.inWhereAsk(cs, {}), { n: 3, conds: ["Lightly Played", "Near Mint"] });
+      assert.deepStrictEqual(IN.inWhereAsk(cs, { bin2: "out", 3: "1" }), { n: 6, conds: ["Damaged", "Lightly Played"] });
+      assert.strictEqual(IN.inWhereAsk(cs, { bin1: "out", bin2: "out" }), null);
+      const good = { ok: true, n: 5, options: [{ batch: 65, col: "7", start: 90, end: 94, left: 67, shift: 244 }], fresh: { batch: 82, col: "9", fits: true } };
+      const w = IN.inWhereRead(good, 5); assert(w && w.options.length === 1 && w.fresh.batch === 82);
+      for (const bad of [null, { ok: false }, Object.assign({}, good, { n: 6 }), Object.assign({}, good, { options: [Object.assign({}, good.options[0], { end: 95 })] }), Object.assign({}, good, { options: [Object.assign({}, good.options[0], { batch: "65" })] }),
+        Object.assign({}, good, { options: [Object.assign({}, good.options[0], { col: "<i>7</i>" })] }), Object.assign({}, good, { options: [good.options[0], good.options[0]] }), Object.assign({}, good, { fresh: { batch: 0 } }), Object.assign({}, good, { options: "x" })])
+        assert.strictEqual(IN.inWhereRead(bad, 5), null, JSON.stringify(bad));
+      assert(IN.inWhereFiled(w, "65", "65 #90-94") && !IN.inWhereFiled(w, "65", "65 #100-104") && !IN.inWhereFiled(w, "65", "00082") && IN.inWhereFiled(w, "new", "00082") && !IN.inWhereFiled(w, "new", "00083") && !IN.inWhereFiled(w, "new", "65 #90-94"));
+      assert(/short of room/.test(IN.inWhereLine(Object.assign({}, w, { fresh: { batch: 82, col: "9", fits: false } }), "new")));
+    }
     const sc = IN.inSheetCsv(MIX, mc, bb), back = IN.inParse(sc).cards; assert.deepStrictEqual(back.map((c) => c.bin), ["3", "3", "3", "2", "2", "2"]); assert.deepStrictEqual(back.map((c) => [c.seq, c.name, c.id, c.price, c.set]), mc.map((c) => [c.seq, c.name, c.id, c.price, c.set]));
     assert.strictEqual(IN.inSheetCsv(MIX, mc, { 1: "2" }), MIX); assert.strictEqual(IN.inSheetCsv(MIX, mc.concat([{ seq: 99, bin: "1" }]), bb), null);
     ok("a left-out bin: its cards are out of the totals, the spots and the push, and go to the sheet marked set aside; nothing else in the export changes");
@@ -630,7 +644,8 @@ async function main() {
     assert(PICS.length && PICS.every((u) => /^https:\/\/(ql-api\.tcgplayer\.com\/images\/81001\/90\d\d\/thumb\.jpg|product-images\.tcgplayer\.com\/fit-in\/437x437\/50\d\.jpg)$/.test(u)), PICS.join(" "));
     await page.$eval('#flags .cr[data-seq="6"]', (r) => r.scrollIntoView({ block: "center" }));
     await page.waitForFunction(() => { const r = document.querySelector('#flags .cr[data-seq="6"]'); return r && !r.querySelector(".crpic"); }, null, { timeout: 15000 });
-    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.keyboard.press("Enter");
+    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.waitForTimeout(250);   // the focus may scroll the row into view, and a scroll puts the large view away
+    await page.keyboard.press("Enter");
     assert(await page.$("#picov") && !(await page.$eval('#mxg .cr[data-seq="4"]', (r) => r.classList.contains("fix"))), "Enter on the picture opens it and marks nothing");
     await page.keyboard.press("Escape");
     assert.strictEqual(QL.filter((x) => /\/matched-items$/.test(x)).length, 2, "one scan-list read (2 pages in the mock) for the pictures");
@@ -642,7 +657,7 @@ async function main() {
     // a finger has no hover: its pointer events never open or close the view, so a tap elsewhere is caught by the guard
     await page.$eval('#mxg .cr[data-seq="4"] .crpic', (b) => b.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch", clientX: 5, clientY: 5 })));
     assert(!(await page.$("#picov")), "a touch never opens it by hover");
-    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.keyboard.press("Enter"); assert(await page.$("#picov"));   // opened from the keyboard, it stays up with the mouse elsewhere
+    await page.focus('#mxg .cr[data-seq="4"] .crpic'); await page.waitForTimeout(250); await page.keyboard.press("Enter"); assert(await page.$("#picov"));   // opened from the keyboard, it stays up with the mouse elsewhere
     await page.$eval('#mxg .cr[data-seq="4"] .crpic', (b) => b.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "touch" })));
     assert(await page.$("#picov"), "opened by a tap or the keyboard, it is not closed by a pointer leaving");
     await page.mouse.click(tk.x, tk.y);
@@ -977,6 +992,7 @@ async function main() {
   const pushes = () => (QLP.pushes || []).length;
   const unmark = () => page.evaluate(() => localStorage.removeItem("inPushAt"));
   fresh9(); M.staged = []; QLP = {}; M.run = () => Object.assign({}, FILED, { costsDue: true, pre: 3.2, ticks: [[1, "Calculate! + Locations read"], [41.5, "Match CardComp costs"], [42, "<b>odd</b>"], [30, "back in time"], [62, "upload tab written"], ["x", "bad"]] }); await pick11();
+  await page.waitForFunction(() => !document.getElementById("go").disabled);   // it opens once the box has said where the batch goes (or that the sheet will ask)
   assert(await page.$eval("#go", (e) => !e.disabled && e.classList.contains("main"))); assert(/pushes them to Staged \(only if Staged is empty\)/.test(await page.$eval("#savesum", (e) => e.textContent)));
   // the happy path, Staged's export trailing the push by two reads
   QL = []; QLP = { lag: 2, per: 4 }; M.sheetCalls = []; M.upRows = priced([stg(1001, "Card 1001", 1.5, 1), stg(1003, "Card 1003", 1.5, 2), stg(1004, "Card 1004", 1.5, 1), stg(1006, "Card 1006", 1.5, 1)], PRICES);
@@ -1039,6 +1055,46 @@ async function main() {
   await unmark(); M.staged = []; QLP = {}; M.run = (b) => ("Intake batch" in ((b.answers || {}).prompts || {})) ? FILED : { ok: true, state: "ask", ask: ASK1 };
   t11 = await go11("needs you|Stopped|checked and filed"); assert(/Step 5 needs you/.test(t11), t11); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
   await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent)); ok("the sheet's question still comes to you, then it files");
+  // 2027-01-01 (Derek: "at what point can cardcomp start doing this without me messaging you each time"): step 3 shows where the
+  // batch goes, asked from the Pull Sheet (read only), and filing answers the sheet's batch question with his pick
+  assert(await page.$eval("#where", (w) => !w.hidden && /older than this page/.test(w.textContent)), "an older script: the box says the sheet will ask");
+  const WH = (b) => ({ ok: true, n: b.n, conds: b.conds, options: [{ batch: 65, col: "7", start: 90, end: 89 + b.n, left: 67, shift: 244, colLeft: 684, colFull: 757 }, { batch: 68, col: "7", start: 100, end: 99 + b.n, left: 0, shift: 0 }], bad: [], fresh: { batch: 82, col: "9", room: 300, fits: true } });
+  const reread = async () => { await page.click("#again"); await page.waitForFunction(() => /✓|Read/.test(document.getElementById("rst").textContent) && !document.getElementById("go").disabled, null, { timeout: 30000 }); };
+  const whereTxt = () => page.$eval("#where", (w) => [...w.querySelectorAll("label")].map((l) => (l.querySelector("input").checked ? "[x] " : "[ ] ") + l.textContent).join(" || "));
+  M.where = WH; M.sheetCalls = []; await reread(); await page.waitForSelector("#where label");
+  const wq = M.sheetCalls.filter((b) => b.op === "intakewhere"); assert(wq.length === 1 && wq[0].n === 5 && Array.isArray(wq[0].conds) && wq[0].conds.length >= 1 && !("csv" in wq[0]), JSON.stringify(wq));
+  // the box has its room from the start: the gold button sits where it sat while the spot was still loading
+  M.whereHold = true; await page.click("#again"); await page.waitForFunction(() => /Finding the spot/.test(document.getElementById("where").textContent) && !document.getElementById("again").disabled, null, { timeout: 30000 });
+  assert(await page.$eval("#go", (b) => b.disabled) && !(await page.$eval("#save", (b) => b.disabled)), "the gold button waits for the spot, so a pick he has not seen is never sent");
+  const goY = await page.$eval("#go", (b) => b.getBoundingClientRect().top + scrollY);
+  M.sheetCalls = []; M.whereHold = false; await page.waitForSelector("#where label"); await page.waitForFunction(() => !document.getElementById("go").disabled);
+ 
+  let wt = await whereTxt(); assert(/^\[x\] Behind batch 65 · column 7 · #90 to 94 · 244 cards behind it shift backSuggested \|\| \[ \] Behind batch 68 · column 7 · #100 to 104 · nothing behind it moves · sold out, keep its divider \|\| \[ \] New batch 82 · back of column 9 · #1 to 5$/.test(wt), wt);
+  assert.strictEqual(await page.$eval("#go", (b) => b.getBoundingClientRect().top + scrollY), goY, "the gold button did not move when the spot loaded");
+  ok("step 3 shows where the batch goes: the Pull Sheet's first spot suggested, the next one and a new batch under it, and the button stays put");
+  const F65 = Object.assign({}, FILED, { as: "65 #90-94", where: ["→ behind batch 65's last card (column 7) as #90-94."] });
+  const lastAns = () => { const r = M.sheetCalls.filter((b) => b.op === "intakerun").pop(); return r && r.answers.prompts["Intake batch"]; };
+  await unmark(); M.staged = []; QLP = {}; M.run = (b) => { const v = ((b.answers || {}).prompts || {})["Intake batch"]; return v === "65" ? F65 : v === "" ? FILED : { ok: true, state: "ask", ask: ASK1 }; };
+  t11 = await go11("needs you|Stopped|checked and filed"); assert(/checked and filed/.test(t11), t11);
+  assert(lastAns() === "65" && await page.$eval("#ask", (a) => a.hidden) && /Filed as batch 65 #90-94/.test(await page.$eval("#fst", (e) => e.textContent)) && !/not the spot/.test(await page.$eval("#flog", (e) => e.textContent)));
+  ok("the one button files behind the batch he picked without asking the batch number");
+  await reread(); await page.waitForSelector("#where label"); await page.click('#where input[value="new"]');
+  assert(/^\[ \] Behind batch 65/.test(await whereTxt()) && /^\[x\] New batch 82/m.test((await whereTxt()).split(" || ").pop()));
+  await unmark(); M.staged = []; t11 = await go11("needs you|Stopped|checked and filed"); assert(/checked and filed/.test(t11) && lastAns() === "", t11 + " / " + lastAns());
+  ok("picking the new batch sends a blank batch answer");
+  // the sheet numbered the block differently from what step 3 showed: said in plain words, never hidden
+  await reread(); await page.waitForSelector("#where label");
+  await unmark(); M.staged = []; M.run = (b) => ("Intake batch" in ((b.answers || {}).prompts || {})) ? Object.assign({}, F65, { as: "65 #100-104" }) : { ok: true, state: "ask", ask: ASK1 };
+  t11 = await go11("needs you|Stopped|checked and filed"); assert(/Filed as 65 #100-104, which is not the spot shown in step 3 \(Behind batch 65, column 7, #90 to 94\)/.test(await page.$eval("#flog", (e) => e.textContent)), await page.$eval("#flog", (e) => e.textContent));
+  ok("a block the sheet numbered differently from the spot shown is flagged");
+  // an answer that is not a clean list of spots is not shown, and the sheet's own question comes to him as before
+  M.where = (b) => Object.assign(WH(b), { options: [{ batch: "<b>65</b>", col: "7", start: 90, end: 94, left: 1, shift: 0 }] });
+  await reread(); await page.waitForFunction(() => /didn't say where/.test(document.getElementById("where").textContent)); assert(!(await page.$("#where label")));
+  await unmark(); M.staged = []; M.run = (b) => ("Intake batch" in ((b.answers || {}).prompts || {})) ? FILED : { ok: true, state: "ask", ask: ASK1 };
+  t11 = await go11("needs you|Stopped|checked and filed"); assert(/Step 5 needs you/.test(t11), t11); await page.waitForSelector("#ask:not([hidden]) #askin"); await page.click("#askok");
+  await page.waitForFunction(() => /Filed as batch 82/.test(document.getElementById("fst").textContent));
+  ok("an odd answer from the sheet shows no spot, and the batch question comes to him as before");
+  M.where = null; await reread();
   // two clicks in one tick push once
   // a card swapped in Scan & Identify after the last look: Staged has the right copies but another card, so nothing is filed
   await unmark(); M.staged = []; QLP = { swap: true }; M.run = () => FILED; M.sheetCalls = []; t11 = await go11("Stopped|stopped|checked and filed");
