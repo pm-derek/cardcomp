@@ -187,13 +187,13 @@ async function csIdentify(img, key) {
 // ---------------------------------------------------------------- settings, cap, messages to CardComp
 // Mode (Derek, 2026-10-20: auto used up the hourly cap and blocked his read-nows): "off", "manual" (read now only,
 // the watcher reads nothing) or "auto" (watcher + read now). Older installs only stored recogOn.
-const recogGet = () => new Promise((res) => chrome.storage.local.get(["recogOn", "recogMode", "recogModel", "recogKey", "csKey", "recogGame"], (r) => res(r || {})));
+const recogGet = () => new Promise((res) => chrome.storage.local.get(["recogOn", "recogMode", "recogModel", "recogKey", "csKey", "recogGame", "recogSecond"], (r) => res(r || {})));
 const recogModeOf = (s) => (["off", "manual", "auto"].includes(s.recogMode) ? s.recogMode : s.recogOn ? "auto" : "off");
 async function recogState() {
   const s = await recogGet(), mode = recogModeOf(s);
   return { type: "cardcomp-auto-state", on: mode !== "off", mode, model: s.recogModel || "sonnet", hasKey: !!s.recogKey, cs: !!s.csKey, ver: chrome.runtime.getManifest ? chrome.runtime.getManifest().version : "" };
 }
-function recogToApp(msg, tab) {   // to the CardComp copies paired with that tab's window (bg.js toApps); no tab = every copy
+function recogToAppRaw(msg, tab) {   // to the CardComp copies paired with that tab's window (bg.js toApps); no tab = every copy
   if (typeof toApps === "function") { toApps(msg, tab); return; }
   try { const p = chrome.runtime.sendMessage(msg); if (p && p.catch) p.catch(() => {}); } catch (_) {}
   try { chrome.tabs.query({ url: "https://pm-derek.github.io/cardcomp/*" }, (tabs) => (tabs || []).forEach((t) => { const p = chrome.tabs.sendMessage(t.id, msg); if (p && p.catch) p.catch(() => {}); })); } catch (_) {}
@@ -210,11 +210,20 @@ function recogCapOK(kind) {
 // ---------------------------------------------------------------- auto mode: one frame per lot (two when unsure)
 const recogPrev = {};   // tabId -> last reading, to spot a seller still holding the sold card
 const sameCard = (a, b) => a && b && a.name && String(a.name).toLowerCase() === String(b.name).toLowerCase() && String(a.number || "") === String(b.number || "");
+const recogToApp = (m, t) => recogToAppRaw(m, t);
+const recogSeq = {};   // tabId -> count of read-now presses, so a second look never lands after his newer read
+const RECOG_SECOND_CONF = 0.6, RECOG_SECOND_MAX_MS = 6000;
 async function recogOnFrame(msg, tab) {
-  const s = await recogGet(), mode = recogModeOf(s), kind = msg.trigger === "manual" ? "manual" : "auto";
+  const second = msg.trigger === "second";   // the automatic second look after a shaky read he asked for (below)
+  const s = await recogGet(), mode = recogModeOf(s), kind = msg.trigger === "manual" || second ? "manual" : "auto";
   if (mode === "off" || (mode === "manual" && kind !== "manual")) return;
-  const key = msg.key, n = msg.n || 1;
-  const head = { type: "cardcomp-auto", key, n, capAt: msg.capAt || Date.now(), title: msg.title || "", seller: msg.seller || "", pre: msg.trigger === "pre", manual: msg.trigger === "manual" };
+  const key = msg.key, n = msg.n || 1, tid = tab ? tab.id : 0;
+  if (msg.trigger === "manual") recogSeq[tid] = (recogSeq[tid] || 0) + 1;
+  const mySeq = recogSeq[tid];
+  const stale = () => second && recogSeq[tid] !== msg.seq;   // he pressed read again since: his own read wins, this one is dropped
+  if (stale()) return;
+  const recogToApp = (m, t) => { if (!stale()) recogToAppRaw(m, t); };
+  const head = { type: "cardcomp-auto", key, n, capAt: msg.capAt || Date.now(), title: msg.title || "", seller: msg.seller || "", pre: msg.trigger === "pre", manual: msg.trigger === "manual", second, since: second ? msg.since || 0 : 0 };
   let frame = msg.ok ? { img: msg.img, w: msg.w, h: msg.h, luma: msg.luma, method: "video" } : null;
   if (!frame && msg.rect && tab) {   // video copy blocked: a screenshot works once the tab was armed (shortcut / right-click)
     try { frame = Object.assign({ method: "screenshot" }, await recogCrop(await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 92 }), msg.rect, 1920)); }
@@ -258,12 +267,17 @@ async function recogOnFrame(msg, tab) {
   if (res.read) picKeep(key, n, frame.img, res.read.box);   // before CardComp hears of it: it asks for the picture match next
   await recogLot(key, (rec) => { lotHead(rec); rec.frames.push(fr); rec.reads.push(Object.assign({ n, modelPicked: s.recogModel || "sonnet" }, res)); });
   const shadow = await claudeShadow();
-  recogToApp(Object.assign({}, head, { src: "claude", shadow, read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short: Math.min(frame.w || 0, frame.h || 0) }), tab);
+  // Second look (Derek, 2026-12-29, the phone's rule from PR 275): a read he asked for that comes back with no card, no name
+  // or the reader under 60% sure takes one fresh picture by itself. Never after a failed read, never when CardSight's answer
+  // is the one showing, never a third, and his own next press drops it (recogSeq). Off: chrome.storage recogSecond = false.
+  const weakRead = !res.error && (!res.read || res.read.card_visible === false || !res.read.name || (res.read.confidence || 0) < RECOG_SECOND_CONF);
+  const again = msg.trigger === "manual" && weakRead && !shadow && s.recogSecond !== false && !!tab && recogSeq[tid] === mySeq && Date.now() - head.capAt < RECOG_SECOND_MAX_MS;
+  recogToApp(Object.assign({}, head, { again, src: "claude", shadow, read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short: Math.min(frame.w || 0, frame.h || 0) }), tab);
   // Claude came back empty or failed while CardSight answered: CardSight fills instead (the coin only decides between two answers)
   if (cs && !cs.shown && !(res.read && res.read.name && res.read.card_visible !== false)) { await cs.p; if (csUsable()) { cs.shown = true; cs.fallback = true; csShow(); } }
   // no number (or unsure): read the enlarged card from the same frame; CardComp keeps it only if it is better
   let best = res.read;
-  if (res.read && res.read.card_visible !== false && res.read.name && res.read.item !== "sealed" && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey) {   // a sealed product has no number to find
+  if (res.read && res.read.card_visible !== false && res.read.name && res.read.item !== "sealed" && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey && !again) {   // a sealed product has no number to find
     let zc = null; try { zc = await recogZoom(frame.img, res.read.box); } catch (_) {}
     if (zc && recogCapOK(kind)) {
       const zr = await recogRead(zc.img, s.recogModel || "sonnet", s.recogKey, null, s.recogGame || "pkmn");
@@ -274,6 +288,11 @@ async function recogOnFrame(msg, tab) {
         recogToApp(Object.assign({}, head, { src: "claude", shadow, zoom: zc.z, read: zr.read, error: "", model: zr.model || "", ms: zr.ms || 0, cost: zr.cost || 0, short: Math.min(frame.w || 0, frame.h || 0) }), tab);
       }
     }
+  }
+  if (again) {
+    const seq = mySeq;
+    await recogLot(key, (rec) => { const x = rec.reads.filter((y) => y.n === n && !y.zoom && !y.src).pop(); if (x) x.again = true; });
+    const p = chrome.tabs.sendMessage(tab.id, { type: "recog-grab-again", key, n: n + 1, second: { since: head.capAt, seq } }); if (p && p.catch) p.catch(() => {});
   }
   if (best && tab) {
     const r = best, held = n === 1 && !msg.afterPre && sameCard(r, prev);

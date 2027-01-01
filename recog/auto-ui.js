@@ -108,7 +108,7 @@
       if (top && top !== m.printing) what += ` <span class="bad">&middot; tile bid is ${esc(top)} $${pm(top).toFixed(2)}, read ${esc(m.printing)} $${pm(m.printing).toFixed(2)}: open the card</span>`;
     }
     const t = `${d.src === "cardsight" ? "CardSight" : MODELS[Object.keys(MODELS).find((k) => (d.model || "").includes(k))] || d.model || ""} ${((d.ms || 0) / 1000).toFixed(1)}s`;
-    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
+    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : d.second ? "second look: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
   }
   // The read button (Derek, 2026-10: "read now" was too small a target, and he presses it every lot because he is
   // faster than the automatic trigger). A tall button left of the search box, in the sticky row, so it never moves.
@@ -298,7 +298,7 @@
     if (d.error) { if (!a.best) { MSG = `<span class="bad">${esc(d.error)}</span>`; paint(); } return; }
     const r = d.read;
     if (!r || r.card_visible === false || !r.name) {
-      if (!a.best) { MSG = d.n === 1 ? "no card in view, looking again" : "no card in view"; paint(); }
+      if (!a.best) { MSG = d.n === 1 || d.again ? "no card in view, looking again" : "no card in view"; paint(); }
       post({ type: "cardcomp-auto-match", key: d.key, n: d.n, kind: "no-card", filled: false });
       return;
     }
@@ -319,7 +319,8 @@
     // leave his search alone. Measured from the frame, not the lot: the lot can exist well before its card is shown,
     // and a tap on the previous card then blocked the new one (live test).
     // a zoomed re-read fills unless Derek touched the results since the frame (the read-now that started it does not count)
-    const touched = d.zoom ? TOUCH > (d.capAt || d.key) - 1500 : !d.manual && (engaged() || TOUCH > (d.capAt || d.key) - 1500);
+    // the second look after a shaky read-now fills like the zoom: unless he touched the results since the read he asked for
+    const touched = d.zoom ? TOUCH > (d.capAt || d.key) - 1500 : d.second ? TOUCH > (d.since || d.capAt || d.key) - 1500 : !d.manual && (engaged() || TOUCH > (d.capAt || d.key) - 1500);
     if (!touched) fill(m, r);
     a.filledAt = touched ? 0 : Date.now(); a.pic = null;
     if (!touched) markVs(a);
@@ -327,7 +328,7 @@
     askZh(d, m, a, ctxOf(d));
     if (d.manual) ENGAGED = Date.now();
     SHOW = touched ? { m, r } : null;
-    MSG = describe(m, r, d) + (a.zhAsk && a.zhAsk.key === d.key ? ' &middot; <span style="color:var(--gold)">中 open the right card for its Chinese price</span>' : "") + (touched ? ' &middot; <a id="autoshow">show</a>' : "") + (a.picAsk && a.picAsk.key === d.key && !a.pic ? ' &middot; <span class="wt" id="picwait">' + picWaitTxt() + '</span>' : "");
+    MSG = describe(m, r, d) + (a.zhAsk && a.zhAsk.key === d.key ? ' &middot; <span style="color:var(--gold)">中 open the right card for its Chinese price</span>' : "") + (touched ? ' &middot; <a id="autoshow">show</a>' : "") + (d.again ? ' &middot; <span style="color:var(--gold)">unsure, looking again</span>' : "") + (a.picAsk && a.picAsk.key === d.key && !a.pic ? ' &middot; <span class="wt" id="picwait">' + picWaitTxt() + '</span>' : "");
     paint();
     post({ type: "cardcomp-auto-match", key: d.key, n: d.n, kind: m.kind, strength: m.strength, suggestion: m.suggestion, printing: m.printing || "", note: m.note, why: m.why, cards, filled: !touched });
   }

@@ -173,6 +173,10 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!msg) return;
+    if (msg.type === "recog-grab-again" && msg.second) {   // second look after a shaky read he asked for: a fresh frame for the same key
+      if (canRead) { const lot = lots.get(msg.key); post(msg.key, msg.n || 2, { title: lot ? lot.title || "" : "", sinceStart: Date.now() - msg.key, trigger: "second", since: msg.second.since || 0, seq: msg.second.seq }); }
+      return;
+    }
     if (msg.type === "recog-grab-again") { sendFrame(msg.key, msg.n || 2); return; }
     if (msg.type === "recog-read-now") { if (canRead) readNow("manual"); reply({ ok: canRead }); return; }   // "read now" button / hotkey
   });
