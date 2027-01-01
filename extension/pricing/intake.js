@@ -269,7 +269,7 @@
       Object.assign(S, { csv: text, cards: p.cards, flags: r.flags || [], unid: Number(info.unidentifiedCount) || 0, at: Date.now(), cardsFor: id });
       // a bin choice for a card that is no longer bin 3 (or gone) is dropped
       const b3 = new Set(p.cards.filter((c) => c.bin === "3").map((c) => String(c.seq)));
-      Object.keys(S.bins).forEach((k) => { if (!b3.has(String(k))) delete S.bins[k]; });
+      Object.keys(S.bins).forEach((k) => { if (!b3.has(String(k)) && !/^bin[12]$/.test(k)) delete S.bins[k]; });   // which bins are in this intake stays
       $("rst").textContent = "Read " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + "."; $("rst").className = "ok";
       paint();
     } catch (e) { $("rst").textContent = e.message; $("rst").className = "err"; }
@@ -305,6 +305,18 @@
     $("tiles").replaceChildren(tile("Cards kept", String(tot.cards)), tile("Listing value", usd(tot.value)),
       tile("Common mix-ups", String(flags.filter((f) => f.mix).length)), tile("To look at", String(flags.filter((f) => !f.mix).length)),
       tile("Bin 3", String(b3.length)), tile("Not identified", String(S.unid)));
+    // which bins go into this intake (Derek, 2027-01-01): both unless he unticks one; shown when the batch has cards in both
+    const inBins = ["1", "2"].filter((b) => C.some((c) => c.bin === b)), bp = $("binpick"); bp.hidden = inBins.length < 2 && !inBins.some((b) => inSkip(S.bins, b)); bp.replaceChildren();
+    if (!bp.hidden) {
+      bp.append(el("span", "dim", "In this intake:"));
+      for (const b of inBins) {
+        const n = C.filter((c) => c.bin === b).reduce((k, c) => k + c.qty, 0), lab = el("label", "tick" + (inSkip(S.bins, b) ? " off" : "")), x = el("input"); x.type = "checkbox"; x.checked = !inSkip(S.bins, b); x.disabled = locked(); x.dataset.bin = b;
+        x.onchange = () => { if (locked() || S.cardsFor !== S.batch.id) return paint(); if (x.checked) delete S.bins["bin" + b]; else S.bins["bin" + b] = "out"; binsSave(); paint(); };
+        lab.append(x, el("span", "", "Bin " + b + " · " + n + " card" + (n === 1 ? "" : "s") + (inSkip(S.bins, b) ? " · left out" : ""))); bp.append(lab);
+      }
+      const skipped = inBins.filter((b) => inSkip(S.bins, b));
+      if (skipped.length) bp.append(el("span", "warn", "Bin " + skipped.join(" and ") + " is not pushed, saved or listed. Rescan those cards as their own batch later."));
+    }
     const blk = inBlock(C, S.bins, S.unid);
     $("block").hidden = !blk; $("block").className = "callout" + (S.unid ? " stop" : ""); $("block").textContent = blk;
 
@@ -316,7 +328,7 @@
       [["1", "Bin 1"], ["2", "Bin 2"], ["out", "Leave out"]].forEach(([v, t]) => {
         const lab = el("label", S.bins[c.seq] === v ? "on" : ""), r = el("input");
         r.type = "radio"; r.name = "b" + c.seq; r.checked = S.bins[c.seq] === v;
-        r.disabled = locked();
+        r.disabled = locked() || inSkip(S.bins, v);
         r.onchange = () => { if (locked() || S.cardsFor !== S.batch.id) return paint(); S.bins[c.seq] = v; binsSave(); paint(); };
         lab.append(r, document.createTextNode(t)); wrap.append(lab);
       });
@@ -418,7 +430,7 @@
     // step 3
     $("s3").hidden = false;
     $("savesum").textContent = blk ? "Can't go yet: " + blk
-      : "Saves " + tot.cards + " card(s) to Batch Import" + (tot.out ? " (" + tot.out + " bin 3 left out)" : "") + ", pushes them to Staged (only if Staged is empty), checks the copies and files the batch. Nothing goes Live until you press Send in step 6.";
+      : "Saves " + tot.cards + " card(s) to Batch Import" + (tot.out ? " (" + tot.out + " left out)" : "") + ", pushes them to Staged (only if Staged is empty), checks the copies and files the batch. Nothing goes Live until you press Send in step 6.";
     $("save").disabled = !!blk || locked(); $("go").disabled = !!blk || locked();
     document.querySelectorAll("button[data-all]").forEach((b) => { b.disabled = locked(); });
   }
@@ -456,12 +468,14 @@
     if (Date.now() - S.at > STALE_MS) { $("sst").textContent = "Read more than 15 minutes ago: press Read again first (you may have fixed cards since)."; $("sst").className = "err"; return; }
     $("save").disabled = true; $("sst").textContent = "Writing Batch Import…"; $("sst").className = "dim";
     const b3 = b3Ask(S.bins);
-    const r = await sheet(Object.assign({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name, sid: String(S.batch.id) }, b3.b3top ? { b3top: true } : {}));
+    const forSheet = inSheetCsv(S.csv, S.cards, S.bins);
+    if (forSheet == null) { $("sst").textContent = "Stopped: the left-out bin's cards couldn't be marked in the batch. Press Read again."; $("sst").className = "err"; $("save").disabled = false; return; }
+    const r = await sheet(Object.assign({ op: "batchsave", csv: forSheet, bins: inSaveBins(S.cards, S.bins), batch: S.batch.name, sid: String(S.batch.id) }, b3.b3top ? { b3top: true } : {}));
     if (!r.ok) { $("sst").textContent = "Not saved: " + r.why; $("sst").className = "err"; $("save").disabled = false; return; }
     if (b3After(S.batch.id, b3, r)) { $("sst").textContent = "Saved. " + B3_OLD + " Next: push to Staged in Scan & Identify."; $("sst").className = "err"; $("save").disabled = false; paint(); return; }
     $("sst").className = "ok";
     $("sst").textContent = "✓ Batch Import holds batch " + S.batch.name + ": " + r.rows + " scans" + (r.kept ? ", " + r.kept + " bin 3 kept" + (r.moved ? " on top of the stack" : "") : "") +
-      (r.left ? ", " + r.left + " bin 3 left out" : "") + (r.backedUp ? ". The " + r.backedUp + " row(s) it held are in Batch Import backup." : ".") +
+      (r.left ? ", " + r.left + " left out" : "") + (r.backedUp ? ". The " + r.backedUp + " row(s) it held are in Batch Import backup." : ".") +
       " Next: push to Staged in Scan & Identify.";
     $("save").disabled = false; paint();   // the spots now follow how it was saved
   };
@@ -523,7 +537,9 @@
         // push:true = the sheet refuses, writing nothing, a scan batch that already went to Live (or whose Send never reported back)
         saving = true;
         const b3 = b3Ask(BINS);
-        const r = await sheet(Object.assign({ op: "batchsave", csv: S.csv, bins: inSaveBins(S.cards, BINS), batch: batch.name, sid: String(id) }, skip ? {} : { push: true }, b3.b3top ? { b3top: true } : {}));
+        const forSheet = inSheetCsv(S.csv, S.cards, BINS);
+        if (forSheet == null) throw new Error("the left-out bin's cards couldn't be marked in the batch: press Read again.");
+        const r = await sheet(Object.assign({ op: "batchsave", csv: forSheet, bins: inSaveBins(S.cards, BINS), batch: batch.name, sid: String(id) }, skip ? {} : { push: true }, b3.b3top ? { b3top: true } : {}));
         if (!r.ok) throw new Error("the Pull Sheet said no: " + r.why + (/[.!?]$/.test(r.why) ? "" : "."));
         saved = true;
         if (b3After(id, b3, r)) throw new Error(B3_OLD + " Press the button again to go on that way.");

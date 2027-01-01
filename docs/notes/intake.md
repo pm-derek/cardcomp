@@ -212,3 +212,12 @@ Derek: "listing japanese cards is easy its an upload csv file since tcgp has a s
 - Listing twice is the risk ("Add to Quantity" adds on every import). The page cannot see Staged, so this is a warning, not a lock: it remembers the file was made (`made` in `lgB<batch>`), shows a red box, and a second file takes a second press. The page says to import once, with Staged empty.
 - Not built: the Chinese / Korean photo listing (a new write, waits for his hand test and OK).
 
+### 2027-01-01: pick which bins go into an intake (0.9.117)
+Derek, after sifting 65 cards into bin 1 (48) and bin 2 (17) and wanting only bin 1: "i only want to do the 48 but it says its about to do 60 ... in the future i want the ability to pick which bin".
+- Step 2 shows a tick per bin ("Bin 1 · 48 cards") when the batch has cards in both; both ticked to start. Kept with the bin 3 choices, under `bin1` / `bin2` in the same stored object.
+- One rule decides it everywhere: `inBin` answers "out" for a card of an unticked bin, so the totals, the spots, the push plan, the Staged check and the flags all agree without their own copy of the choice.
+- The Pull Sheet needed no change: `inSheetCsv` marks those cards Bin3 with no choice in the export the sheet gets, which the sheet has always read as set aside (what he used to type in Batch Import). Checked against the real script: Staged holding the left-out bin too is refused, Staged holding exactly the kept cards is accepted. Batch Import therefore shows a left-out bin's cards as Bin3.
+- A bin 3 card cannot be kept into a left-out bin (its choice counts as not made). No card kept at all blocks the save.
+- The left-out cards cannot be listed from this batch later: once any scan of a batch was pushed, the page refuses to push the batch again. He rescans them as their own batch.
+- Still open: the sheet counts a batch as one stack and the page counts spots per bin, so with both bins kept and the piles stacked the spots can differ. One bin kept has no such gap.
+
