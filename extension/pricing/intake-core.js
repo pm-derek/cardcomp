@@ -325,7 +325,46 @@
     return "";
   }
 
-  const api = { IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
+  // ---- Where the batch goes in the box (2027-01-01) ----
+  // Derek: "at what point can cardcomp start doing this without me messaging you each time for it?" The Pull Sheet answers
+  // a read-only "where would this go?" (op intakewhere); the page shows it and sends his pick as the answer to the sheet's
+  // own batch question at filing. The sheet still works the numbers out itself, and the page says so when they differ.
+  /** What to ask: the kept copies and their conditions. null when nothing is kept. */
+  function inWhereAsk(cards, bins) {
+    const kept = cards.filter((c) => { const b = inBin(c, bins); return b === "1" || b === "2"; });
+    const n = kept.reduce((t, c) => t + c.qty, 0);
+    const conds = [...new Set(kept.map((c) => String(c.cond || "").trim()).filter(Boolean))].sort();
+    return n > 0 && conds.length ? { n, conds } : null;
+  }
+  /** The sheet's answer, cleaned: whole numbers and short column names only, at most 6 spots. null when it is not one. */
+  function inWhereRead(r, n) {
+    const int = (x) => (Number.isInteger(x) && x >= 0 && x < 1e6 ? x : null), col = (x) => (/^[\w .#-]{1,12}$/.test(String(x == null ? "" : x)) ? String(x) : null);
+    if (!r || r.ok !== true || r.n !== n || !Array.isArray(r.options) || !r.fresh) return null;
+    const opts = [];
+    for (const o of r.options.slice(0, 6)) {
+      const x = { batch: int(o && o.batch), col: col(o && o.col), start: int(o && o.start), end: int(o && o.end), left: int(o && o.left), shift: int(o && o.shift) };
+      if (Object.values(x).some((v) => v == null) || !x.batch || !x.start || x.end !== x.start + n - 1 || opts.some((y) => y.batch === x.batch)) return null;
+      opts.push(x);
+    }
+    const f = { batch: int(r.fresh.batch), col: col(r.fresh.col) || "", fits: r.fresh.fits === true };
+    if (!f.batch) return null;
+    return { n, options: opts, fresh: f, why: typeof r.why === "string" ? r.why.slice(0, 120) : "" };
+  }
+  /** The spot in one line. pick = a batch number, or "new". */
+  function inWhereLine(w, pick) {
+    const o = w.options.find((x) => String(x.batch) === String(pick));
+    if (!o) return "New batch " + w.fresh.batch + (w.fresh.col ? " · back of column " + w.fresh.col : "") + " · #1 to " + w.n + (w.fresh.fits ? "" : " · that column is short of room");
+    return "Behind batch " + o.batch + " · column " + o.col + " · #" + o.start + " to " + o.end + " · " +
+      (o.shift ? o.shift + " card" + (o.shift === 1 ? "" : "s") + " behind it shift back" : "nothing behind it moves") + (o.left ? "" : " · sold out, keep its divider");
+  }
+  /** Did filing land on the spot he picked? "as" is the sheet's own word for where it filed ("81 #30-32" or "00082"). */
+  function inWhereFiled(w, pick, as) {
+    const t = String(as == null ? "" : as).trim(), o = w.options.find((x) => String(x.batch) === String(pick));
+    if (o) return t === o.batch + " #" + o.start + "-" + o.end;
+    return /^\d+$/.test(t) && parseInt(t, 10) === w.fresh.batch;
+  }
+
+  const api = { inWhereAsk, inWhereRead, inWhereLine, inWhereFiled, IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
