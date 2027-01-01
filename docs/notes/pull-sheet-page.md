@@ -45,3 +45,11 @@ and white, Sheet2's columns and shading). The packing slips open as TCGplayer's 
   still folds in an older script's Number column. `plFit` measures the number bold, so the page count shown is what prints. Set still
   wraps on this page (nothing is cut on paper); in the Google Sheet every column wraps except Set. Extension 0.9.125.
 
+
+### 2027-01-01: left edge and the Seq / Slip columns on paper (0.9.131)
+Derek, printing on his laser mid ship day: "Margins on the print sheet are way too narrow. Some of the numbers in the batch column
+are cut off. The sequence column is a little bit too wide, and so is the slip column ... Top margin, bottom margin, and right
+margin are totally fine". The sheet now keeps .3in clear on the left inside the page (`#paper` padding in print), on top of the
+.35in page margin, so it also clears the edge when Chrome's print dialog is set to "Margins: None". `PAPER.w` is 7.5in to match.
+Seq is capped at .6in and Slip at .8in (`cap` in `plFit`): a long value wraps instead of widening the column. Not seen on his
+printer: if Batch is still cut, ask for a photo of the page and the Margins setting in the print dialog.
