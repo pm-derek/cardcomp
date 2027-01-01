@@ -344,3 +344,14 @@ body.cc .binpick label.tick { align-items: center; gap: 8px; font-weight: 600; }
 body.cc .binpick label.tick input { margin: 0; width: 18px; height: 18px; accent-color: var(--gold); }
 body.cc .binpick label.tick.off { color: var(--dim); font-weight: 400; }
 body.cc .binpick .warn { color: var(--amber); font-size: 13.5px; flex-basis: 100%; }
+
+/* where the batch goes in the box: its room is there from the start (4 lines), so the gold button under it never moves */
+body.cc .where { min-height: 180px; margin: 0 0 12px; padding: 12px 16px; border: 1px solid var(--line2); border-radius: 14px; background: var(--panel2); display: grid; gap: 6px; align-content: start; }
+body.cc .where .wh { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; } body.cc .where .wh b { font-size: 15px; } body.cc .where .wh span { color: var(--dim); font-size: 13.5px; }
+body.cc .where label { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--dim); cursor: pointer; }
+body.cc .where label.on { color: var(--ink); font-weight: 600; }
+body.cc .where label > span:first-of-type { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one line each, so the box never grows */
+body.cc .where .rec { flex: none; }
+body.cc .where label input { margin: 0; width: 16px; height: 16px; accent-color: var(--gold); flex: none; }
+body.cc .where .rec { color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+body.cc .where .warn { color: var(--amber); font-size: 13.5px; }

@@ -225,6 +225,7 @@
     S.batch = b; $("s2").hidden = false;
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
+    S.where = null;
     S.mixOpen = {};
     $("fix").href = PORTAL + "/batch/" + b.id;
     read();
@@ -247,7 +248,7 @@
 
   // ---- step 2: read + check ----
   async function read() {
-    if (S.busy) return; S.busy = true;
+    if (S.busy) return; S.busy = true; S.where = null;   // a new read asks the box again
     $("s2").hidden = false; $("s3").hidden = true; $("again").disabled = true; $("save").disabled = true; $("go").disabled = true;
     $("rst").textContent = "Reading batch " + S.batch.name + "…"; $("rst").className = "dim";
     // what's on screen always belongs to S.batch: a read that fails leaves nothing of the batch before it
@@ -304,6 +305,8 @@
   document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; }, true);
   document.addEventListener("scroll", () => { if (document.getElementById("picov")) picQuiet = { x: mx, y: my }; picHide(); }, true);
   const picStill = (e) => !!picQuiet && e.clientX === picQuiet.x && e.clientY === picQuiet.y;
+  let GATE = () => {};   // step 3's buttons, set again when the spot arrives
+  let SUM = () => {};   // step 3's one-line summary, drawn again when the spot arrives
   function paint() {
     picHide();   // the rows are redrawn: a large view whose small pictures are gone would never hear the mouse leave
     if (!S.batch) { $("s2").hidden = true; $("s3").hidden = true; return; }   // "Start the next batch": nothing picked yet
@@ -448,11 +451,61 @@
 
     // step 3
     $("s3").hidden = false;
-    $("savesum").textContent = blk ? "Can't go yet: " + blk
-      : "Saves " + tot.cards + " card(s) to Batch Import" + (tot.out ? " (" + tot.out + " cop" + (tot.out === 1 ? "y" : "ies") + " left out)" : "") + ", pushes them to Staged (only if Staged is empty), checks the copies and files the batch. Nothing goes Live until you press Send in step 6.";
-    $("save").disabled = !!blk || locked(); $("go").disabled = !!blk || locked();
+    whereSync(blk);
+    SUM = () => {
+      $("savesum").textContent = blk ? "Can't go yet: " + blk
+        : "Saves " + tot.cards + " card(s) to Batch Import" + (tot.out ? " (" + tot.out + " cop" + (tot.out === 1 ? "y" : "ies") + " left out)" : "") + ", pushes them to Staged (only if Staged is empty), checks the copies and files the batch. Nothing goes Live until you press Send in step 6.";
+    }; SUM();
+    GATE = () => {   // the gold button waits for the spot: a pick he has not seen is never sent as his answer (review, 2027-01-01)
+      const finding = !!S.where && (S.where.state === "load" || S.where.state === "wait");
+      $("save").disabled = !!blk || locked(); $("go").disabled = !!blk || locked() || finding;
+    }; GATE();
     document.querySelectorAll("button[data-all]").forEach((b) => { b.disabled = locked() || inSkip(S.bins, b.dataset.all); });
   }
+  // ---- where the batch goes in the box (2027-01-01): asked from the Pull Sheet once per count + condition, read only ----
+  // S.where = { key, state: "load" | "ok" | "none", w, pick, note }. pick = a batch number as text, or "new".
+  const WHERE_WAIT = 25000;
+  function whereSync(blk) {
+    const box = $("where"), ask = blk ? null : inWhereAsk(S.cards, S.bins);
+    box.hidden = false;   // always there in step 3, so the gold button under it never moves
+    if (!ask) { const h = el("div", "wh"); h.append(el("b", "", "Where it goes")); box.replaceChildren(h, el("span", "dim", "Shown once the batch above can go.")); return; }
+    const key = S.batch.id + "|" + ask.n + "|" + ask.conds.join("|");
+    if (!S.where || S.where.key !== key || S.where.state === "wait") {
+      // never asked mid-run: the pick in use stays as it is, and a batch still being read is asked about once the read is done
+      if (locked()) { if (!S.where) S.where = { key, state: "wait" }; wherePaint(ask); return; }
+      const me = S.where = { key, state: "load" };
+      // a sheet that is slow to answer never holds the button: after 25 s the sheet's own question comes back instead
+      setTimeout(() => { if (S.where !== me || me.state !== "load") return; me.state = "none"; me.note = "The Pull Sheet is slow to say where this goes, so it will ask the batch number when it files."; wherePaint(ask); SUM(); GATE(); }, WHERE_WAIT);
+      sheet({ op: "intakewhere", conds: ask.conds, n: ask.n }).then((r) => {
+        if (S.where !== me || me.state !== "load") return;   // the count or the batch changed while it ran, or it took too long
+        const w = inWhereRead(r, ask.n);
+        if (w) { me.state = "ok"; me.w = w; me.pick = w.options.length ? String(w.options[0].batch) : "new"; }
+        else { me.state = "none"; me.note = r && r.why === "unknown request" ? "Your Pull Sheet's script is older than this page, so it will ask the batch number when it files." : "The Pull Sheet didn't say where this goes" + (r && r.why ? " (" + String(r.why).slice(0, 90) + ")" : "") + ". It will ask the batch number when it files."; }
+        wherePaint(ask); SUM(); GATE();
+      });
+    }
+    wherePaint(ask);
+  }
+  function wherePaint(ask) {
+    const box = $("where"), W = S.where; if (!W) return;
+    const head = el("div", "wh"); head.append(el("b", "", "Where it goes"), el("span", "", ask.n + " card" + (ask.n === 1 ? "" : "s") + " · " + ask.conds.join(" + ")));
+    box.replaceChildren(head);
+    if (W.state === "load" || W.state === "wait") { box.append(el("span", "dim", "Finding the spot in your box…")); return; }
+    if (W.state !== "ok") { box.append(el("span", "dim", W.note || "The Pull Sheet will ask the batch number when it files.")); return; }
+    const w = W.w, row = (pick, rec) => {
+      const lab = el("label", W.pick === pick ? "on" : ""), x = el("input"); x.type = "radio"; x.name = "where"; x.value = pick; x.checked = W.pick === pick; x.disabled = locked();
+      x.onchange = () => { if (locked()) return wherePaint(ask); W.pick = pick; wherePaint(ask); SUM(); };
+      const ln = el("span", "", inWhereLine(w, pick)); ln.title = ln.textContent; lab.append(x, ln); if (rec) lab.append(el("span", "rec", "Suggested")); return lab;
+    };
+    w.options.slice(0, 2).forEach((o, i) => box.append(row(String(o.batch), i === 0)));
+    box.append(row("new", !w.options.length));
+    if (w.why && !w.options.length) box.append(el("span", "warn", w.why.charAt(0).toUpperCase() + w.why.slice(1) + "."));
+    else if (!w.options.length) box.append(el("span", "dim", "No older batch of " + ask.conds[0] + " cards has room in its column."));
+  }
+  // only a spot found for the batch on screen, with the cards it has now, is ever used as an answer
+  const whereNow = () => { const a = S.batch && S.where && S.where.state === "ok" ? inWhereAsk(S.cards, S.bins) : null;
+    return a && S.where.key === S.batch.id + "|" + a.n + "|" + a.conds.join("|") ? S.where : null; };
+
   // a step is running, or the one button's chain is between steps: bins and step 3 stay as they were when it started
   function locked() { return !!(S.busy || S.chain); }
   // Bin 3 pile on top of the stack: on unless he switched it off (kept in this browser)
@@ -675,6 +728,7 @@
 
   // ---- step 5: File the batch = New batch (2) run in the Pull Sheet, its questions asked here ----
   // The sheet answers "ask" (a question, nothing written yet), "stopped" (its message, maybe Fix Intake rows) or "filed".
+  let WHERE_SENT = null;   // the spot sent as the batch answer in this filing, to check what the sheet then did
   let ANS = { prompts: {}, asks: {} }, KEPT = null, FIXED = false;   // KEPT: the answers of the run that stopped at Fix Intake, sent again with the pairings
   const FIX_ACTS = ["Use staged row", "Remove from batch", "Leave"];
   const flog = (t, cls) => $("flog").append(el("li", cls || "", t));
@@ -731,6 +785,12 @@
     }
     if (r.state === "ask") {
       if (FIXED) { $("flog").replaceChildren(); $("fixw").hidden = true; showMsgs(r.msgs); }   // the pairings are applied to Batch Import; the question comes after
+      // the batch question is answered with the spot he picked in step 3, once; if the sheet asks it again, he answers it himself
+      const W = whereNow();
+      if (W && r.ask.kind === "text" && /^Intake batch( #|$)/.test(String(r.ask.id)) && !(r.ask.id in ANS.prompts) && !WHERE_SENT) {
+        WHERE_SENT = { w: W.w, pick: W.pick }; ANS.prompts[r.ask.id] = W.pick === "new" ? "" : String(W.pick);
+        return fileRun();
+      }
       $("fst").textContent = FIXED ? "Pairings applied. One question before the cards are added:" : "One question first (nothing is written yet):"; showAsk(r.ask); return;
     }
     ANS = { prompts: {}, asks: {} }; $("flog").replaceChildren(); $("fixw").hidden = true;
@@ -740,6 +800,8 @@
     if (r.state === "filed") {
       $("fst").className = "ok"; $("fst").textContent = "✓ " + (r.again ? "Already filed" : "Filed") + " as batch " + String(r.as).replace(/^0+(?=\d)/, "") + ". Reading the upload…";
       if (r.again) (r.where || []).forEach((l) => flog(l));
+      // the sheet numbers the block itself: say so plainly when that is not the spot shown in step 3
+      if (WHERE_SENT && !r.again && !inWhereFiled(WHERE_SENT.w, WHERE_SENT.pick, r.as)) flog("⚠ Filed as " + String(r.as).replace(/^0+(?=\d)/, "") + ", which is not the spot shown in step 3 (" + inWhereLine(WHERE_SENT.w, WHERE_SENT.pick).split(" · ").slice(0, 3).join(", ") + "). Use the numbers on this line: they are what the sheet wrote.", "warn");
       unsentPut(String(r.as).replace(/^0+(?=\d)/, ""));
       $("rdup").click();
       return;
@@ -748,7 +810,7 @@
     $("fst").textContent = r.filed ? "The cards are in Locations, but the upload wasn't built. Press File this batch again." : r.fix ? "Stopped: nothing added. Pair the cards below, then Apply and file." : "Stopped: nothing was added.";
     if (r.fix && !r.filed) showFix(r.fix);
   }
-  const fileStart = () => { $("ask").hidden = true; ANS = { prompts: {}, asks: {} }; FIXED = false; return fileRun(); };
+  const fileStart = () => { $("ask").hidden = true; ANS = { prompts: {}, asks: {} }; FIXED = false; WHERE_SENT = null; return fileRun(); };
   $("file").onclick = () => { fileStart(); };
   $("fixgo").onclick = () => {
     const fixes = [...$("fixt").tBodies[0].rows].map((tr) => { const s = tr.querySelectorAll("select"); return { seq: tr.dataset.seq, action: s[0].value, staged: s[1].value }; });
@@ -783,7 +845,7 @@
   $("snext").onclick = () => {
     if (S.busy || S.sending || CD) return;
     resetLater(); tmReset(); ulogClear();
-    Object.assign(S, { batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, cardsFor: null, bins: {}, mixOpen: {} });
+    Object.assign(S, { batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, cardsFor: null, bins: {}, mixOpen: {}, where: null });
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = ""; });
     $("flags").replaceChildren(); $("mxg").replaceChildren(); $("mxwrap").hidden = true; $("b3").tBodies[0].replaceChildren(); $("b3wrap").hidden = true;
     paint(); scrollTo(0, 0); $("list").click();

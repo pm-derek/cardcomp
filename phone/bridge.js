@@ -1187,7 +1187,7 @@
     "#phonebar .pki.g{border-color:var(--gold)}#phonebar .pkim{display:block;width:100%;height:92px;border-radius:4px;overflow:hidden;background:var(--panel2)}" +
     "#phonebar .pkim img{width:100%;height:100%;object-fit:contain;display:block}" +
     "#phonebar .pki em{font-style:normal;font-size:10px;font-weight:700;line-height:1.15;color:var(--ink);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}" +
-    "#phonebar .pki small{font-size:9px;color:var(--dim);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonebar .pki .pkp{color:var(--gold)}" +
+    "#phonebar .pki small{font-size:9px;color:var(--dim);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#phonebar .pki .pkp{color:var(--gold)}#phonebar .pki .pkf{color:var(--ink);font-weight:600}" +
     "#phonebar .pe{display:flex;align-items:center;gap:8px;padding:6px 0}#phonebar .pe>div:first-child{flex:1;min-width:0}" +
     "#phonebar .pe b{font-size:14px}#phonebar .pe span{display:block;font-size:12px;color:var(--dim);line-height:1.35}#phonebar .ptools{display:flex;gap:6px}" +
     // reading bar: gold, spinner, timer; the card under it dims and takes no taps until the reply
@@ -1456,6 +1456,17 @@
     return ed.concat(fi).join(" ");
   }
   P.printShort = printShort;
+  // the printing a result's one price belongs to (Derek, 2027-01-01: "I need to see Holo type from this screen as well"): the
+  // printing the card opens on (openPrint), in a word or two, "Unl" kept when the card has editions, "+2" = other printings
+  function pricePrint(r) {
+    try {
+      const keys = Object.keys((r && r.px) || {}); if (!keys.length || r.sealed) return "";
+      const k = typeof openPrint === "function" ? openPrint(r) : keys[0], pp = printParts(k, keys, r.n);
+      let t = printShort(pp); if ([].concat(pp.ed).includes("UNLIMITED")) t = "Unl " + t;
+      return t + (keys.length > 1 ? " +" + (keys.length - 1) : "");
+    } catch (_) { return ""; }
+  }
+  P.pricePrint = pricePrint;
   const shortPrint = (k) => { const s = typeof prettyPrinting === "function" ? prettyPrinting(k) : k;
     return s.replace(/^Reverse Holo$/i, "Reverse").replace(/^Normal$/i, "Non-holo").replace(/Unlimited/g, "Unl").replace(/Shadowless/g, "Shdl").replace(/\s*Pattern$/i, "").replace(/Pok[eé] Ball/i, "Poké Ball").replace(/(Ball) Holo$/, "$1"); };
   // wrap the matcher once (automatch.js loads before this file): remember the printing its finish read names
@@ -1844,7 +1855,7 @@
         const img = typeof imgOf === "function" ? imgOf(r) : "", mk = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0;
         return `<div class="pm" data-i="${i}" data-id="${esc(r.id)}"><span class="pmim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
           `<span class="pmt"><b>${esc(r.n)}</b><span>${esc(r.s)}${r.sealed ? " · sealed" : " · #" + esc(r.num)}${(r.lang || "en") === "jp" ? " · JP" : ""}${r.r ? " · " + esc(r.r) : ""}</span></span>` +
-          `<span class="pmp">${mk > 0 ? money(mk) : "–"}<small>mkt</small></span></div>`;
+          `<span class="pmp">${mk > 0 ? money(mk) : "–"}<small>${mk > 0 && pricePrint(r) ? esc(pricePrint(r)) : "mkt"}</small></span></div>`;
       }).join("");
     }
     if (m.innerHTML !== html) {
@@ -1950,7 +1961,7 @@
       const img = typeof imgOf === "function" ? imgOf(r) : "", m = typeof openMarket === "function" ? openMarket(r) : typeof bestMarket === "function" ? bestMarket(r) : 0;
       return `<span class="pki${c.classList.contains("autosug") ? " g" : ""}" data-t="pick" data-id="${esc(r.id)}">` +
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
-        `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small></span>`;
+        `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small>${m > 0 && pricePrint(r) ? `<small class="pkf">${esc(pricePrint(r))}</small>` : ""}</span>`;
     }).join("");
     const html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
     if (el.innerHTML !== html) {
