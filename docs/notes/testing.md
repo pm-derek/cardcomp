@@ -8,7 +8,7 @@ Briefing for Claude Code. Read this before touching the repo.
 
 ## Testing (no build step)
 
-Every pull request runs `.github/workflows/checks.yml`: the syntax checks below, `scripts/rules-check.js` and every `scripts/*-check.js` (browser ones in headless Chromium). When Derek corrects something a machine can check, add it to `scripts/rules-check.js` with an error that says what to do instead, rather than a new "never" line here.
+Every pull request runs `.github/workflows/checks.yml`: the syntax checks below, `scripts/rules-check.js` and every `scripts/*-check.js` (browser ones in headless Chromium, each on its own machine at the same time: a new one is one more name in the `matrix` list). When Derek corrects something a machine can check, add it to `scripts/rules-check.js` with an error that says what to do instead, rather than a new "never" line here.
 
 Syntax-check the app by extracting the last `<script>` block and running Node:
 
