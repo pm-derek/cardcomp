@@ -246,5 +246,5 @@ never over the cheapest listing or 25% over the market (Mew XY192 MP $47.45 -> $
 cheapest listing unless the plain market's was already over it. A listing alone never raises a price. `condPrices` runs
 `condWalk` with and without the crowd check and takes the lower price per condition, then raises a rising condition alone:
 the first version let either one bring a rejected LP market back ($20 -> $34, $28 -> $52; review, 2026-12-22). The crowd check
-needs a read of the last 7 days. The desktop cart still prices off the catalog market and uses neither (nor `overSales`). Checks: pricing-check 7c / 7d,
+needs a read of the last 7 days. The desktop cart priced off the catalog market and used neither until 2026-12-31; now `cartBid` prices each card from `condPrices`, so a cart card bids what its own row bids (found in a review: an LP row at $26 was $37 in the cart). It redraws when a live price lands, but not while he presses on it, and a tap logs the numbers that were on screen. Check: desk-check, "cart". Checks: pricing-check 7c / 7d,
 phone-check 22b. Extension 0.9.62 (desktop needs it for the crowd check; the phone takes tcgfast.js from the site).

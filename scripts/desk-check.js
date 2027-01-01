@@ -227,7 +227,49 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     ok(r.plain.sel === r.plain.top, T + r.names[3] + ": holo / reverse cards still open on the priciest printing (" + r.plain.sel + ")");
     ok(!errs.length, T + `no page errors (${errs.join("; ")})`); await p.context().close();
   };
-  await Promise.all([dial(), run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true), editions(660), editions(360, true)]);
+  // the cart bids what the card's own row bids (2026-12-31: an LP row at $26 was $37 in the cart)
+  const cart = async () => {
+    const p = await (await browser.newContext({ viewport: { width: 660, height: 900 } })).newPage(), errs = []; p.on("pageerror", (e) => errs.push(e.message));
+    await p.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
+    await p.goto(base + "/index.html"); await p.waitForFunction("window.__ready", null, { timeout: 60000 });
+    const r = await p.evaluate(async () => {
+      const now = Date.now(), d = 864e5, out = [], wait = (n) => new Promise((f) => setTimeout(f, n)), send = () => document.querySelector("#cartsend").dataset.bid;
+      const reads = { "low LP market": ["LP", (m) => ({ m: m * 0.6, src: "market", n: 3, sv: 20, lc: 3, lo: m * 0.62, ls: { p: m * 0.6, at: now - d } })],
+        "NM sold under market": ["NM", (m) => ({ m, src: "market", n: 9, sv: 20, lc: 9, lo: m * 0.7, ss: [1, 2, 3, 4].map((i) => [m * 0.7, now - i * d]) })],
+        "NM crowded": ["NM", (m) => ({ m, src: "market", n: 9, sv: 100, lc: 9, lo: m * 0.6, l3: m * 0.65, ss: [[m * 0.7, now - 2 * d], [m * 0.7, now - 5 * d], [m * 1.5, now - 9 * d]] })],
+        "NM rising": ["NM", (m) => ({ m, src: "market", n: 9, sv: 40, lc: 5, lo: m * 1.3, ss: [1, 3, 5, 7].map((i) => [m * 1.3, now - i * d]) })], "no read": ["NM", null] };
+      const c = CARDS.find((x) => !x.sealed && (x.game || "pkmn") === "pkmn" && (x.lang || "en") === "en" && x.y > 2018 && x.px && Object.keys(x.px).length === 1 && x.px[topPrint(x)].m > 60 && x.px[topPrint(x)].m < 80);
+      const k = topPrint(c), v = c.px[k], pid = v.p || c.pid, keys = CONDS.map((x) => liveKey(pid, k, x));
+      for (const [why, [cond, f]] of Object.entries(reads)) {
+        for (const x of keys) { delete LIVE[x]; delete LIVE_STORE[x]; }
+        if (f) { const o = f(v.m); LIVE[liveKey(pid, k, cond)] = Object.assign({ r: o.m / v.m, nm: v.m, at: now }, o); }
+        clearCart(); openFromCart({ id: c.id, n: c.n, printing: k, game: "pkmn" }); await wait(350);
+        for (const x of CONDS) { const bd = document.querySelector(`.card.open .condgrid .bd[data-cond="${x}"]`), add = document.querySelector(`.card.open .cadd[data-cond="${x}"]`); clearCart(); add.click(); out.push([why, x, bd.dataset.bid, send()]); }
+      }
+      // a live price that lands while the card waits in the cart
+      for (const x of keys) delete LIVE[x]; clearCart(); document.querySelector('.card.open .cadd[data-cond="LP"]').click(); const before = send();
+      applyLive({ pid, printing: tcgPrint(k), cond: "LP", market: v.m * 0.5, fast: true, sales: [{ p: v.m * 0.5, at: now }], salesN: 5, salesSeen: 20, low: v.m * 0.5 }); const after = send();
+      document.querySelector("#cartsend").click(); const tap = LAST_TAP && LAST_TAP.cards && LAST_TAP.cards[0];
+      return { out, before, after, row: document.querySelector('.card.open .condgrid .bd[data-cond="LP"]').dataset.bid, tap: tap && tap.bid, tm: tap && (tap.condMarket || tap.market), lp: v.m * 0.5 };
+    });
+    const h = await p.evaluate(async () => {   // a live price landing mid-tap (review, 2026-12-31): the button went blank, a press was lost
+      const it = CART[0], v = BY_ID.get(it.id).px[it.printing], pid = v.p || BY_ID.get(it.id).pid, cs = document.querySelector("#cartsend"), wait = (n) => new Promise((f) => setTimeout(f, n)), o = {};
+      const land = (x) => applyLive({ pid, printing: tcgPrint(it.printing), cond: "LP", market: v.m * x, fast: true, sales: [{ p: v.m * x, at: Date.now() }], salesN: 5, salesSeen: 20, low: v.m * x });
+      cs.click(); await wait(100); land(0.6); await wait(1300); o.label = cs.textContent; o.bid = cs.dataset.bid;
+      document.querySelector("#cartitems").style.display = "block"; const t = document.querySelector(".carttot"); t.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); land(0.5);
+      o.held = t.isConnected && cs.dataset.bid === o.bid; t.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); await wait(150); o.then = cs.dataset.bid;
+      const keep = BY_ID; BY_ID = new Map(); renderCart(); o.none = cs.textContent + "|" + cs.dataset.bid; BY_ID = keep;
+      CART[0].printing = "Gone"; renderCart(); o.gone = /old price/.test(document.querySelector("#cartitems").textContent); return o; });
+    ok(h.label === "bid $" + h.bid && +h.bid > 1, `cart: a price that lands while "copied" shows leaves the new bid on the button ("${h.label}")`);
+    ok(h.held && +h.then < +h.bid, `cart: a price that lands during a press waits for it ($${h.bid}, then $${h.then})`);
+    ok(h.none === "bid …|" && h.gone, `cart: no bid before the catalog loads; a printing that is gone says "old price" (${h.none})`);
+    const bad = r.out.filter((x) => x[2] !== x[3]);
+    ok(r.out.length === 25 && !bad.length, `cart: one card bids exactly what its own row bids, 5 prices x 5 conditions` + (bad.length ? ": " + bad.slice(0, 6).map((x) => `${x[0]} ${x[1]} row $${x[2]} cart $${x[3]}`).join("; ") : ""));
+    ok(+r.after < +r.before && r.after === r.row, `cart: a live price that lands later updates it ($${r.before} -> $${r.after}, row $${r.row})`);
+    ok(Math.abs(r.tap - +r.after) < 1 && Math.abs(r.tm - r.lp) < 0.02, `cart: the log records the same price and bid ($${r.tm}, $${r.tap})`);
+    ok(!errs.length, "cart: no page errors " + errs.join("; ")); await p.context().close();
+  };
+  await Promise.all([cart(), dial(), run(660), run(1280), hover(660, 900), hover(1280, 800), hover(1680, 950), hover(1280, 800, true), editions(660), editions(360, true)]);
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} failed` : "\nall ok"); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
