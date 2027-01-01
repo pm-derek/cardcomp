@@ -374,6 +374,10 @@ a glance" and "visual emphasis ... on the statistic(s) that should carry the mos
   `by` is never used in the math. Drops are listed apart for the two. The Direct status label shows only on cards whose price stays.
 - Gold = the one to go by, always on the same side as the label: the Direct price when Direct set the price; else the sales median when it
   sells often, the 3 lowest when several sellers agree, or none. Cut-offs are private (`facts` in console.json).
+- 2027-01-01, Derek: "Let's treat that as a persistent way of giving data on cards so that you can bring it over here as well." The numbers
+  live in `card-facts.js` / `card-facts.css` (`CF.look` works them out, `CF.draw` draws the boxes, `CF.reader` reads the cards in view). Both
+  pricing pages use it: a later page where he decides a price uses it too, never a copy. On Daily prices every card that waits for his tick
+  shows them; the other cards open theirs with "Numbers". Display only: what is sent never depends on them, and the list works without them.
 - Beat Direct or wait (Derek, 2026-12-30, "wouldn't we want to beat that price?"): a step that would stop just above the lowest Direct price goes
   1 cent under it when a slightly bigger cut does that, else the card waits. `reach` and `wait` are private (console.json); the same rule is in
   curve_rule.py, so change both together. The send page refuses a cut over 15%, so `reach` can't be more.

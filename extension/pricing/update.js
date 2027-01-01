@@ -913,6 +913,32 @@
   const CV_FRESH = 30 * 60e3;
   /** Another round's record (still to show on Live, or to log) is finished first: a curve run would replace it. */
   const cvBusy = () => { const p = pendGet(); if (!p || p.curve) return false; log("Not yet: " + (p.rows.length ? "the last full round's prices haven't all shown on Live" : "the last full round isn't in the Pull Sheet's record yet") + ". Press \"" + $("recheck").textContent + "\" first.", "warn"); return true; };
+  // The numbers beside each card (Derek, 2027-01-01: "I want to understand lowest listed, lowest direct, median of recent sales, just everything we said before"):
+  // card-facts.js, the same as on the Pricing page. Read only once a list is on screen, and never in the way of it: without them the list works as before.
+  const NB = { ids: {}, cut: null, paid: {}, state: "", miss: false, noIds: false, open: {}, why: "" };   // miss = a file could not be read: asked again with the next list
+  const nbRead = CF.reader($("curve"), () => NB.ids, (sku) => nbDraw(sku), () => S.busy || !!CD);
+  const nbItem = (sku) => { const cv = S.cv; return cv ? (cv.ask || []).concat(cv.send).find((i) => i.sku === sku) : null; };
+  function nbDraw(sku) {
+    const e = $("curve").querySelector('[data-fx="' + sku + '"]'), i = e && nbItem(sku); if (!i) return;
+    const f = nbRead.got.get(sku), p = NB.paid[sku], jp = /Japan/.test(i.line || "");
+    CF.draw(e, { name: i.name, cond: i.cond || "", lang: jp ? "Japanese" : "English", cur: i.cur, nw: i.nw, market: i.market, dl: i.dl }, f, NB.cut, !f && (NB.state !== "done" || nbRead.can(sku)),
+      p ? { v: p.reduce((a, b) => a + b, 0) / p.length, n: p.length, of: Math.max(i.qty, p.length) } : null, NB.state === "done" ? NB.why : "…", "Press Get them again to retry", NB.noIds ? "Sales and listings couldn't be looked up. Press Get them again to retry" : "");
+  }
+  async function nbLoad() {
+    if (NB.state) return; NB.state = "busy";
+    const tok = (await get(["ghToken"])).ghToken, rd = async (p) => {
+      const ac = new AbortController(), stop = setTimeout(() => ac.abort(), 20000);
+      try { const r = await fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/" + p + "?ref=main", { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw" }, cache: "no-store", signal: ac.signal }); return r.ok ? await r.json() : null; } catch (_) { return null; } finally { clearTimeout(stop); } };
+    const [P, K, D] = tok ? await Promise.all([rd("cohorts/pids.json"), rd("price-curve/console.json"), rd("cohorts/cohorts.json")]) : [];
+    const F = K && K.facts, ok = (x) => typeof x === "number" && x > 0;
+    NB.noIds = !(P && P.v === 1 && P.ids); NB.ids = (P && P.v === 1 && P.ids) || {}; NB.why = ""; NB.cut = F && [F.days, F.sales, F.sellers, F.near].every(ok) ? F : null; NB.paid = {};
+    // copies still for sale with a cost on record (cohorts.json: row = [card, .., 5: day sold or -1, .., 7: cost]; card[15] = SKU)
+    if (D && D.v === 1 && Array.isArray(D.sku) && Array.isArray(D.rows)) D.rows.forEach((r) => { const c = D.sku[r[0]], s = c && String(c[15]); if (s && r[5] < 0 && r[7] > 0) (NB.paid[s] = NB.paid[s] || []).push(r[7]); });
+    else NB.why = "Couldn't be read";
+    NB.state = "done"; NB.miss = !P || !K || !D; $("curve").querySelectorAll("[data-fx]").forEach((e) => nbDraw(e.dataset.fx)); nbRead.pump();
+  }
+  /** The row under a card's own row. */
+  function nbRow(i, tr) { const r = el("tr", "fxr"), td = el("td"), e = el("div", "fx"); td.colSpan = 7; e.dataset.fx = i.sku; td.append(e); r.append(td); tr.classList.add("hasfx"); return r; }
   /** Reads the list and Live, and checks every step. -> { send, skip, stop, quiet, at } */
   async function curveLook(got) {   // got: the list just waited for, so an older copy can't slip in on a second read
     S.curve = got || await readCurve(); S.appr = await readApproved();
@@ -943,13 +969,18 @@
       const tr = el("tr"), c = el("td"); c.append(el("div", "nm", i.name), el("div", "dim", [i.cond, i.qty > 1 ? i.qty + " copies" : "", i.set, i.num ? "#" + i.num : ""].filter(Boolean).join(" · ")));
       const V = cvVal(i); tr.append(c, el("td", "n", usd(i.cur)), el("td", "n nw", usd(i.nw)), ...chgCells(V.d, V.pct), el("td", "n", usd(i.market)), el("td", "n", String(i.age))); return tr;
     };
-    if (cv) sorted("cv", cv.send, cvVal).forEach((i) => $("cvrows").append(cvLine(i)));
+    if (cv) sorted("cv", cv.send, cvVal).forEach((i) => {
+      const tr = cvLine(i), on = !!NB.open[i.sku], b = el("button", "fxb", on ? "Hide numbers" : "Numbers"); b.type = "button"; b.dataset.nb = i.sku; b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", (on ? "Hide" : "Show") + " numbers for " + i.name);
+      b.onclick = () => { NB.open[i.sku] = !on; paintCurve(); const again = $("cvrows").querySelector('[data-nb="' + i.sku + '"]'); if (again) again.focus(); };
+      tr.firstChild.append(b); $("cvrows").append(tr); if (on) $("cvrows").append(nbRow(i, tr));
+    });
     if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s wait" : " waits") + " for your tick: over $" + PU_CURVE.tick + ", or the market looks off (a sudden fall, or far from your price). Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
     if (asks.length) sorted("cva", asks, cvVal).forEach((i) => {
       const tr = cvLine(i), td = tr.firstChild, lb = el("label", "tick"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
       x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
-      lb.append(x, el("span", null, "")); lb.lastChild.append(...td.childNodes); td.append(lb); $("cvarows").append(tr);
+      lb.append(x, el("span", null, "")); lb.lastChild.append(...td.childNodes); td.append(lb); $("cvarows").append(tr, nbRow(i, tr));
     });
+    const nb = $("curve").querySelectorAll("[data-fx]"); nb.forEach((e) => nbDraw(e.dataset.fx)); nbRead.watch(); if (nb.length) nbLoad();
     if (!CD) { $("cvgo").hidden = !pick.send.length || !!pick.stop || !fresh; if (pick.send.length) $("cvgo").textContent = "Send " + pick.send.length + " price" + (pick.send.length > 1 ? "s" : ""); }
     const u = undoGet(true); if (!CD) { $("cvundo").hidden = !u; if (u) $("cvundo").textContent = "Put back the " + u.rows.length + " curve prices from " + when(u.at); }
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
@@ -1066,7 +1097,7 @@
       const got = await freshList(say);
       listFits(got);
       say("3 of 3: checking each price against Live…");
-      S.cv = await curveLook(got);
+      nbRead.again(); if (NB.state === "done" && NB.miss) NB.state = ""; S.cv = await curveLook(got);
     } catch (e) { S.cv = { send: [], skip: [], stop: e.message, at: Date.now() }; } finally { lockUI(false); fillApproved(); paint(); paintCurve(); }
   };
   $("cvgo").onclick = () => {

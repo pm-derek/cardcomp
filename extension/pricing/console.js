@@ -186,7 +186,7 @@ const days=k=>k.a<0?'Age unknown':pl(k.a,'day')+(k.l=='C'?' listed':' unsold');
 // gold, the one to go by: Direct when the new price follows it, else recent sales when it sells, the listings when several sellers
 // agree, else none. The cut-offs are private (console.json, facts); without them only Direct can be gold.
 let PID={},FX=new Map(),PHB=new Map();
-const med=a=>{const s=a.slice().sort((x,y)=>x-y),h=s.length>>1;return s.length%2?s[h]:c2((s[h-1]+s[h])/2)},dshort=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const{med,dshort}=CF;
 /** {low, three, last, mid: {v, s (small words)}, lead, why} of one card, or {wait} / {none}. */
 function facts(x){const k=x.k,o=look(k);if(k.l!='C'&&k.dl>0)o.dir={v:k.dl};if(x.t&&x.b.by=='dir'&&o.dir){o.lead='dir';o.why=''}return o}
 function look(k){const o={mkt:k.l!='C'&&k.m>0?{v:k.m}:null},F=K.facts;
@@ -194,20 +194,12 @@ function look(k){const o={mkt:k.l!='C'&&k.m>0?{v:k.m}:null},F=K.facts;
   if(h.rate==null&&h.sellers==null){o.why='No numbers for this one: look at it on the CN / KR page';return o}
   if(F&&o.mid){const hm=(h.pages||[])[0];o.lead='mid';o.why=hm&&!(hm.n>=2)?'Recent sales, from its other TCGplayer page too':'What it has been selling for'}else if(F&&h.sellers>=F.sellers&&o.three){o.lead='three';o.why=`${h.sellers} other sellers, few sales`}else o.why='Too few sales or sellers to be a strong guide';return o}
  const f=FX.get(k.id);if(!f)return Object.assign(o,(PID[k.id]||[]).length?{wait:1}:{why:'Not matched to a TCGplayer page, so only market is known'});
- if(f.none)return Object.assign(o,{why:'Not matched to a TCGplayer page, so only market is known'});
- const a=f.asks,s=f.sales,own=x=>Math.abs(x[2]-k.p)<.005;if(a&&a.length){o.low={v:a[0][0],s:a.some(x=>x[0]==a[0][0]&&own(x))?'maybe yours':''};if(a.length>=3)o.three={v:med(a.slice(0,3).map(x=>x[0]))}}
- if(s&&s.length){o.last={v:s[0][0],s:dshort(s[0][1])};o.mid={v:med(s.map(x=>x[0])),n:s.length,cut:f.cut}}
- if(!a||!s){o.why='TCGplayer didn\'t answer for all of these. Close and open the list to try again';o.bad=1}
- else if(F){const rec=s.filter(x=>Date.now()-x[1]<=F.days*864e5).length,near=a.length?new Set(a.filter(x=>x[1]&&x[0]<=a[0][0]*F.near&&!own(x)).map(x=>x[1])).size:0;
-  if(rec>=F.sales){o.lead='mid';o.why=`Sells often: ${rec>=5?'5+':rec} sales in ${F.days} days`}else if(near>=F.sellers&&o.three){o.lead='three';o.why=`Few recent sales, but ${near} other sellers ask about the same`}else o.why='Too few sales or sellers to be a strong guide'}
- return o}
-// what a sale leaves after TCGplayer's fees and postage: netRegular and netDirect in index.html, and console-check compares them
-const keeps=(s,d)=>d?s<2.5?s/2:s-1.12-Math.min(.0895*s,75)-.025*s-.15-.008*s:s-Math.min(.1075*s,75)-.025*(s+(s<5?1.49:0))*1.07-.3-(s>=50?6.18:.97)-(s>=250?4:0)+(s<5?1.49:0);
+ return Object.assign(o,CF.look(f,k.p,F))}
+const keeps=CF.keeps;
 /** What he paid for the copies still for sale: {v, n known, of}. A copy with no recorded cost is never counted as free. */
 let PAID=new Map();const paid=k=>{const c=PAID.get(k.id);return k.l!='C'&&c&&c.length?{v:c.reduce((a,b)=>a+b,0)/c.length,n:c.length,of:Math.max(k.q,c.length)}:null};
 /** The card's own TCGplayer page. A product id counts only once TCGplayer said it holds this SKU; until then a search, so it can't open a wrong card. */
-function link(k){const h=PHB.get(k.id),f=FX.get(k.id),pid=k.l=='C'?h&&h.pid:f&&f.pid,q=new URLSearchParams();if(!/^\d+$/.test(pid||'')){q.set('q',k.n.replace(/\s*\(.*?\)/g,''));return['https://www.tcgplayer.com/search/all/product?'+q,'Search TCGplayer']}
- if(k.l=='C')q.set('ListingType','custom');else{const m=/^(Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged)\s*(.*)$/.exec(k.cr||'');if(m){q.set('Condition',m[1]);const v=f.print||m[2];if(v)q.set('Printing',v)}q.set('Language',k.l=='J'?'Japanese':'English')}q.set('page','1');return[`https://www.tcgplayer.com/product/${pid}?${q}`,'Open on TCGplayer']}
+function link(k){const h=PHB.get(k.id),f=FX.get(k.id),pid=k.l=='C'?h&&h.pid:f&&f.pid;return CF.link(pid,k.n,k.cr,f&&f.print,k.l=='C'?'custom':k.l=='J'?'Japanese':'English')}
 /** What set this card's new price, from the rule that ran (Derek, 2026-12-30: "when we are pricing based off of direct and when ... overall market"): [chip, sentence]. */
 function basis(x){const k=x.k,m=k.m,at=v=>Math.round(v/m*100)+'%',st=`One change stops at ${Math.round(K.step*100)}%`,d=x.t-k.dl,v=PLAN[k.l][k.r]||[],pl_=v[k.j],D_=DAYS[k.l],when=`day ${D_[k.j]}`+(D_[k.j+1]?` to ${D_[k.j+1]-1}`:' on');if(!x.t)return null;
  if(x.mine)return['Your own price',x.b.t?`Your plan says ${usd(x.b.t)}.`:'Your plan leaves this card as it is.'];if(k.l=='C')return['Priced off their own sales',x.part?'First step of a bigger drop.':'What Chinese and Korean copies sell for, by your plan.'];
