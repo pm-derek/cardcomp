@@ -48,7 +48,7 @@
     el.style.display = "block";
     const sel = `<select id="automodel" title="model that reads the card">${Object.keys(MODELS).map((k) => `<option value="${k}"${k === STATE.model ? " selected" : ""}>${MODELS[k]}</option>`).join("")}</select>`;
     let msg = MSG;
-    if (!STATE.on) msg = "reads the card on stream (experiment): manual = only when you press read, auto = every lot";
+    if (!STATE.on) msg = '<span title="Reads the card on stream (experiment). manual = only when you press read, auto = every lot.">card reader is off</span>';   // Derek, 2027-01-01: the line was dense; the how-to is on hover
     else if (STATE.mode === "manual" && !msg) msg = document.body.classList.contains("phone") ? "tap READ for each card" : "press read (or right-click) for each card";
     else if (!STATE.hasKey) msg = '<span class="bad">add your API key on the extension\'s Options page</span>';
     else if (!msg) msg = "waiting for the next lot";
@@ -108,7 +108,7 @@
       if (top && top !== m.printing) what += ` <span class="bad">&middot; tile bid is ${esc(top)} $${pm(top).toFixed(2)}, read ${esc(m.printing)} $${pm(m.printing).toFixed(2)}: open the card</span>`;
     }
     const t = `${d.src === "cardsight" ? "CardSight" : MODELS[Object.keys(MODELS).find((k) => (d.model || "").includes(k))] || d.model || ""} ${((d.ms || 0) / 1000).toFixed(1)}s`;
-    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : d.second ? "second look: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
+    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : d.second ? "second look: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}<span title="${esc(t + " · " + JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what}${vsNote(m, d)}`;   // which model and how long: on hover (Derek, 2027-01-01)
   }
   // The read button (Derek, 2026-10: "read now" was too small a target, and he presses it every lot because he is
   // faster than the automatic trigger). A tall button left of the search box, in the sticky row, so it never moves.

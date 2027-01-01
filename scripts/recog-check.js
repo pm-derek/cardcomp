@@ -867,7 +867,7 @@ async function appPage(browser, base, blockRecog) {
     const s4 = await q();
     await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 900 }); await ap.waitForTimeout(250);
     const s5 = await q();
-    ok(/pikachu/i.test(s4.q) && /pikachu/i.test(s5.q) && !/looking again/.test(s4.line) && /read Pikachu/.test(s4.line), "second look (app): a second look that sees no card, or reads worse, leaves the first answer up and the line stops saying 'looking again' (" + JSON.stringify([s4.q, s5.q, s4.line.slice(-60)]) + ")");
+    ok(/pikachu/i.test(s4.q) && /pikachu/i.test(s5.q) && !/looking again/.test(s4.line) && /Pikachu ex 238\/191/.test(s4.line), "second look (app): a second look that sees no card, or reads worse, leaves the first answer up and the line stops saying 'looking again' (" + JSON.stringify([s4.q, s5.q, s4.line.slice(-60)]) + ")");
     // the reviewer's cases: the first answer's late picture ranking is not pinned on the second look's card; a pointer resting
     // on the results, or the box cleared with its X, keeps the second look from filling; the log row says "second"
     await ap.waitForTimeout(1700); k2 = Date.now();
@@ -905,7 +905,8 @@ async function appPage(browser, base, blockRecog) {
       claudeLink: !!document.querySelector("#autoclaude"), sure: !!document.querySelector('#results .card[data-id="sv8-238"] .autobadge.strong'), weak: !!document.querySelector('#results .card[data-id="sv8-238"] .autobadge.weak') }));
     const crec = await ap.evaluate((k) => { const rec = { startedAt: k, at: k + 20000, card: { id: "sv8-238", n: "Pikachu ex", label: "tap" }, final: 3, me: false }; window.recogLotDone(rec); return rec.recog; }, ck);
     const shm = (await posted()).filter((m) => m.type === "cardcomp-auto-match" && m.shadow).pop();
-    ok(cst.q === "Pikachu ex 238/191" && cst.first === "sv8-238" && /CardSight 0\.4s/.test(cst.line) && /Claude reads Honchkrow V/.test(cst.line) && cst.claudeLink && !cst.sure && cst.weak,
+    const csTip = await ap.evaluate(() => [...document.querySelectorAll("#autoline [title]")].map((e) => e.title).join(" | "));   // who answered and how fast: on hover since 2027-01-01
+    ok(cst.q === "Pikachu ex 238/191" && cst.first === "sv8-238" && /CardSight 0\.4s/.test(csTip) && !/0\.4s/.test(cst.line) && /Claude reads Honchkrow V/.test(cst.line) && cst.claudeLink && !cst.sure && cst.weak,
       "CardSight first: its answer fills and stays (no swap), Claude's other card is flagged on the line with show Claude's, the pick is not marked sure (" + cst.line.replace(/\s+/g, " ").slice(0, 120) + ")");
     await ap.evaluate(() => document.querySelector("#autoclaude").click()); await ap.waitForTimeout(250);
     const cst2 = await ap.evaluate(() => ({ q: document.querySelector("#q").value, first: (document.querySelector("#results .card") || {}).dataset.id }));
@@ -951,7 +952,7 @@ async function appPage(browser, base, blockRecog) {
   await send({ type: "cardcomp-auto", key: preKey, capAt: preKey, n: 1, pre: true, read: { card_visible: true, name: "Numel", number: "", total: "", language: "en", rarity: "Illustration Rare", confidence: 0.9 }, model: "claude-haiku-5-5", ms: 1100 });
   await ap.waitForTimeout(250);
   st = await ap.evaluate(() => ({ line: document.querySelector("#autoline").textContent, first: (document.querySelector("#results .card") || {}).dataset }));
-  ok(/before start: read Numel/.test(st.line.replace(/\s+/g, " ")) && st.first && st.first.id === "me2pt5-223", "read before the timer: shown as 'before start', Numel IR first");
+  ok(/before start: Numel/.test(st.line.replace(/\s+/g, " ")) && st.first && st.first.id === "me2pt5-223", "read before the timer: shown as 'before start', Numel IR first");
   await send({ type: "cardcomp-auto-adopt", from: preKey, to: lotKey }); await ap.waitForTimeout(100);
   await ap.evaluate((k) => { const rec = { startedAt: k, card: { id: "me2pt5-223", n: "Numel", label: "view" }, final: 4, me: false }; window.recogLotDone(rec); window.__lastRecog = rec.recog; }, lotKey);
   await ap.waitForTimeout(150);
@@ -1283,8 +1284,8 @@ async function appPage(browser, base, blockRecog) {
   await send({ type: "cardcomp-lot-end", rec: { title: "#90", final: 2, bids: 2, startedAt: Date.now() - 20000, at: Date.now(), seller: "s9", room: { sharpie: { ago: 2 } }, leaders: [] } });
   await send({ type: "cardcomp-lot", title: "#91", cur: 3, bids: 2, timer: "00:10", lead: "sharpie", seller: "s9", ended: false, lotStart: Date.now() });
   await ap.waitForTimeout(200);
-  const strip = await ap.evaluate(() => document.querySelector("#lotstrip").innerText.replace(/\s+/g, " "));
-  ok(by === "sharp" && /sharp buyer leads: sharpie/.test(strip) && /here: sharp 1/.test(strip), "buyers: 3 wins at 80% of market tag 'sharp'; in the room and leading, the strip says so (" + strip.slice(0, 80) + ")");
+  const strip = await ap.evaluate(() => document.querySelector("#lotstrip").innerText.replace(/\s+/g, " ")), stripTip = await ap.evaluate(() => document.querySelector("#lotstrip .lsA").title);
+  ok(by === "sharp" && /sharp buyer leads: sharpie/.test(strip) && !/here:/.test(strip) && /in the room: .*sharpie/.test(stripTip), "buyers: 3 wins at 80% of market tag 'sharp'; in the room and leading, the strip says so (" + strip.slice(0, 80) + ")");
   await send({ type: "cardcomp-lot-end", rec: { title: "#91", final: 3, bids: 2, startedAt: Date.now() - 20000, at: Date.now(), seller: "s9", room: {} } }); await ap.waitForTimeout(2800);
   // dashboard daily charts: lots on two days -> spent / net / running net charts and the "where lots sell" strip
   const dch = await ap.evaluate(() => {

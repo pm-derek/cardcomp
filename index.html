@@ -3032,9 +3032,50 @@ function paintLot(){
   const dbg=noTitle ? `<span style="color:var(--faint)">lot title not read · <span class="lotdbg" style="cursor:pointer;color:var(--blue)">${DBG_NOTE||"copy debug"}</span></span>` : "";
   if(nudge){ const i=parts.findIndex(p=>/over your \$/.test(p)); parts.splice(i>=0?i+1:parts.length, 0, nudge); }   // priced out right after "over your $X" (the phone's small card mirrors both)
   // four fixed lines: live (2 lines, 3 on phones, clipped past that), title / debug, logging (late note first)
-  el.innerHTML=`<div class="lsA">${parts.join(" · ")}</div>`+
+  const phoneHTML=()=>`<div class="lsA">${parts.join(" · ")}</div>`+
     `<div class="lsL" style="font-size:11.5px;color:var(--dim)">${[title, dbg].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
     `<div class="lsL" style="font-size:11.5px">${late}${lab}${clr}</div>`;
+  // Desktop (Derek, 2027-01-01: "this information up here feels dense, i rarely read it. improve readability and remove things
+  // that dont matter to me"): the price now, the clock and ONE plain status against his max; warnings only when they apply;
+  // the stream's haul small underneath. Everything else (next bid, bid count, shipping, who leads, % of market, net %, who is
+  // in the room, the lot's title) is in the hover text. Same box, same height. The phone keeps its own line (the overlay reads it).
+  const deskHTML=()=>{
+    const A=[], plain=h=>String(h||"").replace(/<[^>]+>/g,"").replace(/&middot;/g,"·").replace(/\s+/g," ").trim();
+    if(LOT_FLASH) A.push(`<span style="color:var(--green)">${LOT_FLASH}</span>`);
+    if(d.cur!=null) A.push(`<b style="color:${color};font-size:17px">now $${d.cur}</b>`);
+    if(d.timer && !d.ended) A.push(`<b style="font-size:14px">${d.timer}</b>`);
+    const won=d.sold==="me"||d.me, netAt=(()=>{ if(!pricedOut) return ""; const mkt=tap.condMarket||tap.market||0, net=mkt>0 ? npOf(mkt, snapCtx(tap))-d.next : null; return net!=null ? ` <span style="color:${net>=0?"var(--green)":"var(--red)"}">${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)} at $${d.next}</span>` : ""; })();
+    const btn=pricedOut ? ` <button class="lotnudge" data-bid="${d.next}" data-keep="1" style="background:rgba(255,107,107,.12);border:1px solid var(--red);border-radius:6px;color:var(--ink);font:inherit;font-size:12px;line-height:16px;padding:1px 10px;cursor:pointer;vertical-align:1px">bid $${d.next}</button>${netAt}` : "";
+    let stt="";
+    if(d.ended) stt=won ? `<b style="color:var(--green)">you won</b>` : `<span style="color:var(--dim)">sold</span>`;
+    else if(d.me) stt=`<b style="color:var(--green)">you lead</b>${d.placedMax!=null?` <span style="color:var(--dim)">· max set $${d.placedMax}</span>`:""}`;
+    else if(tap && tap.bid<1) stt=`<span style="color:var(--dim)">your max is under $1</span>`;
+    else if(pricedOut) stt=`<b style="color:var(--red)">${over?`over your $${tap.bid}`:`bid not taken, next is $${d.next}`}</b>${btn}`;
+    else if(over) stt=`<b style="color:var(--red)">over your $${tap.bid}</b>`;
+    else if(d.placedMax!=null) stt=`<span style="color:var(--green)">max set $${d.placedMax}</span>`;
+    else if(tap) stt=`<span style="color:var(--ink)">you can bid up to $${tap.bid}</span>`;
+    if(stt) A.push(stt);
+    if(!d.ended && !d.me && d.lead){ const b=buyerProfiles().get(d.lead), tg=b&&b.tags.length?b.tags[0]:"";   // only a tagged buyer leading is worth a word
+      if(tg) A.push(`<span title="${escH(buyerTxt(Object.assign({u:d.lead}, b)))}" style="color:${TAG_COL[tg]}">⚠ ${tg} buyer leads: ${escH(d.lead).slice(0,14)}</span>`); }
+    if((d.prebids||[]).length) A.push(`<span style="color:var(--gold)" title="${escH(d.prebids.map(p=>`Whatnot has your $${+p.amount} pre-bid${p.name?` for ${p.name} ${p.cond}`:""}. The next lot from that listing uses it.`).join("\n"))}">pre-bid ${d.prebids.map(p=>"$"+(+p.amount)).join(", ")} waiting</span>`);
+    if(VERDICT.weak && weakFresh() && !/few \$25\+ cards/.test(VERDICT.weak.txt)) A.push(`<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>`);   // SCOUT (the "few $25+ cards" tag is not shown here: the log does not back it)
+    // the hover text: what the line no longer spells out
+    const here=taggedHere(), tip=[];
+    if(d.title && !noTitle) tip.push(d.title+(d.sub?" · "+d.sub:""));
+    tip.push([d.next!=null?`next bid $${d.next}`:"", d.bids!=null?`${d.bids} bids`:"", d.ship!=null?(d.ship>0?`shipping $${d.ship.toFixed(2)}`:"shipping free"):"", d.ended ? (d.sold&&d.sold!=="?"&&!won?"sold to "+d.sold:"") : (d.lead&&!d.me?"leading: "+d.lead:"")].filter(Boolean).join(" · "));
+    if(tap && tap.bid>=1 && rdOf(tap.bid)) tip.push(`your max $${tap.bid}: ${plain(rdOf(tap.bid))}`);
+    if(pricedOut){ const mkt=tap.condMarket||tap.market||0, o=mkt>0 ? bidRead(d.next, mkt, npOf(mkt, snapCtx(tap))) : null; if(o) tip.push(`at $${d.next}: ${o.pm}% of market · ${nmTxt(o)} net`); }
+    if(here.length) tip.push("in the room: "+here.map(buyerTxt).join("; "));
+    if(LOT_N) tip.push(`lots seen this stream: ${LOT_N}`);
+    // the stream so far, small: cards won, spent, net per hour (the rest on hover)
+    const hl=H && H.n ? `<span style="color:var(--ink)" title="${escH(`spent on wins + this stream's shipping${H.coupons>0?`, after $${H.coupons.toFixed(2)} coupons`:""}${H.ship>0?`, shipping $${H.ship.toFixed(2)}`:""}${H.priced?`; net ${H.net>=0?"+":"−"}$${Math.abs(H.net).toFixed(2)}`:""}${H.ms>=60000?`; ${durTxt(H.ms)} sourcing`:""}${H.off?`; ${H.off} win${H.off===1?"":"s"} left out of net: under 40% of market, likely another printing`:""}${H.unl?`; ${H.unl} without a card`:""}`)}">won ${H.n} · $${Math.round(H.spent)}${H.ms>=60000&&H.hr!=null?` · <span style="color:${H.hr>=0?"var(--green)":"var(--red)"}">${H.hr>=0?"":"−"}$${Math.abs(H.hr).toFixed(0)}/hr</span>`:""}</span>`
+      : LOT_N ? `<span style="color:var(--faint)">no wins yet</span>` : "";
+    const chip=nm ? `<span class="lotchip" style="cursor:pointer;color:var(--blue)" title="search this lot's title">search ${escH(nm)}</span>` : "";
+    return `<div class="lsA" title="${escH(tip.filter(Boolean).join("\n"))}">${A.join(` <span style="color:var(--faint)">·</span> `)||"&nbsp;"}</div>`+
+      `<div class="lsL" style="font-size:11.5px;color:var(--dim)">${[hl, chip, dbg].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
+      `<div class="lsL" style="font-size:11.5px">${late}${lab}${clr}</div>`;
+  };
+  el.innerHTML=document.body.classList.contains("desk") && !document.body.classList.contains("phone") ? deskHTML() : phoneHTML();
   const cl=el.querySelector(".lotclr"); if(cl) cl.onclick=(e)=>{ e.stopPropagation(); const n=Date.now(); LOT_START=Math.max(LOT_START, n); LOT_VIEW_START=n; TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t.t>n); paintLot(); };
   const db=el.querySelector(".lotdbg"); if(db) db.onclick=(e)=>{ e.stopPropagation(); DBG_NOTE="reading…"; paintLot(); extPost({type:"cardcomp-snapshot"}); };
   const ch=el.querySelector(".lotchip"); if(ch) ch.onclick=()=>{ const q=$("#q"); if(q){ q.value=nm; run(q.value); } };

@@ -43,3 +43,13 @@ panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids f
 - **Stale-price banner**: if `data.json`'s `updated` is > 2 days old, a warning shows (the daily ingest may have stalled).
 - **Cart**: tap-to-add per condition; tapping a cart row reopens that card expanded. Uses margin-driven bids.
 - The app uses `localStorage` for game, settings, and cart — that's fine on GitHub Pages (it is only forbidden inside claude.ai artifact sandboxes).
+
+- Lot strip and card reader line, 2027-01-01 (Derek, with two screenshots: "this information up here feels dense, i rarely read
+  it. improve readability and remove things that dont matter to me"). `paintLot` now has `deskHTML` (body.desk, not the phone)
+  and `phoneHTML` (the old line, which the overlay reads by pattern: do not change it from here). Desktop shows the price now,
+  the clock and one status against his max; a tagged buyer leading, a waiting pre-bid and the weak room warning only when they
+  apply; the haul as "won N · $spent · $/hr". Moved to the hover text of the line (`.lsA` title): next bid, bid count, shipping,
+  leader / buyer, "% mkt · net" at his max and at the next bid, buyers in the room, lots seen, the lot's title. The scout's
+  "few $25+ cards" tag is not shown on the desktop strip (the coordinator's list to Derek; stream-scout notes say the log does
+  not back it). Nothing is logged differently. Same box and height (2 lines + 1 row). Card reader line: "card reader is off"
+  (the how-to on hover), and the model and seconds of a read moved into the read's hover text. desk-check has the states.
