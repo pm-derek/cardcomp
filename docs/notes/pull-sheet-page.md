@@ -38,3 +38,10 @@ and white, Sheet2's columns and shading). The packing slips open as TCGplayer's 
   the menu.
 - TCGplayer's tracked slips and 4x6 labels (Dec 2026) are free USPS tracking for US orders under $50, without postage, and making them marks
   the orders shipped. Not used here. Extension 0.9.71.
+- Number beside the name (Derek, 2027-01-01: "it's too much of a jump for my eye to go from the name column ... to get to the ID ...
+  I can see it's Pikachu 3 or Charizard 5", then "we can move the ID number column altogether ... both the direct pull sheet and the
+  regular pull sheet"): the card number prints bold right behind the name and the Number column is gone. The Pull Sheet now sends the
+  name that way plus `nums` (the number behind each row's name); `plCols` trusts a number only when the name cell ends with it, and
+  still folds in an older script's Number column. `plFit` measures the number bold, so the page count shown is what prints. Set still
+  wraps on this page (nothing is cut on paper); in the Google Sheet every column wraps except Set. Extension 0.9.125.
+
