@@ -69,6 +69,23 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     // a long name never hides "clear"; a $1,000+ tile keeps both prices on one line
     await open("nidorina 30th celebration pokemon center exclusive"); await lot(); await p.waitForTimeout(300);
     ok(await p.evaluate(() => { const c = document.querySelector("#lotstrip .lotclr"), r = c && c.getBoundingClientRect(), s = document.querySelector("#lotstrip").getBoundingClientRect(); return !!r && r.right <= s.right && r.width > 30; }), `${w}: "clear" stays in sight beside a long card name`);
+    // the strip (Derek, 2027-01-01: "feels dense, i rarely read it"): price now, clock, one plain status; the rest on hover
+    { const strip = () => p.evaluate(() => { const e = document.querySelector("#lotstrip"), a = e.querySelector(".lsA"); return { t: a.innerText.replace(/\s+/g, " ").trim(), tip: a.title, h: Math.round(e.getBoundingClientRect().height * 10), low: e.querySelector(".lsL").innerText.replace(/\s+/g, " ").trim(), cut: a.scrollHeight > a.clientHeight + 1, btn: (e.querySelector(".lotnudge") || {}).textContent || "" }; });
+      await lot(); await p.waitForTimeout(300); const a1 = await strip();
+      ok(/^now \$4 · 00:24$/.test(a1.t) && !/bids|next \$|lead|% mkt|here:/.test(a1.t) && /next bid \$5 · 3 bids/.test(a1.tip) && /leading: someone/.test(a1.tip) && /\$1 START SINGLES #76/.test(a1.tip) && !/START SINGLES/.test(a1.low), `${w}: the strip shows the price and the clock; next bid, bid count, leader and the lot's title are on hover (${a1.t})`);
+      await open("umbreon neo discovery"); await p.waitForTimeout(300);
+      const tapped = await p.evaluate(() => { const b = document.querySelector('#results .card.open .bd.cpy[data-cond="NM"]') || document.querySelector("#results .card.open .bd.cpy"); if (b) b.click(); return !!b; }); await p.waitForTimeout(400);
+      await lot({ cur: 4, next: 5 }); await p.waitForTimeout(300); const a2 = await strip();
+      ok(tapped && /^now \$4 · 00:24 · you can bid up to \$\d+$/.test(a2.t) && /your max \$\d+: \d+% /.test(a2.tip) && a2.h === a1.h, `${w}: after a bid tap, one plain status against his max, and the % of market is on hover (${a2.t})`);
+      await lot({ cur: 99999, next: 100000 }); await p.waitForTimeout(300); const a3 = await strip();
+      ok(/over your \$\d+/.test(a3.t) && /nets [+−]\$/.test(a3.t) && a3.btn === "bid $100000" && !/% mkt|net$/.test(a3.t) && a3.h === a1.h && !a3.cut, `${w}: priced out: "over your max", the one-tap next bid and what it nets, same height, nothing cut (${a3.t})`);
+      await lot({ cur: 5, ended: true, sold: "someone", timer: "" }); await p.waitForTimeout(300); const a4 = await strip();
+      ok(/^sold at \$5$/.test(a4.t) && /sold to someone/.test(a4.tip) && !/next bid/.test(a4.tip) && a4.h === a1.h, `${w}: sold: "sold at $5", the buyer on hover (${a4.t})`);
+      const mx = await p.evaluate(() => Math.floor(LAST_TAP.bid)); await lot({ cur: mx - 1, next: mx + 3, ship: 4.5 }); await p.waitForTimeout(300); const a5 = await strip();
+      ok(new RegExp("next bid \\$" + (mx + 3) + " is over your \\$" + mx).test(a5.t) && /shipping \$4\.50/.test(a5.t) && !/you can bid/.test(a5.t) && a5.h === a1.h, `${w}: the next bid already over his max says so, and a shipping charge shows before the first win (${a5.t})`);
+      { const g = await p.evaluate(() => { const d = document.querySelector("#lotstrip .lotdbg"), s = document.querySelector("#lotstrip").getBoundingClientRect(); const r = d && d.getBoundingClientRect(); return d ? { t: d.textContent, in: r.right <= s.right + 0.5 && r.bottom <= s.bottom + 0.5 && r.width > 0 } : null; });
+        ok(g && g.t === "⋯" && g.in, `${w}: the quiet "⋯" debug copy is always on the strip's second line, inside the strip (${JSON.stringify(g)})`); }
+      await lot(); await p.waitForTimeout(200); }
     const two = await p.evaluate(() => { render(CARDS.filter((c) => !c.sealed && nmPrice(c) > 1500 && nmPrice(c) < 9000).slice(0, 8)); return [...document.querySelectorAll("#results .card .bids")].filter((b) => { const m = b.querySelector(".bm b.rounded"), e = b.querySelector(".bp b"); return m && e && (Math.abs(m.getBoundingClientRect().top + m.offsetHeight / 2 - e.getBoundingClientRect().top - e.offsetHeight / 2) > 4 || e.scrollWidth > e.clientWidth + 1 || m.scrollWidth > m.clientWidth + 1); }).length; });
     ok(two === 0, `${w}: $1,000+ tiles show the bid and break-even whole, on one line (${two} broken)`);
     // changing the card on a win: the "use for" row is in sight above the bid buttons, which still send bids
@@ -178,6 +195,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     await p.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
     await p.goto(base + "/index.html" + (phone ? "?phone=1" : ""));
     await p.waitForFunction("typeof CARDS!=='undefined' && CARDS.length>1000", null, { timeout: 60000 });
+    { await p.waitForTimeout(600); const al = await p.evaluate(() => (document.querySelector("#autoline") || {}).textContent || ""); if (al) ok(phone ? !/card reader is off/.test(al) : !/reads the card on stream \(experiment\)/.test(al), `${phone ? "phone" : w}: the card reader line ${phone ? "keeps its full text on the phone (no hover there)" : "is short on desktop"} (${al.replace(/\s+/g, " ").slice(0, 60)})`); }
     const T = `editions ${w}: `;
     const r = await p.evaluate(async () => {
       const mk = (c, k) => { const v = c.px[k]; return (v.m != null ? v.m : v.l) || 0; }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
