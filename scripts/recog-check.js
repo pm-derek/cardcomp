@@ -207,6 +207,7 @@ async function appPage(browser, base, blockRecog) {
     ok(allMega(r.g) && allM(r.mg), "a Pokemon with both kinds: a Mega read shows only Mega cards, an M read only M cards (" + r.g.n.length + " / " + r.mg.n.length + ")");
     ok(r.d.k === "none" && !r.d.n.length, "a Mega name with no M card either still finds nothing (no near-name fill)");
     const ask = fs.readFileSync(path.join(ROOT, "extension/recog/recog-read.js"), "utf8");
+    ok(/only when you can see that mark printed beside the name/.test(ask) && /not "Persian ex"/.test(ask), "the reader is asked to write ex / GX / V only when it is printed");
     ok(/never turn one form into the other/.test(ask) && /"M Steelix EX"/.test(ask) && /"Mega Steelix ex"/.test(ask), "the reader is asked to copy M / Mega as printed");
   }
   // ---------- 1d. Japanese name misread, number right (Derek, 2026-10-23: Mega Golurk ex 109/076 M6 read as Mega Metagross ex)

@@ -293,3 +293,12 @@ ranking away (`LATEST` moves only when the second look is the one shown); a poin
 its X, and the second look's own zoom and early answer now count as his hand on the results; a second look of the same rank that
 is no surer keeps the first; CardSight's late fill cancels it. Log rows: `recog.second` is true for a second look (new field).
 
+**2027-01-01, the reader adds "ex" to a plain card.** Derek: "Scan is randomly adding EX to the end of certain cards, for example,
+the Persian search I just did" (a Japanese Persian illustration card, 100 HP, read as "Persian" then 5 s later as "Persian ex").
+It is the reader, not the matcher or the search: since Dec 22, 16 of 965 phone lots were read both with and without ex on two
+scans of the same card (Persian, Krookodile, Hydreigon, Stoutland, Jirachi, Eevee). A read of "X ex" with no number lists only the
+ex cards, so the plain card is not among the choices. The prompt now says to write ex / EX / GX / V / VMAX / VSTAR only when that
+mark is seen beside the name, and to leave it off when unsure. Not tested (no reader here): score it from the journal by counting
+lots read both ways, and watch for real ex cards now read plain. A picture check across suffixes was tried Dec 31 and dropped
+(2 real catches in 25 flags).
+
