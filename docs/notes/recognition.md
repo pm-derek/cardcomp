@@ -274,7 +274,7 @@ then VSTAR, at 0.3 to 0.7 confidence, and got "EX" on the fifth. Measured idea, 
 same Pokemon under its other suffixes (ex / GX / V / VMAX / VSTAR). On 310 saved scans with such a name, another suffix beat the
 shown list by 0.05+ on 20 of 102 scans he never tapped and on 2 of 182 he confirmed (/tmp/acc/sib.js). Worth building as a flag.
 
-**2027-01-01, second look for read now on desktop (extension 0.9.120).** The phone's rule (2026-12-29) on desktop. Evidence from
+**2027-01-01, second look for read now on desktop (extension 0.9.121).** The phone's rule (2026-12-29) on desktop. Evidence from
 the saved desktop scans (`desk-scans/`, 3,503 lots since Nov 30): 382 lots ended on a shaky read (no card, no name, or the reader
 under 60% sure), 59 of them with the right card on top and tapped; he rescans inside a lot only 164 times in 3,667 scans.
 `recogOnFrame` (recog-bg.js): after a `manual` read that is weak, not failed, with no CardSight answer showing, inside 6 s, it asks
