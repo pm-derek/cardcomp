@@ -974,11 +974,12 @@
       b.onclick = () => { NB.open[i.sku] = !on; paintCurve(); const again = $("cvrows").querySelector('[data-nb="' + i.sku + '"]'); if (again) again.focus(); };
       tr.firstChild.append(b); $("cvrows").append(tr); if (on) $("cvrows").append(nbRow(i, tr));
     });
-    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s wait" : " waits") + " for your tick: over $" + PU_CURVE.tick + ", or the market looks off (a sudden fall, or far from your price). Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
+    if (asks.length) $("cvaskh").textContent = asks.length + " card" + (asks.length > 1 ? "s wait" : " waits") + " for your tick: over $" + PU_CURVE.tick + ", a big cut, or the market looks off (it fell, or is far from your price). Tick the ones to send. A card you leave alone keeps its price." + (pick.stop ? " Untick some: " + pick.stop + "." : "");
     if (asks.length) sorted("cva", asks, cvVal).forEach((i) => {
       const tr = cvLine(i), td = tr.firstChild, lb = el("label", "tick"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
       x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
-      lb.append(x, el("span", null, "")); lb.lastChild.append(...td.childNodes); td.append(lb); $("cvarows").append(tr, nbRow(i, tr));
+      lb.append(x, el("span", null, "")); lb.lastChild.append(...td.childNodes); td.append(lb);
+      const w = (L && L.look && L.look[i.sku]) || ""; if (w) lb.lastChild.append(el("div", "dim", w.charAt(0).toUpperCase() + w.slice(1))); $("cvarows").append(tr, nbRow(i, tr));
     });
     const nb = $("curve").querySelectorAll("[data-fx]"); nb.forEach((e) => nbDraw(e.dataset.fx)); nbRead.watch(); if (nb.length) nbLoad();
     if (!CD) { $("cvgo").hidden = !pick.send.length || !!pick.stop || !fresh; if (pick.send.length) $("cvgo").textContent = "Send " + pick.send.length + " price" + (pick.send.length > 1 ? "s" : ""); }
@@ -986,7 +987,7 @@
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
-      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", cards whose market looks off, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you. Your Sales Tracker e-mails you after each run." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
+      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", big cuts, cards whose market looks off, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you. Your Sales Tracker e-mails you the evening before when a card is worth a look, and after each run." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
       $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
     });
   }
