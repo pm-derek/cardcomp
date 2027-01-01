@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.48";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.49";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -101,6 +101,7 @@
     if (READING && !READING.second && Date.now() - READING.at < 700) return;   // a double tap: the first one stands (never during the automatic second look: his tap always takes a new picture)
     GEN++;
     for (const k in PENDING) delete PENDING[k];
+    if (JOURNAL && !JOURNAL.read && !JOURNAL.err) JOURNAL.err = "cut off by his next tap";   // was a bare "none" file: it looked like a scan that did nothing
     READING = null;
     P.readNow("again");
   };
@@ -115,7 +116,7 @@
     readState(true, "frame");
     keepAtScan();
     let r = ""; try { r = A.grab(req); } catch (e) { r = "error: " + e.message; }
-    if (r && r !== "ok") { delete PENDING[req]; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: r }); }
+    if (r && r !== "ok") { noPicture(PENDING[req], r); delete PENDING[req]; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: r }); }
   };
   // A weak first read gets one fresh picture by itself (Derek, 2026-12-29: "there are some scans that have garbage results, or
   // I know that they scanned at a bad time ... I immediately rescan"). 1,056 phone scans, Dec 22 to 29: 178 came back with no
@@ -157,7 +158,10 @@
   };
   P.frameFail = function (req, why) { const p = PENDING[req]; delete PENDING[req]; if (p && p.gen !== GEN) return; 
     if (p && p.src === "retake" && p.firstRes) { runRead(p.firstImg, 0, 0, Object.assign({}, p, { firstOnly: true })).catch(() => {}).finally(() => { if (p.gen === GEN && READING) { SCAN.post = true; readState(false); } }); return; }   // no second picture: the first read's answer shows
+    noPicture(p, why || "no frame");
     SCAN.post = true; SCAN.err = true; readState(false); toApp({ type: "cardcomp-auto-readack", ok: false, why: why || "no frame" }); };
+  // a tap that got no picture left no trace at all (Derek, 2027-01-01: "I've had some scans not do anything"): journal it
+  function noPicture(p, why) { try { if (!p || p.src === "auto") return; journalStart(p, null); JOURNAL.err = "no picture: " + why; journalFlush(); } catch (_) {} }
 
   // ---------------------------------------------------------------- read journal (Derek, 2026-10-29: "the last few scans
   // on Latios were terrible, take a look", and nothing of them was kept: a read reaches the auction log only as the last
@@ -191,10 +195,36 @@
       if (!r.ok && r.status !== 422) log("scan frame: " + r.status);
     } catch (er) { log("scan frame: " + er.message); }
   }
+  // "Wrong results" mark (Derek, 2027-01-01: "a subtle button for when the scan isn't showing correct results so that data can
+  // be used. It likely certainly means it's not 1 of the first 3 cards but false negatives can happen"). A small thumbs-down on
+  // the picture after his own scan; a tap marks that scan's journal entry (`wrong`: when, the card up, the first 3 listed), a
+  // second tap takes it back. Once the entry is saved, the mark goes to phone-wrong/<same name> instead (no take-back).
+  // It is a strong hint, not proof. It changes nothing on screen but itself.
+  let WRONG = null;
+  const wrongShown = () => !!WRONG && Date.now() - WRONG.at < 180000;
+  P.wrongTap = function () {
+    const w = WRONG; if (!w || (!wrongShown() && !(w.sig && document.querySelector("#phonebar .pkw")))) return;   // the pick row tile outlives the 3 minutes, so it must still work
+    let fc = null, top = []; try { fc = focusCard(); top = cands().slice(0, 3).map((c) => c.dataset.id); } catch (_) {}
+    const mark = { at: Date.now(), shown: fc ? fc.dataset.id : null, top };
+    if (w.e) { w.on = !w.on; if (w.on) w.e.wrong = mark; else delete w.e.wrong; }
+    else if (!w.sent && w.path) {
+      w.on = w.sent = true;
+      let tok = ""; try { tok = A.key("github") || ""; } catch (_) {}
+      if (tok) fetch("https://api.github.com/repos/pm-derek/cardcomp-data/contents/" + w.path.replace(/^phone-reads\//, "phone-wrong/"), { method: "PUT", headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "phone scan marked wrong", content: btoa(unescape(encodeURIComponent(JSON.stringify(Object.assign({ v: 1, scan: w.at, read: w.path }, mark))))) }) })
+        .then((r) => { if (!r.ok) log("wrong mark: " + r.status); }, (er) => log("wrong mark: " + er.message));
+    }
+    // the pick row is changed in place: a repaint would put the row back at its start under his thumb (QA, 2027-01-01)
+    const pt = document.querySelector("#phonebar .pkw");
+    if (pt) { pt.classList.toggle("on", w.on); return; }
+    try { paintBar(); } catch (_) {}
+  };
+  P.wrongState = () => (WRONG ? { at: WRONG.at, on: WRONG.on, sent: WRONG.sent, open: !!WRONG.e, shown: wrongShown() } : null);   // tests
   function journalStart(p, img) {
     journalFlush();
     const e = JOURNAL = { v: 1, at: p.at, src: p.src, seller: SELLER || "", lot: lot ? lot.title : "" }; if (p.first) e.first = p.first;   // text only, no picture (Derek: images eat space)
     JFRAME = Date.now() < FRAME_UNTIL ? { e, img } : null;
+    if (img && p.src !== "auto") WRONG = { at: p.at, e, path: "", on: false, sent: false };   // RECOG the "wrong results" mark belongs to his newest scan
     clearTimeout(e.timer); e.timer = setTimeout(() => { if (JOURNAL === e) journalFlush(); }, 25000);
   }
   function journalFlush() {
@@ -215,6 +245,7 @@
     const d = new Date(e.at), pad = (n) => String(n).padStart(2, "0");
     const name = ((e.read && e.read.name) || e.err || "none").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30).replace(/^-|-$/g, "");
     const path = `phone-reads/${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}/${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${name || "read"}.json`;
+    if (WRONG && WRONG.e === e) { WRONG.path = path; WRONG.e = null; if (e.wrong) WRONG.sent = true; }
     const jf = JFRAME; JFRAME = null;
     if (jf && jf.e === e && e.read && Date.now() < FRAME_UNTIL) frameSave(jf.img, path.replace(/^phone-reads\//, "phone-frames/").replace(/\.json$/, ".jpg"), tok);
     const body = JSON.stringify({ message: "phone read " + (e.read && e.read.name || ""), content: btoa(unescape(encodeURIComponent(JSON.stringify(e)))) });
@@ -1105,6 +1136,10 @@
     "#phonebar .pc{display:flex;gap:7px;align-items:flex-start;padding:3px 0 0}" +
     "#phonebar .pimg{flex:none;width:var(--pw,82px);height:var(--ph,115px);border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
+    "#phonebar .pwr{position:absolute;left:1px;top:42%;transform:translateY(-50%);z-index:2;width:18px;height:18px;border-radius:9px;font-size:9px;line-height:18px;text-align:center;background:rgba(13,16,20,.45);opacity:.55;-webkit-user-select:none;user-select:none}" +
+    "#phonebar .pk{position:relative}#phonebar .pkw{position:absolute;right:1px;top:4px;z-index:2;width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px;text-align:center;background:rgba(13,16,20,.6);opacity:.65;-webkit-user-select:none;user-select:none}#phonebar .pkw.on{opacity:1;background:var(--gold);box-shadow:0 0 0 1.5px rgba(0,0,0,.5)}" +
+    "#phonebar .pimg .pwr.lo{top:60%}#phonecard.nw #phonebar .pimg .pwr.lo{top:56%}#phonecard.s3 #phonebar .pimg .pwr.lo{display:none}" +
+    "#phonebar .pwr.on{opacity:1;background:var(--gold);box-shadow:0 0 0 1.5px rgba(0,0,0,.5)}#phonecard.s3 #phonebar .pwr{width:16px;height:16px;border-radius:8px;font-size:8px;line-height:16px;left:0}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
     "#phonebar .pbadge.sh,#phonebar .pbadge.long{letter-spacing:0}#phonebar .pbadge.long{font-size:9px}" +
     "#phonebar .pimg .nws{position:absolute;left:0;right:0;top:0;font-size:10px;font-weight:800;line-height:1.1;text-align:center;padding:2px 2px 3px;white-space:nowrap;background:rgba(13,16,20,.86);color:var(--gold)}#phonecard.s3 #phonebar .pimg .nws{font-size:8px;padding:1px 1px 2px}" +
@@ -1216,6 +1251,10 @@
     "#phonecard.s3 #phonebar .pq{height:20px;border-width:1px;border-radius:6px}#phonecard.s3 #phonebar .pq b{font-size:10.5px}#phonecard.s3 #phonebar .pq i{font-size:9.5px}" +
     "#phonecard.s6 #phonebar{flex-wrap:wrap;row-gap:2px}#phonecard.s6 #phonebar>.pp{display:grid;order:3;flex:1 1 100%;margin:0}#phonecard.s6 #phonebar .pq{height:18px}" +
     "#phonecard.s2 #phonebar .pi .lg,#phonecard.s2 #phonebar .pi .st,#phonecard.s2 #phonebar .pt span{display:none}#phonecard.s2 #phonebar .pi{margin-top:3px}" +
+    // the way back to the other results stays at every size (Derek, 2027-01-01: "the ability to see search results after you're
+    // already on a specific card page ... it forces me to expand my module at times to find that button again"): small, in the
+    // name line's own height, so no line is added
+    "#phonecard.s2 #phonebar .pi .st[data-t=choices]{display:flex;width:24px;height:15px;min-width:0;border:0;border-radius:4px;background:var(--panel2);font-size:13px;line-height:15px;align-self:center}#phonecard.s6 #phonebar .pi .st[data-t=choices]{display:none}" +   // not on the one-line card: there it sat under the bid tile at 205 px and a tap filled a bid (QA)
     "#phonecard.s3 #phonebar .pb small{display:none}#phonecard.s3 #phonebar .pc>.prow{grid-template-rows:repeat(2,36px)}#phonecard.s3 #phonebar .pc>.prow .pb{height:36px}" +
     "#phonecard.s3 #phonebar .pimg{width:54px;height:75px}#phonecard.s3 #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}#phonecard.s3 #phonebar .pb b{font-size:17px}" +
     "#phonecard.s4 #phonebar .pimg{display:none}#phonecard.s4 #phonebar .pps{display:inline-block}#phonecard.s4 #phonebar .pt{display:flex;align-items:center;flex-wrap:wrap}#phonecard.s4 #phonebar .pt b{flex:1;min-width:0}#phonecard.s4 #phonebar .pt span{flex:1 1 100%}#phonecard.s4 #phonebar .pmiss{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
@@ -1348,6 +1387,7 @@
     wrapEl.addEventListener("click", (e) => {
       if (peekEl && e.target.closest("#phonepeek")) { e.preventDefault(); e.stopPropagation(); peekHide(); return; }
       if (e.target.closest(".pki")) { lastTapAt = Date.now(); if (peekEl) peekHide(); return; }   // a pick; a tap on the picked card's picture right after shows it large
+      if (e.target.closest(".pwr")) { e.preventDefault(); e.stopPropagation(); lastTapAt = 0; P.wrongTap(); return; }   // RECOG "wrong results" mark: never the large picture
       if (e.target.closest(".pjp")) { e.preventDefault(); e.stopPropagation(); if (READ_JP) READ_JP.off = true; touched(); paintBar(); return; }   // RECOG a tap on the red band: "it is English", the Japanese warning ends
       const t = e.target.closest(".pimg");
       if (!t) { if (peekEl) peekHide(); return; }
@@ -1817,7 +1857,7 @@
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : nws + soldS}${badge}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : nws + soldS}${badge}${wrongShown() ? `<span class="pwr${WRONG.on ? " on" : ""}${jm ? " lo" : ""}" data-t="wrong" title="${WRONG.on ? "marked: this scan showed the wrong cards" + (WRONG.sent ? "" : " (tap to take it back)") : "the scan shows the wrong cards? tap to mark it"}">\uD83D\uDC4E</span>` : ""}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
@@ -1963,9 +2003,16 @@
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
         `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small>${m > 0 && pricePrint(r) ? `<small class="pkf">${esc(pricePrint(r))}</small>` : ""}</span>`;
     }).join("");
-    const html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
+    // RECOG the "wrong" mark on the pick row: a small thumbs-down pinned to the row's top right corner, over the row, not in it
+    // (Derek, 2027-01-01, on the first cut's 38 px tile: "feels too intrusive. Takes up so much space"). In sight without
+    // scrolling, no tile moves for it. It stays for the life of this list and is gone with a new list.
+    const sig = order.slice(0, 10).map((c) => c.dataset.id).join(",");
+    if (WRONG && !WRONG.sig && wrongShown()) WRONG.sig = sig;
+    const wt = WRONG && WRONG.sig === sig ? `<span class="pkw${WRONG.on ? " on" : ""}" data-t="wrong" title="none of these is the card? tap to mark the scan">\uD83D\uDC4E</span>` : "";
+    const html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div>${wt}</div>`;
     if (el.innerHTML !== html) {
       el.innerHTML = html; el.dataset.id = "";
+      const wx = el.querySelector('[data-t="wrong"]'); if (wx) wx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); P.wrongTap(); };   // RECOG
       el.querySelectorAll('[data-t="pick"]').forEach((x) => { x.onclick = (e) => { e.preventDefault(); e.stopPropagation(); touched();
         const i = cands().findIndex((c) => c.dataset.id === x.dataset.id); if (i >= 0) { CUR = i; PICKED = true; SHOW_PICK = false; FORCE_ID = null; paintBar(); } }; });
       const sx = el.querySelector('[data-t="search"]'); if (sx) sx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); startFind(); };

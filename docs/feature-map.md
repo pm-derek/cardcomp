@@ -13,7 +13,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | Drops at | Parts |
 |---|---|
 | s1 | scan status line, goal line, lot mirror (printing chips flatten to one line, never dropped) |
-| s2 | set / number / TCG line, the EN / ≡ / 🔍 buttons |
+| s2 | set / number / TCG line, the EN / 🔍 buttons (≡ stays, small, on the name line) |
 | s3 | market and b/e under each bid |
 | s4 | the card picture (printing becomes a word before the name) |
 | s5 | red warnings |
@@ -33,7 +33,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | P4d | Second look on a shaky scan | Your own scan, no setting on screen | The first read finds no card or is under 60% sure: the scan takes a fresh picture by itself, once, and shows that answer (the scan edge stays in its reading colour meanwhile; a name may flash first). A card you chose stays, undimmed, with the answer offered under it. If the second look finds nothing, the first answer shows. Never on an automatic read |
 | P5 | Language button | EN / JP / 中 / 한 button left of the name | Cycles the stops this card has; dots show which |
 | P6 | Name line | Under the bids | Name, set · # · 1/N · TCG read age, volume ("LP 3/mo"), 📦 listed copies. Gold comp line under it on a thin card (listed, last 3 sold) or when the market is over what it sells for ("⚠ 5 sold ~$159 · listed $158 (42) · TCG $192", the price bids use first, two lines) . At a dragged size it gives way before anything else; "⚠" stays before the name when the market is over its sales. Crowded: "⚠ $59.98 crowd · TCG $89.88 · sold ...". Rising: "↑ $55 rising · TCG $47.45 · listed $95 · sold ..." |
-| P7 | Likely cards | ≡ | Pictures of the other likely cards, each with its price and the printing that price is for ("Unl Holo +2", "Cracked Ice"); a tap prices that one |
+| P7 | Likely cards | ≡ (at every panel size down to s5) | Pictures of the other likely cards, each with its price and the printing that price is for ("Unl Holo +2", "Cracked Ice"); a tap prices that one |
 | P8 | Search in the card | 🔍 | Search box in place, top match as you type, keyboard never covers Submit |
 | P9 | Goal line | Top edge of the small card | "Dec profit $3.2k of $4.0k" the month's live total spent and the spend target to the Amex close, "Dec $15k · 3d $640/4.7k" (3d = days left to the Amex close) (spent this Amex statement of what the Sales Tracker allows to its close; the day after the close it starts over at the next statement by itself, and an old cash read shows amber "cash tab 12/17" in place of the month total; bar = progress, tick = days gone, red when low or over; no budget file: "spent $11k · no target"); when the line is tight the small words drop first ("Dec", "won"), then the month total, then the labels ("profit", "to 12/20"), last the "/4.0k" targets; with a priced win in the stream on screen, short labels ("profit $3.2k/4.0k") plus "buy 66% · 9 won" (this stream's blended buy %, green to 65%, gold to 75%, red over); narrow (205 px) keeps only the numbers ("$3.2k  $1.2k  buy 66% · 9"); nothing cut at 250 or 205 px. Weak room (under $10/hr after 15 active min): the stream part turns red, "⚠ weak · buy 66%" |
 | P10 | Shrink | Drag ⤢ down | Parts drop in the order above, the panel never scrolls or jumps . The size comes from the card alone: a line that lands late (last sold, alerts) never moves or resizes a bid |
@@ -42,6 +42,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | P13 | Full view | Tap the card name or "full" | One line per condition (price, ✓ age, max bid, net), details ▾ for the rest . The five bids come first, then "your bid" and the profit steps; the small card's bids are not repeated on top |
 | P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD"), cents under $10 ("WON +$0.40"), with that card's % of market and the stream shipping that came off it ("70% MKT · $0.78 SHIP"), then the stream's new blended buy % ("STREAM 66% MKT", "9 WINS · +18% NET"), or the month ("SPENT $640 / $4.7K, 3D LEFT") when there is none or the budget is low |
 | P15 | Custom fill | A bid tap during a live lot | Bid typed into Whatnot's Custom box, never Place bid. Red line when the screen reader is off |
+| P16 | "Wrong results" mark | A scan of yours, for 3 minutes | A small dim thumbs-down (18 px) on the picture's left edge, or (20 px) at the top right corner over the pick row. Tap = this scan showed the wrong cards (gold); a second tap within about 25 seconds takes it back, after that it is saved for good. Saved with the scan. No bid, line or pick tile moves and the pick row does not jump; not shown when the picture is dropped; below the red Japanese band when that is up |
 
 ## Desktop (CardComp in Chrome + the extension)
 

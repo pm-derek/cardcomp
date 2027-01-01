@@ -450,6 +450,85 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.evaluate(() => window.__phone.journalNow()); await page.waitForTimeout(400);
   const fp2 = await page.evaluate(() => ({ f: window.__fputs.length, j: window.__puts.length }));
   ok(fp2.f === 0 && fp2.j >= 1, `after the end date no frame is saved, the text journal still is (${fp2.f} frames, ${fp2.j} journal)`);
+  // "wrong results" mark (Derek, 2027-01-01): a small thumbs-down on the picture after his own scan; saved with the scan; nothing moves
+  console.log("3f. wrong results mark, and scans that did nothing are journaled");
+  const scan1 = async (src) => { await page.evaluate((s) => window.__phone.readNow(s), src || "bubble"); await page.waitForTimeout(100);
+    await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+    await page.waitForTimeout(1800); };
+  const geo = () => page.evaluate(() => { const r = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().top * 10) / 10 + "/" + Math.round(e.getBoundingClientRect().height * 10) / 10 : "-"; };
+    const w = document.querySelector('#phonebar [data-t="wrong"]'); return { pw: w ? Math.round(w.getBoundingClientRect().width) : 0, ph: w ? Math.round(w.getBoundingClientRect().height) : 0, card: r("#phonecard"), bid: r("#phonebar .pb"), img: r("#phonebar .pimg"), row: r("#phonebar .pkrow"), pick: !!document.querySelector("#phonebar .pk"), pwr: !!w, on: !!w && w.classList.contains("on"), st: window.__phone.wrongState() }; });
+  await page.evaluate(() => { const of = window.fetch; window.__wputs = [];
+    window.fetch = (u, o) => { if (/cardcomp-data\/contents\/phone-wrong\//.test(String(u))) { window.__wputs.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); } return of(u, o); }; });
+  await scan1();
+  const w0 = await geo();
+  ok(w0.pwr && !w0.on && w0.st && w0.st.open, "after his scan the wrong-results mark shows, off (" + (w0.pick ? "on the pick row " : "on the picture ") + JSON.stringify(w0.st) + ")");
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="wrong"]').click()); await page.waitForTimeout(150);
+  const w1 = await geo();
+  ok(w1.on && w1.st.on && w1.card === w0.card && w1.bid === w0.bid && w1.img === w0.img && w1.row === w0.row, `a tap marks it and nothing moves (card ${w0.card} -> ${w1.card}, bid ${w0.bid} -> ${w1.bid})`);
+  const pkW = await page.evaluate(() => !!document.querySelector("#phonepeek"));
+  ok(!pkW, "the tap does not open the large picture");
+  await page.evaluate(() => document.querySelector('#phonebar [data-t="wrong"]').click()); await page.waitForTimeout(150);
+  const w2 = await geo();
+  ok(!w2.on && !w2.st.on, "a second tap takes it back");
+  // QA + Derek ("too intrusive"): on the pick row the mark is a small glyph at the row's top right, over the row; no candidate moves for it,
+  // it stays in sight while the row is scrolled, and a tap on it changes it in place (the row does not jump back)
+  const pr = await page.evaluate(async () => { const row = document.querySelector("#phonebar .pkrow"), t = document.querySelector("#phonebar .pkw"); if (!row || !t) return null;
+    row.scrollLeft = 0; await new Promise((r) => setTimeout(r, 120)); const R = row.getBoundingClientRect(), k1 = row.querySelector(".pki"), tb = t.getBoundingClientRect();
+    const out = { k1x: Math.round(k1.getBoundingClientRect().left - R.left), w: Math.round(tb.width), h: Math.round(tb.height), inRow: row.contains(t), right: Math.round(R.right - tb.right), rowH: Math.round(R.height) };
+    row.scrollLeft = 120; await new Promise((r) => setTimeout(r, 80)); out.sl0 = row.scrollLeft; out.right1 = Math.round(row.getBoundingClientRect().right - t.getBoundingClientRect().right);
+    t.click(); await new Promise((r) => setTimeout(r, 150));
+    const t2 = document.querySelector("#phonebar .pkw"); Object.assign(out, { sl1: row.scrollLeft, same: t2 === t, on: t2.classList.contains("on"), conn: row.isConnected });
+    t2.click(); await new Promise((r) => setTimeout(r, 150)); out.off = !document.querySelector("#phonebar .pkw").classList.contains("on"); out.sl2 = row.scrollLeft; row.scrollLeft = 0; return out; });
+  ok(pr && pr.k1x === 0 && !pr.inRow && pr.w <= 20 && pr.h <= 20, "pick row: the mark is a 20 px glyph over the row, and the first candidate is where it always was (not pushed right): " + JSON.stringify(pr));
+  ok(pr && pr.right === pr.right1 && pr.right <= 4 && (pr.sl0 === 0 || (pr.sl1 === pr.sl0 && pr.sl2 === pr.sl0)) && pr.same && pr.conn && pr.on && pr.off,
+    "pick row: it stays at the top right while the row is scrolled; a tap marks it in place and the row does not jump");
+  await page.evaluate(() => { const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); }); await page.waitForTimeout(400);
+  const c0 = await geo();
+  await page.evaluate(() => { const b = document.querySelector("#phonebar .pimg .pwr"); if (b) b.click(); }); await page.waitForTimeout(150);
+  const c1 = await geo();
+  ok(c0.pwr && !c0.pick && !c0.on && c1.on && c0.bid !== "-" && c1.bid === c0.bid && c1.card === c0.card && c1.img === c0.img && !(await page.evaluate(() => !!document.querySelector("#phonepeek"))),
+    `with a card up the mark sits on the picture; a tap marks it, no bid moves, no large picture (bid ${c0.bid} -> ${c1.bid}, card ${c0.card} -> ${c1.card})`);
+  await page.evaluate(() => { const b = document.querySelector("#phonebar .pimg .pwr"); if (b) b.click(); }); await page.waitForTimeout(150);
+  ok(c0.pw <= 18 && c0.ph <= 18, `the mark on the picture is small (${c0.pw} x ${c0.ph} px)`);
+  // the "other results" button stays when the panel is shrunk (Derek, 2027-01-01), in the name line's own height
+  const ch = await page.evaluate(async () => { const out = [];
+    window.__phone.room(48); await new Promise((r) => setTimeout(r, 350));
+    const b6 = document.querySelector('#phonebar .pi [data-t="choices"]'), s6 = /\bs6\b/.test(document.querySelector("#phonecard").className), v6 = !!b6 && b6.getBoundingClientRect().width > 0;
+    for (const room of [0, 159, 95]) { window.__phone.room(room); await new Promise((r) => setTimeout(r, 350));
+      const b = document.querySelector('#phonebar .pi [data-t="choices"]'), pi = document.querySelector("#phonebar .pi"), nm = document.querySelector("#phonebar .pt b"), pc = document.querySelector("#phonecard");
+      const bb = b ? b.getBoundingClientRect() : null;
+      out.push({ room, lvl: (pc.className.match(/\bs\d\b/g) || []).join(" "), has: !!b, w: bb ? Math.round(bb.width) : 0, h: bb ? Math.round(bb.height) : 0, piH: Math.round(pi.getBoundingClientRect().height * 10) / 10, nmH: Math.round(nm.getBoundingClientRect().height * 10) / 10, cardH: Math.round(pc.getBoundingClientRect().height * 10) / 10 }); }
+    const b = document.querySelector('#phonebar .pi [data-t="choices"]'); if (b) b.click(); await new Promise((r) => setTimeout(r, 300));
+    const pick = !!document.querySelector("#phonebar .pk"); window.__phone.room(0); await new Promise((r) => setTimeout(r, 350));
+    const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); await new Promise((r) => setTimeout(r, 400)); return { out, pick, s6, v6 }; });
+  ok(ch.s6 && !ch.v6, "the one-line card (smallest panel) has no other-results button: it would sit under the bid tile (s6 " + ch.s6 + ", shown " + ch.v6 + ")");
+  ok(ch.out.every((x) => x.has && x.w > 0 && x.h > 0) && ch.out.slice(1).every((x) => x.h <= x.nmH + 1) && ch.pick,
+    "shrunk panel: the other-results button is still there, no taller than the name line, and a tap shows the pick row: " + JSON.stringify(ch));
+  await page.evaluate(() => { window.__puts.length = 0; document.querySelector('#phonebar [data-t="wrong"]').click(); window.__phone.journalNow(); }); await page.waitForTimeout(300);
+  const wj = await page.evaluate(() => window.__puts.map((x) => ({ u: x.u.split("/contents/")[1], e: JSON.parse(decodeURIComponent(escape(atob(x.b.content)))) })));
+  const wje = (wj[wj.length - 1] || {}).e || {};
+  ok(wje.wrong && wje.wrong.at && Array.isArray(wje.wrong.top) && wje.wrong.top.length <= 3 && "shown" in wje.wrong && !(await page.evaluate(() => window.__wputs.length)), "the mark is saved inside that scan's journal entry: " + JSON.stringify(wje.wrong));
+  await scan1(); await page.evaluate(() => { window.__puts.length = 0; window.__phone.journalNow(); }); await page.waitForTimeout(300);
+  const wj2 = await page.evaluate(() => window.__puts.map((x) => x.u.split("/contents/")[1]));
+  await page.evaluate(() => { const b = document.querySelector('#phonebar [data-t="wrong"]'); b.click(); }); await page.waitForTimeout(150);
+  await page.evaluate(() => { const b = document.querySelector('#phonebar [data-t="wrong"]'); b.click(); }); await page.waitForTimeout(200);
+  const wp = await page.evaluate(() => window.__wputs.map((x) => ({ u: x.u.split("/contents/")[1], e: JSON.parse(decodeURIComponent(escape(atob(x.b.content)))) })));
+  ok(wp.length === 1 && wj2.length === 1 && wp[0].u === wj2[0].replace("phone-reads/", "phone-wrong/") && wp[0].e.read === wj2[0] && wp[0].e.scan && (await geo()).on,
+    "marked after the entry was saved: one small file in phone-wrong/ with the same name, and a second tap sends nothing more (" + (wp[0] && wp[0].u) + ")");
+  // scans that did nothing: no picture, and a scan his next tap cut off, each leave a journal entry that says so
+  await page.evaluate(() => { window.__puts.length = 0; window.__phone.readNow("bubble"); window.__phone.frameFail(window.__lastReq, "capture not running"); }); await page.waitForTimeout(300);
+  const nj = await page.evaluate(() => window.__puts.map((x) => JSON.parse(decodeURIComponent(escape(atob(x.b.content))))));
+  ok(nj.some((e) => /^no picture: capture not running/.test(e.err || "")), "a tap that got no picture is journaled: " + JSON.stringify(nj.map((e) => e.err)));
+  await page.waitForTimeout(900);
+  await page.evaluate(() => { window.__puts.length = 0; window.__rr3 = window.recogRead;
+    window.recogRead = (img, mk, key, onPartial) => new Promise((res) => setTimeout(() => res({ read: { card_visible: true, name: "Charizard", number: "4", total: "102", language: "en", confidence: 0.95, box: [] }, ms: 3000 }), 3000));
+    window.__phone.readNow("bubble"); const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900);
+    window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+  await page.waitForTimeout(900);
+  await page.evaluate(() => { window.__phone.stillReading(); window.recogRead = window.__rr3; const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
+  await page.waitForTimeout(3600);
+  const cj = await page.evaluate(() => window.__puts.map((x) => JSON.parse(decodeURIComponent(escape(atob(x.b.content))))));
+  ok(cj.some((e) => e.err === "cut off by his next tap" && !e.read), "a scan his next tap cut off is journaled as that, not as a bare 'none': " + JSON.stringify(cj.map((e) => e.err || (e.read && e.read.name) || "none")));
   // a small picture of the card is kept from each read; a win saves the newest one taken during its lot (Derek, 2026-12-15:
   // "i want to see the image of what was scanned")
   const spc = await page.evaluate(async () => {
@@ -1078,7 +1157,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 64; cv.height = 96; cv.getContext("2d").fillRect(0, 0, 64, 96); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 720, 1560); });
       await page.waitForTimeout(2000);
     };
-    const shown = () => page.evaluate(() => { const b = document.querySelector("#phonebar .pn b"); return b ? b.textContent.trim() : "picker: " + document.querySelector("#phonebar").innerText.split("\n")[0]; });   // an unsure answer shows the likely cards as pictures
+    const shown = () => page.evaluate(() => { const b = document.querySelector("#phonebar .pn b"); return b ? b.textContent.trim() : "picker: " + ((document.querySelector("#phonebar .pki em") || {}).textContent || document.querySelector("#phonebar").innerText.split("\n")[0]); });   // an unsure answer shows the likely cards as pictures
     const alt = () => page.evaluate(() => { const a = document.querySelector("#phonealert .palt"); return a ? a.textContent.replace(/\s+/g, " ").trim() : ""; });
     // the last answer on screen, nothing touched since: a new scan replaces it as before
     await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600);
