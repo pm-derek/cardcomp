@@ -61,12 +61,45 @@ let pendingLog = [], logTimer = null, inflight = [];   // inflight: the batch be
 // The phone app runs this file with a chrome.storage shim that keeps nothing: there the queue is memory only, as before.
 const LOG_KEY = "cardcomp_pendingLog", LOG_CAP = 1500;
 let logRestored = null;
+// room (everyone seen in the last 30 min) was ~90% of a day's log, and every save uploads the whole day again: 11.8 MB a
+// save by the end of 2027-01-01. No app or sheet reads it, so it goes to small files of its own, each written once and
+// never read back here: room/YYYY-MM-DD/HHMMSSmmm.json, [{seller, startedAt, at, src, room}] (seller + startedAt + at =
+// the lot's key). In Chrome a file goes out every 10 minutes, the rows waiting in chrome.storage; the phone keeps nothing
+// over a close, so there one goes out with each save of the log. Rows already in a day file keep their room.
+const ROOM_KEY = "cardcomp_pendingRoom", ROOM_CAP = 300, ROOM_WAIT = 10 * 60000;
+let pendingRoom = [], roomBusy = false, roomKept = false;   // roomKept: chrome.storage really stores (the phone's stand-in never answers)
+function takeRoom(rec) {   // the lot without its room list; the list joins pendingRoom, once a lot however many windows log it
+  if (!rec || !rec.room) return rec;
+  const { room, ...lot } = rec, k = lotKey(rec);
+  if (Object.keys(room).length && !(k && pendingRoom.some((r) => lotKey(r) === k))) pendingRoom = pendingRoom.concat([{ seller: rec.seller, startedAt: rec.startedAt, at: rec.at, src: rec.src, room, q: Date.now() }]).slice(-ROOM_CAP);
+  return lot;
+}
+function saveRoom() {
+  try { chrome.storage.local.set({ [ROOM_KEY]: pendingRoom }, () => { roomKept = true; try { void chrome.runtime.lastError; } catch (_) {} }); } catch (_) {}
+}
+async function flushRoom(tok) {
+  if (roomBusy || !tok || !pendingRoom.length) return;
+  if (roomKept && pendingRoom.length < 100 && Date.now() - (pendingRoom[0].q || 0) < ROOM_WAIT) return;
+  roomBusy = true;
+  const batch = pendingRoom, t = new Date().toISOString();
+  try {
+    const api = `https://api.github.com/repos/${LOG.owner}/${LOG.repo}/contents/room/${t.slice(0, 10)}/${t.slice(11, 23).replace(/\D/g, "")}.json`;
+    const r = await fetch(api, { method: "PUT", headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+      body: JSON.stringify({ message: `Room: ${batch.length} lots`, branch: LOG.branch, content: b64enc(JSON.stringify(batch.map(({ q, ...x }) => x))) }) });
+    if (!r.ok) throw new Error("GitHub PUT " + r.status);
+    pendingRoom = pendingRoom.filter((x) => !batch.includes(x)); saveRoom();
+  } catch (e) { console.warn("CardComp room list:", e.message); if (!logTimer) logTimer = setTimeout(flushLog, 60000); }   // kept: tried again in a minute
+  roomBusy = false;
+}
 function restoreLog() {
   if (!logRestored) logRestored = new Promise((res) => {
     try {
-      chrome.storage.local.get(LOG_KEY, (r) => {
-        const saved = r && Array.isArray(r[LOG_KEY]) ? r[LOG_KEY] : [];
+      chrome.storage.local.get([LOG_KEY, ROOM_KEY], (r) => {
+        const rooms = r && Array.isArray(r[ROOM_KEY]) ? r[ROOM_KEY] : [], have = new Set(rooms.map(lotKey));
+        pendingRoom = rooms.concat(pendingRoom.filter((x) => !have.has(lotKey(x)))).slice(-ROOM_CAP);
+        const saved = (r && Array.isArray(r[LOG_KEY]) ? r[LOG_KEY] : []).map(takeRoom);   // rows queued by an older version still carry it
         if (saved.length) pendingLog = mergeRows(saved.concat(pendingLog)).slice(-LOG_CAP);
+        if (pendingRoom.length) saveRoom();   // also how a fresh worker learns that storage keeps them
         res();
       });
     } catch (_) { res(); }
@@ -83,7 +116,7 @@ async function flushLog() {
   logTimer = null;
   await restoreLog();
   if (inflight.length) { if (!logTimer) logTimer = setTimeout(flushLog, 60000); return; }   // a write is still running
-  if (!pendingLog.length) return;
+  if (!pendingLog.length) return flushRoom(await token());
   const batch = pendingLog; pendingLog = []; inflight = batch;   // still stored (saveLog writes inflight too) until GitHub has it
   const tok = await token();
   let done = false;
@@ -109,6 +142,7 @@ async function flushLog() {
     if (tok && !logTimer) logTimer = setTimeout(flushLog, 60000);
   }
   await saveLog();
+  if (done) await flushRoom(tok);   // after the lots, so a room list can never hold a lot back
 }
 const logDayApi = (name) => `https://api.github.com/repos/${LOG.owner}/${LOG.repo}/contents/${name}`;
 async function logDays(hdr, fromDay) {   // the log's day files from fromDay on: [{name, day}]
@@ -159,6 +193,7 @@ async function pruneLog(since, before) {
   pendingLog = pendingLog.filter((r) => !gone(r));
   let removed = queued - pendingLog.length, nFiles = 0;
   if (removed) await saveLog();
+  if (pendingRoom.some(inRange)) { pendingRoom = pendingRoom.filter((r) => !inRange(r)); saveRoom(); }
   if (!tok) return { ok: false, why: "no GitHub token", removed, failed };
   if (listErr) return { ok: false, why: listErr, removed, failed };
   for (const f of files) {
@@ -322,12 +357,13 @@ function mergeRows(rows) {
   return out;
 }
 function queueLog(rec) {
+  const n = pendingRoom.length; rec = takeRoom(rec); if (pendingRoom.length !== n || n === ROOM_CAP) restoreLog().then(saveRoom);
   pendingLog = mergeRows(pendingLog.concat([rec])).slice(-LOG_CAP);
   saveLog();
   if (!logTimer) logTimer = setTimeout(flushLog, 60000);
 }
 // Worker start: lots queued before the last stop go out now.
-restoreLog().then(() => { if (pendingLog.length && !logTimer) logTimer = setTimeout(flushLog, 5000); });
+restoreLog().then(() => { if ((pendingLog.length || pendingRoom.length) && !logTimer) logTimer = setTimeout(flushLog, 5000); });
 try { chrome.storage.onChanged.addListener((ch) => { if (ch.ghToken && ch.ghToken.newValue && !logTimer) logTimer = setTimeout(flushLog, 2000); }); } catch (_) {}   // token saved: send what was kept
 
 async function test() {
