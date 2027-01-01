@@ -257,3 +257,20 @@ the second look runs (`READING.second`): it used to swallow a tap made right as 
 two scans of one card. Measured on his saved rescans (37 pairs within 20 s where both reads name the same card and he tapped): the second
 scan alone had the right card on top 26 times, the first never where they differed, and filling the second read's missing number, total,
 set or stamp from the first changed 0 of 37. Not built. A sharper picture is what helps, not adding the two reads together.
+
+**2026-12-31, TAG TEAM pairs.** Derek: "Tag team scans struggle when it searches for cards with the ampersand in it. Sometimes it
+returns some of the tag team cards but not all of them". Two causes in `byName` (automatch.js): the reader copies the printed
+"TAG TEAM" into the name ("Reshiram & Charizard Tag Team GX": nothing found, three scans in a row), and sometimes names the pair
+the other way round ("Giratina & Garchomp GX"). The words are dropped and a pair read with "&" finds the same two names in
+either order; a pair that does not exist still shows nothing. One cause in `parse` (index.html): "gx" took the filter and "tag
+team" stayed as name words, so a typed or handed-over "Pikachu & Zekrom Tag Team GX" lost cards; beside a pair or "gx" the words
+are dropped, "and" reads as "&", and "Mega" in a pair is part of the name. Replay of 1,069 saved phone scans: 1 changed (nothing
+shown -> the pair listed). Checks in recog-check.
+
+**2026-12-31, two reports that were not a wrong match.** (1) "Sylveon ex shown as Sylveon-GX": the saved frames show the 11:34 PM
+scan was a real Sylveon-GX (200 HP); the screenshot was the next lot with the old list still up. (2) Jirachi ex (30th Celebration)
+failed three times: the card was about a sixth of the frame, dark, with a chat drawing over it; the reader wrote GX, then plain,
+then VSTAR, at 0.3 to 0.7 confidence, and got "EX" on the fifth. Measured idea, NOT built: let the picture model also score the
+same Pokemon under its other suffixes (ex / GX / V / VMAX / VSTAR). On 310 saved scans with such a name, another suffix beat the
+shown list by 0.05+ on 20 of 102 scans he never tapped and on 2 of 182 he confirmed (/tmp/acc/sib.js). Worth building as a flag.
+

@@ -171,6 +171,29 @@ async function appPage(browser, base, blockRecog) {
   ok(by2[34].sug === "me55c-106", "anniversary stamp read as 25th still finds the 30th Celebration Classic Collection Shining Celebi, not Neo Destiny");
 
   // ---------- 1c2. "M" or "Mega", never both (Derek, 2026-12-29: M Steelix EX 68 read as Mega found nothing)
+  {   // TAG TEAM pairs (Derek, 2026-12-31): "Tag Team" copied into the name, or the pair named the other way round, found nothing
+    const r = await app.evaluate(() => {
+      const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, sug: m.suggestion || "", n: m.cards.map((c) => c.n), ids: m.cards.map((c) => c.id) }; };
+      const all = (re) => CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && re.test(c.n)).map((c) => c.id).sort().join(",");
+      return { tt: one({ name: "Reshiram & Charizard Tag Team GX" }), plain: one({ name: "Reshiram & Charizard GX" }), swap: one({ name: "Giratina & Garchomp GX" }), swap2: one({ name: "Giratina & Garchomp Tag Team GX" }),
+        no: one({ name: "Giratina & Darkrai GX" }), solo: one({ name: "Charizard GX" }), rc: all(/^Reshiram & Charizard-GX/), gg: all(/^Garchomp & Giratina-GX/) };
+    });
+    const same = (x, want) => x.ids.slice().sort().join(",") === want && want.length > 0;
+    ok(same(r.tt, r.rc) && same(r.plain, r.rc), "Reshiram & Charizard Tag Team GX lists every Reshiram & Charizard-GX, the same as without the words (" + r.tt.n.length + " cards, was " + r.tt.k + ")");
+    ok(same(r.swap, r.gg) && same(r.swap2, r.gg), "Giratina & Garchomp GX finds Garchomp & Giratina-GX, all of them (" + r.swap.n.length + ")");
+    ok(r.no.k === "none" && !r.no.n.length, "a pair that does not exist (Giratina & Darkrai GX) still shows nothing, never a near pair");
+    ok(r.solo.n.length > 0 && r.solo.n.every((n) => !/&/.test(n)), "Charizard GX alone never lists a TAG TEAM pair");
+    // the same names typed (or handed to search by a scan): "tag team" beside a pair, and "and" for "&", lost cards
+    const sr = await app.evaluate(() => {
+      const find = (q) => { const P = parse(q); return searchCards({ q: P.q, qFull: P.qFull, f: P.f }, { all: true }).res.map((x) => x.id || (x.r && x.r.id)); };
+      const want = (re) => CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && re.test(c.n)).map((c) => c.id);
+      const miss = (q, re) => { const got = find(q); return want(re).filter((id) => !got.includes(id)).length; };
+      return { n: want(/^Pikachu & Zekrom-GX/).length, a: miss("Pikachu & Zekrom GX", /^Pikachu & Zekrom-GX/), b: miss("Pikachu & Zekrom Tag Team GX", /^Pikachu & Zekrom-GX/), c: miss("eevee and snorlax gx", /^Eevee & Snorlax-GX/),
+        d: miss("Mega Sableye & Tyranitar GX", /^Mega Sableye & Tyranitar-GX/), solo: find("charizard gx").length };
+    });
+    ok(sr.n >= 3 && sr.a === 0 && sr.b === 0, "search: Pikachu & Zekrom Tag Team GX shows every Pikachu & Zekrom-GX, like the name alone (" + JSON.stringify(sr) + ")");
+    ok(sr.c === 0 && sr.d === 0 && sr.solo > 0, "search: 'and' for '&' and a Mega pair find all their cards");
+  }
   {
     const r = await app.evaluate(() => {
       const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, st: m.strength, sug: m.suggestion || "", n: m.cards.map((c) => c.n), note: m.note || "" }; };

@@ -6398,7 +6398,12 @@ function parse(raw){
       else if(/\bstar\b/.test(text) && !STAR_NOT.test(text)){ f.subtype="Star"; text=text.replace(/\bstar\b/," "); } }
   }
   const SUB = [[/\bbaby\b/,"Baby"],[/\bbreak\b/,"BREAK"],[/\bancient\b/,"Ancient"],[/\bfuture\b/,"Future"],[/\bmega\b/,"MEGA"],[/\bgx\b/,"GX"],[/\btag team\b/,"TAG TEAM"],[/\bultra beast\b|\bub\b/,"Ultra Beast"],[/\bsingle strike\b/,"Single Strike"],[/\brapid strike\b/,"Rapid Strike"],[/\bfusion( strike)?\b/,"Fusion"]];
-  for(const [re,st] of SUB){ if(!f.subtype && re.test(text)){ f.subtype=st; text=text.replace(re," "); break; } }
+  // "Pikachu & Zekrom Tag Team GX" (Derek, 2026-12-31: "returns some of the tag team cards but not all"): "gx" took the
+  // filter and "tag team" stayed as name words no card has. Beside a pair or "gx" the words say nothing more: dropped.
+  if(/\btag team\b/.test(text) && (/&/.test(raw) || /\bgx\b/.test(text))) text=text.replace(/\btag team\b/g," ");
+  const pairGX = /\bgx\b/.test(text) && /&|\band\b/.test(raw.toLowerCase());   // a named pair: "and" is "&", and "Mega" is part of the name ("Mega Sableye & Tyranitar-GX")
+  if(pairGX) text=text.replace(/\band\b/g," ");
+  for(const [re,st] of SUB){ if(pairGX && st==="MEGA") continue; if(!f.subtype && re.test(text)){ f.subtype=st; text=text.replace(re," "); break; } }
 
   if(/\b(vintage|wotc|old|classic(?!\s+collection))\b/.test(text)){ f.eraMax=2003; text=text.replace(/\b(vintage|wotc|old|classic(?!\s+collection))\b/g," "); }   // "classic collection" is a set (Celebrations / 30th Celebration), not an era
   if(/\b(modern|new|recent)\b/.test(text)){ f.eraMin=2020; text=text.replace(/\b(modern|new|recent)\b/g," "); }
