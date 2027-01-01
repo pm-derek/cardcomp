@@ -30,7 +30,7 @@ window.addEventListener("message", (e) => {
   try {
     chrome.runtime.sendMessage(d, (r) => {
       const err = chrome.runtime.lastError;
-      window.postMessage({ type: d.type + "-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why) }, location.origin);
+      window.postMessage({ type: d.type + "-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why), listing: r && typeof r.listing === "string" ? r.listing.slice(0, 60) : "" }, location.origin);
     });
   } catch (_) {
     window.postMessage({ type: d.type + "-ack", ok: false, why: "extension reloaded, refresh CardComp" }, location.origin);

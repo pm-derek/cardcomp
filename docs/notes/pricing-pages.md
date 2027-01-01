@@ -359,7 +359,7 @@ little bit of a risky change."
   (on the real list of Dec 31 that was 3 flags instead of 15).
 - "Began and never ended" and "no run today" are e-mails too, each said once.
 
-## The evening e-mail, and big cuts wait too (2027-01-01, 0.9.125)
+## The evening e-mail, and big cuts wait too (2027-01-01, 0.9.129)
 Derek wanted price check "as a way to alert ... before the auto price curve price updates so that i can override any changes", and said ok to: "normal
 changes go out, but the flagged cards keep their current price until you decide".
 - Which cards wait, and why, is decided in one place: the private repo's list (`over`, with the words in `look`). This page shows the words under each

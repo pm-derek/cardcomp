@@ -41,7 +41,7 @@ window.addEventListener("message", (e) => {
   if (d.type !== "cardcomp-bid" && d.type !== "cardcomp-prebid") return;
   send(d, (r) => {
     const err = chrome.runtime.lastError;
-    cc.contentWindow.postMessage({ type: d.type + "-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why) }, "*");
+    cc.contentWindow.postMessage({ type: d.type + "-ack", ok: !!(r && r.ok) && !err, why: err ? err.message : (r && r.why), listing: r && typeof r.listing === "string" ? r.listing.slice(0, 60) : "" }, "*");
   });
 });
 
