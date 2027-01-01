@@ -98,10 +98,19 @@
       if (!n.startsWith(q + " ")) return false;
       return !MECH.has(n.slice(q.length + 1).split(" ")[0]);   // "mew" must not take "mew ex"
     });
-    const q = norm(name);
+    // TAG TEAM cards (Derek, 2026-12-31: "Tag team scans struggle"): the reader copies the printed "TAG TEAM" into the name
+    // ("Reshiram & Charizard Tag Team GX") and sometimes names the pair the other way round ("Giratina & Garchomp GX"); both
+    // found nothing. The words are dropped, and a pair read with "&" also finds the same two names in the other order.
+    const pair = /&|\band\b/i.test(String(name || ""));
+    const q = norm(name).replace(/\btag team\b/g, " ").replace(/\s+/g, " ").trim();
     if (!q) return { level: 0, cards: [] };
     let cards = starts(q);
     if (cards.length) return { level: 1, cards };
+    if (pair) {
+      const key = (n) => n.split(" ").filter((t) => t !== "and").sort().join(" "), k = key(q);
+      cards = pool.filter(c => c.n.includes("&") && key(norm(c.n)) === k);
+      if (cards.length) return { level: 1, cards };
+    }
     // Prism Star / Gold Star read as words (Derek, 2026-12-11: "prism star" scans found nothing): the catalog prints the
     // mark, "Volcanion ◇", "Charizard ★ δ", which norm() drops. Only cards carrying that mark, so a Prism Star read never
     // takes the plain card and the reverse.
