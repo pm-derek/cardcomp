@@ -378,13 +378,14 @@
   body.desk .obody .condgrid{order:1;grid-template-columns:44px 124px minmax(110px,1fr) 78px 104px 44px;gap:0 12px;font-size:15px}
   /* Pre-bid beside each condition row (Derek, 2027-01-01): at the right end of the grey line under the row, which has its room
      from the start, so no bid, chip or row moves (a column of its own pushed the cart out of the wide pane: QA). */
-  body.desk .condgrid .cdet{position:relative;padding-right:66px}
+  body.desk .obody .condgrid .cdet{position:relative;padding-right:66px}   /* .obody: must win over the line's own padding rule below */
   body.desk .condgrid .cdet .cpre{display:block;position:absolute;right:0;top:0;box-sizing:border-box;width:60px;height:19px;padding:0;font:inherit;font-size:11px;line-height:17px;color:var(--dim);background:var(--panel);border:1px dashed var(--line);border-radius:6px;cursor:pointer;visibility:hidden}
   /* the same from a result that is not open (Derek, 2027-01-01: "prebid from the minimized view on a search result"): pinned to a
      corner of the result, over nothing that takes a tap, so no chip, name or tile changes (in the row of chips it moved them: QA) */
   body.desk #results .card{position:relative}
-  body.desk #results .card:not(.open) .tpre{display:block;position:absolute;left:96px;bottom:3px;box-sizing:border-box;height:17px;padding:0 6px;font:inherit;font-size:10px;line-height:15px;white-space:nowrap;color:var(--dim);background:var(--panel);border:1px dashed var(--line);border-radius:6px;cursor:pointer;visibility:hidden;z-index:1}
-  body.desk #results.grid .card:not(.open) .tpre{left:auto;bottom:auto;right:8px;top:8px;background:rgba(13,16,20,.82);color:var(--ink);border-style:solid}
+  body.desk #results .card:not(.open) .tpre{display:block;position:absolute;left:6px;bottom:4px;box-sizing:border-box;width:52px;height:16px;padding:0;text-align:center;font:inherit;font-size:9px;line-height:14px;white-space:nowrap;color:var(--dim);background:var(--panel);border:1px dashed var(--line);border-radius:6px;cursor:pointer;visibility:hidden;z-index:1}
+  body.desk #results .card:not(.open) .tpre{background:rgba(13,16,20,.82);color:var(--ink);border-style:solid}   /* on the picture: its bottom edge in the list, its top right corner in Tiles */
+  body.desk #results.grid .card:not(.open) .tpre{left:auto;bottom:auto;right:8px;top:8px;width:auto;height:17px;padding:0 6px;font-size:10px;line-height:15px}
   body.desk.wnext #results .card:not(.open) .tpre{visibility:visible} body.desk #results .tpre:hover{border-color:var(--gold);color:var(--ink)}
   body.desk.wnext .condgrid .cdet .cpre{visibility:visible} body.desk .condgrid .cdet .cpre.ask{border:1px solid var(--gold);color:var(--gold)}
   body.desk .condgrid .cdet .cpre:hover:not(:disabled){border-color:var(--gold);color:var(--ink)} body.desk .condgrid .cdet .cpre:disabled{opacity:.35;cursor:default}

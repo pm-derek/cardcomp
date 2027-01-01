@@ -139,7 +139,8 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     // 4d. one listing per card (Derek, 2027-01-01: "this seller has a 39, a 38, and 37 ... without accidentally bidding into the
     // wrong one"; "what if they actually start number 39? Do we accidentally pre-bid into number 40"). Made-up seller.
     const one = (nums, o) => W(([nums, o]) => { QTY1 = true; shop(nums.map((n) => (o.name || "Made Up Ones: NM - DMG") + " #" + n).concat(o.more || [])); }, [nums, o || {}]);
-    const lotOne = (n, o) => W(([n, o]) => window.lot(Object.assign({ t: "Made Up Ones: NM - DMG #" + n, b: 2, c: 3, sold: 1, lead: "someone_else" }, o)), [n, o || {}]);
+    const lotOne = async (n, o) => { if (!(o && o.unseen)) { await W((n) => window.lot({ t: "Made Up Ones: NM - DMG #" + n, b: 1, c: 2, tm: "00:07", lead: "someone_else" }), n); await wn.waitForTimeout(2300); } return lotOne0(n, o); };
+    const lotOne0 = (n, o) => W(([n, o]) => window.lot(Object.assign({ t: "Made Up Ones: NM - DMG #" + n, b: 2, c: 3, sold: 1, lead: "someone_else" }, o)), [n, o || {}]);
     const boxName = () => W(() => (document.querySelector("#portal .n") || {}).textContent || "");
     await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900);
     let s1 = await tap(); b = await box();
@@ -155,7 +156,7 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await W(() => window.lot({ t: "Made Up Ones: NM - DMG #40", b: 0 })); ok(await go() === 0 && (await wn.waitForTimeout(400), !(await box()).open), "#40 shown instead: stopped, and it does not move to #40");
     await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap();
     await lotOne(39, { b: 1 }); ok(await go() === 0, "#39 sold without being seen running: stopped");
-    await cc.waitForTimeout(2900); await reset(); await one([39, 40]); await lotOne(38); await tap();
+    await cc.waitForTimeout(2900); await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap();
     await one([37, 39, 40]); ok(await go() === 0 && /lower number opened/.test(await toast()), "a lower number appears in the Shop while the box is open: stopped");
     // refusals: each says why
     const refuse = async (nums, o, re, name, lotN) => { await reset(); await one(nums, o); await lotOne(lotN || 38, (o || {}).lot); await cc.waitForTimeout(2900); const a = await tap(); await shut(re, name + " [" + a + "]"); };
@@ -171,6 +172,10 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     { const a = await tap(); await shut(/#39 does not show as sold/, "#39 is up next with its tile gone and the last \"won the auction!\" still on the page = refused, never #40 [" + a + "]"); }
     await reset(); await one([39, 40]); await lotOne(38); await W(() => { const d = document.createElement("div"); d.dataset.testid = "listing-card"; d.innerHTML = "<strong title='Made Up Ones: NM - DMG #38'>Made Up Ones</strong><span>Qty. 0</span><span>Sold</span>"; document.getElementById("shop").prepend(d); }); await cc.waitForTimeout(2900);
     await tap(); ok((await box()).open && await boxName() === "Made Up Ones: NM - DMG #39", "the sold #38 left in the Shop with no Pre-bid button does not block #39");
+    // second pass: a sold Shop tile read as the lot row, and a title that changed over the old "Sold" row
+    await reset(); await W(() => { QTY1 = true; shop(["Made Up Ones: NM - DMG #59", "Made Up Ones: NM - DMG #60"]); window.lot({ t: "Made Up Ones: NM - DMG #58", b: 2, c: 3, sold: 1, lead: "someone_else" }); }); await cc.waitForTimeout(2900); await tap(); await shut(/#58 was not seen running/, "#58 first seen already sold (never seen running here) = refused");
+    await reset(); await one([39, 40, 41]); await lotOne(38); await cc.waitForTimeout(2900); await one([40, 41]); await W(() => { document.getElementById("ti").textContent = "Made Up Ones: NM - DMG #39"; }); await cc.waitForTimeout(3300);
+    { const a = await tap(); await shut(/#39 (was not seen running|does not show as sold)/, "the title already reads #39 over #38's Sold row, #39's tile gone = refused, never #40 [" + a + "]"); }
     await reset(); await one([39, 40], { more: ["Made Up Ones: NM - DMG"] }); await lotOne(38); await cc.waitForTimeout(2900); await tap(); await shut(/quantity listing and numbered listings share this name/, "a quantity listing of the bare name beside numbered ones = refused");
     await reset(); await one([39, 40]); await lotOne(38); await W(() => { const b = document.querySelector("#shop button"); b.textContent = "Bid"; b.disabled = true; }); await cc.waitForTimeout(2900); await tap(); await shut(/no Pre-bid button on #39/, "#39 has no Pre-bid button = refused");
     await reset(); await one([39, 40], { more: ["Made Up Ones: Slabs #39"] }); await lotOne(38); await cc.waitForTimeout(2900); await tap();
@@ -253,7 +258,9 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     for (const w of [660, 1280]) { await cc.setViewportSize({ width: w, height: 900 });
       for (const [name, cols] of views) {
         const had = await cc.evaluate((cols) => { const r = document.querySelector("#results"); if (cols) { r.classList.add("grid"); r.dataset.cols = String(cols); } else { r.classList.remove("grid"); delete r.dataset.cols; } return true; }, cols); await cc.waitForTimeout(250);
-        const g = await tg(name);
+        let g = await tg(name);
+        if (!cols) { await cc.evaluate(() => window.run("world championship")); await cc.waitForTimeout(500); const g2 = await tg(name); await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(500);
+          ok(g2.n >= 5 && g2.same && !g2.bad && !g2.out && g2.near >= 6, `${w} px, list with long names (${g2.n} results): the button is on no name, set line or chip (${JSON.stringify({ bad: g2.bad, out: g2.out, near: g2.near })})`); g = await tg(name); }
         ok(had && g.n >= 2 && g.vis === "visible" && g.txt === "pre-bid NM" && g.same && !g.bad && !g.out && g.near >= 6, `${w} px, ${name}: "pre-bid NM" on each closed result, inside it, on no chip, name or set line, at least 6 px from any bid chip (${g.near}), and no result, chip or name is a pixel different with it, without it or without the extension`);
         if (SHOTS) await cc.screenshot({ path: SHOTS + "/results-" + w + "-" + name.replace(" ", "") + ".png" }); } }
     await cc.evaluate(() => { const r = document.querySelector("#results"); r.classList.remove("grid"); delete r.dataset.cols; });

@@ -69,6 +69,11 @@ function pbNext(title, st) {
   // proof that THIS lot sold: "Sold" in its own row, with bids. A "won!" still on the page from the lot before does not count:
   // with #39 already up (and its tile gone) that read as "#39 sold" and the box opened for #40 (skeptic, 2027-01-01).
   if (!(st && st.soldRow && st.bids > 0)) return { why: "lot not sold yet", txt: `lot #${n} does not show as sold and has no listing of its own, so the next one is not certain.` };
+  // ...and that row must be the lot's, not a sold Shop tile read as the lot row (its "Sold" and bids would be the lot before), and
+  // this very lot must have been seen running here: a title that already reads #39 over #38's "Sold" row looks the same as
+  // "#39 sold" (skeptic, second pass). Not seen = refuse.
+  if (lastRow && (lastRow.closest('[data-testid="listing-card"]') || all.some((t) => t.el.contains(lastRow) || lastRow.contains(t.el)))) return { why: "lot row not read", txt: "the lot on stream could not be told from the Shop list. Tap again in a second." };
+  if (!(lot && pbNorm(lot.title) === pbNorm(title) && lot.lastSec != null)) return { why: "lot not seen running", txt: `lot #${n} was not seen running on this page, so the next one is not certain.` };
   const open = all.filter((t) => pbLive(t));
   const back = open.filter((t) => t.n <= n).map((t) => t.n).sort((a, b) => a - b);
   if (back.length) return { why: "not in order", txt: `#${back[0]} is still open in the Shop although #${n} just sold: this seller is not going in order, so the next lot is not certain.` };
