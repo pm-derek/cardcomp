@@ -91,4 +91,16 @@ measure did not hold up.
   5+ min old (`refreshDue`: hidden, not auto-scrolling, no input of Derek's there for 2 min; never a stream page). A
   hidden tab draws only the first screen of tiles: the rest come when Derek looks at the tab (auto-scroll). Unverified
   live: whether Whatnot updates a tile's viewer count in place (if so, those stay fresh without a reload).
+- Cards filter (Derek, 2027-01-01: "filter for expected cards within a stream ... I like to look for modern shows"): chips
+  All / Modern / Vintage / Japanese above the sort (localStorage `cardcomp_livekind`). The kind comes from Derek's own log:
+  `scoutMix(rows)` counts the cards he tapped or opened in a seller's lots (cart lots, Chinese copies and rows with no card
+  left out) as modern (English 2020+), vintage (English before 2010) or Japanese; `lotRow` now keeps the card's year `y`
+  (else `BY_ID`). `scoutKind`: modern at 60%+, vintage 25%+, Japanese 30%+ (several can hold; none = "mixed"); under 10
+  cards read = can't tell, never a guess. Checked on the log (1,411 sittings, 97 later sittings of a seller with 10+ cards
+  before): the past mix carries over (corr 0.45 modern, 0.48 vintage, 0.75 Japanese; 60%+ modern -> half or more modern next
+  time 45 of 56, vintage 10 of 16, Japanese 8 of 12). Tiles say little: the "Vintage" tag is a standing tag (17 of 29 logged
+  tiles, 2 mostly vintage), titles say "modern & vintage"; `scoutTitleKind` counts a title only when it names one kind
+  alone, as a hint ("title says modern"). With a filter on: sellers the log says fit, then "Can't tell yet" (new or under 10
+  cards, title hint first), and a count of the hidden ones with "show all". Each row tags its seller's mix ("modern 80%").
+  App only (no extension change).
 - `node scripts/scout-check.js`. Extension 0.9.91 (rebuilt 2026-12-28 from PR 171, first written as 0.9.37).

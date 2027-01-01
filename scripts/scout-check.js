@@ -117,9 +117,10 @@ async function appChecks(browser, base) {
   ok(!box.rows.some((r) => r.s === "jaysjewels") && /1 other show left out \(not Pokémon/.test(box.text), "a show in another category (jewelry) is left out and counted");
   ok(box.rows.length === 3 && box.rows[2].s === "breaker" && box.rows[2].skip && /1 skipped/.test(box.text), "breaks and spins sit last, dimmed, under \"skipped\"");
   ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
-  const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvchip")].map((b) => b.textContent), on: ($("#livebox .lvchip.on") || {}).textContent,
+  const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvchip[data-sort]")].map((b) => b.textContent), on: ($("#livebox .lvchip.on[data-sort]") || {}).textContent, kinds: [...document.querySelectorAll("#livebox .lvchip[data-kind]")].map((b) => b.textContent).join("|"),
     best: [...document.querySelectorAll("#livebox .lvrow.lvbest b")].map((b) => b.textContent), nums: [...document.querySelectorAll("#livebox .lvrow")][0].querySelectorAll(".lvnum").length }));
   ok(cols.head.join("|") === "Best fit|Small rooms|Margin|$/hr|$25+ cards" && cols.on === "Best fit" && cols.nums === 4, `sort chips and four number columns (${cols.head.join(", ")})`);
+  ok(cols.kinds === "All|Modern|Vintage|Japanese", `card filter chips (${cols.kinds})`);
   const grp = await page.evaluate(() => { const el = $("#livebox .lvlist"), kids = [...el.children];
     const sec = kids.filter((k) => k.classList.contains("lvsec")).map((k) => k.firstChild.textContent);
     const i = (t) => kids.findIndex((k) => k.classList.contains("lvsec") && k.textContent.startsWith(t));
@@ -146,7 +147,37 @@ async function appChecks(browser, base) {
   ok(shr.at && !shr.bt && shr.b > shr.a && /thin data/.test(shr.aw), `a deep record outranks 2 lucky wins, which say "thin data" (${JSON.stringify(shr)})`);
   ok(srt.fit === "bcad" && srt.vw === "bacd" && srt.hi === "bacd" && srt.hr === "cbad", `each sort orders by its number, unknowns after, skipped last (${JSON.stringify(srt)})`);
   await page.click('#livebox .lvchip[data-sort="vw"]');
-  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on").textContent === "Small rooms" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
+  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on[data-sort]").textContent === "Small rooms" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
+  const mix = await page.evaluate(() => {
+    const R = (n, la, y) => Array.from({ length: n }, (_, i) => ({ id: "zz-none-" + i, la, y }));
+    const mo = scoutMix([].concat(R(8, "en", 2024), R(2, "en", 2003), [{ id: "", la: "en", y: 2024 }, { id: "zz-m", mu: 3, y: 2024 }, { id: "zz-z", zh: 1, la: "en", y: 2024 }]));
+    return { mo, k: scoutKind(mo), few: scoutKind(scoutMix(R(9, "en", 2024))), jp: scoutKind(scoutMix([].concat(R(4, "jp", 2024), R(6, "en", 2024)))),
+      mixed: scoutKind(scoutMix([].concat(R(5, "en", 2024), R(2, "en", 2003), R(3, "en", 2015)))),
+      t: ["MODERN & VINTAGE $1 STARTS", "$1 MODERN SINGLES", "BUY MY 90s CHILDHOOD", "JAPANESE SINGLES", "$1 START SINGLES"].map(scoutTitleKind) }; });
+  ok(mix.mo.join() === "8,2,0,10" && mix.k.kinds.join() === "modern" && Math.round(mix.k.p.vintage * 100) === 20, `a seller's cards by era from your log (cart lots, Chinese copies and rows with no card left out): ${JSON.stringify(mix.mo)}`);
+  ok(mix.few.kinds === null && mix.few.n === 9, "under 10 cards read: can't tell (never a guess)");
+  ok(mix.jp.kinds.join() === "modern,jp" && mix.mixed.kinds.length === 0, `several kinds can hold at once; none over its line is "mixed" (${mix.jp.kinds}, ${JSON.stringify(mix.mixed.kinds)})`);
+  ok(mix.t.join("|") === "|modern|vintage|jp|", `a title is a hint only when it names one kind alone (${mix.t.join("|")})`);
+  const flt = await page.evaluate(() => {
+    const st = scoutStats(), put = (s, cm) => st.set(s, Object.assign({ s, pw: 20, min: 300, mg: 0.2, mgS: 0.2, hr: 30, hrS: 30, wins: 20, lab: 30, hi: 5, last: Date.now(), cm }));
+    put("modernco", [40, 2, 1, 50]); put("oldco", [5, 30, 2, 50]); put("fewco", [3, 0, 0, 4]);
+    LIVE_NOW = { at: Date.now(), checkedAt: Date.now(), shows: [
+      { id: "kkkkkkkk-0001", s: "modernco", title: "$1 SINGLES", viewers: 20 }, { id: "kkkkkkkk-0002", s: "oldco", title: "$1 SINGLES", viewers: 20 },
+      { id: "kkkkkkkk-0003", s: "fewco", title: "$1 SINGLES", viewers: 20 }, { id: "kkkkkkkk-0004", s: "newbie", title: "$1 MODERN SINGLES", viewers: 20 },
+      { id: "kkkkkkkk-0005", s: "newbie2", title: "$1 SINGLES", viewers: 20 }] };
+    LIVE_OPEN = true; LIVE_KIND = "all"; paintLiveBox();
+    const names = () => [...document.querySelectorAll("#livebox .lvrow b")].map((b) => b.textContent).join(",");
+    const all = names(), tagM = [...document.querySelectorAll("#livebox .lvrow")].find((r) => r.querySelector("b").textContent === "modernco").querySelector(".lvtags").textContent;
+    $('#livebox .lvchip[data-kind="modern"]').click();
+    const m = names(), secs = [...document.querySelectorAll("#livebox .lvsec")].map((x) => x.firstChild.textContent), txt = $("#livebox").textContent, saved = localStorage.getItem("cardcomp_livekind");
+    $('#livebox .lvchip[data-kind="vintage"]').click(); const v = names();
+    $('#livebox .lvchip[data-kind="all"]').click(); const back = names();
+    return { all, tagM, m, secs, hid: /1 show hidden/.test(txt), saved, v, back }; });
+  ok(/modern 80%/.test(flt.tagM), `each row says what its seller's cards were (${flt.tagM})`);
+  ok(flt.m.split(",")[0] === "modernco" && !flt.m.includes("oldco") && flt.hid && flt.saved === "modern", `Modern: the seller your log says is modern, the old-cards seller hidden and counted (${flt.m})`);
+  ok(/^modernco,newbie,/.test(flt.m) && flt.m.split(",").length === 4 && flt.secs.join("|") === "Modern: your log says so (1)|Can't tell yet (3)", `sellers the log can't tell are listed after, the one whose title says modern first (${flt.m}; ${flt.secs.join(" | ")})`);
+  ok(flt.v.split(",")[0] === "oldco" && !flt.v.includes("modernco") && flt.back.split(",").length === 5, `Vintage picks the other seller; All shows every show again (${flt.v})`);
+  await page.evaluate(() => { LIVE_KIND = "all"; localStorage.removeItem("cardcomp_livekind"); LIVE_OPEN = false; paintLiveBox(); });
   await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
