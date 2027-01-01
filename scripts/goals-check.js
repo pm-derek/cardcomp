@@ -50,7 +50,8 @@ function serve() {
 
 async function appChecks(browser, base) {
   console.log("2. the app");
-  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), d = now.getDate();
+  // a fixed day: on the 1st of a month, before 9 AM, the made-up wins below were still in the future, and the chip's "Dec" was only right in December
+  const NOW = new Date(2026, 11, 16, 15), now = NOW, y = now.getFullYear(), mo = now.getMonth(), d = now.getDate();
   const pad = (n) => String(n).padStart(2, "0"), ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
   const m0 = new Date(y, mo, 1).getTime(), month = ymd(new Date(m0)).slice(0, 7);
   const asOf = new Date(y, mo, 1), close = new Date(y, mo, d + 3);   // cash read on the 1st, statement closes in 3 days
@@ -58,13 +59,14 @@ async function appChecks(browser, base) {
   const win = (at, f, m, np, o) => Object.assign({ s: "sellerA", at, st: at - 60000, f, b: 3, w: "me", me: true, n: "Card", c: "NM", lab: "tap", m, np, id: "x", pr: "", t: "#1", k: "sellerA|" + at }, o || {});
   const rows = [
     win(t(1, 9), 20, 30, 26, {}),             // on the cash read day: counted since the read too (safe side: the balance may have been typed before it)
-    win(Math.min(Date.now() - 60000, t(d, 1)), 50, 70, 61, {}),   // today
+    win(Math.min(+NOW - 60000, t(d, 1)), 50, 70, 61, {}),   // today
     win(m0 - 40 * 86400000, 100, 150, 130, {}),     // before this month and this statement: left out
     win(t(1, 10), 40, 60, 52, { me: false, w: "other" }),   // someone else's
-    win(Math.min(Date.now() - 30000, t(d, 1) + 1000), 15, 0, null, { lab: "", n: "", m: 0 }),   // no card: spent only
+    win(Math.min(+NOW - 30000, t(d, 1) + 1000), 15, 0, null, { lab: "", n: "", m: 0 }),   // no card: spent only
   ];
   const B = { v: 1, month, asOf: ymd(asOf), close: ymd(close), safe: 300, planToClose: 200, planMonth: 1000, goal: 3000, buffer: 1000 };
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await page.clock.setFixedTime(NOW);
   page.on("pageerror", (e) => { console.log("  FAIL page error: " + e.message); fails++; });
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.fulfill({ status: 404, body: "" }));
   await page.addInitScript((rows) => { localStorage.setItem("cardcomp_lots", JSON.stringify(rows)); localStorage.removeItem("cardcomp_budget"); localStorage.setItem("cardcomp_np_model", "2"); }, rows);
