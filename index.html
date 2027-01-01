@@ -1754,7 +1754,7 @@ async function boot(){
   // no-cache = revalidate: a 304 when prices have not changed since the last load (no-store re-downloaded ~1.4 MB every load)
   try{ const d=await (await fetch("./data.json",{cache:"no-cache"})).json(); CARDS=d.cards||[]; SET_SIZE=d.sz||{}; SET_GRP=d.grp||{}; REL=d.rel||{}; DATA_UPDATED=d.updated||""; if(d.pricing) pricingUse(d.pricing, "data.json (daily)"); pricingLive(); }
   catch(e){ CARDS=[]; }
-  buildIndex(); netRowsOnce(); window.__ready=true; setGame(GAME); checkStale(); if(location.hash==="#dash") dashOpen(true); if(location.hash==="#confirm") cqOpen(true);
+  buildIndex(); netRowsOnce(); window.__ready=true; setGame(GAME); if(CART.length) renderCart(); checkStale(); if(location.hash==="#dash") dashOpen(true); if(location.hash==="#confirm") cqOpen(true);
   if(window.parent!==window) document.body.classList.add("framed");   // extension side panel: tighter grid
   loadLive(); setInterval(()=>{ if(document.visibilityState!=="hidden") liveFresh(55000); }, 60000);   // verified condition prices from the live branch: every minute while visible
   const en=CARDS.filter(c=>(c.game||"pkmn")==="pkmn"&&(c.lang||"en")==="en").length;
@@ -2362,8 +2362,8 @@ function sendToWhatnot(s, el, show, labelOnly){
     } else if(ds.keep && LAST_TAP){   // strip nudge ("bid $15"): same card as the max it raises
       LAST_TAP=Object.assign(cardFields(LAST_TAP), { bid:+s, at:Date.now() }); name=LAST_TAP.n||"";
     } else if(ds.cart){   // cart total: one lot holding several cards; label it with all of them
-      const cards=CART.map(it=>{ const r=CARDS.find(x=>x.id===it.id), cond=it.sealed?"sealed":(it.cond||"NM"), atc=it.sealed?it.market:it.market*condMult(cond, it.y, it.market);
-        return Object.assign(cardSnap(r, cond, it.printing, atc, it.n), {bid:+bidForMargin(atc, it.sealed?getNum("tgtmargin",10)/100:speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, it.sealed?saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M"), lot:CART.length>1}):saleCtx(it, cond, {lot:CART.length>1})).toFixed(2)}); });
+      const cards=CART.map(it=>{ const r=CARDS.find(x=>x.id===it.id), b=cartBid(it, CART.length>1);
+        return Object.assign(cardSnap(r, b.cond, it.printing, b.atc, it.n), {bid:+b.bid.toFixed(2)}); });
       name=`${cards.length} cards`;
       LAST_TAP=Object.assign({ id:"", n:cartName(cards), multi:true, cards, cond:"" }, { bid:+s, at:Date.now() });   // named by its cards (Derek, 2026-11-16)
     } else {
@@ -2806,7 +2806,7 @@ window.addEventListener("message", e=>{
   for(const c of CONDS){ const o=(d.conds||{})[c]; if(!o) continue;
     if(o.market>0||o.low>0){ applyLive(Object.assign({pid:q.pid, printing:q.printing, cond:c, fast:true, salesSeen:d.salesSeen}, o)); applied++; }
     parts.push(`${c} ${o.market>0?"$"+o.market.toFixed(2):"no market"}`); }
-  if(!applied && d.vol && LIVE_REDRAW) LIVE_REDRAW();
+  if(!applied && d.vol) liveRedraw();
   const t=(d.conds||{})[q.cond]||{}, ls=t.sales&&t.sales[0];
   const dt=ms=>new Date(ms).toLocaleDateString("en-US",{month:"short",day:"numeric"});
   liveNote(`TCGplayer ${((d.ms||0)/1000).toFixed(1)}s: ${parts.join(" · ")}`+(q.cond?` · ${q.cond} ${ls?`last sold $${ls.p.toFixed(2)} ${dt(ls.at)} (${t.salesN} of the last ${d.salesSeen} sales)`:"no recent sale"}${t.listed?`, ${t.listed}${d.listMore?"+":""} listed from $${t.low.toFixed(2)}`:", none listed"}`:""));
@@ -5445,7 +5445,7 @@ async function loadLive(){
   LIVE_AT=Date.now();
   try{ const r=await fetch(LIVE_URL+"?t="+Date.now(),{cache:"no-store"}); if(r.ok){ const t=await r.text(), j=JSON.parse(t)||{};
     const changed=JSON.stringify(j)!==JSON.stringify(LIVE_STORE); LIVE_STORE=j; try{ localStorage.setItem("cardcomp_live", t); }catch(_){ }
-    if(changed && LIVE_REDRAW) LIVE_REDRAW(); } }catch(_){ }
+    if(changed) liveRedraw(); } }catch(_){ }
 }
 const liveFresh=(ms)=>{ if(Date.now()-LIVE_AT>(ms||30000)) loadLive(); };
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") liveFresh(15000); });
@@ -5503,7 +5503,7 @@ function applyLive(d){
   LIVE[key]=rec;
   const msg={type:"cardcomp-live-save", key, rec};   // the extension writes it to the live branch (desktop only; silent without a token)
   extPost(msg);
-  if(LIVE_REDRAW) LIVE_REDRAW();
+  liveRedraw();
 }
 // Stale condition market (Derek, 2026-10-23, Slugma Deoxys RH: "NM sold 100-200, LP market very low, lowest LP listed
 // very high; LP should relate to NM"). TCGplayer's market price for a thin condition can rest on one old sale. When the
@@ -6032,18 +6032,28 @@ function openFromCart(item){
     if(el){ if(!el.classList.contains("open")){ const row=el.querySelector(".row"); if(row) row.click(); } el.scrollIntoView({behavior:"smooth",block:"center"}); }
   });
 }
+// One cart card: its price, sale and max bid, from the same place as its row in the open card (condPrices), so a live
+// LP read or a crowded / sold-under market counts here too. The cart used to take near mint x the usual share: an LP row
+// bidding $26 was $37 in the cart (2026-12-31). Before the catalog is loaded, or for a card no longer in it, the old estimate.
+function cartPrice(it){
+  const r=BY_ID.get(it.id), v=r&&r.px&&r.px[it.printing], base=v?((v.m!=null?v.m:v.l)||0):0, cond=it.cond||"NM";
+  const row=base>0 ? condPrices(base, it.printing, r.y, v.p||r.pid).find(x=>x.cond===cond) : null;
+  return row && row.atc>0 ? row.atc : it.market*condMult(cond, it.y, it.market);
+}
+function cartBid(it, lot){
+  const sealed=it.sealed || String(it.id||"").startsWith("sl:"), cond=sealed?"sealed":(it.cond||"NM"), card=BY_ID.get(it.id)||it;
+  const atc=sealed ? it.market : cartPrice(it);   // sealed uses its picked weight postage
+  const sc=sealed ? saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M"), lot}) : saleCtx(card, cond, {lot});
+  return { sealed, cond, atc, sc, bid:bidForMargin(atc, sealed ? getNum("tgtmargin",10)/100 : speedOf(card, atc, cond, it.printing).margin, sc) };
+}
+function liveRedraw(){ if(LIVE_REDRAW) LIVE_REDRAW(); if(CART.length) renderCart(); }   // a new live price: the open card and the cart
 function renderCart(){
   const bar=$("#cart"); if(!bar) return;
   if(!CART.length){ bar.style.display="none"; const it=$("#cartitems"); if(it) it.style.display="none"; return; }
   bar.style.display="block";
-  const mf=getNum("tgtmargin",10)/100;
   let totMkt=0, totLeast=0, totBid=0, totNp=0;
   const rows=CART.map((it,i)=>{
-    const sealed = it.sealed || String(it.id||"").startsWith("sl:");
-    const cond = sealed ? "sealed" : (it.cond||"NM");
-    const atc = sealed ? it.market : it.market*condMult(cond, it.y, it.market);
-    const tiers = sealed ? buildSealedFeeTiers(it.wtier||"M") : undefined;   // sealed uses its picked weight postage
-    const lot=CART.length>1, sc=sealed ? saleCtx(it, "sealed", {tiers, lot}) : saleCtx(it, cond, {lot}), bid=bidForMargin(atc, sealed ? mf : speedOf(BY_ID.get(it.id)||it, atc, cond, it.printing).margin, sc); totMkt+=atc; totLeast=Math.max(totLeast, leastProfit(atc, Object.assign({}, sc, {lot:false}))); totBid+=bid; totNp+=npOf(atc, sc);
+    const {cond, atc, sc, bid}=cartBid(it, CART.length>1); totMkt+=atc; totLeast=Math.max(totLeast, leastProfit(atc, Object.assign({}, sc, {lot:false}))); totBid+=bid; totNp+=npOf(atc, sc);
     const pk = (it.game||"pkmn")==="pkmn";
     const badge = pk ? ((it.lang==="jp") ? '<span style="color:var(--gold);font-weight:700">JP</span> ' : '<span style="color:var(--faint)">EN</span> ') : "";
     return `<div class="citem" data-i="${i}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer">
