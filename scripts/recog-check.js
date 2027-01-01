@@ -1452,12 +1452,12 @@ async function appPage(browser, base, blockRecog) {
     const put = (name, rows) => { gh.files[name] = { sha: "s" + (++gh.n), text: JSON.stringify(rows) }; };
     const rowsOf = (name) => (gh.files[name] ? JSON.parse(gh.files[name].text) : null);
     const disk = {}, auth = { tok: "" };   // chrome.storage.local, kept across "worker restarts"
-    const worker = () => {   // a fresh service worker: store.js loaded again, same storage
+    const worker = (phone) => {   // a fresh service worker: store.js loaded again, same storage
       const ctx = vm.createContext({ console: { warn() {}, log() {} }, fetch: fakeFetch, setTimeout: () => 0, clearTimeout() {}, btoa, atob, unescape, escape, encodeURIComponent, decodeURIComponent, Date, JSON, Math, Promise, Object, Array, Set, Map, Error,
         chrome: { runtime: { lastError: null }, storage: { local: {
           get: (k, cb) => { const o = {}; [].concat(k).forEach((x) => { if (x === "ghToken") o.ghToken = auth.tok; else if (x in disk) o[x] = JSON.parse(JSON.stringify(disk[x])); }); Promise.resolve().then(() => cb(o)); },
-          set: (obj, cb) => { for (const x in obj) disk[x] = JSON.parse(JSON.stringify(obj[x])); if (cb) Promise.resolve().then(cb); } } } } });
-      vm.runInContext(fs.readFileSync(path.join(ROOT, "extension/store.js"), "utf8") + "\n;this.S = { queueLog, flushLog, readLog, editLog, pruneLog, mergeRows, restoreLog, saveLog, pend: () => pendingLog };", ctx);
+          set: (obj, cb) => { if (phone) return; for (const x in obj) disk[x] = JSON.parse(JSON.stringify(obj[x])); if (cb) Promise.resolve().then(cb); } } } } });
+      vm.runInContext(fs.readFileSync(path.join(ROOT, "extension/store.js"), "utf8") + "\n;this.S = { queueLog, flushLog, readLog, editLog, pruneLog, mergeRows, restoreLog, saveLog, pend: () => pendingLog, rooms: () => pendingRoom };", ctx);
       return ctx.S;
     };
     const today = new Date().toISOString().slice(0, 10), todayF = "log-" + today + ".json", stored = () => (disk.cardcomp_pendingLog || []).length;
@@ -1476,6 +1476,29 @@ async function appPage(browser, base, blockRecog) {
     gh.failPut.clear(); S = worker(); await S.restoreLog(); await S.flushLog();
     ok(stored() === 0 && (rowsOf(todayF) || []).length === 1, "log queue: written after the restart, storage emptied");
     delete gh.files[todayF];
+
+    // 2b. the room list (2027-01-01: ~90% of the day file, uploaded again with every save) goes to files of its own
+    { const roomFs = () => Object.keys(gh.files).filter((n) => /^room\/\d{4}-\d\d-\d\d\/\d{9}\.json$/.test(n)), inRooms = () => roomFs().flatMap((n) => rowsOf(n)), rst = () => disk.cardcomp_pendingRoom || [];
+      const R = (i) => ({ ["buyer" + i]: { leads: i, joins: 1, chats: 2, min: 9, ago: 1 } }), lot = (i, o) => lotA(Object.assign({ startedAt: i, at: 1000 + i, title: "#r" + i, room: R(i) }, o)), tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+      S = worker(); await S.restoreLog(); S.queueLog(lot(1)); S.queueLog(lot(1)); S.queueLog(lot(2, { room: {} })); await S.saveLog(); await tick();
+      await S.flushLog();
+      const day = rowsOf(todayF);
+      ok(day.length === 2 && day.every((r) => !("room" in r)) && day[0].final === 5 && day[0].winner === "me" && !roomFs().length && rst().length === 1, "room list: left out of the day file, everything else kept, waiting in storage once a lot");
+      S = worker(); await S.restoreLog(); await tick(); S.queueLog(lot(3)); await S.saveLog(); await tick();
+      disk.cardcomp_pendingRoom.forEach((r) => { r.q -= 11 * 60000; }); S = worker(); await S.restoreLog(); await tick();
+      gh.failPut.add("x"); const real = gh.failPut.has; gh.failPut.has = (n) => /^room\//.test(n) || real.call(gh.failPut, n);   // GitHub refuses room files only
+      await S.flushLog();
+      ok(rowsOf(todayF).length === 3 && !roomFs().length && rst().length === 2, "room list: a refused room file never holds back a lot, and its rows stay stored");
+      gh.failPut.has = real; gh.failPut.clear(); await S.flushLog(); await tick();
+      const w = inRooms();
+      ok(roomFs().length === 1 && w.length === 2 && JSON.stringify(w.map((r) => [r.seller, r.startedAt, r.at, r.room])) === JSON.stringify([1, 3].map((i) => ["sellr", i, 1000 + i, R(i)])) && !("q" in w[0]) && !rst().length, "room list: after 10 minutes one file holds every lot's list with the lot's key, nothing lost over a worker restart, even with no new lot");
+      disk.cardcomp_pendingLog = [lot(4)]; S = worker(); await S.restoreLog(); await S.flushLog();
+      ok(rowsOf(todayF).length === 4 && !("room" in rowsOf(todayF)[3]) && S.rooms().length === 1, "room list: a row an older version left in the queue is split too");
+      put(todayF, [lot(7)]); S.queueLog(lot(8)); await S.flushLog();
+      ok(rowsOf(todayF).find((r) => r.startedAt === 7).room.buyer7.leads === 7, "room list: a row already in the day file keeps its list");
+      await S.pruneLog(0); await tick(); ok(!S.rooms().length && !rst().length, "room list: cleared lots take their waiting lists with them");
+      S = worker(true); S.queueLog(lot(5)); await S.flushLog(); ok(inRooms().some((r) => r.startedAt === 5), "room list: the phone (nothing stored over a close) sends it with the same save");
+      for (const n of Object.keys(gh.files)) delete gh.files[n]; for (const k in disk) delete disk[k]; }
 
     // 5. readLog: a day that cannot be read is named, the rest still comes back
     put(F29, [lotA({ at: T0 - 864e5, startedAt: T0 - 864e5 - 9000, title: "#2" })]); put(F30, [lotA()]);
