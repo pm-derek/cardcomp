@@ -168,13 +168,17 @@
   const pen = document.createElement("canvas").getContext("2d");
   const measure = (t, pt, bold) => { pen.font = (bold ? "700 " : "400 ") + pt * 96 / 72 + "px Arial"; return pen.measureText(t).width; };
   function show(r) {
-    const t = $("pull"), c = plCols(r.head, r.rows), fit = plFit(c.head, c.rows, measure);
+    const t = $("pull"), c = plCols(r.head, r.rows, r.nums), fit = plFit(c.head, c.rows, measure, c.tails), nameAt = c.head.indexOf("Product Name");
     const sum = fit ? fit.widths.reduce((a, w) => a + w, 0) : 0;
     t.querySelector("colgroup").replaceChildren(...c.head.map((h, i) => { const e = el("col"); if (fit) e.style.width = (fit.widths[i] / sum * 100).toFixed(3) + "%"; return e; }));
     t.style.setProperty("--pt", (fit ? fit.pt : 9.5) + "pt");
     const cls = (h) => (["Batch", "Seq", "Slip"].indexOf(h) >= 0 ? "b" : "");
     const hr = el("tr"); c.head.forEach((h) => hr.append(el("th", "", h))); t.tHead.replaceChildren(hr);
-    t.tBodies[0].replaceChildren(...c.rows.map((x, i) => { const tr = el("tr", r.shade && r.shade[i] ? "band" : ""); x.forEach((v, j) => tr.append(el("td", cls(c.head[j]), v))); return tr; }));
+    t.tBodies[0].replaceChildren(...c.rows.map((x, i) => { const tr = el("tr", r.shade && r.shade[i] ? "band" : ""); x.forEach((v, j) => {
+        const tail = j === nameAt && c.tails && c.tails[i] ? c.tails[i] : "";
+        if (!tail) { tr.append(el("td", cls(c.head[j]), v)); return; }
+        const td = el("td", cls(c.head[j]), v.slice(0, v.length - tail.length)); td.append(el("b", "num", tail)); tr.append(td);
+      }); return tr; }));
     const at = new Date().toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     $("ptitle").textContent = "Pull sheet " + at + " · " + r.orders + " orders · " + r.cards + " cards";
     const tile = (k, v) => { const d = el("div", "tile"); d.append(el("div", "k", k), el("div", "v", v)); return d; };

@@ -36,7 +36,17 @@ console.log("1. rules (pull-core.js)");
   for (const bad of [good.slice(0, 2), good.slice(1), [good[0], good[2], good[1], good[3]], good.concat(good[0]), [good[0], "scan", good[3]], []]) assert(C.plSlips(bad, O).why, "refused");
   ok("slip pages: a missing, repeated, swapped or unreadable page stops it");
   assert(C.plDoneWhy({ head: ["a"], rows: [["1"]], orders: 2 }, O)); assert(C.plDoneWhy({ head: ["a"], rows: [["1", "2"]], orders: 3 }, O)); assert.strictEqual(C.plDoneWhy({ head: ["a"], rows: [["1"]], orders: 3 }, O), "");
-  { const c = C.plCols(["Batch", "Also", "Set", "Profit"], [["1", "x", " s ", "2.00"]]); assert.deepStrictEqual(c, { head: ["Batch", "Set"], rows: [["1", "s"]] });
+  { const c = C.plCols(["Batch", "Also", "Set", "Profit"], [["1", "x", " s ", "2.00"]]); assert.deepStrictEqual(c, { head: ["Batch", "Set"], rows: [["1", "s"]], tails: null });
+    // Derek, 2027-01-01: the card number sits right behind the name, the Number column is gone (an older script still sends it)
+    const o = C.plCols(["Product Name", "Number", "Set"], [["Houndour - 204/197", "204/197", "s"], ["Snorlax (Secret)", "224/198", "s"], ["Dark Magneton", "", "s"], ["Pikachu - 58/102 (Shadowless)", "58/102", "s"]]);
+    assert.deepStrictEqual(o.head, ["Product Name", "Set"]);
+    assert.deepStrictEqual(o.rows.map((r) => r[0]), ["Houndour 204/197", "Snorlax (Secret) 224/198", "Dark Magneton", "Pikachu - 58/102 (Shadowless)"]);
+    assert.deepStrictEqual(o.tails, ["204/197", "224/198", "", ""], "a number is never printed twice, a card with none gets none");
+    assert.deepStrictEqual(C.plCols(["Product Name", "Number"], [["Charizard 1999 Promo", "199"]]).rows[0], ["Charizard 1999 Promo 199"], "part of another number is not the card number");
+    // the new script sends the name with its number and says which part is the number; a number that isn't the end of the name is not trusted
+    const n = C.plCols(["Batch", "Product Name", "Set"], [["1", "Houndour 204/197", "s"], ["1", "Mew", "s"], ["1", "Eevee 1/9", "s"]], ["204/197", "", "7/7"]);
+    assert.deepStrictEqual(n.rows.map((r) => r[1]), ["Houndour 204/197", "Mew", "Eevee 1/9"]); assert.deepStrictEqual(n.tails, ["204/197", "", ""]);
+    assert.strictEqual(C.plCols(["Batch", "Product Name"], [["1", "Mew 1/9"]], ["1/9", "x"]).tails, null, "a list of another length is ignored");
     const H = ["Batch", "Seq", "Qty", "Slip", "Product Name", "Number", "Cond", "Rar", "Set"], m = (t, pt) => t.length * pt * 0.7;
     const rows = (k, nm, st) => Array.from({ length: k }, () => ["12", "101", "1", "3", nm, "4/102", "NM RH", "SIR", st]);
     const few = C.plFit(H, rows(10, "Testachu", "Base Set"), m), many = C.plFit(H, rows(400, "Testachu", "Base Set"), m), longSet = C.plFit(H, rows(50, "Mew", "A set with quite a long name of many words"), m), longName = C.plFit(H, rows(50, "A card with quite a long name of many words", "Mew"), m);
@@ -111,11 +121,14 @@ console.log("1. rules (pull-core.js)");
     assert.strictEqual((b.slips.match(/^Order Number: \S+ Page \d of \d\s*$/gm) || []).length, 4);
     assert.deepStrictEqual(M.calls.find((c) => /slips/.test(c[1]))[2].format, "LeftWindowedEnvelope");
     assert.strictEqual(tabs(), 0); ok("one click: three reads, the slip PDF read, one sort in the Pull Sheet, the Seller Portal tab closed");
-    assert.strictEqual(await pg.locator("#pull tbody tr").count(), 70); assert.strictEqual(await pg.locator("#pull b").count(), 0); assert(/Slip 2: 2 pages/.test(await pg.textContent("#msgs")));
+    assert.strictEqual(await pg.locator("#pull tbody tr").count(), 70); assert.strictEqual(await pg.locator("#pull b:not(.num)").count(), 0); assert(/Slip 2: 2 pages/.test(await pg.textContent("#msgs")));
     const kept = await pg.evaluate(async () => JSON.stringify([await chrome.storage.local.get(null), { ...localStorage }])); assert(!/AAAA000|Test Buyer/.test(kept));
     ok("rows shown as text, the sheet's messages shown, no order or buyer saved in the browser");
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, "page.png") });
-    assert.deepStrictEqual(await pg.locator("#pull th").allTextContents(), HD.slice(0, 9)); assert.deepStrictEqual(await pg.locator("#ship a").allTextContents(), ["Pirate Ship: 1 label", "Pirate Ship signature: 2 labels"]);
+    assert.deepStrictEqual(await pg.locator("#pull th").allTextContents(), ["Batch", "Seq", "Qty", "Slip", "Product Name", "Cond", "Rar", "Set"]);
+    assert.strictEqual(await pg.locator("#pull td b.num").count(), 70); assert.strictEqual(await pg.locator("#pull tbody tr >> nth=1").locator("td >> nth=4").textContent(), "Testachu <b>1</b> with a fairly long card name TG05/TG30");
+    assert.strictEqual(await pg.locator("#pull tbody tr >> nth=1").locator("b.num").textContent(), "TG05/TG30"); assert.strictEqual(await pg.locator("#pull td b.num >> nth=0").evaluate((e) => getComputedStyle(e).fontWeight), "700");
+    ok("the card number sits bold right behind the name, and the Number column is gone"); assert.deepStrictEqual(await pg.locator("#ship a").allTextContents(), ["Pirate Ship: 1 label", "Pirate Ship signature: 2 labels"]);
     const [dl] = await Promise.all([pg.waitForEvent("download"), pg.click("#ship a >> nth=1")]); assert(/^Pirate Ship signature \d{4}-\d\d-\d\d\.csv$/.test(dl.suggestedFilename()));
     assert.strictEqual(fs.readFileSync(await dl.path(), "utf8").trim().split("\r\n").length, 3); assert(/Weigh 1/.test(await pg.textContent("#ship"))); ok("Pirate Ship files download from the page; Also and Profit are gone even from an older script");
     const paper = await pg.pdf({ preferCSSPageSize: true, printBackground: false });
@@ -124,10 +137,10 @@ console.log("1. rules (pull-core.js)");
     await pg.emulateMedia({ media: "print" });
     const pr = await pg.evaluate(() => { const vis = (e) => !!e && getComputedStyle(e).display !== "none"; const p = document.getElementById("pull");
       return { nav: vis(document.querySelector(".ccnav")), btn: vis(document.getElementById("prt")) && document.getElementById("prt").offsetParent !== null, head: getComputedStyle(p.tHead).display, col: getComputedStyle(p.tBodies[0].rows[0].cells[4]).color,
-        band: [0, 1, 2, 8].map((i) => getComputedStyle(p.tBodies[0].rows[16].cells[i]).backgroundColor).join(" "), scheme: getComputedStyle(document.documentElement).colorScheme, bold: getComputedStyle(p.tBodies[0].rows[0].cells[3]).fontWeight, wide: p.scrollWidth > p.clientWidth + 1 }; });
+        band: [0, 1, 2, 7].map((i) => getComputedStyle(p.tBodies[0].rows[16].cells[i]).backgroundColor).join(" "), scheme: getComputedStyle(document.documentElement).colorScheme, bold: getComputedStyle(p.tBodies[0].rows[0].cells[3]).fontWeight, wide: p.scrollWidth > p.clientWidth + 1 }; });
     // on paper no batch, quantity, number, rarity or profit breaks onto a second line or runs into the next column
     await pg.setViewportSize({ width: Math.round(7.8 * 96), height: 1000 });
-    const broke = await pg.evaluate(() => [...document.querySelectorAll("#pull th, #pull td")].filter((c) => { const i = c.cellIndex, r = document.createRange(); if (!c.firstChild || (c.tagName === "TD" && ![0, 2, 3, 5, 6, 7].includes(i))) return false;
+    const broke = await pg.evaluate(() => [...document.querySelectorAll("#pull th, #pull td")].filter((c) => { const i = c.cellIndex, r = document.createRange(); if (!c.firstChild || (c.tagName === "TD" && ![0, 2, 3, 5, 6].includes(i))) return false;
       r.selectNodeContents(c); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1 || c.scrollWidth > c.clientWidth + 1; }).map((c) => c.textContent));
     assert.deepStrictEqual(broke, [], "cells that break on paper"); await pg.setViewportSize({ width: 1200, height: 900 });
     assert.deepStrictEqual(pr, { nav: false, btn: false, head: "table-header-group", col: "rgb(0, 0, 0)", band: "rgb(228, 228, 228) rgb(228, 228, 228) rgb(255, 255, 255) rgb(255, 255, 255)", scheme: "light", bold: "700", wide: false });
