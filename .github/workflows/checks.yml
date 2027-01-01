@@ -33,10 +33,17 @@ jobs:
       - run: node scripts/bidset-check.js
       - run: node scripts/payments-check.js
       - run: node scripts/pricecheck-check.js
+      - run: node scripts/purchases-check.js
 
+  # One machine per check script, all at the same time: the wait is the longest script, not the sum (2027-01-01: one
+  # after another had grown to 22 minutes). A new browser check script is one more name in the list below.
   browser:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # one failure still lets the others finish, so one run shows everything that is broken
+      matrix:
+        check: [phone, desk, recog, prebid, scout, feedback, confirm, goals, priceupdate, console, facts, pullsheet, photoprice, lang]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,30 +55,4 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright jquery@1.12.4 papaparse@4.6.3
           npx playwright install --with-deps chromium
-      - run: node scripts/phone-check.js
-      - run: node scripts/desk-check.js
-        if: success() || failure()
-      - run: node scripts/recog-check.js
-        if: success() || failure()
-      - run: node scripts/prebid-check.js
-        if: success() || failure()
-      - run: node scripts/scout-check.js
-        if: success() || failure()
-      - run: node scripts/feedback-check.js
-        if: success() || failure()
-      - run: node scripts/confirm-check.js
-        if: success() || failure()
-      - run: node scripts/goals-check.js
-        if: success() || failure()
-      - run: node scripts/priceupdate-check.js
-        if: success() || failure()
-      - run: node scripts/console-check.js
-        if: success() || failure()
-      - run: node scripts/facts-check.js
-        if: success() || failure()
-      - run: node scripts/pullsheet-check.js
-        if: success() || failure()
-      - run: node scripts/photoprice-check.js
-        if: success() || failure()
-      - run: node scripts/lang-check.js
-        if: success() || failure()
+      - run: node scripts/${{ matrix.check }}-check.js
