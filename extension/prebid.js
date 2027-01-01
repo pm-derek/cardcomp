@@ -47,6 +47,44 @@ function pbTiles(title) {
     return { el, name, btn };
   }).filter((t) => t.name && want.has(pbNorm(t.name)));
 }
+// One listing per card ("Singles #39", "Singles #40", each Qty. 1; Derek, 2027-01-01: "Pre-bidding needs to be smart enough to
+// identify which one to bid into without accidentally bidding into the wrong one"). The lot that just sold is #N and has no
+// listing left. The only listing a pre-bid may go to is #N+1 of the very same name, and only when the Shop shows this seller
+// going in order: every open listing of that name has a higher number, #N+1 is there once and has its Pre-bid button.
+// Anything else is a refusal with the reason. It is chosen once, on the tap: nothing here ever moves on to the next number.
+const pbSeries = (title) => {
+  const base = pbBase(title);
+  return [...document.querySelectorAll('[data-testid="listing-card"]')].map((el) => {
+    const s = el.querySelector("strong[title]") || el.querySelector("strong");
+    const name = s ? (s.getAttribute("title") || s.textContent) : "";
+    const btn = [...el.querySelectorAll("button")].find((b) => /^\s*pre-?bid\s*$/i.test(b.textContent || "") && !b.disabled);
+    return { el, name, btn, n: pbNum(name) };
+  }).filter((t) => t.name && t.n != null && pbBase(t.name) === base);
+};
+function pbNext(title, st) {
+  const n = pbNum(title), short = title.slice(0, 40);
+  if (n == null) return { why: "open the Shop", txt: `"${short}" is not in the Shop list on this page. Open Shop, All.` };
+  const all = pbSeries(title);
+  if (!all.length) return { why: "open the Shop", txt: `"${short}" is not in the Shop list on this page. Open Shop, All.` };
+  // proof that THIS lot sold: "Sold" in its own row, with bids. A "won!" still on the page from the lot before does not count:
+  // with #39 already up (and its tile gone) that read as "#39 sold" and the box opened for #40 (skeptic, 2027-01-01).
+  if (!(st && st.soldRow && st.bids > 0)) return { why: "lot not sold yet", txt: `lot #${n} does not show as sold and has no listing of its own, so the next one is not certain.` };
+  // ...and that row must be the lot's, not a sold Shop tile read as the lot row (its "Sold" and bids would be the lot before), and
+  // this very lot must have been seen running here: a title that already reads #39 over #38's "Sold" row looks the same as
+  // "#39 sold" (skeptic, second pass). Not seen = refuse.
+  if (lastRow && (lastRow.closest('[data-testid="listing-card"]') || all.some((t) => t.el.contains(lastRow) || lastRow.contains(t.el)))) return { why: "lot row not read", txt: "the lot on stream could not be told from the Shop list. Tap again in a second." };
+  if (!(lot && pbNorm(lot.title) === pbNorm(title) && lot.lastSec != null)) return { why: "lot not seen running", txt: `lot #${n} was not seen running on this page, so the next one is not certain.` };
+  const open = all.filter((t) => pbLive(t));
+  const back = open.filter((t) => t.n <= n).map((t) => t.n).sort((a, b) => a - b);
+  if (back.length) return { why: "not in order", txt: `#${back[0]} is still open in the Shop although #${n} just sold: this seller is not going in order, so the next lot is not certain.` };
+  const next = all.filter((t) => t.n === n + 1);
+  if (!next.length) return { why: "#" + (n + 1) + " not listed", txt: `the next number, #${n + 1}, is not in the Shop list (the lowest open is ${open.length ? "#" + Math.min(...open.map((t) => t.n)) : "none"}). Open Shop, All, or pre-bid in Whatnot yourself.` };
+  if (next.length > 1) return { why: "2 listings match", txt: `two Shop listings are called #${n + 1}, so the right one is not certain.` };
+  if (!pbLive(next[0])) return { why: "no pre-bid here", txt: `Whatnot shows no Pre-bid button on #${n + 1} right now. It may be starting.` };
+  return { tile: next[0], n: n + 1 };
+}
+const pbExact = (name) => pbTiles(name).filter((t) => pbNorm(t.name) === pbNorm(name));
+const pbQty = (t) => { const m = /qty\.?\s*([\d,]+)/i.exec(t.el.textContent || ""); return m ? +m[1].replace(/,/g, "") : null; };
 const pbLive = (t) => !!t.btn && t.btn.isConnected && !t.btn.disabled && visible(t.btn) && /^\s*pre-?bid\s*$/i.test(t.btn.textContent || "");
 // the box names the listing: one element's whole text, so "L001" is never taken for "L0012"
 const pbNames = (box, listing) => [...box.el.querySelectorAll("*")].some((el) => pbNorm(el.textContent) === listing);
@@ -92,10 +130,14 @@ function pbStop(p) {
   let st = null; try { st = readLot(); } catch (_) {}
   if (!st) return "the lot could not be read";
   if (pbRunning(st)) return "the auction started, use the normal bid";
-  if (st.title && !pbSame(st.title, p.base)) return "another listing is on stream now";
+  if (p.series) {   // one listing per card: the screen may still show the lot that sold, or this listing waiting to start; nothing else
+    const t = pbNorm(st.title);
+    if (st.title && t !== p.series.prev && t !== p.base) return "another listing is on stream now";
+    if (pbSeries(p.title).some((x) => pbLive(x) && x.n < p.series.n)) return "a lower number opened in the Shop, so the order is not certain";
+  } else if (st.title && !pbSame(st.title, p.base)) return "another listing is on stream now";
   if (st.title && st.ended && st.bids > 0 && pbNorm(st.title) !== pbNorm(p.title)) return "another lot has sold since, so the card may have changed";
   if (!pbLive(p.tile)) {   // Whatnot takes the button away while that listing is running
-    const t = pbTiles(p.title); if (t.length === 1 && pbLive(t[0])) p.tile = t[0]; else return "Whatnot took the pre-bid button away, the auction may have started";
+    const t = p.series ? pbExact(p.listing) : pbTiles(p.title); if (t.length === 1 && pbLive(t[0])) p.tile = t[0]; else return "Whatnot took the pre-bid button away, the auction may have started";
   }
   return "";
 }
@@ -110,15 +152,28 @@ async function pbOpen(msg) {
   let st = null; try { st = readLot(); } catch (_) {}
   const title = (st && st.title) || (st && lot && lot.title !== "(untitled lot)" && lot.title) || "";   // between lots the row can be empty: the last lot read
   if (!title) return no("no lot read", "the last lot's title could not be read.");
+  // pressed on a result tile: the price was read first, which takes a second or two. Another lot on screen by now = not the moment he pressed.
+  if (msg.expect && pbNorm(msg.expect) !== pbNorm(st.title || "")) return no("lot changed", "another lot came up while the live price was read. Tap pre-bid again.");
   if (st.giveawayScreen) return no("giveaway on", "a giveaway is on screen.");
   if (pbRunning(st)) return no("already running", "this auction is already running. Use the normal bid.");
-  const tiles = pbTiles(title);
-  if (!tiles.length) return no("open the Shop", `"${title.slice(0, 40)}" is not in the Shop list on this page. Open Shop, All.`);
+  let tiles = pbTiles(title), series = null;
+  // a one-card listing under the very name of the lot that shows as sold: with a Pre-bid button the Shop list is behind (refuse);
+  // without one it is only the sold tile left in the list, and the next number is looked for
+  if (tiles.length === 1 && pbNum(title) != null && pbNorm(tiles[0].name) === pbNorm(title) && st.soldRow && (pbQty(tiles[0]) || 0) <= 1) {
+    if (pbLive(tiles[0])) return no("that lot just sold", `the Shop still offers a pre-bid on "${title.slice(0, 40)}", the lot that just sold. Wait a second and tap again.`);
+    tiles = [];
+  }
+  // a quantity listing with the bare name AND numbered one-card listings of that name: the lot could be from either
+  if (tiles.some((t) => pbNorm(t.name) === pbBase(title) && pbNorm(t.name) !== pbNorm(title)) && pbSeries(title).some((t) => pbNorm(t.name) !== pbNorm(title))) return no("2 kinds of listing", "a quantity listing and numbered listings share this name, so the right one is not certain.");
+  if (!tiles.length) {   // no listing of this name: maybe one listing per card, numbered
+    const nx = pbNext(title, st); if (!nx.tile) return no(nx.why, nx.txt);
+    series = { n: nx.n, prev: pbNorm(title) }; tiles = [nx.tile];
+  }
   if (tiles.length > 1) return no("2 listings match", "two Shop listings have this name, so the right one is not certain.");
   if (!tiles[0].btn) return no("no pre-bid here", "Whatnot shows no Pre-bid button on this listing right now.");
   if (pbBox()) return no("box already open", "a pre-bid box is already open. Close it and tap again.");
   pending = null;   // an armed normal bid must never land in this box
-  const p = { phase: "open", id: String(msg.id || "").slice(0, 40), misses: 0, sentAt: 0, amt, np, name: String(msg.name || "").slice(0, 60), cond: String(msg.cond || "").slice(0, 8), title, base: pbNorm(tiles[0].name), listing: tiles[0].name, tile: tiles[0], path: location.pathname, at: Date.now(), overAt: 0, overV: 0 };
+  const p = { phase: "open", id: String(msg.id || "").slice(0, 40), misses: 0, sentAt: 0, amt, np, name: String(msg.name || "").slice(0, 60), cond: String(msg.cond || "").slice(0, 8), title, series, base: pbNorm(tiles[0].name), listing: tiles[0].name, tile: tiles[0], path: location.pathname, at: Date.now(), overAt: 0, overV: 0 };
   p.tile.btn.click();
   const box = await waitFor(pbBox, 2500);
   if (!box) {   // one that opens late would sit there empty and unguarded: shut it
@@ -141,10 +196,12 @@ async function pbOpen(msg) {
   const stop = pbStop(p); if (stop) return bad("closed", stop + ".");
   p.inp = right.inp; p.inp.dataset.cardcompPrebid = p.id || "1";
   const e = econ(msg); if (e) readShow(p.inp, e, true);
-  toast(`Pre-bid $${amt}${mine != null ? ` (raises your $${mine})` : ""} filled in, not placed. It buys the NEXT lot from "${p.listing.slice(0, 40)}", whatever card that is, and can't be cancelled. Press Confirm & bid.`, "wait", true);
+  toast(series
+    ? `Pre-bid $${amt}${mine != null ? ` (raises your $${mine})` : ""} filled in, not placed. It is for "${p.listing.slice(0, 40)}" ONLY, the number after the lot that just sold. It buys whatever card the seller runs as #${series.n}, and can't be cancelled. Press Confirm & bid.`
+    : `Pre-bid $${amt}${mine != null ? ` (raises your $${mine})` : ""} filled in, not placed. It buys the NEXT lot from "${p.listing.slice(0, 40)}", whatever card that is, and can't be cancelled. Press Confirm & bid.`, "wait", true);
   clearInterval(pbTimer); pbTimer = setInterval(pbTick, 250);
   pbTell("open", p);
-  return { ok: true, how: "prebid" };
+  return { ok: true, how: "prebid", listing: p.listing.slice(0, 60), n: series ? series.n : null };
 }
 
 let pbTimer = null;

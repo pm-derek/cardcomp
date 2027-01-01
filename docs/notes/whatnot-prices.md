@@ -115,3 +115,44 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   more than one lot number back is called "probably used while you were away" and goes on no lot.
   The box's markup comes from Whatnot's page code, read signed out: not yet tried signed in. `node scripts/prebid-check.js`
   (real extension, made-up stream). Extension 0.9.92.
+- Pre-bid, 2027-01-01 (Derek): "put the pre-bid button next to the condition rows instead of having it as a dedicated button at
+  the bottom". Desktop: a small dashed "pre-bid" button for each condition row (`.cpre`), amount = that row's max bid; "your bid" no
+  longer lowers it (lower it in Whatnot's box). It rides at the right end of the grey line under the row (`.cdet`, which gives it
+  66 px of padding), put there by `prePaint`: the grid keeps its six columns and no bid, chip or row is a pixel different with or
+  without it. A column of its own was tried first and failed QA (cart cut off at 1280, max bid 24 to 48 px narrower). The old
+  button's place (`.ovrpre`, now a span, still 32 px high) says what the tap did in at most about 45 characters, with the end of
+  the listing's name ("$24 on "…DMG #39": confirm in Whatnot"); the whole reason for a refusal is in the toast on Whatnot.
+- Pre-bid, one listing per card, 2027-01-01 (Derek: "this seller has a 39, a 38, and 37. Pre-bidding needs to be smart enough to
+  identify which one to bid into without accidentally bidding into the wrong one, because sometimes they have slabs versus single
+  cards"; "what if they actually start number 39? Do we accidentally pre-bid into number 40 ... We need to avoid that"). Before
+  this such sellers were always refused ("not in the Shop list"): the lot that sold has no listing left. `pbNext`: the target is
+  #N+1 of the very same name and nothing else, and only when #N shows "Sold" in its OWN row with bids (`st.soldRow`, set in `readLot`; a "won the auction!" left on the
+  page from the lot before does not count: with #39 already up and its tile gone that read as "#39 sold" and the box opened for
+  #40, found by the skeptic), every open listing of that name has a higher number, and there is exactly one #N+1 with a live
+  Pre-bid button. A quantity listing with the bare name beside numbered ones of that name is refused ("2 kinds of listing").
+  Second skeptic pass: the row that says "Sold" must not be a Shop tile (a sold #38 tile scored like a queued lot row and lent
+  its "Sold" to #39: "lot row not read"), and the tracked `lot` must carry this title and have shown a clock here
+  (`lot.lastSec`): a title that already reads #39 over #38's Sold row is "not seen running" and refused. So a lot he first sees
+  already sold never gets a pre-bid on the next number; he waits one lot. Chosen once on the tap (`p.series`), checked again every 250 ms and on
+  every Confirm click; it never moves to another number. While open the screen may show #N still, or #N+1 waiting; #N+1 running,
+  #N+1 sold, any other title, or a lower number opening in the Shop closes it. A one-card listing still in the Shop under the name
+  of the lot that just sold, WITH a live Pre-bid button, is a stale list: refused. Without a button it is only the sold tile left
+  in the list, and #N+1 is looked for. After Confirm it waits for the lot titled exactly #N+1; another number running
+  first gets "still waits". prebid-check 4d.
+- Pre-bid from a closed result, 2027-01-01 (Derek: "I like to prebid from the minimized view on a search result ... it should then
+  open it up and check to see if the prices have changed enough to change my prebid or any of my bids"). "pre-bid NM" on every
+  closed result of a single card (`.tpre`, desktop; none on sealed). It is pinned to the result, out of the layout: on the
+  picture's bottom edge in the list (52 px wide, the picture is 48: under the set line it covered wrapped set names), on the
+  picture's top right corner in Tiles, so no chip, name or tile differs by a pixel (in the row of chips
+  it moved the bids 76 px and overflowed 4-column tiles: QA). Not in `HOV_KEEP`: it shows no price, and a kept pill on every tile
+  left the enlarged picture no room. The tap opens the card, which reads every condition on TCGplayer. Only a read of THIS
+  product and printing (`FAST_REQ` key = `fastKey`) that stored a Near Mint MARKET price counts (`FAST_DONE.ok` / `FAST_OK`, 10
+  min): a read that priced HP alone was "ok" before and the catalog NM max went on (skeptic). Same NM max as the result showed:
+  it goes on as a tap on the NM row's button, with the lot title at the press (`PRE_EXPECT`, used by that one tap only): another
+  lot on screen by then is refused in the extension ("lot changed"); no lot title at the press stops in the app. A changed max
+  ("NM max now $22, was $24: tap pre-bid") or a failed / slow read fills nothing: the NM row's button lights up and waits for his
+  tap, because a pre-bid cannot be lowered. Any pre-bid tap of his own while the price is read ends the flow (`PRE_CALLS`).
+  prebid-check 8.
+  NOT detectable, said to Derek: which card the seller runs as #N+1 (the card on camera is not tied to a listing; they can run
+  another card under that number, before or after his Confirm); a listing renamed to the same name; a Shop list Whatnot has not
+  fully drawn (it refuses then); and nothing can be undone after Confirm.
