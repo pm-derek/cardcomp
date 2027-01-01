@@ -763,9 +763,11 @@
     document.body.dataset.auto = "1";
     const cvOK = x.puAuto.curve === true ? await curveAuto(x.puAuto.on !== true) : true;
     if (x.puAuto.on !== true) return true;
-    if (!cvOK) { await set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: the price curve stopped first" } }); return true; }
+    if (!cvOK) { await set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: the price curve stopped first" } }); return true; }   // the curve's own report says why
+    const M = { kind: "full", items: [], sent: [], wait: 0, before: 0 };
     const end = async (res, o) => {
       await set({ puAutoLast: { at: new Date().toISOString(), res } });
+      await mailRun(Object.assign(M, { res, why: o && o.stop && !o.quiet ? o.stop : "" }));
       if (o) await roundSave(Object.assign({ auto: true, sent: [] }, o));
       paintAuto();
       // a stop that needs him keeps the tab, so the reason is on screen when he looks
@@ -800,6 +802,7 @@
     const downNow = A.send.reduce((t, i) => t + (i.dir === "down" && i.qty > 0 ? (i.cur - i.nw) * i.qty : 0), 0);
     const sum = ((await get(["puAutoSum"])).puAutoSum || []).filter((r) => Array.isArray(r) && Date.now() - r[0] < 7 * 864e5 && r[1] >= 0);
     const week = sum.reduce((t, r) => t + r[1], 0) + downNow;
+    M.before = before; M.wait = held.length; M.items = A.send;
     if (!A.stop && before > 0 && week > before * PU_AUTO.week) A.stop = "rounds by themselves have taken $" + Math.round(week).toLocaleString("en-US") + " off your listed value in 7 days with this one, more than they may (" + Math.round(PU_AUTO.week * 100) + "%): look the prices over and press Apply yourself";
     if (A.stop) {
       if (A.quiet) { log("By itself: nothing to change today.", "ok"); return end("nothing to change", { stop: A.stop, quiet: true, held }), true; }
@@ -810,7 +813,7 @@
     const waits = A.wait.filter(([i]) => !i.hold).map(([i, why]) => Object.assign({}, i, { hold: String(why) }));
     const plan = Object.assign({}, A.plan, { auto: true, send: A.send, held: A.plan.held.concat(waits) });
     await applyRun(A.send, ex.rows, false, false, plan);
-    const r = RAN || { stop: "the run ended without a result" };
+    const r = RAN || { stop: "the run ended without a result" }; M.sent = r.sent || []; M.mid = !!r.stop;
     if (!r.stop) await set({ puAutoSum: sum.concat([[Date.now(), Math.round(downNow * 100) / 100]]).slice(-30) });
     if (r.stop) return end("stopped: " + r.stop, { stop: r.stop, held }), true;   // applyLocked has said why on screen
     return end("sent " + r.sent.length.toLocaleString("en-US") + " price changes, " + held.length.toLocaleString("en-US") + " wait for you" + (rvN ? ", " + rvN + " reviewed left alone" : "")), true;
@@ -952,7 +955,7 @@
     if (!S.busy) ["cvsee", "cvgo", "cvundo"].forEach((id) => { $(id).disabled = false; });
     get(["puAuto", "puCurveLast"]).then((x) => {
       const on = !!(x.puAuto && x.puAuto.curve === true), l = x.puCurveLast; $("cvon").checked = on;
-      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", cards whose market looks off, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
+      $("cvlast").textContent = (on ? "On: prices of cards on the curve change once a day without you. Cards over $" + PU_CURVE.tick + ", cards whose market looks off, and drops on cards under " + PU_CURVE.young + " days with no Direct price wait for you. Your Sales Tracker e-mails you after each run." : "Off: these prices change only when you press Send.") + (l && l.at ? " Last by itself " + when(l.at) + ": " + l.res + "." : "");
       $("cvlast").dataset.state = l && /^stopped/.test(l.res || "") ? "warn" : ""; markAuto();
     });
   }
@@ -1086,16 +1089,22 @@
       await applyRun(u.rows.map(([sku, old, nw, name]) => ({ sku, cur: nw, nw: old, name })), null, false, true, curvePlan({ send: [] })); paintCurve();
     });
   };
+  /** The run's report for the e-mail: kept in the extension's storage, filed by auto-bg.js, sent by the Sales Tracker. Never stops a run. */
+  async function mailRun(o) {
+    try { const a = (await get(["puMailRuns"])).puMailRuns; await set({ puMailRuns: (Array.isArray(a) ? a : []).concat([puRunMail(o, Date.now())]).slice(-6) }); } catch (e) { console.warn("run report: " + e.message); }
+  }
   /** The curve with no one looking: only from a ticket (autoRound), only with its own switch on. -> false when it stopped. */
   async function curveAuto(close) {
+    const M = { kind: "curve", items: [], sent: [], wait: 0, before: 0 };
     const end = async (res, o) => {
       await set({ puCurveLast: { at: new Date().toISOString(), res } });
+      await mailRun(Object.assign(M, { res, why: (o && o.stop) || "" }));
       if (o) await roundSave(Object.assign({ auto: true, kind: "curve", sent: [] }, o));
       paintCurve();
       if (close && !(o && o.stop && !o.quiet)) setTimeout(() => chrome.tabs.getCurrent((t) => { if (t && !S.busy) chrome.tabs.remove(t.id, () => void chrome.runtime.lastError); }), 4000);
       return !(o && o.stop && !o.quiet);
     };
-    const stop = (why, ran) => { if (!ran) log("Price curve: stopped, nothing was sent. " + why, "err"); return end("stopped: " + why, { stop: why }); };   // ran: the run has said on screen what happened
+    const stop = (why, ran) => { if (!ran) log("Price curve: stopped, nothing was sent. " + why, "err"); M.mid = !!ran; return end("stopped: " + why, { stop: why }); };   // ran: the run has said on screen what happened
     if (S.busy) return stop("the page was busy");
     place(true);
     try {
@@ -1107,16 +1116,18 @@
       // numbers saved since the last read: that list is from before them, so a new one is made first
       try { if (S.curve && S.curve.list && !S.curve.list.why) listFits(S.curve); } catch (e) { old = e.message; }
       if (old && LA.saved) { lockUI(true); try { const got = await freshList((t) => { $("cvnote").textContent = t; }); listFits(got); cv = await curveLook(got); } finally { lockUI(false); } }
+      M.before = cv.before || 0; M.wait = (cv.ask || []).length;
       if (cv.stop) return cv.quiet ? end("nothing to change") : stop(cv.stop);
       if (!cv.send.length) return end("nothing to change, " + cv.ask.length + " wait for your tick");      // those never go by themselves
       listFits(S.curve);
       // counted with the full rounds by themselves
       const sum = ((await get(["puAutoSum"])).puAutoSum || []).filter((r) => Array.isArray(r) && Date.now() - r[0] < 7 * 864e5 && r[1] >= 0);
       const al = puCurveAlone(cv, S.curve.list.plan, (await get(["puCurveSeen"])).puCurveSeen, sum.reduce((t, r) => t + r[1], 0));
+      M.wait = al.left + cv.ask.length; M.items = al.send; M.soft = S.curve.list.soft;
       if (!al.send.length) return end("nothing to change, " + (al.left + cv.ask.length) + " wait for you");
       if (al.stop) return stop(al.stop);
       await applyRun(al.send, null, false, false, curvePlan(Object.assign({}, cv, { send: al.send }), true));
-      const r = RAN || { stop: "the run ended without a result" };
+      const r = RAN || { stop: "the run ended without a result" }; M.sent = r.sent || [];
       if (!r.stop) await set({ puAutoSum: sum.concat([[Date.now(), al.down]]).slice(-30) });
       return r.stop ? stop(r.stop, true) : end("sent " + r.sent.length + " prices" + (cv.skip.length ? ", " + cv.skip.length + " left out" : "") + (al.left ? ", " + al.left + " drops on newer cards wait for you" : ""));
     } catch (e) { return stop(e.message); }
@@ -1183,7 +1194,10 @@
     paint(); paintRecheck(); paintAuto(); paintCurve();
     fold(1, !!S.last && Date.now() - Date.parse(S.last.at) < STALE_MS);
     if (location.hash === "#console") { history.replaceState(null, "", location.pathname); await conLook(); }
-    if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); autoRound().catch((e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); }); }
+    if (location.hash === "#auto") { history.replaceState(null, "", location.pathname); 
+      autoRound().catch(async (e) => { log("By itself: stopped. " + e.message, "err"); set({ puAutoLast: { at: new Date().toISOString(), res: "stopped: " + e.message } }); await mailRun({ kind: "full", res: "stopped", why: e.message, mid: true }); })
+        .then((ran) => (ran === false ? null : set({ puMailDone: new Date().toISOString() })));   // no mark = the tab closed or the computer slept midway: the e-mail says so
+    }
   }
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.puAuto || ch.puAutoLast || ch.puRoundErr || ch.puCurveLast)) { paintAuto(); paintCurve(); } });
   sortHead("cv", "cvrows", paintCurve); sortHead("cva", "cvarows", paintCurve); sortHead("co", "corows", paintCon); sortHead("all", "rows", paint);

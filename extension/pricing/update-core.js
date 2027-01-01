@@ -250,7 +250,13 @@
       if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0 || !(r[4] >= PU_CURVE.under && r[4] <= 1.5)) return null;
       seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4], ask: n >= nRows });
     }
-    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd", plan: /^[0-9a-f]{12}$/.test(j.plan) ? j.plan : "" };
+    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd", plan: /^[0-9a-f]{12}$/.test(j.plan) ? j.plan : "", soft: puSoft(j.soft, on) };
+  }
+  /** {sku: recent high} of cards whose market is 10 to 20% under it. Only words in the e-mail after an automatic run: an odd one is left out, never a stop. */
+  function puSoft(o, on) {
+    const out = {};
+    if (o && typeof o === "object" && !Array.isArray(o)) for (const k of Object.keys(o)) if (on[k] === 1 && typeof o[k] === "number" && o[k] > 0 && o[k] <= 50000) out[k] = o[k];
+    return out;
   }
   /**
    * Which of the curve's steps go, each checked against Live as read now, whatever the list says: the card in stock at the price
@@ -303,6 +309,32 @@
       : down > cv.before * PU_CURVE.auto ? "today's steps take $" + Math.round(down).toLocaleString("en-US") + " off your listed value, more than " + pc(PU_CURVE.auto) + " in a day: look them over and press Send yourself"
       : week + down > cv.before * PU_CURVE.week ? "rounds by themselves have taken over " + pc(PU_CURVE.week) + " off your listed value in 7 days with this one: look the steps over and press Send yourself" : "";
     return { send, left: cv.send.length - send.length, down, stop };
+  }
+  /**
+   * What an automatic run did, for the e-mail the Sales Tracker sends him (Derek, 2026-12-31: "the most important high-level information, as well as
+   * flags for things that might be a little bit of a risky change"). Words and numbers only: it decides nothing.
+   * o: { kind: "curve" | "full", res, why, mid: it stopped after it had begun to send, before: listed value, items: what was to go, sent: [[sku, old, new]]
+   * that went, wait: cards left for him, soft }. -> { at, kind, state, why, mid, n, up, upUsd, down, downUsd, value, wait, risky, cards: [[name, cond, old, new, market, copies, flags]] }
+   */
+  function puRunMail(o, now) {
+    const by = {}; (o.items || []).forEach((i) => { by[i.sku] = i; });
+    const soft = o.soft || {}, all = (o.sent || []).map(([sku, was, nw]) => {
+      const i = by[sku] || { name: "card " + sku }, q = i.qty > 0 ? i.qty : 1, m = i.market > 0 ? i.market : 0, cut = was > nw ? (was - nw) / was : 0, fl = [];
+      // a cut that still leaves the price 5%+ over market can't sell too low: only the ones that end near or under market are pointed at
+      const near = !m || nw <= m * 1.05, drop = (was - nw) * q;
+      if (cut && !m) fl.push("no market price to check against");
+      if (near && cut >= 0.1 && drop >= 0.75) fl.push("cut " + Math.round(cut * 100) + "%");
+      if (near && cut && drop >= 10) fl.push("$" + Math.round((was - nw) * q) + " off in all");
+      if (m && nw < m * 0.975 && (m - nw) * q >= 0.75) fl.push(Math.round((1 - nw / m) * 100) + "% under market");
+      if (cut && Object.prototype.hasOwnProperty.call(soft, sku) && m && m < soft[sku]) fl.push("its market fell " + Math.round((1 - m / soft[sku]) * 100) + "% lately");
+      if (((nw > 4.995 && nw < 5.195) || (nw > 49.995 && nw < 51.995)) && !(i.dl > 0 && Math.max(nw, was) <= i.dl + 0.005) && !(i.dl > 0 && Math.abs(i.dl - was) < 0.005)) fl.push("just over a fee step");
+      return { usd: r2((nw - was) * q), row: [(i.name || "") + (i.num && !String(i.name).includes(i.num) ? " " + i.num : ""), i.cond || "", was, nw, m, q, fl] };
+    });
+    const sum = (a) => r2(a.reduce((t, x) => t + x.usd, 0)), up = all.filter((x) => x.usd > 0), down = all.filter((x) => x.usd < 0), risky = all.filter((x) => x.row[6].length);
+    // the flagged ones first, most dollars first; then the biggest of the rest, so a quiet day still shows what moved
+    const big = (a) => a.slice().sort((x, y) => Math.abs(y.usd) - Math.abs(x.usd)), cards = big(risky).slice(0, 12).concat(big(all.filter((x) => !x.row[6].length)).slice(0, 5));
+    return { at: new Date(now).toISOString(), kind: o.kind === "full" ? "full" : "curve", state: /^sent/.test(o.res) ? "sent" : /^nothing/.test(o.res) ? "nothing" : "stopped", why: String(o.why || "").slice(0, 300), mid: o.mid === true,
+      n: all.length, up: up.length, upUsd: sum(up), down: down.length, downUsd: sum(down), value: Math.round(o.before || 0), wait: o.wait || 0, risky: risky.length, cards: cards.map((x) => x.row) };
   }
   /** What Send takes: the everyday steps plus the dear cards he ticked (tick: {sku: true}). -> { send, stop } */
   function puCurvePick(cv, tick) {
@@ -482,7 +514,7 @@
     return { ok, off };
   }
 
-  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puCurveAlone, puCurvePick, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
+  const api = { PU_CON, puConsolePlan, PU_CURVE, PU_LIST, puListAt, puListIn, puListSame, puCurve, puCurvePlan, puCurveAlone, puRunMail, puCurvePick, puApproved, puReviewed, puMineCheck, PU_HEAD, PU_URL_RX, PU_KEY_RX, PU_BIG, PU_APPLY, PU_BREAK, PU_AUTO, puAutoPlan, puCSV, puExport, puJoin, puSummary, puFilter, puBlock, puUploadCSV,
     puPlan, puApplyBlock, puSubsetCSV, puRecheck, puStagedRows, puCheckConverted, puStagedMatch, puVerifyLive };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

@@ -5,6 +5,9 @@
 //  2. When the page leaves a round's record in chrome.storage.local (puRound), it files it in the PRIVATE repo cardcomp-data:
 //     price-rounds/<time>.json (every price sent and every card held, for put-back and analysis) and price-rounds/latest.json
 //     (counts and the reason of a stop, no rows). Prices never go in the public repo.
+//  3. It files auto.json there: is the switch on, when the last run began and ended, and the last runs' reports (names, prices, counts). The Sales
+//     Tracker reads it every hour and e-mails Derek, and only Derek (2026-12-31: "an email alert each time the update happens"). A run that never ended,
+//     or a day with none, shows there too: silence would look like success.
 // No message starts a round: only the alarm, and only with a switch on (puAuto.on / puAuto.curve, set by a click on the page).
 const PA_REPO = { owner: "pm-derek", repo: "cardcomp-data", branch: "main", dir: "price-rounds" };
 const PA_DAY = (ms) => new Date(ms).toLocaleDateString("en-CA");   // this computer's day
@@ -24,7 +27,7 @@ async function paTick(now) {
   const x = await paGet(["puAuto", "puAutoLast"]);
   if (!paDue(x.puAuto, x.puAutoLast, now)) return false;
   // today's try is spent before the tab opens: a round that dies midway is not tried again until tomorrow
-  await paSet({ puAutoLast: { at: new Date(now).toISOString(), res: "started" }, puAutoGo: { at: now } });
+  await paSet({ puAutoLast: { at: new Date(now).toISOString(), res: "started" }, puMailStart: new Date(now).toISOString(), puAutoGo: { at: now } });
   chrome.tabs.create({ url: chrome.runtime.getURL("pricing/update.html#auto"), active: false }, () => void chrome.runtime.lastError);
   return true;
 }
@@ -61,7 +64,37 @@ function paClean(r) {
     moved: n(r.moved), up: n(r.up), down: n(r.down), upUsd: n(r.upUsd), downUsd: n(r.downUsd), sent, held };
 }
 
+/** One run's report, only its own shape: numbers and short plain text. An odd card is left out, and the counts still say how many there were. */
+function paRun(r) {
+  if (!r || !(Date.parse(r.at) > 0) || !/^(sent|nothing|stopped)$/.test(r.state)) return null;
+  const n = (v) => (Number.isFinite(v) ? Math.round(v * 100) / 100 : 0), t = (s, k) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g, " ").replace(/https?:|www\./gi, "").slice(0, k);
+  return { at: new Date(Date.parse(r.at)).toISOString(), kind: r.kind === "full" ? "full" : "curve", state: r.state, why: t(r.why, 300), mid: r.mid === true, n: n(r.n), up: n(r.up), upUsd: n(r.upUsd), down: n(r.down), downUsd: n(r.downUsd),
+    value: n(r.value), wait: n(r.wait), risky: n(r.risky), cards: (Array.isArray(r.cards) ? r.cards : []).slice(0, 20).filter((c) => Array.isArray(c) && c[2] > 0 && c[3] > 0)
+      .map((c) => [t(c[0], 80), t(c[1], 40), n(c[2]), n(c[3]), n(c[4]), n(c[5]), (Array.isArray(c[6]) ? c[6] : []).slice(0, 6).map((f) => t(f, 60))]) };
+}
+/** auto.json from what storage holds, or null while there is nothing to tell (never switched on). since: when the switch last went on. */
+function paMailOf(x) {
+  const a = x.puAuto || {}, on = a.on === true || a.curve === true, iso = (s) => (Date.parse(s) > 0 ? new Date(Date.parse(s)).toISOString() : "");
+  const runs = (Array.isArray(x.puMailRuns) ? x.puMailRuns : []).slice(-6).map(paRun).filter(Boolean);
+  if (!on && !runs.length && !x.puMailFiled) return null;
+  return { v: 1, on, hour: Number.isInteger(a.hour) && a.hour >= 0 && a.hour <= 23 ? a.hour : 6, since: on ? iso(x.puMailSince) : "", started: iso(x.puMailStart), done: iso(x.puMailDone), runs };
+}
+
 let PA_BUSY = Promise.resolve();
+const PA_MAIL = ["puAuto", "puMailRuns", "puMailStart", "puMailDone", "puMailSince", "puMailFiled"];
+/** Files auto.json when it changed since it was last filed. Tried again every 30 minutes until GitHub takes it. */
+function paMail() {
+  PA_BUSY = PA_BUSY.then(async () => {
+    let x = await paGet(PA_MAIL); const on = !!x.puAuto && (x.puAuto.on === true || x.puAuto.curve === true);
+    if (on !== !!x.puMailSince) { x = Object.assign(x, { puMailSince: on ? new Date().toISOString() : "" }); await paSet({ puMailSince: x.puMailSince }); }
+    const m = paMailOf(x), text = m && JSON.stringify(m);
+    if (!m || text === x.puMailFiled) return;
+    if (!await paPut("auto.json", text, "Automatic prices: state for the e-mail")) await paSet({ puMailFiled: text });
+  }).catch(() => {});
+  return PA_BUSY;
+}
+
+
 function paFile() {
   PA_BUSY = PA_BUSY.then(async () => {
     const x = await paGet(["puRound"]), r = paClean(x.puRound);
@@ -80,7 +113,7 @@ function paFile() {
 
 if (typeof chrome !== "undefined" && chrome.alarms) {
   chrome.alarms.get("pu-auto", (a) => { if (!a || a.periodInMinutes !== 30) chrome.alarms.create("pu-auto", { delayInMinutes: 3, periodInMinutes: 30 }); });
-  chrome.alarms.onAlarm.addListener((a) => { if (a.name === "pu-auto") { paTick(Date.now()).catch(() => {}); paFile(); } });
+  chrome.alarms.onAlarm.addListener((a) => { if (a.name === "pu-auto") { paTick(Date.now()).catch(() => {}); paFile(); paMail(); } });
 }
-if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.puRound && ch.puRound.newValue) paFile(); });
-if (typeof module !== "undefined" && module.exports) module.exports = { paDue, paClean };
+if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local") return; if (ch.puRound && ch.puRound.newValue) paFile(); if (ch.puAuto || ch.puMailRuns || ch.puMailStart || ch.puMailDone) paMail(); });
+if (typeof module !== "undefined" && module.exports) module.exports = { paDue, paClean, paRun, paMailOf };

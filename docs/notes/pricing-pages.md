@@ -334,6 +334,18 @@ below were missing when the real code was attacked with wrong market prices.
 - A raise is no longer refused for being "too far under market": it was a step back up to the floor.
 - Still per computer: the switch, the day's mark and the 7-day sum. On in one computer only.
 
+## The e-mail after an automatic run (2026-12-31, 0.9.116)
+Derek: "an email alert each time the update happens", with "the most important high-level information, as well as flags for things that might be a
+little bit of a risky change."
+- The page makes the report (`puRunMail`, both automatic runs, also when they stop or find nothing) and keeps the last 6 in `puMailRuns`. `puMailDone` is set
+  when the run ends, `puMailStart` by the worker when it begins.
+- `auto-bg.js` `paMail` files `price-rounds/auto.json` in the private repo when it changed: switch, hour, began, ended, reports. Nothing is filed until a switch has
+  been on. Reader: the Sales Tracker (`v_autoprice.gs` in east-bay-scripts), which sends the e-mail every hour something is new. cohorts/ skips the file (no `sent` list).
+- Flags are about selling too low: a cut that ends within 5% of market or under it, 2.5%+ under market, a market 10 to 20% under its recent high (`soft` in
+  curve.json), no market price, a price just over a fee step while his isn't the lowest Direct price. A big cut that stays well over market is listed, not flagged
+  (on the real list of Dec 31 that was 3 flags instead of 15).
+- "Began and never ended" and "no run today" are e-mails too, each said once.
+
 ## The numbers beside each card (Derek, 2026-12-30)
 
 "for this page, i need to see information like 'market, lowest listed, median of 3 lowest listed, last sale, median of last sale', just info at
