@@ -979,7 +979,7 @@
       const tr = cvLine(i), td = tr.firstChild, lb = el("label", "tick"), x = el("input"); x.type = "checkbox"; x.checked = !!(cv.tick && cv.tick[i.sku]); x.disabled = S.busy || !!CD || !fresh; x.setAttribute("aria-label", "Send " + i.name + " at " + usd(i.nw)); x.dataset.sku = i.sku;
       x.onchange = () => { if (S.busy || CD) { x.checked = !x.checked; return; } cv.tick = Object.assign({}, cv.tick, { [i.sku]: x.checked }); paintCurve(); const again = $("cvarows").querySelector('[data-sku="' + i.sku + '"]'); if (again) again.focus(); };
       lb.append(x, el("span", null, "")); lb.lastChild.append(...td.childNodes); td.append(lb);
-      const w = (L && L.look && L.look[i.sku]) || ""; if (w) lb.lastChild.append(el("div", "dim", w.charAt(0).toUpperCase() + w.slice(1))); $("cvarows").append(tr, nbRow(i, tr));
+      const w = (L && L.look && L.look[i.sku]) || (Math.max(i.market, i.cur) > PU_CURVE.tick ? "over $" + PU_CURVE.tick : "marked for a look"); lb.lastChild.append(el("div", "dim why", w.charAt(0).toUpperCase() + w.slice(1))); $("cvarows").append(tr, nbRow(i, tr));
     });
     const nb = $("curve").querySelectorAll("[data-fx]"); nb.forEach((e) => nbDraw(e.dataset.fx)); nbRead.watch(); if (nb.length) nbLoad();
     if (!CD) { $("cvgo").hidden = !pick.send.length || !!pick.stop || !fresh; if (pick.send.length) $("cvgo").textContent = "Send " + pick.send.length + " price" + (pick.send.length > 1 ? "s" : ""); }
