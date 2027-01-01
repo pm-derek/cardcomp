@@ -456,7 +456,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.evaluate(() => { const cv = document.createElement("canvas"); cv.width = 640; cv.height = 900; cv.getContext("2d").fillRect(0, 0, 640, 900); window.__phone.frame(window.__lastReq, cv.toDataURL("image/jpeg", 0.8), 640, 900); });
     await page.waitForTimeout(1800); };
   const geo = () => page.evaluate(() => { const r = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().top * 10) / 10 + "/" + Math.round(e.getBoundingClientRect().height * 10) / 10 : "-"; };
-    const w = document.querySelector('#phonebar [data-t="wrong"]'); return { card: r("#phonecard"), bid: r("#phonebar .pb"), img: r("#phonebar .pimg"), row: r("#phonebar .pkrow"), pick: !!document.querySelector("#phonebar .pk"), pwr: !!w, on: !!w && w.classList.contains("on"), st: window.__phone.wrongState() }; });
+    const w = document.querySelector('#phonebar [data-t="wrong"]'); return { pw: w ? Math.round(w.getBoundingClientRect().width) : 0, ph: w ? Math.round(w.getBoundingClientRect().height) : 0, card: r("#phonecard"), bid: r("#phonebar .pb"), img: r("#phonebar .pimg"), row: r("#phonebar .pkrow"), pick: !!document.querySelector("#phonebar .pk"), pwr: !!w, on: !!w && w.classList.contains("on"), st: window.__phone.wrongState() }; });
   await page.evaluate(() => { const of = window.fetch; window.__wputs = [];
     window.fetch = (u, o) => { if (/cardcomp-data\/contents\/phone-wrong\//.test(String(u))) { window.__wputs.push({ u: String(u), b: JSON.parse(o.body) }); return Promise.resolve({ ok: true, status: 201 }); } return of(u, o); }; });
   await scan1();
@@ -470,16 +470,18 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   await page.evaluate(() => document.querySelector('#phonebar [data-t="wrong"]').click()); await page.waitForTimeout(150);
   const w2 = await geo();
   ok(!w2.on && !w2.st.on, "a second tap takes it back");
-  // QA: on the pick row the tile is in sight at the row's start, and a tap on it while the row is scrolled does not send the row back
+  // QA + Derek ("too intrusive"): on the pick row the mark is a small glyph at the row's top right, over the row; no candidate moves for it,
+  // it stays in sight while the row is scrolled, and a tap on it changes it in place (the row does not jump back)
   const pr = await page.evaluate(async () => { const row = document.querySelector("#phonebar .pkrow"), t = document.querySelector("#phonebar .pkw"); if (!row || !t) return null;
-    row.scrollLeft = 0; await new Promise((r) => setTimeout(r, 120)); const k1 = row.querySelector(".pki"), gap0 = k1 ? k1.getBoundingClientRect().left - t.getBoundingClientRect().right : -99;
-    const x0 = t.getBoundingClientRect().left - row.getBoundingClientRect().left; row.scrollLeft = 120; await new Promise((r) => setTimeout(r, 80)); const sl0 = row.scrollLeft;
-    const x1 = t.getBoundingClientRect().left - row.getBoundingClientRect().left; t.click(); await new Promise((r) => setTimeout(r, 150));
-    const t2 = document.querySelector("#phonebar .pkw"), out = { gap0, x0, x1, sl0, sl1: row.scrollLeft, same: t2 === t, on: t2.classList.contains("on"), txt: t2.textContent, conn: row.isConnected };
+    row.scrollLeft = 0; await new Promise((r) => setTimeout(r, 120)); const R = row.getBoundingClientRect(), k1 = row.querySelector(".pki"), tb = t.getBoundingClientRect();
+    const out = { k1x: Math.round(k1.getBoundingClientRect().left - R.left), w: Math.round(tb.width), h: Math.round(tb.height), inRow: row.contains(t), right: Math.round(R.right - tb.right), rowH: Math.round(R.height) };
+    row.scrollLeft = 120; await new Promise((r) => setTimeout(r, 80)); out.sl0 = row.scrollLeft; out.right1 = Math.round(row.getBoundingClientRect().right - t.getBoundingClientRect().right);
+    t.click(); await new Promise((r) => setTimeout(r, 150));
+    const t2 = document.querySelector("#phonebar .pkw"); Object.assign(out, { sl1: row.scrollLeft, same: t2 === t, on: t2.classList.contains("on"), conn: row.isConnected });
     t2.click(); await new Promise((r) => setTimeout(r, 150)); out.off = !document.querySelector("#phonebar .pkw").classList.contains("on"); out.sl2 = row.scrollLeft; row.scrollLeft = 0; return out; });
-  ok(pr && pr.gap0 >= 0, "pick row: at rest the first candidate is clear of the wrong tile, not under it (gap " + (pr && pr.gap0) + " px)");
-  ok(pr && pr.x0 < 8 && (pr.sl0 === 0 || (pr.x1 < 8 && pr.sl1 === pr.sl0 && pr.sl2 === pr.sl0)) && pr.same && pr.conn && pr.on && /marked/.test(pr.txt) && pr.off,
-    "pick row: the wrong tile is first and stays at the left edge; a tap while scrolled marks it in place, the row does not jump: " + JSON.stringify(pr));
+  ok(pr && pr.k1x === 0 && !pr.inRow && pr.w <= 20 && pr.h <= 20, "pick row: the mark is a 20 px glyph over the row, and the first candidate is where it always was (not pushed right): " + JSON.stringify(pr));
+  ok(pr && pr.right === pr.right1 && pr.right <= 4 && (pr.sl0 === 0 || (pr.sl1 === pr.sl0 && pr.sl2 === pr.sl0)) && pr.same && pr.conn && pr.on && pr.off,
+    "pick row: it stays at the top right while the row is scrolled; a tap marks it in place and the row does not jump");
   await page.evaluate(() => { const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); }); await page.waitForTimeout(400);
   const c0 = await geo();
   await page.evaluate(() => { const b = document.querySelector("#phonebar .pimg .pwr"); if (b) b.click(); }); await page.waitForTimeout(150);
@@ -487,6 +489,18 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(c0.pwr && !c0.pick && !c0.on && c1.on && c0.bid !== "-" && c1.bid === c0.bid && c1.card === c0.card && c1.img === c0.img && !(await page.evaluate(() => !!document.querySelector("#phonepeek"))),
     `with a card up the mark sits on the picture; a tap marks it, no bid moves, no large picture (bid ${c0.bid} -> ${c1.bid}, card ${c0.card} -> ${c1.card})`);
   await page.evaluate(() => { const b = document.querySelector("#phonebar .pimg .pwr"); if (b) b.click(); }); await page.waitForTimeout(150);
+  ok(c0.pw <= 18 && c0.ph <= 18, `the mark on the picture is small (${c0.pw} x ${c0.ph} px)`);
+  // the "other results" button stays when the panel is shrunk (Derek, 2027-01-01), in the name line's own height
+  const ch = await page.evaluate(async () => { const out = [];
+    for (const room of [0, 159, 95]) { window.__phone.room(room); await new Promise((r) => setTimeout(r, 350));
+      const b = document.querySelector('#phonebar .pi [data-t="choices"]'), pi = document.querySelector("#phonebar .pi"), nm = document.querySelector("#phonebar .pt b"), pc = document.querySelector("#phonecard");
+      const bb = b ? b.getBoundingClientRect() : null;
+      out.push({ room, lvl: (pc.className.match(/\bs\d\b/g) || []).join(" "), has: !!b, w: bb ? Math.round(bb.width) : 0, h: bb ? Math.round(bb.height) : 0, piH: Math.round(pi.getBoundingClientRect().height * 10) / 10, nmH: Math.round(nm.getBoundingClientRect().height * 10) / 10, cardH: Math.round(pc.getBoundingClientRect().height * 10) / 10 }); }
+    const b = document.querySelector('#phonebar .pi [data-t="choices"]'); if (b) b.click(); await new Promise((r) => setTimeout(r, 300));
+    const pick = !!document.querySelector("#phonebar .pk"); window.__phone.room(0); await new Promise((r) => setTimeout(r, 350));
+    const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); await new Promise((r) => setTimeout(r, 400)); return { out, pick }; });
+  ok(ch.out.every((x) => x.has && x.w > 0 && x.h > 0) && ch.out.slice(1).every((x) => x.h <= x.nmH + 1) && ch.pick,
+    "shrunk panel: the other-results button is still there, no taller than the name line, and a tap shows the pick row: " + JSON.stringify(ch));
   await page.evaluate(() => { window.__puts.length = 0; document.querySelector('#phonebar [data-t="wrong"]').click(); window.__phone.journalNow(); }); await page.waitForTimeout(300);
   const wj = await page.evaluate(() => window.__puts.map((x) => ({ u: x.u.split("/contents/")[1], e: JSON.parse(decodeURIComponent(escape(atob(x.b.content)))) })));
   const wje = (wj[wj.length - 1] || {}).e || {};

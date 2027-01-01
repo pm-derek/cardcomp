@@ -216,7 +216,7 @@
     }
     // the pick row is changed in place: a repaint would put the row back at its start under his thumb (QA, 2027-01-01)
     const pt = document.querySelector("#phonebar .pkw");
-    if (pt) { pt.classList.toggle("on", w.on); if (pt.lastChild && pt.lastChild.nodeType === 3) pt.lastChild.nodeValue = w.on ? "marked" : "wrong"; return; }
+    if (pt) { pt.classList.toggle("on", w.on); return; }
     try { paintBar(); } catch (_) {}
   };
   P.wrongState = () => (WRONG ? { at: WRONG.at, on: WRONG.on, sent: WRONG.sent, open: !!WRONG.e, shown: wrongShown() } : null);   // tests
@@ -1136,11 +1136,10 @@
     "#phonebar .pc{display:flex;gap:7px;align-items:flex-start;padding:3px 0 0}" +
     "#phonebar .pimg{flex:none;width:var(--pw,82px);height:var(--ph,115px);border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
-    "#phonebar .pwr{position:absolute;left:2px;top:42%;transform:translateY(-50%);z-index:2;width:26px;height:26px;border-radius:13px;font-size:13px;line-height:26px;text-align:center;background:rgba(13,16,20,.5);opacity:.6;-webkit-user-select:none;user-select:none}" +
-    "#phonebar .pks.pkw{flex:0 0 38px;position:sticky;left:0;z-index:2;background:var(--panel);font-size:9px}#phonebar .pks.pkw b{font-size:14px;opacity:.7}#phonebar .pks.pkw.on{border-style:solid;border-color:var(--gold);color:var(--gold)}#phonebar .pks.pkw.on b{opacity:1}" +
-    "#phonebar .pkrow.hw{scroll-padding-left:44px}#phonebar .pks.pkw{scroll-snap-align:none}#phonecard.nw #phonebar .pimg .pwr.lo{top:54%;width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px}" +
-    "#phonebar .pimg .pwr.lo{top:60%}#phonecard.s3 #phonebar .pimg .pwr.lo{display:none}" +
-    "#phonebar .pwr.on{opacity:1;background:var(--gold);box-shadow:0 0 0 2px rgba(0,0,0,.5)}#phonecard.s3 #phonebar .pwr{width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px;left:1px}" +
+    "#phonebar .pwr{position:absolute;left:1px;top:42%;transform:translateY(-50%);z-index:2;width:18px;height:18px;border-radius:9px;font-size:9px;line-height:18px;text-align:center;background:rgba(13,16,20,.45);opacity:.55;-webkit-user-select:none;user-select:none}" +
+    "#phonebar .pk{position:relative}#phonebar .pkw{position:absolute;right:1px;top:4px;z-index:2;width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px;text-align:center;background:rgba(13,16,20,.6);opacity:.65;-webkit-user-select:none;user-select:none}#phonebar .pkw.on{opacity:1;background:var(--gold);box-shadow:0 0 0 1.5px rgba(0,0,0,.5)}" +
+    "#phonebar .pimg .pwr.lo{top:60%}#phonecard.nw #phonebar .pimg .pwr.lo{top:56%}#phonecard.s3 #phonebar .pimg .pwr.lo{display:none}" +
+    "#phonebar .pwr.on{opacity:1;background:var(--gold);box-shadow:0 0 0 1.5px rgba(0,0,0,.5)}#phonecard.s3 #phonebar .pwr{width:16px;height:16px;border-radius:8px;font-size:8px;line-height:16px;left:0}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
     "#phonebar .pbadge.sh,#phonebar .pbadge.long{letter-spacing:0}#phonebar .pbadge.long{font-size:9px}" +
     "#phonebar .pimg .nws{position:absolute;left:0;right:0;top:0;font-size:10px;font-weight:800;line-height:1.1;text-align:center;padding:2px 2px 3px;white-space:nowrap;background:rgba(13,16,20,.86);color:var(--gold)}#phonecard.s3 #phonebar .pimg .nws{font-size:8px;padding:1px 1px 2px}" +
@@ -1252,6 +1251,10 @@
     "#phonecard.s3 #phonebar .pq{height:20px;border-width:1px;border-radius:6px}#phonecard.s3 #phonebar .pq b{font-size:10.5px}#phonecard.s3 #phonebar .pq i{font-size:9.5px}" +
     "#phonecard.s6 #phonebar{flex-wrap:wrap;row-gap:2px}#phonecard.s6 #phonebar>.pp{display:grid;order:3;flex:1 1 100%;margin:0}#phonecard.s6 #phonebar .pq{height:18px}" +
     "#phonecard.s2 #phonebar .pi .lg,#phonecard.s2 #phonebar .pi .st,#phonecard.s2 #phonebar .pt span{display:none}#phonecard.s2 #phonebar .pi{margin-top:3px}" +
+    // the way back to the other results stays at every size (Derek, 2027-01-01: "the ability to see search results after you're
+    // already on a specific card page ... it forces me to expand my module at times to find that button again"): small, in the
+    // name line's own height, so no line is added
+    "#phonecard.s2 #phonebar .pi .st[data-t=choices]{display:flex;width:24px;height:15px;min-width:0;border:0;border-radius:4px;background:var(--panel2);font-size:13px;line-height:15px;align-self:center}" +
     "#phonecard.s3 #phonebar .pb small{display:none}#phonecard.s3 #phonebar .pc>.prow{grid-template-rows:repeat(2,36px)}#phonecard.s3 #phonebar .pc>.prow .pb{height:36px}" +
     "#phonecard.s3 #phonebar .pimg{width:54px;height:75px}#phonecard.s3 #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}#phonecard.s3 #phonebar .pb b{font-size:17px}" +
     "#phonecard.s4 #phonebar .pimg{display:none}#phonecard.s4 #phonebar .pps{display:inline-block}#phonecard.s4 #phonebar .pt{display:flex;align-items:center;flex-wrap:wrap}#phonecard.s4 #phonebar .pt b{flex:1;min-width:0}#phonecard.s4 #phonebar .pt span{flex:1 1 100%}#phonecard.s4 #phonebar .pmiss{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
@@ -2000,12 +2003,13 @@
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
         `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small>${m > 0 && pricePrint(r) ? `<small class="pkf">${esc(pricePrint(r))}</small>` : ""}</span>`;
     }).join("");
-    // RECOG the "wrong" tile: first in the row and pinned to its left edge, so it is in sight without scrolling. It stays for the
-    // life of this list (no 3 minute end here: taking it out would shift every tile under his thumb) and is gone with a new list.
+    // RECOG the "wrong" mark on the pick row: a small thumbs-down pinned to the row's top right corner, over the row, not in it
+    // (Derek, 2027-01-01, on the first cut's 38 px tile: "feels too intrusive. Takes up so much space"). In sight without
+    // scrolling, no tile moves for it. It stays for the life of this list and is gone with a new list.
     const sig = order.slice(0, 10).map((c) => c.dataset.id).join(",");
     if (WRONG && !WRONG.sig && wrongShown()) WRONG.sig = sig;
-    const wt = WRONG && WRONG.sig === sig ? `<span class="pks pkw${WRONG.on ? " on" : ""}" data-t="wrong" title="none of these is the card? tap to mark the scan"><b>\uD83D\uDC4E</b>${WRONG.on ? "marked" : "wrong"}</span>` : "";
-    const html = `<div class="pk"><div class="pkrow${wt ? " hw" : ""}">${wt}${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
+    const wt = WRONG && WRONG.sig === sig ? `<span class="pkw${WRONG.on ? " on" : ""}" data-t="wrong" title="none of these is the card? tap to mark the scan">\uD83D\uDC4E</span>` : "";
+    const html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div>${wt}</div>`;
     if (el.innerHTML !== html) {
       el.innerHTML = html; el.dataset.id = "";
       const wx = el.querySelector('[data-t="wrong"]'); if (wx) wx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); P.wrongTap(); };   // RECOG

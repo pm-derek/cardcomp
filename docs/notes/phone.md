@@ -168,4 +168,11 @@ be used. It likely certainly means it's not 1 of the first 3 cards but false neg
   empty 8. It earns its wait: of 33 second looks he then tapped, the card was the second's top 29 times, the first's 7.
   The blind spot: a tap that got no picture (capture not running, grab error) left no entry at all. Now `noPicture` journals
   `err: "no picture: <why>"`, and a cut-off scan says `err: "cut off by his next tap"`.
+- Derek on the first pictures (same day): "The mobile thumbs-down button feels too intrusive. Takes up so much space." The
+  picture mark is now 18 px (16 on the small picture), and the pick row has no tile: a 20 px glyph sits at the row's top right
+  corner, over the row (`.pk` is the positioned box), so every candidate is where it was and three show again.
+- Same message: "we need to add the ability to see search results after you're already on a specific card page on mobile. It
+  forces me to expand my module at times to find that button again." The ≡ (likely cards) button was dropped at s2 with the
+  other buttons. It now stays from s2 to s5 as a 24 x 15 px button on the name line (the line's own height: the card is
+  121.9 px at s3 and 78.9 at s5, as before). Not at s6 (one line). phone-check 3f.
 
