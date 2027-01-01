@@ -176,7 +176,10 @@ async function repChecks() {
 
   fresh(); x = await run(t0, "bad6"); assert.ok(!x.r.ok && /2026-06.*add up/.test(x.r.why)); assert.ok(!x.file.months["2026-06"] && x.file.months["2026-05"] && x.file.quarters["2026-Q4"] && /2026-06/.test(x.file.why)); ok("totals that don't add up: that month is left out and named, the rest is kept");
   x = await run(t0 + H); assert.strictEqual(calls.length, 0); x = await run(t0 + 7 * H); assert.ok(x.r.ok && x.file.months["2026-06"] && x.tcg.length === 1 && x.file.why === ""); ok("tried again after 6 hours, only what is missing");
-  fresh(); x = await run(t0, "same"); assert.ok(/same totals/.test(x.r.why)); assert.strictEqual(Object.keys(x.file.months).length, 1); ok("the same totals for two months are not believed");
+  fresh(); x = await run(t0, "same"); assert.ok(/same totals/.test(x.r.why)); assert.deepStrictEqual(x.file.months, {}); assert.strictEqual(x.tcg.length, 2); ok("the same totals for two months: neither is kept, and the run stops");
+  fresh(); const kept = [], put = ctx.chrome.storage.local.set; ctx.chrome.storage.local.set = (o, cb) => { kept.push(JSON.stringify(o.repState)); put(o, cb); };
+  await run(t0); ctx.chrome.storage.local.set = put; store.repState = JSON.parse(kept[4]);   // as if Chrome had stopped it after the fifth report
+  assert.strictEqual(Object.keys(store.repState.months).length, 5); x = await run(t0 + H); assert.strictEqual(x.tcg.length, 7 + 8); assert.strictEqual(Object.keys(x.file.months).length, 12); ok("stopped halfway: the next hour asks only for the rest");
   fresh(); x = await run(t0, "dates"); assert.ok(/other dates/.test(x.r.why)); assert.deepStrictEqual(x.file.quarters, {}); ok("an Excel file for other dates is not kept");
   fresh(); x = await run(t0, "guid"); assert.ok(/no file/.test(x.r.why) && !calls.some((c) => /download/.test(c.url))); ok("a strange file id is never put in an address");
   fresh(); x = await run(t0, "out"); assert.ok(/signed out/.test(x.r.why)); assert.strictEqual(x.tcg.length, 1); assert.deepStrictEqual(x.file.months, {}); ok("signed out: one try, the reason is filed");

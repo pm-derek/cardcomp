@@ -9,7 +9,7 @@
 // Uses payPut from payments-bg.js.
 const REP_BASE = "https://store.tcgplayer.com/admin/report/";
 const REP_FILE = { owner: "pm-derek", repo: "cardcomp-data", branch: "main", path: "tcg-reports.json" };
-const REP_MONTHS = 12, REP_QUARTERS = 4, REP_AGAIN_MS = 7 * 864e5, REP_RETRY_MS = 6 * 3600e3, REP_GAP_MS = 1500;
+const REP_MONTHS = 12, REP_QUARTERS = 4, REP_AGAIN_MS = 7 * 864e5, REP_RETRY_MS = 6 * 3600e3, REP_GAP_MS = 1500, REP_MAXFILE = 5e6;
 const REP_FIELDS = ["GrossSales", "OrderCount", "ProductAmount", "TotalFees", "ShippingAmount", "TotalRefundAmount", "RefundedOrders",
   "RefundedFees", "Adjustments", "NetSalesMinusFees", "NetSales"];   // the order of TCGplayer's own download = Books' TCG Monthly B:L
 const REP_TAXHEAD = ["State", "Channel", "Number of Orders", "Gross Sales", "Shipping Amt", "Seller Tax Amt", "TCG Tax Amt", "Number of Refunds",
@@ -55,11 +55,16 @@ async function repUnzip(buf, want) {
     const name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl)), off = d.getUint32(at + 42, true);
     at += 46 + nl + d.getUint16(at + 30, true) + d.getUint16(at + 32, true);
     if (want.indexOf(name) < 0) continue;
-    if (full > 2e7 || (how !== 0 && how !== 8)) throw new Error("the Excel file is not readable");
+    if (full > REP_MAXFILE || (how !== 0 && how !== 8)) throw new Error("the Excel file is not readable");
     const s = off + 30 + d.getUint16(off + 26, true) + d.getUint16(off + 28, true), part = new Blob([b.subarray(s, s + size)]);
-    const text = await new Response(how ? part.stream().pipeThrough(new DecompressionStream("deflate-raw")) : part).text();
-    if (text.length > 2e7) throw new Error("the Excel file is too big");
-    out[name] = text;
+    const rd = (how ? part.stream().pipeThrough(new DecompressionStream("deflate-raw")) : part.stream()).getReader(), dec = new TextDecoder();
+    let text = "", got = 0;
+    for (let c; !(c = await rd.read()).done;) {
+      got += c.value.length;
+      if (got > REP_MAXFILE) { rd.cancel().catch(() => {}); throw new Error("the Excel file is too big"); }   // the size it claims is not trusted
+      text += dec.decode(c.value, { stream: true });
+    }
+    out[name] = text + dec.decode();
   }
   return out;
 }
@@ -68,7 +73,7 @@ async function repUnzip(buf, want) {
 function repSheet(files) {
   const plain = (x) => x.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
   const texts = (x) => [...x.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((m) => plain(m[1])).join("");
-  const shared = [...(files["xl/sharedStrings.xml"] || "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1]));
+  const shared = [...(files["xl/sharedStrings.xml"] || "").split(/<si[\s>]/)].slice(1).map((x) => texts(x.split("</si>")[0]));
   return (files["xl/worksheets/sheet1.xml"] || "").split(/<row[\s>]/).slice(1).map((r) => {
     const row = [];
     for (const m of r.matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -140,13 +145,17 @@ async function repCheck(now, gap) {
         if (kind === "months") {
           e.v = await repMonth(p);
           // The answer names no dates. Two months with the very same sales would mean TCGplayer ignored the ones asked for.
-          if (e.v[0] > 0 && Object.keys(have.months).some((k) => k !== p.key && have.months[k].v[0] === e.v[0] && have.months[k].v[1] === e.v[1])) throw new Error("two months came back with the same totals");
+          // Neither is believed then, and nothing more is asked this time.
+          const twin = e.v[0] > 0 && Object.keys(have.months).find((k) => k !== p.key && have.months[k].v[0] === e.v[0] && have.months[k].v[1] === e.v[1]);
+          if (twin) { delete have.months[twin]; read++; throw new Error("two months came back with the same totals (" + twin + ")"); }
         } else e.rows = await repQuarter(p);
         have[kind][p.key] = e; read++;
+        // Saved after every report: Chrome may stop the background page mid-run, and the next hour then goes on from here.
+        await repSetState({ months: have.months, quarters: have.quarters, lastTry: 0, why: "", sentWhy: st.sentWhy || "", unsent: true });
       } catch (x) {
         const m = String((x && x.message) || x).slice(0, 160);
         why = why || p.key + ": " + m;
-        if (/^HTTP|signed out|fetch/i.test(m)) break;   // not reachable: the rest would fail too. One report it can't read doesn't stop the others.
+        if (/^HTTP|signed out|fetch|same totals/i.test(m)) break;   // not reachable: the rest would fail too. One report it can't read doesn't stop the others.
       }
     }
     const next = { months: have.months, quarters: have.quarters, lastTry: now, why: why, sentWhy: st.sentWhy || "", unsent: !!(read || st.unsent) };
