@@ -1,0 +1,14 @@
+/* The numbers beside a card (card-facts.js), on every page where he decides a price. The room is there from the start, so nothing moves when they arrive. */
+.fx{--fd:var(--dn,var(--down));display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:left;white-space:normal}
+.fx .f{border-radius:10px;padding:7px 9px;min-width:0;height:84px;overflow:hidden;background:#161b22;border:1px solid transparent}.fx i{display:block;font-style:normal;font-size:12.5px;line-height:16px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fx .f b{display:block;font-size:19px;line-height:26px;font-weight:650}
+.fx .f.tl{height:108px}.fx button.f{font:inherit;color:inherit;text-align:left;cursor:pointer;display:block;width:100%}.fx button.f:hover{border-color:var(--blue)}.fx i.go{color:var(--blue);font-size:14px;line-height:20px}.fx button[aria-pressed=true] i.go{color:var(--ink);font-weight:650}
+.fx i.up{color:var(--up)}.fx i.dn{color:var(--fd)}.fx .no b{color:var(--dim);font-weight:400}.fx .lead{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,transparent)}.fx .lead b{color:var(--gold);font-size:23px}.fx .lead i.h{color:var(--ink)}.gd{color:var(--gold)}
+.fx .by{grid-column:1/-1;font-size:14px;line-height:22px;min-height:22px}.fx .by b{display:inline-block;vertical-align:top;border-radius:6px;padding:0 8px;margin-right:8px;font-size:13px;background:#2a313b;color:var(--ink)}.fx .by.dr b{background:#17324f;color:var(--blue)}
+.fx .fw{grid-column:1/-1;display:flex;justify-content:space-between;gap:14px;font-size:13.5px;line-height:20px;min-height:20px;color:var(--dim)}.fx .fw b{color:var(--ink)}.fx .fw a{color:var(--blue);white-space:nowrap;text-decoration:none}.fx .fw a:hover{text-decoration:underline}
+@media(max-width:760px){.fx{grid-template-columns:1fr 1fr}.fx .f:first-child{grid-column:1/-1}.fx .fw{min-height:60px}.fx .by{min-height:44px}}
+/* in the tables of Price update: a row of its own, right under its card */
+body.cc #review #curve tr.fxr td{padding:0 0 14px 28px;white-space:normal;min-width:0}body.cc #review #cvrows tr.fxr td{padding-left:0}body.cc #review tr.fxr:hover td{background:none}body.cc tr.fxr .fx b{font-family:var(--body);font-variant-numeric:tabular-nums}
+body.cc #review #curve tr.hasfx td{border-bottom:0;padding-bottom:6px}body.cc #review tr.hasfx label.tick:has(> input){margin:0;align-items:flex-start;color:inherit}
+body.cc #review #curve .wrap.tall:has(tr.fxr){max-height:80vh}body.cc .fx .lead{margin:0;max-width:none}
+body.cc button.fxb{all:unset;cursor:pointer;color:var(--blue);font-size:12.5px;line-height:20px}body.cc button.fxb:hover{text-decoration:underline}body.cc button.fxb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:760px){body.cc tr.fxr .fx{max-width:calc(100vw - 112px)}body.cc #cvask tr.fxr .fx{max-width:calc(100vw - 142px)}}
