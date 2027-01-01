@@ -320,8 +320,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     c.querySelectorAll("*").forEach((e) => { for (const at of [...e.attributes]) if (!/^(class|role|aria-label|data-testid|href)$/.test(at.name)) e.removeAttribute(at.name); });
     html = c.outerHTML.replace(/\s+/g, " ").slice(0, 20000);
   }
+  // Coupons (2027-01-01): Whatnot's coupon tag and rewards list are known from a screenshot only. Any element that talks
+  // about a coupon is copied with its surroundings (3 levels up) and where it sits, so the reader can be built on the real page.
+  const clean = (n) => { const c = n.cloneNode(true); c.querySelectorAll("script,style,path,img,video,canvas").forEach((e) => e.remove()); c.querySelectorAll("*").forEach((e) => { for (const at of [...e.attributes]) if (!/^(class|role|aria-label|data-testid|href)$/.test(at.name)) e.removeAttribute(at.name); }); return c.outerHTML.replace(/\s+/g, " "); };
+  const coupons = []; try { const seen = new Set();
+    for (const { el } of ownTexts(document.body).filter((x) => /% off next purchase|\d+ available\b|^(redeem|remove)$/i.test(x.t.trim()))) {
+      let box = el; for (let i = 0; i < 3 && box.parentElement && (box.parentElement.textContent || "").length < 1500; i++) box = box.parentElement;
+      if (seen.has(box) || coupons.length >= 6) continue; seen.add(box);
+      const path = []; for (let n = box; n && n !== document.body && path.length < 10; n = n.parentElement) path.push(n.tagName.toLowerCase() + (n.getAttribute("data-testid") ? "[" + n.getAttribute("data-testid") + "]" : "") + (n.getAttribute("role") ? "(" + n.getAttribute("role") + ")" : ""));
+      coupons.push({ path: path.join(" < "), inLotRow: !!(lastRow && (lastRow.contains(box) || box.contains(lastRow))), html: clean(box).slice(0, 3000) });
+    } } catch (_) {}
   let st = {}; try { st = readLot(); } catch (_) {}
-  reply({ ok: true, snap: { at: new Date().toISOString(), url: location.href, read: { title: st.title, sub: st.sub, cur: st.cur, bids: st.bids, timer: st.timer, lead: st.lead, seller: st.seller, sold: st.sold }, texts: root ? ownTexts(root).map((x) => x.t).slice(0, 80) : [], html } });
+  reply({ ok: true, snap: { coupons, at: new Date().toISOString(), url: location.href, read: { title: st.title, sub: st.sub, cur: st.cur, bids: st.bids, timer: st.timer, lead: st.lead, seller: st.seller, sold: st.sold }, texts: root ? ownTexts(root).map((x) => x.t).slice(0, 80) : [], html } });
 });
 function readLot() {
   const all = ownTexts(document.body);   // every element with its own text: {el, t}

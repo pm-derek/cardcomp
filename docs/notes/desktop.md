@@ -53,3 +53,9 @@ panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids f
   "few $25+ cards" tag is not shown on the desktop strip (the coordinator's list to Derek; stream-scout notes say the log does
   not back it). Nothing is logged differently. Same box and height (2 lines + 1 row). Card reader line: "card reader is off"
   (the how-to on hover), and the model and seconds of a read moved into the read's hover text. desk-check has the states.
+- 2027-01-01, same pull request: a quiet "⋯" at the end of the strip's second line (desktop) runs the "copy debug" that used
+  to show only when the lot title was not read. The copy now also holds any coupon text on the page ("% off next purchase",
+  "N Available", Redeem / Remove) with 3 levels of its surroundings and where it sits (`coupons` in the snapshot,
+  extension/whatnot.js), because Whatnot's coupon tag and rewards list are known from a screenshot only and the coupon reader
+  (built, not shipped) must be anchored to the real page. Extension 0.9.130. The paste can hold other people's usernames:
+  it goes to Claude in the private thread, never into this repo or project files.

@@ -3078,7 +3078,7 @@ function paintLot(){
     const chip=nm ? `<span class="lotchip" style="cursor:pointer;color:var(--blue)" title="search this lot's title">search ${escH(nm)}</span>` : "";
     return `<div class="lsA" title="${escH(tip.filter(Boolean).join("\n"))}">${A.join(` <span style="color:var(--faint)">·</span> `)||"&nbsp;"}</div>`+
       `<div class="lsL" style="font-size:11.5px;color:var(--dim)">${[dbg, hl, chip].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
-      `<div class="lsL" style="font-size:11.5px">${late}${lab}${clr}</div>`;
+      `<div class="lsL" style="font-size:11.5px">${late}${lab}${clr}${noTitle?"":` <span class="lotdbg" title="copy what CardComp reads from Whatnot right now (the lot, and any coupon on the page), to paste to Claude" style="cursor:pointer;color:var(--faint);margin-left:6px">${DBG_NOTE||"⋯"}</span>`}</div>`;
   };
   el.innerHTML=document.body.classList.contains("desk") && !document.body.classList.contains("phone") ? deskHTML() : phoneHTML();
   const cl=el.querySelector(".lotclr"); if(cl) cl.onclick=(e)=>{ e.stopPropagation(); const n=Date.now(); LOT_START=Math.max(LOT_START, n); LOT_VIEW_START=n; TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t.t>n); paintLot(); };

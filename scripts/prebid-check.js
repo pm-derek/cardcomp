@@ -307,6 +307,17 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(500);
     await cc.evaluate(() => document.querySelector("#results .card:not(.open), #results .card").scrollIntoView()); await cc.waitForTimeout(3000);
 
+    // 9. "⋯" on the strip copies what the reader sees, with any coupon on the page and where it sits (2027-01-01: the coupon
+    //    tag and rewards list are known from a screenshot only; Derek pastes this so the reader is built on the real page)
+    { await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #170", b: 1, c: 2, tm: "00:30", lead: "someone_else" }); const s = document.createElement("span"); s.className = "cptest"; s.textContent = "5% Off Next Purchase, Up To $5 Off"; document.getElementById("bids").after(s);
+        const d = document.createElement("div"); d.className = "cptest"; d.setAttribute("role", "dialog"); d.innerHTML = "<div><span>5% off next purchase, up to $2 off (3 Available)</span><button>Redeem</button></div>"; document.body.append(d); });
+      await wn.waitForTimeout(2600);
+      await cc.evaluate(() => { window.__snap = null; window.addEventListener("message", (e) => { if (e.data && e.data.type === "cardcomp-snapshot-ack") window.__snap = e.data; }); document.querySelector("#lotstrip .lotdbg").click(); });
+      await cc.waitForFunction(() => window.__snap, null, { timeout: 8000 }).catch(() => {});
+      const sn = await cc.evaluate(() => window.__snap && window.__snap.snap && (window.__snap.snap.coupons || []).map((c) => ({ p: c.path, row: c.inLotRow, h: c.html.length, tag: /Up To \$5 Off/.test(c.html), list: /Redeem/.test(c.html) })));
+      ok(sn && sn.some((c) => c.tag) && sn.some((c) => c.list && /\(dialog\)/.test(c.p)), "the debug copy holds the coupon tag and the rewards line, each with where it sits " + JSON.stringify(sn).slice(0, 300));
+      await W(() => document.querySelectorAll(".cptest").forEach((e) => e.remove())); await sold(170); await wn.waitForTimeout(1500); }
+
     // 7. never confirms anywhere in the code
     const src = fs.readFileSync(path.join(EXT, "prebid.js"), "utf8");
     ok(!/ok\.click\(|\.submit\(|requestSubmit|new MouseEvent|dispatchEvent\(new (Mouse|Pointer|Keyboard)/.test(src) && (src.match(/[\w.]+\.click\(\)/g) || []).every((c) => /^(p\.tile\.btn|(b|box)\.cancel)\.click/.test(c)), "prebid.js clicks two things only: Whatnot's Pre-bid button and Cancel");
