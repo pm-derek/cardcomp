@@ -1568,6 +1568,13 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       return { id: fc && fc.dataset.id, comp: e ? e.textContent : null, mkt: b ? b.dataset.mkt : null }; });
     ok(shown.id !== "jp:577147" || /^⚠ 5 sold ~\$159 · listed \$158 \(42\) · TCG \$\d+ · sold \$\d+/.test(shown.comp || ""), "the small card leads with the price bids use, then the sales median and the market: " + shown.comp);
     ok(shown.id !== "jp:577147" || shown.mkt === "158.97", "the NM bid is worked out from $158.97: " + shown.mkt);
+    // the NM tile says its % is of recent sales, not of the market beside the card (Derek, 2027-01-01: "$24 but then 71% of $19: shouldn't it be the same number?")
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(300);
+      const t = await page.evaluate(() => { const sm = document.querySelector('#phonebar .pb[data-c="NM"] small'); if (!sm) return null; const r = sm.getBoundingClientRect(), p = sm.parentNode.getBoundingClientRect(), i = sm.querySelector("i.pof");
+        return { txt: sm.textContent.replace(/\s+/g, " ").trim(), inside: r.right <= p.right + 0.5 && sm.scrollWidth <= sm.clientWidth + 1, word: i ? parseFloat(getComputedStyle(i).fontSize) : 0 }; });
+      ok(shown.id !== "jp:577147" || (t && /^\d+%\s*sold\s*\$(158\.97|159)$/.test(t.txt) && t.inside && t.word >= 6.5), `${w} px: NM tile reads "% sold $159", whole: ` + JSON.stringify(t));
+    }
     for (const w of [250, 205]) {
       await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); }); await page.waitForTimeout(300);
       const vis = await page.evaluate(() => { const e = document.querySelector("#phonebar .pcomp.over"); if (!e) return null; const r = document.createRange(); r.selectNodeContents(e);
