@@ -1025,7 +1025,7 @@
     if ([...w.querySelectorAll("#phonebar .pb em")].some((x) => x.clientWidth > 0 && textW(x) > x.parentNode.clientWidth - 4)) w.classList.add("emt");
      // "72% of $74.53" wider than a tile: "72% $74.53" on every tile, never "$7…"
     if ([...w.querySelectorAll("#phonebar .pb small")].some((x) => x.clientWidth > 0 && textW(x) > x.parentNode.clientWidth - 5)) w.classList.add("nof");
-    { let f = 99; for (const x of w.querySelectorAll("#phonebar .pb small")) { const box = x.parentNode.clientWidth - 5, need = textW(x); if (box > 0 && need > box) f = Math.min(f, Math.max(7.5, Math.floor((parseFloat(getComputedStyle(x).fontSize) || 10) * box / need * 4) / 4)); }
+    { let f = 99; for (const x of w.querySelectorAll("#phonebar .pb small")) { const box = x.parentNode.clientWidth - 5, need = textW(x); if (box > 0 && need > box) f = Math.min(f, Math.max(x.classList.contains("pby") ? 6.5 : 7.5, Math.floor((parseFloat(getComputedStyle(x).fontSize) || 10) * box / need * 4) / 4)); }
       if (f < 99) out.push(`#phonebar .pb small{font-size:${f}px!important}`); }
     for (const b of w.querySelectorAll("#phonebar .pb b")) {
       const box = b.parentNode.clientWidth - 2, c = b.parentNode.dataset.c; if (box <= 0 || !c || b.scrollWidth <= box) continue;
