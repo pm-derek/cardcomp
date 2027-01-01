@@ -198,6 +198,7 @@ body.cc #review .wrap.tall { max-height: 60vh; overflow: auto; overscroll-behavi
 body.cc #review .wrap.tall th { position: sticky; top: 0; z-index: 1; background: var(--bg); } body.cc #review .today .wrap.tall th { background: var(--panel); }
 body.cc #review th button { height: auto; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; } body.cc #review th button:hover { background: none; color: var(--ink); }
 body.cc #review th[aria-sort] button { color: var(--gold); } body.cc #review th[aria-sort=ascending] button::after { content: " ▲"; } body.cc #review th[aria-sort=descending] button::after { content: " ▼"; }
+body.cc #review #cvarows .why { white-space: normal; width: 0; min-width: 100%; overflow-wrap: anywhere; }   /* a long reason wraps, never widens the table */
 body.cc #review #cvrows td:first-child { white-space: normal; min-width: 200px; } body.cc #review #cvrows td { padding: 10px 12px; } body.cc #review #cvrows td:first-child { padding-left: 0; } body.cc #review #cvrows td:last-child { padding-right: 0; }
 @media (max-width: 820px) { body.cc #review #cvrows td:first-child { min-width: 120px; } body.cc #review #cvrows td, body.cc #review #curve th { padding-left: 5px; padding-right: 5px; } body.cc #review #cvrows td:first-child, body.cc #review #curve th:first-child { padding-left: 0; } body.cc #review #cvrows td:last-child, body.cc #review #curve th:last-child { padding-right: 0; } }
 

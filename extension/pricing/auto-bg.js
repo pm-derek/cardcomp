@@ -72,12 +72,12 @@ function paRun(r) {
     value: n(r.value), wait: n(r.wait), risky: n(r.risky), cards: (Array.isArray(r.cards) ? r.cards : []).slice(0, 20).filter((c) => Array.isArray(c) && c[2] > 0 && c[3] > 0)
       .map((c) => [t(c[0], 80), t(c[1], 40), n(c[2]), n(c[3]), n(c[4]), n(c[5]), (Array.isArray(c[6]) ? c[6] : []).slice(0, 6).map((f) => t(f, 60))]) };
 }
-/** auto.json from what storage holds, or null while there is nothing to tell (never switched on). since: when the switch last went on. */
+/** auto.json from what storage holds, or null while there is nothing to tell (never switched on). since: when the switch last went on. curve: the daily prices' own switch, which the evening e-mail goes by. */
 function paMailOf(x) {
   const a = x.puAuto || {}, on = a.on === true || a.curve === true, iso = (s) => (Date.parse(s) > 0 ? new Date(Date.parse(s)).toISOString() : "");
   const runs = (Array.isArray(x.puMailRuns) ? x.puMailRuns : []).slice(-6).map(paRun).filter(Boolean);
   if (!on && !runs.length && !x.puMailFiled) return null;
-  return { v: 1, on, hour: Number.isInteger(a.hour) && a.hour >= 0 && a.hour <= 23 ? a.hour : 6, since: on ? iso(x.puMailSince) : "", started: iso(x.puMailStart), done: iso(x.puMailDone), runs };
+  return { v: 1, on, curve: a.curve === true, hour: Number.isInteger(a.hour) && a.hour >= 0 && a.hour <= 23 ? a.hour : 6, since: on ? iso(x.puMailSince) : "", started: iso(x.puMailStart), done: iso(x.puMailDone), runs };
 }
 
 let PA_BUSY = Promise.resolve();
