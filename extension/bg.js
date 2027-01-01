@@ -13,6 +13,7 @@ try { importScripts("recog/recog-bg.js"); } catch (_) {}   // RECOG auto-recogni
 importScripts("feedback/feedback-bg.js");   // FEEDBACK: thank-you replies to TCGplayer feedback (drafts + order-page send)
 importScripts("payments/payments-bg.js");   // PAYMENTS: TCGplayer payout schedule -> payments.json (Sales Tracker cash forecast)
 importScripts("payments/ri-bg.js");   // RI: Direct Reimbursement Invoices -> ri.json (Sales Tracker emails when one is late)
+importScripts("payments/reports-bg.js");   // TCGREPORTS: Sales Summary + Sales Tax reports -> tcg-reports.json (Books, by way of the Sales Tracker)
 importScripts("pricing/auto-bg.js");   // PRICECHECK: opens the Price update page once a day when its switch is on; files each round's record (private repo)
 importScripts("pricing/mix-core.js");   // PRICECHECK: your prices as % of market by kind of card (the strip on Intake / Price update)
 importScripts("pricing/pricing-bg.js");   // PRICECHECK: daily Live pricing export -> cards whose market moved since priced

@@ -32,6 +32,19 @@ remembers filters, Derek would see them). Signed out, a filtered list or rows it
 ARRIVE within 10), a newer one received first, or no read for 4 days. No USPS scans are read. payments-check section 3.
 Extension 0.9.67.
 
+## TCGplayer reports -> Books (extension/payments/reports-bg.js, 2027-01-01, 0.9.120)
+
+Derek, closing the year: "getting tcgplayer seller reports page should be automated". `repCheck` (hook tagged `TCGREPORTS`, alarm `rep-check`) sends the same
+requests the two Seller Portal report pages send, with his login and no tab: `POST /admin/report/getsellersalessummaryreport` (JSON totals for a date range) and
+`POST /admin/report/createSellerSalesTaxReportxlsx` + `GET downloadreportxslx` (TCGplayer's own spelling; an Excel file, unzipped with DecompressionStream). Both
+only make a report. Written to the PRIVATE cardcomp-data `tcg-reports.json` {v:1, readAt, why, months:{"2026-12":{from,to,readAt,v:[11 totals]}},
+quarters:{"2026-Q4":{from,to,readAt,rows:[[state, channel, 10 numbers]]}}}: totals only. Read by east-bay-scripts `y_tcgreports.gs`, then Books.
+- First run reads 12 full months and 4 full quarters; then only what is missing, and the newest two months and quarter again weekly. From the 2nd of a month.
+- The monthly answer names no dates, so two months with the same totals are refused. A month is kept only when its totals add up; a quarter only when the
+  Excel title carries the dates asked for and the columns are the known ones. What fails is named in `why` and tried again after 6 hours.
+- The Sales Tax report's "Gross Sales" already includes shipping. "International" is a row of its own.
+- payments-check section 4. Parser checked against Derek's real Q4 file locally (not committed). The live requests are first proven by his first run.
+
 ## Price check and reprice alarm (extension/pricing/)
 
 Derek, 2026-12-01: "can pulling the Live export be automated, so I can be alerted to big % differences?", then "tell me loudly
