@@ -222,3 +222,13 @@ Derek, after sifting 65 cards into bin 1 (48) and bin 2 (17) and wanting only bi
 - Review (separate agent, real script in a mock sheet): no path skips `inBin`, nothing pushes a left-out card. It found that ticking the OTHER bin after the first was filed, with a hand push, let the sheet rebuild an upload for cards it never filed. Page side: the ticks lock when the one button starts its push (`bins.pin`), and plain Save refuses then. Script side (`stSave_` should refuse a Staged that is not the filed print) is NOT done: needs Derek's go, it is a live sheet change.
 - Still open: the sheet counts a batch as one stack and the page counts spots per bin, so with both bins kept and the piles stacked the spots can differ. One bin kept has no such gap.
 
+## 2027-01-01: review rows enlarge on mouseover (0.9.118)
+
+Derek: "Instead of clicking to expand the view, I want to mouse over to see it." The scan beside the matched card on a review row
+now shows large while the mouse is on the small pair, as on the scans page, and goes when the mouse leaves. The large view never
+takes the mouse (`.picov.hov`). Enter or Space on the pair still opens and closes it for the keyboard. While it is up, a click
+anywhere else only puts it away: it covers the page, so a click must never reach a tick or a button he cannot see. Scrolling and
+Esc put it away too. Nothing is marked by looking.
+Review (separate agent): the hover is for a real mouse only (`pointerType`), because a finger's made-up "mouse left" closed the view
+just before the tap landed on what was under it; `paint()` puts the view away; after a scroll it stays away until the mouse itself
+moves (`picQuiet`), so the next row sliding under a still mouse does not black out the page; a tap or Enter opens and closes it.

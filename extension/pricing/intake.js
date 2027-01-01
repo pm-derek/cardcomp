@@ -278,9 +278,11 @@
   }
   $("again").onclick = () => S.batch && read();
 
-  // the two pictures large, side by side; a click anywhere or Esc closes it
-  function picShow(c, box) {
-    picHide();
+  // the two pictures large, side by side, while the mouse is on them (Derek, 2027-01-01: "Instead of clicking to expand the view,
+  // I want to mouse over to see it"). Enter or a click still opens them for the keyboard; Esc, a click or scrolling puts them away.
+  let picBy = "", picQuiet = null;   // how the large view was opened ("hover" or "tap"); where the mouse sat when a scroll closed it
+  function picShow(c, box, by) {
+    picHide(); picBy = by || "tap";
     const ov = el("div", "picov"); ov.id = "picov";
     const cap = el("div", "picc"); cap.append(el("b", "", c.name), el("span", "", [c.set + " " + c.num, c.printing, c.cond].filter(Boolean).join(" · ")));
     const row = el("div", "picr");
@@ -290,11 +292,20 @@
       im.referrerPolicy = "no-referrer"; im.alt = src.alt; im.src = src.src;
       fg.append(im, el("figcaption", "", src.alt === "scan" ? "Your scan" : "Matched to (TCGplayer's picture)")); row.append(fg);
     });
-    ov.append(cap, row); ov.onclick = picHide; document.body.append(ov);
+    ov.append(cap, row); ov.classList.add("hov"); document.body.append(ov);   // never takes the mouse, so leaving the small pictures always closes it
   }
   function picHide() { const o = document.getElementById("picov"); if (o) o.remove(); }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
+  // The large pictures cover the page and let the mouse through, so while they are up a click anywhere but the small pictures only
+  // puts them away: it can never reach a button or a tick he cannot see. Scrolling puts them away too.
+  document.addEventListener("click", (e) => { if (document.getElementById("picov") && !(e.target.closest && e.target.closest(".crpic"))) { picHide(); e.preventDefault(); e.stopPropagation(); } }, true);
+  // a scroll puts it away and it stays away until the mouse itself moves: the next row sliding under a still mouse must not black out the page
+  let mx = -1, my = -1;
+  document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; }, true);
+  document.addEventListener("scroll", () => { if (document.getElementById("picov")) picQuiet = { x: mx, y: my }; picHide(); }, true);
+  const picStill = (e) => !!picQuiet && e.clientX === picQuiet.x && e.clientY === picQuiet.y;
   function paint() {
+    picHide();   // the rows are redrawn: a large view whose small pictures are gone would never hear the mouse leave
     if (!S.batch) { $("s2").hidden = true; $("s3").hidden = true; return; }   // "Start the next batch": nothing picked yet
     const C = S.cards, by = {}; C.forEach((c) => { by[c.seq] = c; });
     $("bname").textContent = "Batch " + S.batch.name + " · " + C.length + " scans";
@@ -366,7 +377,7 @@
       const pc = (S.pics || {})[c.seq];
       if (pc && (pc.scan || pc.cat)) {
         // your scan beside TCGplayer's picture of the card it was matched to; a picture that won't load is taken out
-        const box = el("button", "crpic"); box.type = "button"; box.title = "Your scan · the card it was matched to. Click to enlarge.";
+        const box = el("button", "crpic"); box.type = "button"; box.setAttribute("aria-label", "Your scan and the card it was matched to, large while the mouse is on them");
         [[pc.scan, "scan"], [pc.cat, "matched"]].forEach(([u, lab]) => {
           if (!u) return;
           const fg = el("figure", ""), im = document.createElement("img");
@@ -375,7 +386,12 @@
           if (lab === "scan") ccScanInto(im, u); else { im.src = u; im.onerror = () => { fg.remove(); if (!box.querySelector("img, .noscan")) { box.remove(); r.classList.remove("haspic"); } }; }
           fg.append(im, el("figcaption", "", lab)); box.append(fg);
         });
-        box.onclick = (e) => { e.stopPropagation(); picShow(c, box); };
+        // a real mouse only: a finger has no hover, and its made-up "mouse left" would close the view just before the tap landed on what was under it (review, 2027-01-01)
+        const over = (e) => { if (e.pointerType !== "mouse" || picStill(e) || (document.getElementById("picov") && picBy === "hover")) return; picQuiet = null; picShow(c, box, "hover"); };
+        box.onpointerenter = over; box.onpointermove = over;
+        box.onpointerleave = (e) => { if (e.pointerType === "mouse" && picBy === "hover") picHide(); };
+        // a tap, Enter or Space opens it and the next one closes it; a mouse click while it is up from the mouse leaves it be
+        box.onclick = (e) => { e.stopPropagation(); if (!document.getElementById("picov")) picShow(c, box, "tap"); else if (picBy === "tap") picHide(); };
         r.append(box); r.classList.add("haspic");
       }
       r.append(card, el("div", "crp", c.price ? usd(c.price) : "no price"));
