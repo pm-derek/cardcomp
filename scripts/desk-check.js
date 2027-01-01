@@ -252,6 +252,17 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
       document.querySelector("#cartsend").click(); const tap = LAST_TAP && LAST_TAP.cards && LAST_TAP.cards[0];
       return { out, before, after, row: document.querySelector('.card.open .condgrid .bd[data-cond="LP"]').dataset.bid, tap: tap && tap.bid, tm: tap && (tap.condMarket || tap.market), lp: v.m * 0.5 };
     });
+    const h = await p.evaluate(async () => {   // a live price landing mid-tap (review, 2026-12-31): the button went blank, a press was lost
+      const it = CART[0], v = BY_ID.get(it.id).px[it.printing], pid = v.p || BY_ID.get(it.id).pid, cs = document.querySelector("#cartsend"), wait = (n) => new Promise((f) => setTimeout(f, n)), o = {};
+      const land = (x) => applyLive({ pid, printing: tcgPrint(it.printing), cond: "LP", market: v.m * x, fast: true, sales: [{ p: v.m * x, at: Date.now() }], salesN: 5, salesSeen: 20, low: v.m * x });
+      cs.click(); await wait(100); land(0.6); await wait(1300); o.label = cs.textContent; o.bid = cs.dataset.bid;
+      document.querySelector("#cartitems").style.display = "block"; const t = document.querySelector(".carttot"); t.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); land(0.5);
+      o.held = t.isConnected && cs.dataset.bid === o.bid; t.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); await wait(150); o.then = cs.dataset.bid;
+      const keep = BY_ID; BY_ID = new Map(); renderCart(); o.none = cs.textContent + "|" + cs.dataset.bid; BY_ID = keep;
+      CART[0].printing = "Gone"; renderCart(); o.gone = /old price/.test(document.querySelector("#cartitems").textContent); return o; });
+    ok(h.label === "bid $" + h.bid && +h.bid > 1, `cart: a price that lands while "copied" shows leaves the new bid on the button ("${h.label}")`);
+    ok(h.held && +h.then < +h.bid, `cart: a price that lands during a press waits for it ($${h.bid}, then $${h.then})`);
+    ok(h.none === "bid …|" && h.gone, `cart: no bid before the catalog loads; a printing that is gone says "old price" (${h.none})`);
     const bad = r.out.filter((x) => x[2] !== x[3]);
     ok(r.out.length === 25 && !bad.length, `cart: one card bids exactly what its own row bids, 5 prices x 5 conditions` + (bad.length ? ": " + bad.slice(0, 6).map((x) => `${x[0]} ${x[1]} row $${x[2]} cart $${x[3]}`).join("; ") : ""));
     ok(+r.after < +r.before && r.after === r.row, `cart: a live price that lands later updates it ($${r.before} -> $${r.after}, row $${r.row})`);
