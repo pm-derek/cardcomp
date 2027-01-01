@@ -130,6 +130,13 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   #N+1 sold, any other title, or a lower number opening in the Shop closes it. A one-card listing still in the Shop under the name
   of the lot that just sold is a stale list: refused. After Confirm it waits for the lot titled exactly #N+1; another number running
   first gets "still waits". prebid-check 4d.
+- Pre-bid from a closed result, 2027-01-01 (Derek: "I like to prebid from the minimized view on a search result ... it should then
+  open it up and check to see if the prices have changed enough to change my prebid or any of my bids"). "pre-bid NM" on every
+  closed result (`.tpre`, desktop, room kept from the start). The tap opens the card, which reads every condition on TCGplayer
+  (`FAST_DONE` / `FAST_OK`: only a read that worked in the last 10 min counts as fresh). Same NM max as the tile showed: it goes on
+  as a tap on the NM row's button, with the lot title at the press (`expect`): another lot on screen by then is refused in the
+  extension. A changed max ("NM max is $22 now (the tile said $24)") or a failed / slow read fills nothing: the NM row's button
+  lights up and waits for his tap, because a pre-bid cannot be lowered. prebid-check 8.
   NOT detectable, said to Derek: which card the seller runs as #N+1 (the card on camera is not tied to a listing; they can run
   another card under that number, before or after his Confirm); a listing renamed to the same name; a Shop list Whatnot has not
   fully drawn (it refuses then); and nothing can be undone after Confirm.

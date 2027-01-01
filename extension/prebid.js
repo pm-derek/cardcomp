@@ -145,6 +145,8 @@ async function pbOpen(msg) {
   let st = null; try { st = readLot(); } catch (_) {}
   const title = (st && st.title) || (st && lot && lot.title !== "(untitled lot)" && lot.title) || "";   // between lots the row can be empty: the last lot read
   if (!title) return no("no lot read", "the last lot's title could not be read.");
+  // pressed on a result tile: the price was read first, which takes a second or two. Another lot on screen by now = not the moment he pressed.
+  if (msg.expect && pbNorm(msg.expect) !== pbNorm(title)) return no("lot changed", "another lot came up while the live price was read. Tap pre-bid again.");
   if (st.giveawayScreen) return no("giveaway on", "a giveaway is on screen.");
   if (pbRunning(st)) return no("already running", "this auction is already running. Use the normal bid.");
   let tiles = pbTiles(title), series = null;

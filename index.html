@@ -163,6 +163,7 @@
     .condgrid .pc{display:none}
     .condgrid .mgm{display:block}   /* % of market rides under the net instead */
   }
+  .bids .tpre{display:none}
   .condgrid .cpre,.condgrid .hpre{display:none}   /* pre-bid beside each row: desktop with the extension only */
   .condgrid .cadd{width:48px;height:40px;background:rgba(245,179,1,.12);border:1px solid var(--gold);border-radius:9px;color:var(--ink);cursor:pointer;font-size:13px;line-height:1;padding:0}
   /* lot strip: fixed lines, so a longer name or a new note never moves the results (steady layout, 2026-11-09) */
@@ -377,7 +378,10 @@
   body.desk .obody .condgrid{order:1;grid-template-columns:44px 124px minmax(100px,1fr) 74px 40px 104px 44px;gap:0 12px;font-size:15px}
   /* Pre-bid beside each condition row (Derek, 2027-01-01). Its column is there from the start, so the extension saying hello moves nothing. */
   body.desk .condgrid .hpre{display:block} body.desk .condgrid .cpre{display:block;box-sizing:border-box;width:40px;height:34px;padding:0;font:inherit;font-size:10px;letter-spacing:-.2px;line-height:1;color:var(--dim);background:none;border:1px dashed var(--line);border-radius:9px;cursor:pointer;visibility:hidden}
-  body.desk.wnext .condgrid .cpre{visibility:visible} body.desk .condgrid .cpre:hover:not(:disabled){border-color:var(--gold);color:var(--ink)} body.desk .condgrid .cpre:disabled{opacity:.35;cursor:default}
+  /* the same from a result that is not open (Derek, 2027-01-01: "prebid from the minimized view on a search result"): room from the start */
+  body.desk #results .card:not(.open) .bids .tpre{display:block;box-sizing:border-box;flex:none;align-self:center;height:26px;padding:0 6px;font:inherit;font-size:10px;letter-spacing:-.2px;line-height:1;white-space:nowrap;color:var(--dim);background:none;border:1px dashed var(--line);border-radius:8px;cursor:pointer;visibility:hidden}
+  body.desk.wnext #results .card:not(.open) .bids .tpre{visibility:visible} body.desk #results .bids .tpre:hover{border-color:var(--gold);color:var(--ink)}
+  body.desk.wnext .condgrid .cpre{visibility:visible} body.desk .condgrid .cpre.ask{border:1px solid var(--gold);color:var(--gold)} body.desk .condgrid .cpre:hover:not(:disabled){border-color:var(--gold);color:var(--ink)} body.desk .condgrid .cpre:disabled{opacity:.35;cursor:default}
   body.desk .condgrid .h,body.desk .condgrid .c.h{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;padding-bottom:4px} body.desk .condgrid .mk.h{color:var(--faint)}
   body.desk .condgrid .pc{display:none} body.desk .condgrid .mgm{display:inline} body.desk .condgrid .mgm::before{content:" · "}
   body.desk .condgrid .clink{text-decoration:none} body.desk .condgrid .clink:hover{text-decoration:underline}
@@ -2416,7 +2420,7 @@ window.addEventListener("message", e=>{
 // Pre-bid (Derek, 2026-12-28: "a separate tap that takes my max bid and puts it into the pre-bid ... with safeguards"): the
 // button beside send in the open card. Never more than the recommended max. extension/prebid.js opens Whatnot's pre-bid box
 // for the listing on stream, fills it and guards it; Confirm & bid stays Derek's click. Desktop with the extension only.
-let PRE_REQ=null, LAST_SOLD=null;   // LAST_SOLD: the card the last lot was logged as
+let PRE_REQ=null, PRE_EXPECT=null, PRE_TILE=0, LAST_SOLD=null;   // LAST_SOLD: the card the last lot was logged as
 function preBid(btn, r, printing, o){   // o: {amt, cond, mkt, np}
   const say=(t, col, ms)=>{ btn.textContent=t; btn.title=t; btn.style.color=col||"var(--gold)"; clearTimeout(btn._tm); btn._tm=setTimeout(()=>{ btn._tm=0; btn.dispatchEvent(new Event("prepaint")); }, ms||3500); };
   if(PRE_REQ && Date.now()-PRE_REQ.at<7000) return;
@@ -2427,8 +2431,44 @@ function preBid(btn, r, printing, o){   // o: {amt, cond, mkt, np}
   btn.dataset.cond=o.cond; btn.dataset.mkt=o.mkt; btn.dataset.pr=printing;
   const q=PRE_REQ={ id:Date.now().toString(36)+Math.random().toString(36).slice(2,7), at:Date.now(), say, btn, amt:o.amt };
   say(`pre-bid $${o.amt} ${o.cond}: opening…`); setTimeout(()=>{ if(PRE_REQ===q){ PRE_REQ=null; say("pre-bid: no answer, reload the extension", "var(--red)"); } }, 7000);
-  extPost({ type:"cardcomp-prebid", id:q.id, amount:o.amt, name:r.n, cond:o.cond, mkt:Math.round(o.mkt*100)/100, np:Math.round(o.np*100)/100 });
+  const ex=PRE_EXPECT && Date.now()-PRE_EXPECT.at<20000 ? PRE_EXPECT.title : ""; PRE_EXPECT=null;
+  extPost({ type:"cardcomp-prebid", id:q.id, amount:o.amt, name:r.n, cond:o.cond, mkt:Math.round(o.mkt*100)/100, np:Math.round(o.np*100)/100, expect:ex });
 }
+// Pre-bid from a result that is not open (Derek, 2027-01-01: "I like to prebid from the minimized view on a search result ... When
+// I click on the prebid button, it should then open it up and check to see if the prices have changed enough to change my prebid
+// or any of my bids"). The tap opens the card, which reads every condition on TCGplayer; only then, and only when the NM max is
+// the number the tile showed, does it go on as a tap on the NM row's pre-bid. A changed max, or a read that failed, is shown and
+// waits for his own tap on that row: a pre-bid cannot be lowered, so nothing is filled from a number he did not see.
+document.addEventListener("click", async e=>{
+  const b=e.target instanceof Element && e.target.closest("#results .bids .tpre"); if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const cardEl=b.closest(".card"), my=++PRE_TILE; if(!cardEl || !WN_EXT) return;
+  const shown=Math.floor(+((cardEl.querySelector(".bids .bm .rounded")||{}).dataset||{}).bid||0), title=LOT && LOT.title || "", before=FAST_REQ && FAST_REQ.req;
+  const nm=cardEl.querySelector(".row .nm"); if(!cardEl.classList.contains("open") && nm) nm.click();
+  const wait=ms=>new Promise(r=>setTimeout(r, ms)), live=()=>my===PRE_TILE && cardEl.isConnected && cardEl.classList.contains("open");
+  const line=()=>cardEl.querySelector(".ovrpre"), row=()=>cardEl.querySelector('.condgrid .cpre[data-cond="NM"]'), max=()=>{ const r=cardEl.querySelector('.condgrid .bd.cpy[data-cond="NM"]'); return r?Math.floor(+r.dataset.bid):0; };
+  const say=(t, col, ms)=>{ const l=line(); if(!l) return; l.textContent=t; l.title=t; l.style.color=col||"var(--gold)"; clearTimeout(l._tm); l._tm=setTimeout(()=>{ l._tm=0; l.dispatchEvent(new Event("prepaint")); }, ms||9000); };
+  const ask=()=>{ cardEl.dataset.preask=String(Date.now()+12000); const p=()=>{ const l=line(); if(l) l.dispatchEvent(new Event("prepaint")); }; p(); setTimeout(p, 12100); };   // the NM row's button lights up; a redraw of the rows keeps it
+  await wait(60); if(!live()) return;
+  say("pre-bid NM: checking the live price first…");
+  await wait(560);   // the read starts 400 ms after the card opens
+  const fk=fastKey(cardEl.querySelector(".condgrid"));
+  let read=fk && FAST_OK[fk] && Date.now()-FAST_OK[fk]<10*60e3 ? "fresh" : "failed";   // read in the last 10 minutes: nothing new is asked
+  if(FAST_REQ && FAST_REQ.req!==before && FAST_REQ.auto){
+    const req=FAST_REQ.req, t0=Date.now();
+    while(live() && !(FAST_DONE && FAST_DONE.req===req) && Date.now()-t0<8000) await wait(80);
+    read=FAST_DONE && FAST_DONE.req===req ? (FAST_DONE.ok ? "ok" : "failed") : "slow";
+    await wait(120);   // the rows are redrawn with the new prices
+  }
+  if(!live()) return;
+  const now=max();
+  if(read==="failed" || read==="slow"){ say(`pre-bid not started: the live price ${read==="slow"?"did not come back":"could not be read"}. Tap pre-bid on the NM row to use $${now} anyway.`, "var(--red)", 12000); ask(); return; }
+  if(!(now>=1)){ say("pre-bid not started: no NM max for this card.", "var(--red)"); return; }
+  if(now!==shown){ say(`NM max is $${now} now (the tile said $${shown}). Tap pre-bid on the NM row to use $${now}.`, "var(--gold)", 12000); ask(); return; }
+  const r=row(); if(!r || r.disabled){ say("pre-bid not started: no pre-bid for this card.", "var(--red)"); return; }
+  PRE_EXPECT={ title, at:Date.now() };   // the lot on screen when he pressed: another one by now stops it in the extension
+  r.click();
+}, true);
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || !lotFromExt(e)) return;
   if(d.type==="cardcomp-prebid-ack" && PRE_REQ){
@@ -2782,12 +2822,13 @@ function zhRefHTML(res, est, tag){
 }
 window.zhLookup=zhLookup; window.zhCands=zhCands; window.FL=FL; window.zhKey=zhKey; window.zhHTML=zhHTML; window.zhWire=zhWire; window.zhSummary=zhSummary; window.zhPick=zhPick; window.zhRefHTML=zhRefHTML;
 // Fast read reply: apply every condition that came back; on failure the page read (already loading) takes over.
-let FAST_REQ=null, FAST_DEBUG="";
+let FAST_REQ=null, FAST_DONE=null, FAST_DEBUG="";
 // Read on open (Derek, 2026-12-10: "I often click NM, LP, MP just to get more updated market prices; pull the latest as
 // soon as I expand a card, like mobile"): the grid's first condition link gives the product and printing; once per
 // printing per 10 min (the redraw after the reply does not ask again); no background tab. Desktop with the extension only:
 // the phone app's bridge does its own (autoFast in bridge.js). A tap on a condition still reads everything and opens the page.
-const FAST_AUTO={}; let FAST_AUTO_T=0;
+const FAST_AUTO={}, FAST_OK={}; let FAST_AUTO_T=0;   // FAST_OK: when a read of that product and printing last worked
+function fastKey(scope){ const a=scope && scope.querySelector('a.clink[href*="tcgplayer.com/product/"]'); if(!a) return ""; try{ const u=new URL(a.href), pid=(u.pathname.match(/\/product\/(\d+)/)||[])[1]; return pid ? pid+"|"+(u.searchParams.get("Printing")||"") : ""; }catch(_){ return ""; } }
 function autoFast(scope){
   if(!WN_EXT || document.body.classList.contains("phone")) return;
   const a=scope && scope.querySelector('a.clink[href*="tcgplayer.com/product/"]'); if(!a) return;
@@ -2809,6 +2850,7 @@ window.addEventListener("message", e=>{
   const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
   if(!(fromSelf||fromPanel) || !FAST_REQ || d.req!==FAST_REQ.req) return;
   const q=FAST_REQ;
+  FAST_DONE={ req:q.req, ok:!!d.ok, at:Date.now() }; if(d.ok) FAST_OK[q.pid+"|"+(q.printing||"")]=Date.now();
   if(!d.ok){
     FAST_DEBUG=JSON.stringify({ask:q, errs:d.errs||[], apis:d.apis||[], ms:d.ms}, null, 1);
     liveNote(`fast read failed (${(d.errs&&d.errs[0])||"no reply"}), `+(q.auto?"tap a condition to read the page":"reading the page instead"), true);
@@ -5937,9 +5979,10 @@ function renderPrices(host, data, prices, src){
     const on=WN_EXT && !document.body.classList.contains("phone");
     preB.style.display=on ? "" : "none";
     if(on) netEl.style.flex="1 0 100%";   // its own line, so the words here never move the row under it
-    cgEl.querySelectorAll(".cpre").forEach(b=>{ const o=preOf(b.dataset.cond); b.disabled=!o;
+    const askTill=+((host.closest(".card")||{dataset:{}}).dataset.preask||0);
+    cgEl.querySelectorAll(".cpre").forEach(b=>{ const o=preOf(b.dataset.cond); b.disabled=!o; b.classList.toggle("ask", b.dataset.cond==="NM" && askTill>Date.now());
       b.title=o ? `Pre-bid $${o.amt} ${o.cond}: opens Whatnot's pre-bid box for the listing on stream and fills $${o.amt}. You press Confirm & bid. It buys the NEXT lot from that listing, whatever card that is, and can't be cancelled.` : "no pre-bid here: no price, a max under $1, or a Chinese / Korean copy";
-      b.onclick=(e)=>{ e.stopPropagation(); const o=preOf(b.dataset.cond); if(on && o) preBid(preB, card, sel, o); }; });
+      b.onclick=(e)=>{ e.stopPropagation(); const c=host.closest(".card"); if(c) c.dataset.preask="0"; b.classList.remove("ask"); const o=preOf(b.dataset.cond); if(on && o) preBid(preB, card, sel, o); }; });
     if(!preB._tm){ preB.textContent=""; preB.title=""; preB.style.color="var(--faint)"; }
   };
   preB.addEventListener("prepaint", prePaint);
@@ -6081,7 +6124,7 @@ function bigImg(u){ return (u||"").replace(/(pokemontcg\.io\/.+?)(_hires)?\.png$
    Mouse only, never the phone app. hovSpot takes the largest spot in the window that touches no bid, break-even or price
    (nor the live lot, the card reader's line, stats, live now and the cart), near the picture when sizes are close; none clearly larger = nothing shows. It never
    takes a click (pointer-events none). It needs a real mouse move, so results landing under a resting mouse show nothing. */
-const HOV_KEEP="#results .cpy,#results .condgrid,#results .bidtbl,#results .ovr,#results .ovrgo,#results .pickrow,#results .zhrow,#pickbar,#lotstrip,#autoline,#cart,#lotstats,#livebox", HOV_CHIPS="#results .pchip,#results .wchips>*";
+const HOV_KEEP="#results .cpy,#results .tpre,#results .condgrid,#results .bidtbl,#results .ovr,#results .ovrgo,#results .pickrow,#results .zhrow,#pickbar,#lotstrip,#autoline,#cart,#lotstats,#livebox", HOV_CHIPS="#results .pchip,#results .wchips>*";
 let HOV=null, HOV_T=0, HOV_XY="", HOV_IV=0, HOV_C=true;
 function hovHide(){ clearTimeout(HOV_T); clearInterval(HOV_IV); HOV_T=HOV_IV=0; HOV=null; const h=$("#hov"); if(h) h.classList.remove("on"); }
 function hovKeep(chips){
@@ -6872,6 +6915,7 @@ function render(res, literal, newestFirst){
     const bidHTML = best>0 ? `<div class="bids">
         <div class="brow bm"><span class="blab">margin</span><b class="cpy exact" data-bid="${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))>=1?wholeBid(mb,npOf(best, tc),leastProfit(best, tc)):mb.toFixed(2)}" title="${cpTitle()}">$${mb.toFixed(2)}</b><b class="cpy rounded" data-bid="${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))>=1?wholeBid(mb,npOf(best, tc),leastProfit(best, tc)):mb.toFixed(2)}" title="whole dollars (rounded up when that keeps 75%+ of the profit) · tap to copy">${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))>=1?`$${wholeBid(mb,npOf(best, tc),leastProfit(best, tc))}`:`$${mb.toFixed(2)}`}</b>${(o=>o?`<span class="bpc" title="the $${mb.toFixed(2)} bid: ${o.pm}% of the $${best.toFixed(2)} market, nets ${nmTxt(o)} after fees">${o.pm}%</span>`:`<span class="bpc">${pctMkt(mb,best)}</span>`)(bidRead(mb, best, npOf(best, tc)))}</div>${speedRow(sp,best,tc)}
         <div class="brow bp"><span class="blab">${getNum("tgtprofit",0)===0?"b/e":"profit"}</span><b class="cpy" data-bid="${pb.toFixed(2)}" title="${cpTitle()}">$${pb.toFixed(2)}</b><span class="bpc">${pctMkt(pb,best)}</span></div>
+        <button class="tpre" type="button" title="Pre-bid this card's Near Mint max: opens the card, reads the live TCGplayer price first, then fills Whatnot's pre-bid box. You press Confirm & bid.">pre-bid NM</button>
       </div>` : "";
     el.innerHTML = `
       <div class="row">

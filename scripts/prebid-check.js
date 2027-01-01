@@ -220,6 +220,41 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     const sv = await cc.evaluate(() => __save), s4 = sv.find((r) => /Slabs/.test(r[0])), s121 = sv.find((r) => /#135/.test(r[0]));
     ok(s4 && !s4[1] && s121 && /Umbreon/.test(s121[1]) && s121[2] === rec, `the card label goes to the lot that used the pre-bid (${JSON.stringify([s4, s121])})`);
 
+    // 8. pre-bid from a result that is not open (Derek, 2027-01-01): opens the card, the live price first, then the NM row's pre-bid
+    await W(() => { sessionStorage.clear(); }); await wn.reload(); await wn.waitForTimeout(800); await reset(); await sold(150); await cc.waitForTimeout(3200);
+    const shut2 = () => cc.evaluate(() => { const o = document.querySelector("#results .card.open .row .nm"); if (o) o.click(); });
+    await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(400);
+    const tg = async (w) => { await cc.setViewportSize({ width: w, height: 900 }); await cc.waitForTimeout(350); return cc.evaluate(() => { const c = document.querySelector("#results .card:not(.open)"), R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width }; };
+      const t = c.querySelector(".tpre"), bm = c.querySelector(".bids .bm .rounded"), bp = c.querySelector(".bids .bp b"), cr = R(c);
+      document.body.classList.remove("wnext"); const h0 = c.getBoundingClientRect().height, bm0 = R(bm), bp0 = R(bp); document.body.classList.add("wnext");
+      const cut = [t, bm, bp].filter((e) => e.scrollWidth > e.clientWidth + 1).length;
+      return { vis: getComputedStyle(t).visibility, t: R(t), bm: R(bm), bp: R(bp), card: cr, h0, h1: c.getBoundingClientRect().height, same: JSON.stringify(bm0) === JSON.stringify(R(bm)) && JSON.stringify(bp0) === JSON.stringify(R(bp)), cut, txt: t.textContent }; }); };
+    for (const w of [660, 1280]) { const g = await tg(w); const clear = (a, b) => a.r <= b.l - 3 || b.r <= a.l - 3 || a.b <= b.t || b.b <= a.t;
+      ok(g.vis === "visible" && g.txt === "pre-bid NM" && g.t.w > 30 && clear(g.t, g.bm) && clear(g.t, g.bp) && g.t.r <= g.card.r && g.t.l >= g.card.l && !g.cut, `${w} px: a "pre-bid NM" button on the closed result, inside its tile, clear of the bid and break-even chips, nothing cut (${JSON.stringify({ t: g.t, bm: g.bm, bp: g.bp, card: g.card })})`);
+      ok(g.same && g.h0 === g.h1, `${w} px: its room is there before the extension says hello, so no bid on the tile moves`);
+      if (SHOTS) await cc.screenshot({ path: SHOTS + "/tile-" + w + ".png" }); }
+    await cc.setViewportSize({ width: 660, height: 900 }); await cc.waitForTimeout(300);
+    const tileTap = async (waitMs) => { await cc.evaluate(() => document.querySelector("#results .card:not(.open) .tpre").click()); await cc.waitForTimeout(waitMs || 1500); await cc.waitForFunction(() => !PRE_REQ, null, { timeout: 9000 }); await cc.waitForTimeout(120); return cc.evaluate(() => ({ open: !!document.querySelector("#results .card.open"), line: (document.querySelector(".card.open .ovrpre") || {}).textContent || "", ask: !!document.querySelector(".card.open .cpre.ask") })); };
+    // the harness has no TCGplayer: the read fails
+    let t8 = await tileTap(4000);
+    ok(t8.open && /not started: the live price (could not be read|did not come back)\. Tap pre-bid on the NM row/.test(t8.line) && t8.ask && !(await box()).open, `the live price could not be read: the card opens, nothing is filled, and it asks for his own tap on the row (${t8.line})`);
+    await shut2(); await cc.waitForTimeout(300); t8 = await tileTap(1500);
+    ok(/not started/.test(t8.line) && !(await box()).open, "a read that failed is not taken as a fresh price on the next press");
+    const fresh = () => cc.evaluate(() => { FAST_OK[fastKey(document.querySelector(".card.open .condgrid"))] = Date.now(); });
+    await fresh(); await shut2(); await cc.waitForTimeout(300);
+    t8 = await tileTap(1500); b = await box();
+    ok(b.open && b.v === String(rec) && !b.conf.length && /confirm in Whatnot/.test(t8.line), `price read and the max is what the tile showed: it goes on as the NM row's pre-bid, filled, not placed (${t8.line})`);
+    await wn.click("#cx"); await wn.waitForTimeout(1700); await shut2(); await cc.waitForTimeout(300);
+    await cc.evaluate(() => { const b = document.querySelector("#results .card:not(.open) .bids .bm .rounded"); b.dataset.bid = String(+b.dataset.bid + 7); });   // the tile showed another number than the read gives
+    t8 = await tileTap(1500);
+    ok(new RegExp("NM max is \\$" + rec + " now \\(the tile said \\$" + (rec + 7) + "\\)").test(t8.line) && t8.ask && !(await box()).open, `the max changed with the live price: old and new shown, nothing filled until he taps the row (${t8.line})`);
+    await cc.evaluate(() => document.querySelector('.card.open .cpre[data-cond="NM"]').click()); await settle(); ok((await box()).open, "his tap on the row then opens it");
+    await wn.click("#cx"); await wn.waitForTimeout(1700); await cc.evaluate(() => window.run("umbreon neo discovery")); await cc.waitForTimeout(500);
+    await cc.evaluate(() => document.querySelector("#results .card:not(.open) .tpre").click()); await cc.waitForTimeout(250);
+    await W(() => window.lot({ t: "Made Up Slabs L001 #9", b: 2, c: 3, sold: 1, lead: "someone_else" })); await cc.waitForTimeout(1600); await settle(); await cc.waitForTimeout(150);
+    ok(!(await box()).open && /lot changed|another lot came up|just sold/.test(await btn() + (await toast())), `another lot came up while the price was being read: nothing opened (${await btn()})`);
+    await cc.evaluate(() => document.querySelector("#results .card:not(.open), #results .card").scrollIntoView()); await cc.waitForTimeout(3000);
+
     // 7. never confirms anywhere in the code
     const src = fs.readFileSync(path.join(EXT, "prebid.js"), "utf8");
     ok(!/ok\.click\(|\.submit\(|requestSubmit|new MouseEvent|dispatchEvent\(new (Mouse|Pointer|Keyboard)/.test(src) && (src.match(/[\w.]+\.click\(\)/g) || []).every((c) => /^(p\.tile\.btn|(b|box)\.cancel)\.click/.test(c)), "prebid.js clicks two things only: Whatnot's Pre-bid button and Cancel");
