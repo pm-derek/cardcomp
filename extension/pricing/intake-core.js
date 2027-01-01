@@ -70,7 +70,27 @@
   }
 
   /** The bin each card ends up in: bin 3 cards take your choice ("1" / "2" / "out"), the rest keep theirs. */
-  function inBin(c, bins) { if (c.bin !== "3") return c.bin; const b = bins && bins[c.seq]; return b === "1" || b === "2" ? b : b === "out" ? "out" : ""; }
+  /** Which bins he left out of this intake (Derek, 2027-01-01: "i only want to do the 48 but it says its about to do 60 ...
+   *  in the future i want the ability to pick which bin"). Kept with his bin 3 choices, under "bin1" / "bin2". A card of a
+   *  left-out bin is "out" everywhere (totals, spots, the push, the Staged check, the sheet), like a bin 3 card left out.
+   *  A bin 3 card cannot be kept into a left-out bin: that choice counts as not made yet. */
+  const inSkip = (bins, b) => !!(bins && bins["bin" + b] === "out");
+  function inBin(c, bins) {
+    if (c.bin !== "3") return inSkip(bins, c.bin) ? "out" : c.bin;
+    const b = bins && bins[c.seq]; return b === "1" || b === "2" ? (inSkip(bins, b) ? "" : b) : b === "out" ? "out" : "";
+  }
+  /** The batch export as the Pull Sheet gets it: the cards of a left-out bin are marked Bin 3 with no choice, which the
+   *  sheet has always read as "set aside, not in this intake" (what Derek typed in Batch Import by hand). Nothing else in a
+   *  row changes, and with no bin left out the export goes as it is. */
+  function inSheetCsv(text, cards, bins) {
+    const out = new Set(cards.filter((c) => c.bin !== "3" && inSkip(bins, c.bin)).map((c) => c.seq));
+    if (!out.size) return text;
+    const all = csv(text), q = (v) => { const t = String(v == null ? "" : v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    let n = 0;
+    for (const r of all.slice(1)) if (out.has(parseInt(String(r[8]).trim(), 10))) { r[9] = "Bin3"; n++; }
+    if (n !== out.size) return null;
+    return all.map((r) => r.map(q).join(",")).join("\n") + "\n";
+  }
 
   /** Bin 3 pile on top (Derek, 2026-12-30: "when bin 3 is verified, just let me put it at the top of the stack"): the scan
    *  number each kept bin 3 card is filed under, the batch's highest numbers in the order they were scanned. The Pull
@@ -94,7 +114,8 @@
   function inBlock(cards, bins, unidentified) {
     if (unidentified > 0) return unidentified + " scan(s) not identified yet: identify or delete them in Scan & Identify, then Read again. The export leaves them out.";
     const open = cards.filter((c) => c.bin === "3" && !inBin(c, bins));
-    if (open.length) return open.length + " bin 3 card(s) still need a choice: Bin 1, Bin 2 or leave out.";
+    if (open.length) return open.length + " bin 3 card(s) still need a choice: " + ["1", "2"].filter((b) => !inSkip(bins, b)).map((b) => "Bin " + b).concat("leave out").join(", ").replace(/, ([^,]*)$/, " or $1") + ".";
+    if (!cards.some((c) => { const b = inBin(c, bins); return b === "1" || b === "2"; })) return "No card is kept: tick a bin to include.";
     return "";
   }
 
@@ -304,7 +325,7 @@
     return "";
   }
 
-  const api = { IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
+  const api = { IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

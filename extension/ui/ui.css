@@ -337,3 +337,9 @@ body.cc .cr.haspic { grid-template-columns: 64px auto minmax(0, 1fr) auto; }
 @media (max-width: 620px) { body.cc .cr.haspic { grid-template-columns: 52px auto minmax(0, 1fr); } body.cc .cr.haspic .crp { grid-column: 3; } }
 label.tick { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; } label.tick input { margin-top: 3px; flex: none; }   /* a row that waits for a tick */
 body.cc .noscan { width: 46px; height: 64px; box-sizing: border-box; display: grid; place-items: center; text-align: center; border: 1px dashed var(--line2); border-radius: 4px; font: 500 9.5px/1.2 var(--body); color: var(--faint); padding: 2px; }
+/* Intake: which bins go into this intake (2027-01-01) */
+body.cc .binpick { gap: 18px; align-items: center; flex-wrap: wrap; margin: 10px 0 2px; }
+body.cc .binpick label.tick { align-items: center; gap: 8px; font-weight: 600; }
+body.cc .binpick label.tick input { margin: 0; width: 18px; height: 18px; accent-color: var(--gold); }
+body.cc .binpick label.tick.off { color: var(--dim); font-weight: 400; }
+body.cc .binpick .warn { color: var(--amber); font-size: 13.5px; flex-basis: 100%; }
