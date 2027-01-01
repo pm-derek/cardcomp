@@ -92,6 +92,15 @@ measure did not hold up.
   hidden tab draws only the first screen of tiles: the rest come when Derek looks at the tab (auto-scroll). Unverified
   live: whether Whatnot updates a tile's viewer count in place (if so, those stay fresh without a reload).
 - Cards filter (Derek, 2027-01-01: "filter for expected cards within a stream ... I like to look for modern shows"): chips
+- Titles as a filter (Derek, 2027-01-01: "stream titles WOULD be helpful at least as a filter"): with a cards filter on, a show whose
+  title mentions the kind (`scoutTitleSays`, "MODERN & VINTAGE" mentions both) gets its own "Title says ..." group after "your log
+  says so". Kept apart because in the log titles barely matched what sold.
+- Quick looks step aside (Derek, 2027-01-01: "I'll watch the stream for maybe 2 or 3 cards ... then I'll leave. That's a signal to not
+  show me that stream again for 20, 30 minutes"): `scoutVisit` groups the lot reader's messages per seller. A visit ends after 3 min
+  with no message from that stream (a tab in the background keeps reporting, a reload is back in seconds). 4 lots or fewer, or under
+  6 min, with no bid, lead or win = quick look: that show folds into "Looked at, back soon" for 30 min after you left, one tap away,
+  then returns. Longer visits only tag "seen N min ago" and sort after unseen shows; the header counts "N not seen yet". Kept in
+  localStorage `cardcomp_live_seen` (12 h), nothing goes to the log. Why he left is not guessed yet (he said "for now").
   All / Modern / Vintage / Japanese above the sort (localStorage `cardcomp_livekind`). The kind comes from Derek's own log:
   `scoutMix(rows)` counts the cards he tapped or opened in a seller's lots (cart lots, Chinese copies and rows with no card
   left out) as modern (English 2020+), vintage (English before 2010) or Japanese; `lotRow` now keeps the card's year `y`

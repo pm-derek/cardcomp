@@ -63,7 +63,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | D12 | Stats sheet | "stats" | Verdict (soft / even / hot), tiles, dot strip, lot table, leaderboard |
 | D13 | Dashboard | "dashboard" or cardcomp/#dash | Spent, net, charts, best / worst buys, streamers, export purchases, confirm wins N |
 | D14 | Confirm wins | Dashboard "confirm wins N" or cardcomp/#confirm | The scan pictures from that lot, likely cards, pick then confirm, Undo, Skipped / Done tabs |
-| D15 | Live now | ◉ live N | Revisit and Try groups, fit badge, viewers, margin, $/hr, $25+ share, watch ↗ |
+| D15 | Live now | ◉ live N | Revisit and Try groups, fit badge, viewers, margin, $/hr, $25+ share, watch ↗; cards filter (log says / title says / can't tell); "N not seen yet", seen tags, quick looks in "back soon" for 30 min |
 | D16 | Feedback thank-yous | TCGplayer Seller Portal Feedback page | Pending feedback with a draft each, Send with a 3 s countdown, day cap |
 | D17 | Buyer issue replies | A TCGplayer message thread | Order cards, issue type, refund math, draft; amber check line |
 | D18 | Price check | Extension page pricing/drift.html | Moves and Direct undercuts from the last export read. Read only: never changes a price |

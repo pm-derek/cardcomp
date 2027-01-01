@@ -194,7 +194,7 @@
   #livebox .lvtags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px} #livebox .lvtag{border:1px solid;border-radius:4px;font-size:10.5px;padding:0 4px;opacity:.9}
   #livebox .lvnum{text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;font-weight:600;padding:2px 3px;white-space:nowrap} #livebox .lvnum.lvs{background:rgba(245,179,1,.08);border-radius:4px}
   #livebox .lvna{color:var(--faint);font-weight:400;font-size:11.5px}
-  #livebox .lvskip{opacity:.5}
+  #livebox .lvskip{opacity:.5} #livebox .lvaway{opacity:.55} #livebox .lvseen .lvmain b{color:var(--dim);font-weight:500}
   #livebox .lvgo{flex:none;text-align:center;white-space:nowrap;color:#111;background:var(--gold);border-radius:8px;padding:9px 12px;font-weight:600;text-decoration:none;font-size:13px}
   #livebox .lvx{color:var(--faint);font-size:11.5px;margin:4px 0}
   @media (max-width:700px){ #livebox .lvcols,#livebox .lvrow{grid-template-columns:40px minmax(0,1fr) 34px 46px 48px 38px 62px;gap:5px} #livebox .lvgo{padding:8px 6px;font-size:12px} #livebox .lvnum{font-size:12.5px} }
@@ -3253,6 +3253,11 @@ function scoutKind(cm){
   const n=cm[3], p={ modern:cm[0]/n, vintage:cm[1]/n, jp:cm[2]/n };
   return { n, p, kinds:Object.keys(SCOUT_KINDS).filter(k=>p[k]>=SCOUT_KINDS[k].min) };
 }
+// Titles as a filter (Derek, 2027-01-01: "I think stream titles WOULD be helpful at least as a filter"): a title that mentions a
+// kind at all ("MODERN & VINTAGE" mentions both) puts the show in its own "title says" group, kept apart from "your log says".
+const SCOUT_TITLE_RX={ modern:/\b(modern|sv|scarlet|violet|swsh|151|prismatic|surging sparks|journey together|destined rivals|white flare|black bolt|mega evolution|phantasmal|ascended heroes|new sets?)\b/,
+  vintage:/\b(vintage|wotc|90'?s|old school|base set|neo|e-?reader|ex era)\b/, jp:/\b(japanese|japan|jpn|jp)\b/ };
+function scoutTitleSays(title){ const t=String(title||"").toLowerCase(); return Object.keys(SCOUT_TITLE_RX).filter(k=>SCOUT_TITLE_RX[k].test(t)); }
 function scoutTitleKind(title){
   const t=String(title||"").toLowerCase(), mo=/\bmodern\b/.test(t), vi=/\b(vintage|wotc|90'?s|old school|base set|neo)\b/.test(t), jp=/\b(japanese|japan|jpn|jp)\b/.test(t);
   return jp ? "jp" : mo && !vi ? "modern" : vi && !mo ? "vintage" : "";
@@ -3318,16 +3323,50 @@ function scoreShow(sh, stats, base, baseMg){
   } else if(zh) why.push(["Chinese-copy seller: your numbers there are at English prices, left out",""]);
   else why.push(["new to you",""]);
   const st=one(ti)||(!two(ti)&&one(tg))?"1":(two(ti)||two(tg))?"2":"";
-  const mk=scoutKind(o&&o.cm), hint=scoutTitleKind(sh.title);
+  const mk=scoutKind(o&&o.cm), hint=scoutTitleKind(sh.title), says=scoutTitleSays(sh.title);
   if(mk.kinds) why.push([mk.kinds.length?`cards: ${mk.kinds.map(k=>Math.round(mk.p[k]*100)+"% "+SCOUT_KINDS[k].t.toLowerCase()).join(", ")} of ${mk.n} read`:`cards: mixed (${mk.n} read)`,""]);
   else if(o) why.push([`cards: can't tell yet (${mk.n} read, needs ${SCOUT_MIX_MIN})`,""]);
-  const res={ mix:mk, hint, sc, skip:skip?skip[0].toLowerCase():"", why, start:st, singles:/\bsingles?\b/.test(t), known:!!o, grp:o?"known":"new",
+  const res={ mix:mk, hint, says, sc, skip:skip?skip[0].toLowerCase():"", why, start:st, singles:/\bsingles?\b/.test(t), known:!!o, grp:o?"known":"new",
     min:o?o.min:0, wins:o?o.wins:0, pw:o?o.pw:0, last:o?o.last:0, thin };
   if(zh) return Object.assign(res, { zh:true, hr:null, hrS:null, mg:null, mgS:null, hiP:null, hiN:0, hiL:0 });
   return Object.assign(res, { hr:o&&o.hr!=null?o.hr:null, hrS:o?o.hrS:null, mg:o?o.mg:null, mgS:o?o.mgS:null,
     hiP:o&&o.lab>=10?o.hi/o.lab:null, hiN:o?o.hi:0, hiL:o?o.lab:0 });
 }
 let LIVE_NOW=null, LIVE_SEQ=0, LIVE_OPEN=false;
+// Quick looks step aside (Derek, 2027-01-01: "I'll watch the stream for maybe 2 or 3 cards and I'll quickly determine if it's
+// worth my time or not and then I'll leave. That's a signal to not show me that stream again for 20, 30 minutes ... it might
+// heat up later"; no buttons, "of the X streams that are live right now, I'm seeing as many as I can").
+// A visit = the lot reader's messages from one stream (cardcomp-lot, keyed by seller). The reader keeps reporting from a tab in
+// the background (it runs off page changes), and a reload is back within seconds, so a visit ends only after 3 min with no
+// message from that stream (SCOUT_GONE_MS); two streams open at once are two visits. A quick look = you left after 4 lots or
+// fewer, or under 6 min, and did nothing there (no bid sent, no lead, no win): that stream is stepped aside for 30 min after
+// you left, then comes back by itself. Anything longer, or any bid, only marks it "seen". Kept in this browser (12 h),
+// nothing is written to the log. Why you left and when to bring you back is not guessed yet.
+const SCOUT_GONE_MS=3*60e3, SCOUT_AWAY_MS=30*60e3, SCOUT_QUICK_LOTS=4, SCOUT_QUICK_MS=6*60e3, SCOUT_SEEN_KEY="cardcomp_live_seen", SCOUT_SEEN_MS=12*3600e3;
+const VISITS=new Map();   // seller -> open visit { s, id, first, last, lots:Set, acted }
+function scoutSeen(){ try{ const m=JSON.parse(localStorage.getItem(SCOUT_SEEN_KEY)||"{}"), now=Date.now(); for(const k in m) if(!(now-m[k].last<SCOUT_SEEN_MS)) delete m[k]; return m; }catch(_){ return {}; } }
+function scoutSeenPut(v){ try{ const m=scoutSeen(), k=v.s.toLowerCase(), dur=v.last-v.first, lots=v.lots.size;
+  m[k]={ s:v.s, id:v.id||"", first:v.first, last:v.last, dur, lots, acted:!!v.acted, quick:!v.acted && (lots<=SCOUT_QUICK_LOTS || dur<SCOUT_QUICK_MS) };
+  localStorage.setItem(SCOUT_SEEN_KEY, JSON.stringify(m)); }catch(_){ } }
+function scoutVisit(d, now){   // every cardcomp-lot message
+  now=now||Date.now(); const s=String(d&&d.seller||""); if(!s || /^stream /.test(s)) return;
+  const k=s.toLowerCase(), id=((d.url||"").match(/\/live\/([A-Za-z0-9-]{6,64})/)||[])[1]||"";
+  let v=VISITS.get(k); if(v && now-v.last>SCOUT_GONE_MS){ scoutSeenPut(v); v=null; }
+  if(!v){ v={ s, id, first:now, last:now, lots:new Set(), acted:false }; VISITS.set(k, v); }
+  v.last=now; if(id) v.id=id;
+  const lk=d.lotStart!=null?d.lotStart:d.title; if(lk!=null && lk!=="") v.lots.add(String(lk));
+  if(d.lead && /^(me|you)$/i.test(String(d.lead))) v.acted=true;
+  if(LAST_TAP && LAST_TAP.at>=v.first) v.acted=true;
+  scoutSeenPut(v);   // saved as it goes, so a closed tab still counts
+}
+function scoutVisitAct(seller){ const v=seller&&VISITS.get(String(seller).toLowerCase()); if(v){ v.acted=true; scoutSeenPut(v); } }   // a win or a lead at lot end
+// -> { away:ms left or 0, seen:record } for a live show
+function scoutAway(sh, seen, now){
+  now=now||Date.now(); const k=String(sh.s||"").toLowerCase(), r=k&&seen[k]; if(!r) return { away:0, seen:null };
+  const open=VISITS.get(k); if(open && now-open.last<=SCOUT_GONE_MS) return { away:0, seen:r, here:true };
+  return { away:r.quick && now-r.last<SCOUT_AWAY_MS ? SCOUT_AWAY_MS-(now-r.last) : 0, seen:r };
+}
+let LIVE_SHOW_AWAY=false;
 // Each seller's last tile (title, tags, viewers), kept 6 h, put on the lots logged in that stream as rec.show: the log never had
 // the stream title, so which kinds of new room pay could not be measured. Text only, capped.
 const SCOUT_TILES_KEY="cardcomp_scout_tiles", SCOUT_TILE_MS=6*3600e3;
@@ -3354,16 +3393,16 @@ const SCOUT_CAT={pkmn:/pok[eé]mon/i, onepiece:/one ?piece/i, lorcana:/lorcana/i
 const scoutCatOK=sh=>!sh.cat || (SCOUT_CAT[GAME]||SCOUT_CAT.pkmn).test(sh.cat);
 function liveRanked(){
   if(!LIVE_NOW) return [];
-  const stats=scoutStats(), base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, cur=(LOT&&LOT.seller||"").toLowerCase();
+  const stats=scoutStats(), base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, cur=(LOT&&LOT.seller||"").toLowerCase(), seen=scoutSeen();
   return LIVE_NOW.shows.filter(sh=>!(cur && (sh.s||"").toLowerCase()===cur) && scoutCatOK(sh))
-    .map(sh=>Object.assign({}, sh, scoreShow(sh, stats, base, SCOUT_BASE_MG)))
+    .map(sh=>Object.assign({}, sh, scoreShow(sh, stats, base, SCOUT_BASE_MG), scoutAway(sh, seen)))
     .sort((a,b)=>(!!a.skip)-(!!b.skip) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
 }
 const liveGood=x=>!x.skip && x.sc>=4;
 function paintLiveBtn(){
   const b=$("#livebtn"); if(!b) return;
   if(!WN_EXT){ b.style.display="none"; return; } b.style.display="";
-  const R=liveRanked(), good=R.filter(liveGood).length, n=R.filter(x=>!x.skip).length;
+  const R=liveRanked().filter(x=>!x.away), good=R.filter(liveGood).length, n=R.filter(x=>!x.skip).length;
   b.classList.toggle("on", !!LIVE_OPEN);
   b.innerHTML=`◉<span class="gl"> live</span>${n?` <span style="color:${good?"var(--green)":"var(--dim)"}">${good||n}</span>`:""}`;
   b.title=n?`${n} live show${n===1?"":"s"} read off your Whatnot tabs${good?`, ${good} look good`:""}`:"live shows: open Whatnot's Following or a browse page in a tab";
@@ -3382,13 +3421,14 @@ let LIVE_KIND=(()=>{ try{ const v=localStorage.getItem("cardcomp_livekind"); ret
 const kindTag=(x, tag)=>{ const m=x.mix||{}; let h="";
   if(m.kinds) h+= m.kinds.length ? m.kinds.map(k=>tag(`${SCOUT_KINDS[k].t.toLowerCase()} ${Math.round(m.p[k]*100)}%`,"var(--blue)")).join("") : tag("mixed cards","var(--dim)");
   else if(x.known) h+=tag(`cards ? (${m.n||0} read)`,"var(--faint)");
-  if(x.hint && !(m.kinds && m.kinds.includes(x.hint))) h+=tag(`title says ${SCOUT_KINDS[x.hint].t.toLowerCase()}`,"var(--faint)");
+  const tk=SCOUT_KINDS[LIVE_KIND] && (x.says||[]).includes(LIVE_KIND) ? LIVE_KIND : x.hint;
+  if(tk && !(m.kinds && m.kinds.includes(tk))) h+=tag(`title says ${SCOUT_KINDS[tk].t.toLowerCase()}`,"var(--faint)");
   return h; };
 let LIVE_SORT=(()=>{ try{ const v=localStorage.getItem("cardcomp_livesort"); return LIVE_SORTS.some(s=>s[0]===v)?v:"fit"; }catch(_){ return "fit"; } })();
 function liveSortVal(x, k){ return k==="vw"?(x.viewers==null?null:x.viewers<5?-1e6+x.viewers:-x.viewers) : k==="hi"?x.hiP : k==="hr"?(x.hrS!=null?x.hrS:x.hr) : k==="mg"?(x.mgS!=null?x.mgS:x.mg) : x.sc; }   // small rooms: smallest first, under 5 after the rest
 function liveSorted(R){
   const k=LIVE_SORT, nul=v=>v==null||!isFinite(v);
-  return R.slice().sort((a,b)=>(!!a.skip)-(!!b.skip) || (nul(liveSortVal(a,k))-nul(liveSortVal(b,k))) || ((liveSortVal(b,k)||0)-(liveSortVal(a,k)||0)) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
+  return R.slice().sort((a,b)=>(!!a.skip)-(!!b.skip) || (!!a.seen)-(!!b.seen) || (nul(liveSortVal(a,k))-nul(liveSortVal(b,k))) || ((liveSortVal(b,k)||0)-(liveSortVal(a,k)||0)) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
 }
 // Revisit tops out at 9 (room 2, $1 1, singles 1, margin 2, $/hr 1, $25+ 1); Try at 4 (a 5-40 room with $1 singles).
 function fitOf(sc, known){ return known ? (sc>=6?["top","var(--green)"]:sc>=4?["good","var(--green)"]:sc>=2?["ok","var(--dim)"]:["weak","var(--gold)"])
@@ -3397,7 +3437,7 @@ function paintLiveBox(){
   let el=$("#livebox"); if(!LIVE_OPEN){ if(el) el.style.display="none"; paintLiveBtn(); return; }
   if(!el){ el=document.createElement("div"); el.id="livebox"; document.body.appendChild(el); }
   const other=LIVE_NOW?LIVE_NOW.shows.filter(sh=>!scoutCatOK(sh)).length:0;
-  const R=liveSorted(liveRanked()), age=LIVE_NOW&&LIVE_NOW.checkedAt?Date.now()-LIVE_NOW.checkedAt:null, stale=age==null||age>10*60e3;
+  let R=liveSorted(liveRanked()); const age=LIVE_NOW&&LIVE_NOW.checkedAt?Date.now()-LIVE_NOW.checkedAt:null, stale=age==null||age>10*60e3;
   const base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, bm=SCOUT_BASE_MG!=null?SCOUT_BASE_MG:0.1, D="<span class=\"lvna\">–</span>", S=LIVE_SORT;
   const sub=t=>`<span class="lvsub">${t}</span>`, num=(k,inner,thin)=>`<div class="lvnum${S===k?" lvs":""}${thin?" lvthin":""}">${inner}</div>`;
   const cVw=v=>v==null?D:`<span style="color:${v>=5&&v<=40?"var(--green)":v<5||v>60?"var(--gold)":"var(--ink)"}">${v>=1000?(v/1000).toFixed(1)+"k":v}</span>`;
@@ -3410,25 +3450,28 @@ function paintLiveBox(){
   const row=x=>{ const [fl,fc]=fitOf(x.sc, x.known), best=!x.skip && (x.known?x.sc>=6:x.sc>=4);
     const nums=x.known ? num("mg",cMg(x),x.thin)+num("hr",cHr(x),x.thin)+num("hi",cHi(x))
       : `<div class="lvnew" style="grid-column:span 3" title="no history with this seller: the weak room tag tells you after 30 min">new to you</div>`;
-    return `<div class="lvrow${x.skip?" lvskip":""}${best?" lvbest":""}">
+    return `<div class="lvrow${x.skip?" lvskip":""}${best?" lvbest":""}${x.away?" lvaway":""}${x.seen&&!x.away?" lvseen":""}">
       <div class="lvfit" style="color:${fc};border-color:${fc}" title="fit score ${x.sc}: ${escH(x.why.map(w=>w[0]).join(" · "))}">${x.skip?"skip":fl}</div>
       <div class="lvmain"><b>${escH(x.s||"?").slice(0,24)}</b>
         <div class="lvt" title="${escH((x.title||"")+(x.tags?"\n"+x.tags:""))}">${escH(x.title||"").slice(0,80)||"&nbsp;"}</div>
-        <div class="lvtags">${x.skip?tag(`"${x.skip}"`,"var(--faint)"):""}${x.start==="1"?tag("$1 starts","var(--green)"):x.start==="2"?tag("$2 starts","var(--gold)"):""}${x.singles?tag("singles","var(--dim)"):""}${x.zh?tag("中 Chinese copies","var(--dim)"):""}${kindTag(x, tag)}${x.thin&&!x.zh?tag("thin data","var(--faint)"):""}${x.known&&x.last?`<span class="lvtag" style="color:var(--faint);border-color:transparent">last ${agoTxt(x.last)}</span>`:""}</div></div>
+        <div class="lvtags">${x.skip?tag(`"${x.skip}"`,"var(--faint)"):""}${x.start==="1"?tag("$1 starts","var(--green)"):x.start==="2"?tag("$2 starts","var(--gold)"):""}${x.singles?tag("singles","var(--dim)"):""}${x.zh?tag("中 Chinese copies","var(--dim)"):""}${x.away?tag(`back in ${Math.max(1,Math.ceil(x.away/60000))}m`,"var(--gold)"):x.seen?`<span class="lvtag" style="color:var(--faint);border-color:var(--line)" title="your last visit: ${x.seen.lots} lot${x.seen.lots===1?"":"s"} over ${durTxt(x.seen.dur)}${x.seen.acted?", you bid there":""}">seen ${agoTxt(x.seen.last)}</span>`:""}${kindTag(x, tag)}${x.thin&&!x.zh?tag("thin data","var(--faint)"):""}${x.known&&x.last?`<span class="lvtag" style="color:var(--faint);border-color:transparent">last ${agoTxt(x.last)}</span>`:""}</div></div>
       ${num("vw",cVw(x.viewers))}${nums}
       <a class="lvgo" href="https://www.whatnot.com/live/${x.id}" target="_blank" rel="noopener" title="open this stream">watch ↗</a></div>`; };
+  const away=R.filter(x=>x.away && !x.skip).sort((a,b)=>a.away-b.away), seenN=R.filter(x=>!x.skip && x.seen).length, allN=R.filter(x=>!x.skip).length;
+  R=R.filter(x=>!x.away);
   const live=R.filter(x=>!x.skip), skip=R.filter(x=>x.skip), K=LIVE_KIND, KO=SCOUT_KINDS[K];
   // A kind filter keeps the shows whose seller's log says so; a seller the log cannot tell (new, or under 10 cards read) is
   // listed after under "can't tell", the ones whose title names that kind first. Never a guess.
   const tell=x=>!!(x.mix && x.mix.kinds), fits=x=>tell(x) && x.mix.kinds.includes(K);
   const known=K==="all"?live.filter(x=>x.known):live.filter(fits), fresh=K==="all"?live.filter(x=>!x.known):[];
-  const cant=K==="all"?[]:live.filter(x=>!tell(x)).sort((a,b)=>(b.hint===K)-(a.hint===K)), hid=K==="all"?0:live.filter(x=>tell(x)&&!fits(x)).length;
+  const says=x=>(x.says||[]).includes(K), ttl=K==="all"?[]:live.filter(x=>!fits(x) && says(x));
+  const cant=K==="all"?[]:live.filter(x=>!tell(x) && !says(x)), hid=K==="all"?0:live.filter(x=>tell(x)&&!fits(x)&&!says(x)).length;
   el.style.display="flex";
   const bb=$("#livebtn"), rc=bb&&bb.offsetParent?bb.getBoundingClientRect():null, bw=Math.min(640, innerWidth-16);   // under the button, kept on screen
   if(rc){ el.style.top=Math.round(rc.bottom+6)+"px"; el.style.right=Math.max(8, Math.min(Math.round(innerWidth-rc.right), innerWidth-bw-8))+"px"; }
   const hd=(k,t)=>{ const z=LIVE_SORTS.find(q=>q[0]===k); return `<button class="lvh${LIVE_SORT===k?" on":""}" data-sort="${k}" title="${escH(z[2])}">${LIVE_SORT===k?"▾":""}${t}</button>`; };
   const keep=el.querySelector(".lvlist"), top=keep?keep.scrollTop:0;
-  el.innerHTML=`<div class="lvhead"><b>Live now</b> <span style="color:var(--faint)">${live.length} show${live.length===1?"":"s"} · ${age==null?"nothing read yet":"read "+agoTxt(LIVE_NOW.checkedAt)}</span><button class="lsclose" title="close">✕</button></div>`+
+  el.innerHTML=`<div class="lvhead"><b>Live now</b> <span style="color:var(--faint)">${allN} show${allN===1?"":"s"}${seenN?`, ${allN-seenN} not seen yet`:""} · ${age==null?"nothing read yet":"read "+agoTxt(LIVE_NOW.checkedAt)}</span><button class="lsclose" title="close">✕</button></div>`+
     `<div class="lvsorts">cards <button class="lvchip${LIVE_KIND==="all"?" on":""}" data-kind="all" title="every show">All</button>${Object.entries(SCOUT_KINDS).map(([k,o])=>`<button class="lvchip${LIVE_KIND===k?" on":""}" data-kind="${k}" title="${escH(`Sellers whose lots you read were ${Math.round(o.min*100)}%+ ${o.t.toLowerCase()} (${o.tip}), from your log. Shows you can't tell yet are listed after.`)}">${o.t}</button>`).join("")}</div>`+
     `<div class="lvsorts">sort ${LIVE_SORTS.map(([k,t,h])=>`<button class="lvchip${LIVE_SORT===k?" on":""}" data-sort="${k}" title="${escH(h)}">${t}</button>`).join("")}</div>`+
     (stale?`<div class="lvx">Open Whatnot's Pokémon Cards page (Browse, Trading Card Games, Pokémon Cards) in a tab: the live shows on it are read from there. Nothing is fetched in the background.</div>`:"")+
@@ -3437,14 +3480,17 @@ function paintLiveBox(){
     (known.length?`<div class="lvsec k">${KO?`${KO.t}: your log says so`:"Revisit: sellers you know"} (${known.length})<span>Ranked by your margin, $/hr and $25+ cards there, and room size. Faded = thin data, pulled toward your average (${Math.round(bm*100)}%, $${base}/hr).</span></div>`+known.map(row).join(""):"")+
     (fresh.length?`<div class="lvsec">Try: new to you (${fresh.length})<span>Ranked by room size (5-40 best), $1 starts, singles. The weak room tag tells you after 30 min.</span></div>`+fresh.map(row).join(""):"")+
     (KO&&!known.length&&live.length?`<div class="lvx">No live show from a seller your log says is ${KO.t.toLowerCase()}.</div>`:"")+
-    (cant.length?`<div class="lvsec">Can't tell yet (${cant.length})<span>New to you, or under ${SCOUT_MIX_MIN} cards read there, so the log can't say what they sell.${cant.some(x=>x.hint===K)?` First: the title says ${KO.t.toLowerCase()} (a hint only: titles and tags rarely match what sells).`:""}</span></div>`+cant.map(row).join(""):"")+
+    (ttl.length?`<div class="lvsec t">Title says ${KO.t.toLowerCase()} (${ttl.length})<span>The stream's title mentions it; your log doesn't say so${ttl.some(x=>tell(x))?" (or says otherwise, tagged)":""}. In your log, titles often said "modern & vintage" and the room sold mostly one of them.</span></div>`+ttl.map(row).join(""):"")+
+    (cant.length?`<div class="lvsec">Can't tell yet (${cant.length})<span>New to you, or under ${SCOUT_MIX_MIN} cards read there, and the title doesn't say.</span></div>`+cant.map(row).join(""):"")+
     (hid?`<div class="lvx">${hid} show${hid===1?"":"s"} hidden: your log says ${hid===1?"that seller sells":"those sellers sell"} other cards. <button class="lvchip" data-kind="all" style="padding:1px 8px">show all</button></div>`:"")+
     (live.length?"":(R.length?"":`<div class="lvx">No live shows on your open Whatnot pages.</div>`))+
+    (away.length?`<div class="lvsec a">Looked at, back soon (${away.length}) <button class="lvchip" data-away="1" style="padding:1px 8px">${LIVE_SHOW_AWAY?"hide":"show"}</button><span>You left after a quick look, so each steps aside for 30 min after you left, then comes back by itself: rooms can heat up later.</span></div>`+(LIVE_SHOW_AWAY?away.map(row).join(""):""):"")+
     (skip.length?`<div class="lvx" style="margin-top:6px">${skip.length} skipped (breaks, spins, packs, slabs):</div>`+skip.map(row).join(""):"")+
     (other?`<div class="lvx">${other} other show${other===1?"":"s"} left out (not ${GAME==="onepiece"?"One Piece":GAME==="lorcana"?"Lorcana":"Pokémon"}: jewelry, games, tools...).</div>`:"")+
     `<div class="lvx">Why two groups: in your log a return visit paid about $31/hr at 17% margin, a first visit about $19/hr at 13%. Which known seller is best is noisier (past numbers barely predict the next sitting), so a small sample counts for less. Green = a good sign, gold = a weak one.</div></div>`;
   const nl=el.querySelector(".lvlist"); if(nl && top) nl.scrollTop=top;
   el.querySelector(".lsclose").onclick=(e)=>{ e.stopPropagation(); LIVE_OPEN=false; paintLiveBox(); };
+  el.querySelectorAll("[data-away]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); LIVE_SHOW_AWAY=!LIVE_SHOW_AWAY; paintLiveBox(); });
   el.querySelectorAll("[data-kind]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); LIVE_KIND=b.dataset.kind; try{ localStorage.setItem("cardcomp_livekind", LIVE_KIND); }catch(_){ } const l=el.querySelector(".lvlist"); if(l) l.scrollTop=0; paintLiveBox(); });
   el.querySelectorAll("[data-sort]").forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); LIVE_SORT=b.dataset.sort; try{ localStorage.setItem("cardcomp_livesort", LIVE_SORT); }catch(_){ } const l=el.querySelector(".lvlist"); if(l) l.scrollTop=0; paintLiveBox(); });
   paintLiveBtn();
@@ -5380,6 +5426,7 @@ window.addEventListener("message", e=>{
   if(d.type==="cardcomp-lot"){
     if(!d.seller && d.url) d.seller=streamSeller("", d.url);   // no name read: the stream's address stands in
     LOT=d; LOT_SEEN_AT=Date.now();
+    try{ scoutVisit(d); }catch(_){ }   // SCOUT quick looks step aside in Live now
     if(d.lead) roomSee(d.seller, [[d.lead, 0]]);
     // new lot: typing replaces the old search. LOT_START is NOT reset here: it moves when the previous lot
     // ends, so a bid tapped while the seller is still showing the card (before the auction starts) counts.
@@ -5398,6 +5445,7 @@ window.addEventListener("message", e=>{
   if(d.type==="cardcomp-lot-end" && d.rec){
     if(!d.rec.seller && d.rec.url) d.rec.seller=streamSeller("", d.rec.url);   // logged under the stream's address
     LOT_END_SEEN_AT=Date.now(); LOT_END_TITLE=d.rec.title||"";
+    if(d.rec.me || d.rec.iLed || (d.rec.bidsSent||[]).length || d.rec.placedMax>0) try{ scoutVisitAct(d.rec.seller); }catch(_){ }   // SCOUT
     if(!d.rec.empty) roomSee(d.rec.seller, Object.entries(d.rec.room||{}).map(([u,x])=>[u, ((x&&x.ago)||0)*60000]).concat((d.rec.leaders||[]).map(u=>[u,0])));
     // Card label: the last bid sent since the previous lot ended (pre-start taps included, at most 3 min
     // before this lot started). Sellers rarely name the card, so this tap is the only record of what sold;

@@ -175,9 +175,39 @@ async function appChecks(browser, base) {
     return { all, tagM, m, secs, hid: /1 show hidden/.test(txt), saved, v, back }; });
   ok(/modern 80%/.test(flt.tagM), `each row says what its seller's cards were (${flt.tagM})`);
   ok(flt.m.split(",")[0] === "modernco" && !flt.m.includes("oldco") && flt.hid && flt.saved === "modern", `Modern: the seller your log says is modern, the old-cards seller hidden and counted (${flt.m})`);
-  ok(/^modernco,newbie,/.test(flt.m) && flt.m.split(",").length === 4 && flt.secs.join("|") === "Modern: your log says so (1)|Can't tell yet (3)", `sellers the log can't tell are listed after, the one whose title says modern first (${flt.m}; ${flt.secs.join(" | ")})`);
+  ok(/^modernco,newbie,/.test(flt.m) && flt.m.split(",").length === 4 && flt.secs.join("|") === "Modern: your log says so (1)|Title says modern (1)|Can't tell yet (2)", `title mentions get their own group after the log's, then the rest (${flt.m}; ${flt.secs.join(" | ")})`);
   ok(flt.v.split(",")[0] === "oldco" && !flt.v.includes("modernco") && flt.back.split(",").length === 5, `Vintage picks the other seller; All shows every show again (${flt.v})`);
   await page.evaluate(() => { LIVE_KIND = "all"; localStorage.removeItem("cardcomp_livekind"); LIVE_OPEN = false; paintLiveBox(); });
+  // titles as a filter: "MODERN & VINTAGE" mentions both kinds
+  const tsays = await page.evaluate(() => [scoutTitleSays("MODERN & VINTAGE $1 SINGLES").join("+"), scoutTitleSays("$1 SINGLES #76").join("+"), scoutTitleSays("JAPANESE SV chase").join("+")]);
+  ok(tsays[0] === "modern+vintage" && tsays[1] === "" && tsays[2] === "modern+jp", `title mentions (${tsays.join(" | ")})`);
+  // quick looks step aside for 30 min (Derek, 2027-01-01)
+  const qv = await page.evaluate(() => {
+    localStorage.removeItem("cardcomp_live_seen"); VISITS.clear(); LAST_TAP = null;
+    const t0 = Date.now() - 10 * 60e3, lot = (s, id, n, t) => scoutVisit({ seller: s, url: "https://www.whatnot.com/live/" + id, lotStart: n }, t);
+    lot("quickie", "kkkkkkkk-0011", 1, t0); lot("quickie", "kkkkkkkk-0011", 2, t0 + 60e3); lot("quickie", "kkkkkkkk-0011", 3, t0 + 120e3);   // 3 lots, left 8 min ago
+    for (let i = 0; i < 12; i++) lot("stayer", "kkkkkkkk-0012", i, t0 - 40 * 60e3 + i * 60e3);   // 12 lots: a real sitting
+    lot("bidder", "kkkkkkkk-0013", 1, t0); scoutVisitAct("bidder"); lot("bidder", "kkkkkkkk-0013", 2, t0 + 60e3);   // short, but bid
+    lot("oldlook", "kkkkkkkk-0014", 1, Date.now() - 45 * 60e3);   // quick look 45 min ago: back
+    lot("here", "kkkkkkkk-0015", 1, Date.now() - 60e3);   // still in it
+    LIVE_NOW = { at: Date.now(), checkedAt: Date.now(), shows: ["quickie", "stayer", "bidder", "oldlook", "here", "fresh1"].map((s, i) => ({ id: "kkkkkkkk-00" + (21 + i), s, title: "$1 SINGLES", viewers: 20 })) };
+    const R = liveRanked(), by = (s) => R.find((x) => x.s === s);
+    LIVE_OPEN = true; LIVE_KIND = "all"; LIVE_SHOW_AWAY = false; paintLiveBox();
+    const names = () => [...document.querySelectorAll("#livebox .lvrow b")].map((b) => b.textContent).join(","), txt = $("#livebox").textContent, shown = names();
+    $("#livebox [data-away]").click(); const opened = names(), backTag = ([...document.querySelectorAll("#livebox .lvrow")].find((r) => r.querySelector("b").textContent === "quickie") || { textContent: "" }).textContent;
+    const seenTag = ([...document.querySelectorAll("#livebox .lvrow")].find((r) => r.querySelector("b").textContent === "stayer") || { textContent: "" }).textContent;
+    const btn = $("#livebtn").textContent;
+    LIVE_SHOW_AWAY = false; LIVE_OPEN = false; paintLiveBox();
+    // a background tab keeps reporting: 2 min of quiet is still the same visit
+    VISITS.clear(); localStorage.removeItem("cardcomp_live_seen"); const t1 = Date.now() - 20 * 60e3;
+    for (let i = 0; i < 6; i++) scoutVisit({ seller: "bgtab", url: "", lotStart: i }, t1 + i * 2 * 60e3);
+    const bg = scoutSeen().bgtab;
+    return { q: by("quickie").away > 0 && by("quickie").away <= 22 * 60e3, st: !by("stayer").away && !!by("stayer").seen, bd: !by("bidder").away, ol: !by("oldlook").away && !!by("oldlook").seen,
+      hr: !by("here").away, fr: !by("fresh1").seen, shown, opened, hdr: /6 shows, 1 not seen yet/.test(txt), sec: /Looked at, back soon \(1\)/.test(txt), backTag, seenTag, btn, bgLots: bg && bg.lots, bgQuick: bg && bg.quick }; });
+  ok(qv.q && qv.st && qv.bd && qv.ol && qv.hr && qv.fr, `3 lots and gone steps aside about 30 min from leaving; a long sitting, a bid, an old look, the stream you are in and a new one stay (${JSON.stringify(qv).slice(0, 200)})`);
+  ok(!qv.shown.includes("quickie") && qv.opened.includes("quickie") && /back in \d+m/.test(qv.backTag) && qv.hdr && qv.sec, `the quick look is folded into "back soon", one tap away, and the header counts what you have not seen (${qv.shown} / ${qv.opened})`);
+  ok(/seen \d+ min ago/.test(qv.seenTag) && qv.shown.split(",").indexOf("fresh1") < qv.shown.split(",").indexOf("stayer"), `streams you have seen say so and sort after the ones you have not (${qv.shown})`);
+  ok(qv.bgLots === 6 && qv.bgQuick === false, `a tab in the background that keeps reporting is one long visit, not a quick look (${qv.bgLots} lots)`);
   await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");
