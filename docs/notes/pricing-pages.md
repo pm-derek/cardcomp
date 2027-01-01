@@ -359,6 +359,17 @@ little bit of a risky change."
   (on the real list of Dec 31 that was 3 flags instead of 15).
 - "Began and never ended" and "no run today" are e-mails too, each said once.
 
+## The evening e-mail, and big cuts wait too (2027-01-01, 0.9.129)
+Derek wanted price check "as a way to alert ... before the auto price curve price updates so that i can override any changes", and said ok to: "normal
+changes go out, but the flagged cards keep their current price until you decide".
+- Which cards wait, and why, is decided in one place: the private repo's list (`over`, with the words in `look`). This page shows the words under each
+  card (`puLook`, text only) and never sends one without a tick. The Sales Tracker e-mails the new ones from 8 PM. Cut-offs stay private.
+- There is no second "hold" to set: doing nothing holds the card, and a price typed in the Seller Portal takes it off the daily prices. So a late or
+  missed e-mail can't cost anything, and a read made overnight holds its own new flags.
+- A card that once waited goes on waiting at that price (`hold` in the private rule), also when the next numbers are just inside the limits. A big step
+  of his own plan is no flag. Cards that wait only for being over $75 never cause an e-mail.
+- An older extension reads `over` as before and only lacks the words.
+
 ## The numbers beside each card (Derek, 2026-12-30)
 
 "for this page, i need to see information like 'market, lowest listed, median of 3 lowest listed, last sale, median of last sale', just info at

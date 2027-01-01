@@ -250,7 +250,13 @@
       if (!Array.isArray(r) || !on[String(r[0])] || seen[r[0]] || !okP(r[1]) || !okP(r[2]) || !Number.isInteger(r[3]) || r[3] < 0 || !(r[4] >= PU_CURVE.under && r[4] <= 1.5)) return null;
       seen[r[0]] = 1; rows.push({ sku: String(r[0]), p: r[1], was: r[2], age: r[3], floor: r[4], ask: n >= nRows });
     }
-    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd", plan: /^[0-9a-f]{12}$/.test(j.plan) ? j.plan : "", soft: puSoft(j.soft, on) };
+    return { at: new Date(at).toISOString(), why: String(j.why || "").slice(0, 160), on, rows, listAt: j.list == null ? null : puListAt(j.list) || "odd", plan: /^[0-9a-f]{12}$/.test(j.plan) ? j.plan : "", soft: puSoft(j.soft, on), look: puLook(j.look, on) };
+  }
+  /** {sku: why it waits for his tick, in words}, from the list. Only words on the page: which cards wait is over. */
+  function puLook(a, on) {
+    const out = {};
+    for (const r of Array.isArray(a) ? a.slice(0, PU_CURVE.maxRows) : []) if (Array.isArray(r) && on[r[0]] === 1 && Array.isArray(r[7])) out[r[0]] = r[7].slice(0, 5).map((w) => String(w).slice(0, 60)).join(", ");
+    return out;
   }
   /** {sku: recent high} of cards whose market is 10 to 20% under it. Only words in the e-mail after an automatic run: an odd one is left out, never a stop. */
   function puSoft(o, on) {
