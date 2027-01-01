@@ -101,6 +101,13 @@ measure did not hold up.
   6 min, with no bid, lead or win = quick look: that show folds into "Looked at, back soon" for 30 min after you left, one tap away,
   then returns. Longer visits only tag "seen N min ago" and sort after unseen shows; the header counts "N not seen yet". Kept in
   localStorage `cardcomp_live_seen` (12 h), nothing goes to the log. Why he left is not guessed yet (he said "for now").
+- Table rework (Derek, 2027-01-01: "improve the filters/sorts/table features ... apply best in class uiux"): one toolbar (cards kind
+  as a segmented control, "5-40 viewers" toggle saved in `cardcomp_livesmall`, "Not seen", a search over titles and seller names,
+  "/" focuses it, Esc clears it first). Sorting moved from a chip row to the column heads (viewers sorts smallest first, ▴).
+  Rows are two lines and the whole row opens the stream (not when text is selected). "showing N of M / clear" and an empty state
+  when filters hide everything. Quiet by default: "cards ?" and "title says" tags only show with a cards filter on; "singles" and
+  "last N days ago" left the rows ("singles" still counts in the fit score, see its tooltip). Search skips the Whatnot tags
+  because "Vintage" is a standing tag. The 20 s refresh does not repaint while the search box has focus.
   All / Modern / Vintage / Japanese above the sort (localStorage `cardcomp_livekind`). The kind comes from Derek's own log:
   `scoutMix(rows)` counts the cards he tapped or opened in a seller's lots (cart lots, Chinese copies and rows with no card
   left out) as modern (English 2020+), vintage (English before 2010) or Japanese; `lotRow` now keeps the card's year `y`

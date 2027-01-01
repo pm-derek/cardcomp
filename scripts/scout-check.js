@@ -117,10 +117,10 @@ async function appChecks(browser, base) {
   ok(!box.rows.some((r) => r.s === "jaysjewels") && /1 other show left out \(not Pokémon/.test(box.text), "a show in another category (jewelry) is left out and counted");
   ok(box.rows.length === 3 && box.rows[2].s === "breaker" && box.rows[2].skip && /1 skipped/.test(box.text), "breaks and spins sit last, dimmed, under \"skipped\"");
   ok(!/Open Whatnot's Following/.test(box.text), "a fresh read gives no hint to open Whatnot");
-  const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvchip[data-sort]")].map((b) => b.textContent), on: ($("#livebox .lvchip.on[data-sort]") || {}).textContent, kinds: [...document.querySelectorAll("#livebox .lvchip[data-kind]")].map((b) => b.textContent).join("|"),
+  const cols = await page.evaluate(() => ({ head: [...document.querySelectorAll("#livebox .lvh[data-sort]")].map((b) => b.textContent.replace(" ▾", "")), on: ($("#livebox .lvh.on[data-sort]") || {}).textContent, kinds: [...document.querySelectorAll("#livebox .lvchip[data-kind]")].map((b) => b.textContent).join("|"),
     best: [...document.querySelectorAll("#livebox .lvrow.lvbest b")].map((b) => b.textContent), nums: [...document.querySelectorAll("#livebox .lvrow")][0].querySelectorAll(".lvnum").length }));
-  ok(cols.head.join("|") === "Best fit|Small rooms|Margin|$/hr|$25+ cards" && cols.on === "Best fit" && cols.nums === 4, `sort chips and four number columns (${cols.head.join(", ")})`);
-  ok(cols.kinds === "All|Modern|Vintage|Japanese", `card filter chips (${cols.kinds})`);
+  ok(cols.head.join("|") === "fit|viewers|margin|$/hr|$25+" && cols.on === "fit ▾" && cols.nums === 4, `sortable column heads and four number columns (${cols.head.join(", ")})`);
+  ok(cols.kinds === "All cards|Modern|Vintage|Japanese", `card filter chips (${cols.kinds})`);
   const grp = await page.evaluate(() => { const el = $("#livebox .lvlist"), kids = [...el.children];
     const sec = kids.filter((k) => k.classList.contains("lvsec")).map((k) => k.firstChild.textContent);
     const i = (t) => kids.findIndex((k) => k.classList.contains("lvsec") && k.textContent.startsWith(t));
@@ -146,8 +146,33 @@ async function appChecks(browser, base) {
     return { a: a.sc, at: a.thin, aw: a.why.map((w) => w[0]).join(" · "), b: b.sc, bt: b.thin }; });
   ok(shr.at && !shr.bt && shr.b > shr.a && /thin data/.test(shr.aw), `a deep record outranks 2 lucky wins, which say "thin data" (${JSON.stringify(shr)})`);
   ok(srt.fit === "bcad" && srt.vw === "bacd" && srt.hi === "bacd" && srt.hr === "cbad", `each sort orders by its number, unknowns after, skipped last (${JSON.stringify(srt)})`);
-  await page.click('#livebox .lvchip[data-sort="vw"]');
-  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvchip.on[data-sort]").textContent === "Small rooms" && $("#livebox .lvh.on") && /👀/.test($("#livebox .lvh.on").textContent)), "a tap sorts, marks the column and is remembered");
+  await page.click('#livebox .lvh[data-sort="vw"]');
+  ok(await page.evaluate(() => localStorage.getItem("cardcomp_livesort") === "vw" && $("#livebox .lvh.on").textContent === "viewers ▴" && $("#livebox .lvh.on").parentNode.getAttribute("aria-sort") === "ascending"), "a tap on a column head sorts, marks it and is remembered");
+  // toolbar: search, 5-40 viewers, not seen, clear, empty state, whole row opens the stream
+  const tb = await page.evaluate(() => {
+    LIVE_NOW = { at: Date.now(), checkedAt: Date.now(), shows: [
+      { id: "tttttttt-0001", s: "tinyroom", title: "$1 MODERN SINGLES", viewers: 12 }, { id: "tttttttt-0002", s: "hugeroom", title: "$1 SINGLES", viewers: 300 },
+      { id: "tttttttt-0003", s: "norsize", title: "VINTAGE NIGHT", viewers: null }] };
+    localStorage.removeItem("cardcomp_live_seen"); VISITS.clear(); LIVE_SORT = "fit"; LIVE_KIND = "all"; LIVE_Q = ""; LIVE_SMALL = false; LIVE_UNSEEN = false; LIVE_OPEN = true; paintLiveBox();
+    const names = () => [...document.querySelectorAll("#livebox .lvrow b")].map((b) => b.textContent).sort().join(",");
+    const q = $("#livebox .lvq"); q.focus(); q.value = "modern"; q.dispatchEvent(new Event("input"));
+    const searched = names(), keptFocus = document.activeElement === $("#livebox .lvq"), shown = $("#livebox .lvshown").textContent;
+    $("#livebox [data-clear]").click(); const cleared = names();
+    $("#livebox [data-small]").click(); const small = names(), smallSaved = localStorage.getItem("cardcomp_livesmall");
+    const q2 = $("#livebox .lvq"); q2.value = "zzzz"; q2.dispatchEvent(new Event("input")); const empty = $("#livebox .lvempty") && $("#livebox .lvempty").textContent;
+    $("#livebox .lvempty [data-clear]").click();
+    scoutVisit({ seller: "tinyroom", url: "", lotStart: 1 }, Date.now() - 40 * 60e3); for (let i = 2; i < 12; i++) scoutVisit({ seller: "tinyroom", url: "", lotStart: i }, Date.now() - 40 * 60e3 + i * 60e3);
+    paintLiveBox(); $("#livebox [data-unseen]").click(); const unseen = names();
+    LIVE_UNSEEN = false; paintLiveBox();
+    let opened = null; const wo = window.open; window.open = (u) => { opened = u; }; $("#livebox .lvrow .lvt").click(); window.open = wo;
+    localStorage.removeItem("cardcomp_live_seen"); VISITS.clear(); LIVE_OPEN = false; paintLiveBox();
+    return { searched, keptFocus, shown, cleared, small, smallSaved, empty, unseen, opened }; });
+  ok(tb.searched === "tinyroom" && tb.keptFocus && /showing 1 of 3/.test(tb.shown), `search filters titles and keeps the cursor in the box (${tb.searched}; ${tb.shown})`);
+  ok(tb.cleared === "hugeroom,norsize,tinyroom" && tb.small === "norsize,tinyroom" && tb.smallSaved === "1", `5-40 viewers drops the 300 room and keeps an unread size; clear brings all back (${tb.small})`);
+  ok(/No live show matches/.test(tb.empty || ""), `nothing matching says so, with a way back (${tb.empty})`);
+  ok(tb.unseen === "hugeroom,norsize", `"Not seen" hides streams you already looked at (${tb.unseen})`);
+  ok(/^https:\/\/www\.whatnot\.com\/live\/tttttttt-000\d$/.test(tb.opened || ""), `tapping anywhere on a row opens its stream (${tb.opened})`);
+  await page.evaluate(() => { LIVE_SMALL = false; localStorage.removeItem("cardcomp_livesmall"); });
   const mix = await page.evaluate(() => {
     const R = (n, la, y) => Array.from({ length: n }, (_, i) => ({ id: "zz-none-" + i, la, y }));
     const mo = scoutMix([].concat(R(8, "en", 2024), R(2, "en", 2003), [{ id: "", la: "en", y: 2024 }, { id: "zz-m", mu: 3, y: 2024 }, { id: "zz-z", zh: 1, la: "en", y: 2024 }]));
@@ -197,16 +222,18 @@ async function appChecks(browser, base) {
     $("#livebox [data-away]").click(); const opened = names(), backTag = ([...document.querySelectorAll("#livebox .lvrow")].find((r) => r.querySelector("b").textContent === "quickie") || { textContent: "" }).textContent;
     const seenTag = ([...document.querySelectorAll("#livebox .lvrow")].find((r) => r.querySelector("b").textContent === "stayer") || { textContent: "" }).textContent;
     const btn = $("#livebtn").textContent;
+    LIVE_SMALL = true; paintLiveBox(); const shownLine = $("#livebox .lvshown").textContent; LIVE_SMALL = false;
     LIVE_SHOW_AWAY = false; LIVE_OPEN = false; paintLiveBox();
     // a background tab keeps reporting: 2 min of quiet is still the same visit
     VISITS.clear(); localStorage.removeItem("cardcomp_live_seen"); const t1 = Date.now() - 20 * 60e3;
     for (let i = 0; i < 6; i++) scoutVisit({ seller: "bgtab", url: "", lotStart: i }, t1 + i * 2 * 60e3);
     const bg = scoutSeen().bgtab;
     return { q: by("quickie").away > 0 && by("quickie").away <= 22 * 60e3, st: !by("stayer").away && !!by("stayer").seen, bd: !by("bidder").away, ol: !by("oldlook").away && !!by("oldlook").seen,
-      hr: !by("here").away, fr: !by("fresh1").seen, shown, opened, hdr: /6 shows, 1 not seen yet/.test(txt), sec: /Looked at, back soon \(1\)/.test(txt), backTag, seenTag, btn, bgLots: bg && bg.lots, bgQuick: bg && bg.quick }; });
+      hr: !by("here").away, fr: !by("fresh1").seen, shown, opened, hdr: /6 live · 1 not seen yet/.test(txt), sec: /Looked at, back soon \(1\)/.test(txt), backTag, seenTag, btn, shownLine, bgLots: bg && bg.lots, bgQuick: bg && bg.quick }; });
   ok(qv.q && qv.st && qv.bd && qv.ol && qv.hr && qv.fr, `3 lots and gone steps aside about 30 min from leaving; a long sitting, a bid, an old look, the stream you are in and a new one stay (${JSON.stringify(qv).slice(0, 200)})`);
   ok(!qv.shown.includes("quickie") && qv.opened.includes("quickie") && /back in \d+m/.test(qv.backTag) && qv.hdr && qv.sec, `the quick look is folded into "back soon", one tap away, and the header counts what you have not seen (${qv.shown} / ${qv.opened})`);
   ok(/seen \d+ min ago/.test(qv.seenTag) && qv.shown.split(",").indexOf("fresh1") < qv.shown.split(",").indexOf("stayer"), `streams you have seen say so and sort after the ones you have not (${qv.shown})`);
+  ok(/showing 5 of 5/.test(qv.shownLine), `"showing N of M" counts the same shows on both sides, not the ones folded into back soon (${qv.shownLine})`);
   ok(qv.bgLots === 6 && qv.bgQuick === false, `a tab in the background that keeps reporting is one long visit, not a quick look (${qv.bgLots} lots)`);
   await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
