@@ -16,7 +16,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const usd = (v) => "$" + (Number(v) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  let S = { cfg: null, tab: null, batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, bins: {}, busy: false, mixOpen: {} };
+  let S = { cfg: null, tab: null, batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, bins: {}, busy: false, mixOpen: {}, cw: {}, cwLast: 0, cwOpen: false };
 
   document.querySelectorAll("button.q").forEach((b) => {
     b.setAttribute("aria-expanded", "false");
@@ -133,6 +133,13 @@
     if (!inPushAllowed("POST", url) || !Array.isArray(ids) || !ids.length || ids.length > 2000 || !ids.every((x) => Number.isInteger(x) && x > 0)) throw new Error("not an allowed push");
     return portalFetch("POST", url, { batchItemIds: ids, overwritePrices: false, pricingOption: "listingPrice" });
   }
+  /** The other request that changes Scan & Identify: the CONDITION of scans of this batch, as TCGplayer's own page sends it when
+   *  he changes one there (Derek, 2027-01-01). Never the card, never Staged or Live. Called from one place, condRun. */
+  async function qlCond(batchId, updates) {
+    const url = QL + "batch/" + batchId + "/update-items-with-version", body = inCondBody(updates);
+    if (!inCondAllowed("POST", url) || !body) throw new Error("not an allowed condition change");
+    return portalFetch("POST", url, body);
+  }
   async function portalFetch(method, url, body) {
     const tabId = await portalTab();
     const out = await tcgTimed(() => chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", args: [{ method, url, body: body == null ? null : JSON.stringify(body) }],
@@ -226,7 +233,7 @@
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
     S.where = null;
-    S.mixOpen = {};
+    S.mixOpen = {}; S.cw = {}; S.cwLast = 0; S.cwOpen = false; $("cdst").textContent = "";
     $("fix").href = PORTAL + "/batch/" + b.id;
     read();
   }
@@ -269,8 +276,9 @@
       S.pics = pics;
       Object.assign(S, { csv: text, cards: p.cards, flags: r.flags || [], unid: Number(info.unidentifiedCount) || 0, at: Date.now(), cardsFor: id });
       // a bin choice for a card that is no longer bin 3 (or gone) is dropped
-      const b3 = new Set(p.cards.filter((c) => c.bin === "3").map((c) => String(c.seq)));
-      Object.keys(S.bins).forEach((k) => { if (!b3.has(String(k)) && !/^(bin[12]|pin)$/.test(k)) delete S.bins[k]; });   // which bins are in this intake stays
+      const b3 = new Set(p.cards.filter((c) => c.bin === "3").map((c) => String(c.seq))), all = new Set(p.cards.map((c) => String(c.seq)));
+      Object.keys(S.bins).forEach((k) => { if (!b3.has(String(k)) && !/^(bin[12]|pin)$/.test(k) && !(/^x\d+$/.test(k) && all.has(k.slice(1)))) delete S.bins[k]; });
+      S.cw = inCondClean(p.cards, S.cw);   // his condition choices stay across a read; the ones the batch now has are done   // which bins are in this intake stays
       $("rst").textContent = "Read " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + "."; $("rst").className = "ok";
       paint();
     } catch (e) { $("rst").textContent = e.message; $("rst").className = "err"; }
@@ -305,6 +313,8 @@
   document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; }, true);
   document.addEventListener("scroll", () => { if (document.getElementById("picov")) picQuiet = { x: mx, y: my }; picHide(); }, true);
   const picStill = (e) => !!picQuiet && e.clientX === picQuiet.x && e.clientY === picQuiet.y;
+  let CDC = null;   // the countdown before condition changes are sent
+  let CDR = null;   // the Conditions rows as drawn for this read
   let GATE = () => {};   // step 3's buttons, set again when the spot arrives
   let SUM = () => {};   // step 3's one-line summary, drawn again when the spot arrives
   function paint() {
@@ -334,7 +344,7 @@
       if (pinned) bp.append(el("span", "dim", "This batch was pushed with these bins, so they can't change now."));
       if (skipped.length) bp.append(el("span", "warn", "Bin " + skipped.join(" and ") + " is not pushed, saved or listed. Rescan those cards as their own batch later."));
     }
-    const blk = inBlock(C, S.bins, S.unid);
+    const blk = blkOf(S.bins);
     $("block").hidden = !blk; $("block").className = "callout" + (S.unid ? " stop" : ""); $("block").textContent = blk;
 
     // bin 3
@@ -400,6 +410,86 @@
       r.append(card, el("div", "crp", c.price ? usd(c.price) : "no price"));
       return r;
     };
+    // Conditions (Derek, 2027-01-01: scan a few piles in one go, then set each pile's condition here instead of ticking
+    // cards in Scan & Identify). One quiet line until he opens it. Choices are kept on the page (S.cw) until the gold
+    // button sends them; nothing here changes TCGplayer by itself.
+    {
+      const want = inCondClean(C, S.cw), nw = Object.keys(want).length, pinned = S.bins.pin === "1", off = locked() || pinned;
+      const mix = inCondMix(C, S.bins, want), short = (k) => IN_COND_SHORT[k] || k;
+      $("cdwrap").hidden = !C.length;
+      $("cdline").textContent = mix.line + (nw ? " after your " + nw + " change" + (nw === 1 ? "" : "s") : "");
+      $("cdwarn").hidden = !mix.warn; $("cdwarn").textContent = mix.warn;
+      // the same card in two conditions: he pulls by sifting to the first copy he sees, so this is the one to avoid
+      const tw = inCondTwins(C, S.bins, want), tb = $("cdtw"); tb.hidden = !tw.length; tb.replaceChildren();
+      if (tw.length) {
+        tb.append(el("b", "", tw.length === 1 ? "The same card is in this batch in two conditions" : tw.length + " cards are in this batch in two conditions"),
+          el("p", "note", "When you pull, the first copy you reach may be the wrong condition. Leave one copy out (rescan it with another batch), or give both the same condition."));
+        for (const t of tw) {
+          const row = el("div", "twr"); row.append(el("b", "", t.name), el("span", "dim", [t.set + " " + t.num, t.printing].filter(Boolean).join(" · ")));
+          for (const c of t.cards) {
+            const one = el("span", "twc"), b = el("button", "sm", "Leave this copy out"); b.type = "button"; b.disabled = off; b.dataset.out = c.seq;
+            b.onclick = () => { if (locked() || pinned || S.cardsFor !== S.batch.id) return; if (c.bin === "3") S.bins[c.seq] = "out"; else S.bins["x" + c.seq] = "out"; binsSave(); paint(); };
+            one.append(el("span", "tag", short(inCondOf(c, want))), el("span", "", (pos[c.seq] ? "#" + pos[c.seq] + " in Bin " + inBin(c, S.bins) : "Bin 3") + " · scan " + c.seq), b); row.append(one);
+          }
+          tb.append(row);
+        }
+      }
+      // single cards he left out here, with a way back
+      const outs = C.filter((c) => S.bins["x" + c.seq] === "out"), ob = $("cdout"); ob.hidden = !outs.length; ob.replaceChildren();
+      if (outs.length) {
+        ob.append(el("span", "dim", "Left out of this intake:"));
+        for (const c of outs) {
+          const b = el("button", "sm", "Put back"); b.type = "button"; b.disabled = off; b.dataset.back = c.seq;
+          b.onclick = () => { if (locked() || pinned || S.cardsFor !== S.batch.id) return; delete S.bins["x" + c.seq]; binsSave(); paint(); };
+          ob.append(el("span", "twc", ""), el("span", "", c.name + " · " + short(c.cond) + " · scan " + c.seq), b);
+        }
+        ob.append(el("span", "warn", "Take " + (outs.length === 1 ? "it" : "them") + " out of the stack. Not pushed, saved or listed."));
+      }
+      const dd = $("cdd"); dd.open = !!S.cwOpen;
+      // The rows are built once per read and kept: only each row's condition cell is redrawn when he picks, so the list never
+      // jumps under the mouse (pictures load late, and a rebuilt row would load them again).
+      const list = $("cdl");
+      if (!S.cwOpen) { list.replaceChildren(); CDR = null; }
+      else {
+        const sorted = C.slice().sort((a, b) => a.seq - b.seq);
+        const key = [S.batch.id, S.at, Object.keys(S.pics || {}).length, JSON.stringify(S.bins), topNow()].join("|");
+        if (!CDR || CDR.key !== key) {
+          CDR = { key, cells: {} }; list.replaceChildren();
+          for (const c of sorted) {
+            const r = cardRow({ seq: c.seq }), cell = el("div", "crp cdc"); r.replaceChild(cell, r.lastChild);
+            r.querySelector(".crc .dim").textContent = [c.set + " " + c.num, c.printing].filter(Boolean).join(" · ");   // the condition is the control on the right
+            if (inBin(c, S.bins) === "out") { r.classList.add("outc"); r.querySelector(".crw span").textContent = "left out"; }
+            CDR.cells[c.seq] = { r, cell }; list.append(r);
+          }
+        }
+        for (const c of sorted) {
+          const { r, cell } = CDR.cells[c.seq], now = inCondOf(c, want), sel = el("select"); cell.replaceChildren();
+          sel.setAttribute("aria-label", "Condition of " + c.name); sel.dataset.cond = c.seq; sel.disabled = off || c.qty !== 1;
+          const opts = IN_CONDS.indexOf(c.cond) < 0 ? [c.cond].concat(IN_CONDS) : IN_CONDS;
+          opts.forEach((k) => { const o = el("option", "", k); o.value = k; o.selected = k === now; sel.append(o); });
+          sel.onchange = () => {
+            if (locked() || pinned || S.cardsFor !== S.batch.id) return paint();
+            S.cw = inCondFill(C, S.cw, c.seq, sel.value, false);
+            S.cwLast = c.seq; $("cdst").textContent = ""; paint();
+            const again = list.querySelector('select[data-cond="' + c.seq + '"]'); if (again) again.focus();
+          };
+          r.classList.toggle("chg", !!want[c.seq]);
+          // the pile: one more tap gives every card scanned after this one the same condition
+          const after = sorted.filter((x) => x.seq > c.seq && x.qty === 1).length;
+          if (S.cwLast === c.seq && after && !off) {
+            const b = el("button", "sm pile", "Also the " + after + " scanned after it"); b.type = "button"; b.dataset.pile = c.seq;
+            b.onclick = () => { if (locked() || pinned || S.cardsFor !== S.batch.id) return; S.cw = inCondFill(C.filter((x) => x.qty === 1), S.cw, c.seq, now, true); S.cwLast = 0; paint(); };
+            cell.append(b);
+          }
+          if (want[c.seq]) cell.append(el("span", "dim", "was " + short(c.cond)));
+          cell.append(sel);
+        }
+      }
+      $("cdbar").hidden = !nw && !$("cdst").textContent;
+      $("cdgo").hidden = !nw; $("cdundo").hidden = !nw; $("cdgo").disabled = off; $("cdundo").disabled = off;
+      if (!CDC) $("cdgo").textContent = "Change " + nw + " condition" + (nw === 1 ? "" : "s") + " in Scan & Identify";
+      $("cdpin").hidden = !pinned || !S.cwOpen;
+    }
     const mixes = flags.filter((f) => f.mix && by[f.seq]), rest = flags.filter((f) => !f.mix && by[f.seq]);
     // a card sits in ONE group: the cards that share the same set of checks (a Base Set Unlimited holo asks three things; asking them
     // in three lists showed it three times). The group asks its questions once, the cards follow.
@@ -508,6 +598,11 @@
 
   // a step is running, or the one button's chain is between steps: bins and step 3 stay as they were when it started
   function locked() { return !!(S.busy || S.chain); }
+  /** What stops step 3: the batch's own reasons, then condition choices that are not in Scan & Identify yet. */
+  function blkOf(bins) {
+    const n = Object.keys(inCondClean(S.cards, S.cw)).length;
+    return inBlock(S.cards, bins, S.unid) || (n ? n + " condition change" + (n === 1 ? " is" : "s are") + " not in Scan & Identify yet: press the gold button under Conditions, or Undo." : "");
+  }
   // Bin 3 pile on top of the stack: on unless he switched it off (kept in this browser)
   function b3Top() { try { return localStorage.getItem("inB3Top") !== "0"; } catch (_) { return true; } }
   $("b3top").onchange = () => { if (locked()) return paint(); try { localStorage.setItem("inB3Top", $("b3top").checked ? "1" : "0"); } catch (_) { /* stays on */ } paint(); };
@@ -532,10 +627,99 @@
     b.onclick = () => { if (locked() || S.cardsFor !== S.batch.id) return; S.cards.filter((c) => c.bin === "3").forEach((c) => { S.bins[c.seq] = b.dataset.all; }); binsSave(); paint(); };
   });
 
+  // ---- Conditions: send his choices to Scan & Identify (Derek, 2027-01-01: "I think it's okay for the intake page to change
+  // conditions on my behalf in a way that's really easy"). On his button, after a countdown he can cancel, before anything is
+  // pushed: the batch must still read as reviewed, each scan is sent with the version TCGplayer has now, TCGplayer's answer
+  // must confirm every one, and the batch is read again so what is on screen is what Scan & Identify holds.
+  const COND_WAIT = window.__inCondWait || 5, COND_GAP = window.__inCondGap || 1500;
+  $("cdd").addEventListener("toggle", async () => {
+    if ($("cdd").open === !!S.cwOpen) return;
+    S.cwOpen = $("cdd").open; paint();
+    // the scans beside the cards help find where a pile starts: one read of the scan list, looking only
+    if (S.cwOpen && S.batch && S.cardsFor === S.batch.id && !Object.keys(S.pics || {}).length && !S.busy) {
+      const id = S.batch.id;
+      try { const pics = inPics(id, await Promise.race([matchedAll(id), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 8000))])); if (S.batch && S.batch.id === id && S.cardsFor === id) { S.pics = pics; paint(); } } catch (_) { /* rows stay text */ }
+    }
+  });
+  $("cdundo").onclick = () => { if (locked() || CDC) return; S.cw = {}; S.cwLast = 0; $("cdst").textContent = ""; paint(); };
+  $("cdgo").onclick = () => {
+    const say = (t, c) => { $("cdst").textContent = t; $("cdst").className = c || "dim"; };
+    if (CDC) { clearInterval(CDC.t); CDC = null; say("Cancelled. Nothing was changed."); paint(); return; }
+    if (locked() || CD || !S.batch || S.cardsFor !== S.batch.id || S.bins.pin === "1") return;
+    if (!Object.keys(inCondClean(S.cards, S.cw)).length) return;
+    if (Date.now() - S.at > STALE_MS) return say("Read more than 15 minutes ago: press Read again first.", "err");
+    let n = COND_WAIT; const id = S.batch.id;
+    const tick = () => { $("cdgo").textContent = "Cancel (changing in " + n + "…)"; };
+    tick(); say("");
+    CDC = { t: setInterval(() => {
+      n--; if (n > 0) return tick();
+      clearInterval(CDC.t); CDC = null;
+      if (!S.batch || S.batch.id !== id || S.cardsFor !== id || locked()) { paint(); return; }
+      condRun();
+    }, 1000) };
+  };
+  async function condRun() {
+    const say = (t, c) => { $("cdst").textContent = t; $("cdst").className = c || "dim"; };
+    const batch = S.batch, id = batch.id, want = inCondClean(S.cards, S.cw), total = Object.keys(want).length;
+    if (!total || locked() || S.bins.pin === "1") return;
+    let sent = false, why = "";
+    S.busy = true; paint(); ["again", "list", "go", "save"].forEach((x) => { $(x).disabled = true; });
+    try {
+      if (pushMarkAt(id)) throw new Error("this page pushed this batch to Staged at " + clock(pushMarkAt(id)) + ", so its conditions can't change here any more.");
+      await navigator.locks.request("pu-apply", { ifAvailable: true }, async (lock) => {
+        if (!lock) throw new Error("a Price update or a Send is running right now.");
+        say("Reading the batch again…");
+        if ((await ql("POST", "search/batch/" + id + "/matched-items/export", { q: "" })) !== S.csv) throw new Error("the batch changed since you reviewed it: press Read again and look it over.");
+        const plan = inCondPlan(S.cards, want, await matchedAll(id));
+        if (plan.why) throw new Error(plan.why + ".");
+        say("Changing " + nf(plan.updates.length) + " condition" + (plan.updates.length === 1 ? "" : "s") + " in Scan & Identify…");
+        sent = true;
+        // all at once first (TCGplayer's call takes a list); whatever that does not confirm is read again and sent one scan at
+        // a time, the way its own page was seen to send it
+        let left = plan.updates, soft = "";
+        for (let i = 0; i < left.length && !soft; i += 50) {
+          const part = left.slice(i, i + 50);
+          try { soft = inCondDone(json(await qlCond(id, part), "TCGplayer's answer"), part); } catch (e) { soft = e.message; }
+        }
+        if (soft) {
+          if (/refused \(HTTP 40[13]\)/.test(soft)) throw new Error(soft);
+          say("Checking what changed…");
+          const items = await matchedAll(id), by = {}; items.forEach((it) => { by[Number(it && it.sequenceId)] = it; });
+          const nowCards = S.cards.map((c) => { const it = by[c.seq]; return it && want[c.seq] && it.condition === want[c.seq] ? Object.assign({}, c, { cond: it.condition, id: String(it.productConditionId) }) : c; });
+          const p2 = inCondPlan(nowCards, want, items);
+          left = p2.updates || [];
+          if (p2.why && p2.why !== "no condition to change") throw new Error(p2.why + ".");
+          for (let i = 0; i < left.length; i++) {
+            say("Changing one at a time: " + (i + 1) + " of " + left.length + "…");
+            const one = [left[i]], w1 = inCondDone(json(await qlCond(id, one), "TCGplayer's answer"), one);
+            if (w1) throw new Error(w1 + ".");
+          }
+        }
+      });
+    } catch (e) { why = e.message; }
+    S.busy = false; ["again", "list"].forEach((x) => { $(x).disabled = false; });
+    if (!sent) { say("Stopped: " + why + " Nothing was changed.", "err"); paint(); return; }
+    // what Scan & Identify holds now decides, not the answers above: read until the batch shows the conditions (its list can lag a moment)
+    for (let i = 0; i < 6; i++) {
+      if (S.batch !== batch) return;
+      say("Reading the batch again to check…");
+      await read();
+      if (S.batch !== batch) return;
+      if (S.cardsFor === id && !Object.keys(inCondClean(S.cards, S.cw)).length) break;
+      if (why || i === 5) break;
+      await new Promise((res) => setTimeout(res, COND_GAP));
+    }
+    const leftN = S.cardsFor === id ? Object.keys(inCondClean(S.cards, S.cw)).length : -1;
+    if (leftN === 0) say("✓ " + nf(total) + " condition" + (total === 1 ? "" : "s") + " changed in Scan & Identify. The batch below is read fresh: prices and ids follow the new conditions.", "ok");
+    else if (leftN < 0) say("The changes were sent" + (why ? ", then it stopped: " + why : "") + ", but the batch couldn't be read again. Press Read again to see what Scan & Identify holds.", "err");
+    else say((why ? "Stopped: " + why + " " : "") + nf(total - leftN) + " of " + nf(total) + " changed. " + nf(leftN) + " still show the old condition: they keep your choice here, so press the button again, or change them in Scan & Identify.", "err");
+    paint();
+  }
+
   // ---- step 3: save ----
   $("save").onclick = async () => {
     if (locked() || !S.batch || S.cardsFor !== S.batch.id) return;
-    const blk = inBlock(S.cards, S.bins, S.unid);
+    const blk = blkOf(S.bins);
     if (blk) { $("sst").textContent = blk; $("sst").className = "err"; return; }
     if (Date.now() - S.at > STALE_MS) { $("sst").textContent = "Read more than 15 minutes ago: press Read again first (you may have fixed cards since)."; $("sst").className = "err"; return; }
     $("save").disabled = true; $("sst").textContent = "Writing Batch Import…"; $("sst").className = "dim";
@@ -579,7 +763,7 @@
     if (locked() || CD || !S.batch || S.cardsFor !== S.batch.id) return;
     const say = (t, c) => { $("sst").textContent = t; $("sst").className = c || "dim"; };
     const BINS = JSON.parse(JSON.stringify(S.bins));   // the choices as they are now, for the plan, the save and the check
-    const blk = inBlock(S.cards, BINS, S.unid);
+    const blk = blkOf(BINS);
     if (blk) return say(blk, "err");
     if (Date.now() - S.at > STALE_MS) return say("Read more than 15 minutes ago: press Read again first (you may have fixed cards since).", "err");
     const batch = S.batch, id = batch.id;

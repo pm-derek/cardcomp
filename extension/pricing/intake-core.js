@@ -24,6 +24,105 @@
     return IN_PUSH.test(url.slice(QL.length));
   }
 
+  // The second request that changes Scan & Identify (Derek, 2027-01-01: "I think it's okay for the intake page to change
+  // conditions on my behalf in a way that's really easy"): set the CONDITION of scans of one batch, the call TCGplayer's own
+  // page makes when he changes a condition there (his capture of batch 497105). It changes nothing in Staged or Live, only
+  // the scan batch, and only before that batch is pushed. Kept apart from the reads and from the push.
+  const IN_COND = /^batch\/\d{1,12}\/update-items-with-version$/;
+  const IN_CONDS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"];
+  const IN_COND_SHORT = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", "Damaged": "DMG" };
+  function inCondAllowed(method, url) {
+    if (method !== "POST" || typeof url !== "string" || url.indexOf(QL) !== 0 || /[?#]/.test(url)) return false;
+    return IN_COND.test(url.slice(QL.length));
+  }
+  /** The condition each card will have: what he chose (want: {seq: condition}), else what the scan batch says. */
+  const inCondOf = (c, want) => { const w = want && want[c.seq]; return IN_CONDS.indexOf(w) >= 0 ? w : c.cond; };
+  /** His choices with everything dropped that is not a real change on a card of this batch. */
+  function inCondClean(cards, want) {
+    const o = {}; cards.forEach((c) => { const w = want && want[c.seq]; if (IN_CONDS.indexOf(w) >= 0 && w !== c.cond) o[c.seq] = w; }); return o;
+  }
+  /** "This card and every card scanned after it": piles are scanned one after another, so a pile is a run of scan numbers. */
+  function inCondFill(cards, want, seq, cond, after) {
+    const o = Object.assign({}, want);
+    if (IN_CONDS.indexOf(cond) < 0) return o;
+    cards.forEach((c) => { if (c.seq === seq || (after && c.seq > seq)) o[c.seq] = cond; });
+    return inCondClean(cards, o);
+  }
+  /** What to send to Scan & Identify for his choices, from its own list of the batch's scans read just now:
+   *  { updates } or { why }. Every scan of the batch must be in that list as reviewed (same condition, same card id), none
+   *  pushed; only the five condition names; the card itself (productCatalogId) is never changed. */
+  function inCondPlan(cards, want, items) {
+    const w = inCondClean(cards, want), seqs = Object.keys(w);
+    if (!seqs.length) return { why: "no condition to change" };
+    if (!Array.isArray(items) || !items.length) return { why: "Scan & Identify listed no scans for this batch" };
+    if (items.length !== cards.length) return { why: "Scan & Identify lists " + items.length + " scans, the batch you reviewed has " + cards.length + ": press Read again" };
+    const by = {}, ids = {};
+    for (const it of items) {
+      const seq = Number(it && it.sequenceId), id = Number(it && it.batchItemId);
+      if (!Number.isInteger(seq) || seq <= 0 || !Number.isInteger(id) || id <= 0) return { why: "a scan has no usable id" };
+      if (by[seq] || ids[id]) return { why: "scan #" + seq + " is listed twice" };
+      by[seq] = it; ids[id] = 1;
+      if (it.isPushed === true || it.pushStatus || it.batchPushedAt) return { why: "this batch was already pushed to Staged, so its conditions can't change here" };
+    }
+    const updates = [];
+    for (const c of cards) {
+      const it = by[c.seq];
+      if (!it) return { why: "scan #" + c.seq + " (" + c.name + ") is no longer in the batch: press Read again" };
+      if (String(it.productConditionId == null ? "" : it.productConditionId) !== String(c.id) || it.condition !== c.cond) return { why: "scan #" + c.seq + " (" + c.name + ") was changed since you reviewed it: press Read again" };
+      if (!w[c.seq]) continue;
+      if (c.qty !== 1) return { why: "scan #" + c.seq + " has quantity " + c.qty + ": change it in Scan & Identify yourself" };
+      if (IN_CONDS.indexOf(it.condition) < 0) return { why: "scan #" + c.seq + " (" + c.name + ") has a condition this page doesn't know (" + String(it.condition).slice(0, 30) + ")" };
+      if (typeof it.productCatalogId !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(it.productCatalogId)) return { why: "scan #" + c.seq + " (" + c.name + ") has no card id" };
+      if (!Number.isInteger(it.version) || it.version < 0) return { why: "scan #" + c.seq + " (" + c.name + ") has no version number" };
+      updates.push({ batchItemId: Number(it.batchItemId), productCatalogId: it.productCatalogId, condition: w[c.seq], version: it.version,
+        prevProductCatalogId: it.productCatalogId, prevCondition: it.condition });
+    }
+    return { updates };
+  }
+  /** The exact body of the condition call, or null when anything in it is not a plain condition change. */
+  function inCondBody(updates) {
+    if (!Array.isArray(updates) || !updates.length || updates.length > 500) return null;
+    const seen = {}, out = [];
+    for (const u of updates) {
+      if (!u || !Number.isInteger(u.batchItemId) || u.batchItemId <= 0 || seen[u.batchItemId]) return null;
+      if (typeof u.productCatalogId !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(u.productCatalogId) || u.prevProductCatalogId !== u.productCatalogId) return null;
+      if (IN_CONDS.indexOf(u.condition) < 0 || IN_CONDS.indexOf(u.prevCondition) < 0 || u.condition === u.prevCondition) return null;
+      if (!Number.isInteger(u.version) || u.version < 0) return null;
+      seen[u.batchItemId] = 1;
+      out.push({ batchItemId: u.batchItemId, productCatalogId: u.productCatalogId, condition: u.condition, version: u.version, prevProductCatalogId: u.productCatalogId, prevCondition: u.prevCondition });
+    }
+    return { updates: out, waitForIndexing: true };
+  }
+  /** "" when TCGplayer's answer says every change was made, else why not. */
+  function inCondDone(r, updates) {
+    if (!r || !Array.isArray(r.successful)) return "TCGplayer's answer wasn't readable";
+    if (Array.isArray(r.failed) && r.failed.length) return "TCGplayer refused " + r.failed.length + " of " + updates.length + " change(s)";
+    const ok = {}; r.successful.forEach((x) => { if (x) ok[x.batchItemId] = x; });
+    const miss = updates.filter((u) => !ok[u.batchItemId] || ok[u.batchItemId].condition !== u.condition || ok[u.batchItemId].productCatalogId !== u.productCatalogId);
+    return miss.length ? "TCGplayer confirmed " + (updates.length - miss.length) + " of " + updates.length + " change(s)" : "";
+  }
+  /** Same card, two conditions (Derek, 2027-01-01: "make it very clear when there are 2 of the exact same card in 2
+   *  different conditions in the same batch so that I avoid doing that": he pulls by sifting to the first copy he sees).
+   *  Kept cards only, with his pending condition choices. [{ name, set, num, printing, cards: [card...] }], priciest first. */
+  function inCondTwins(cards, bins, want) {
+    const g = {};
+    cards.forEach((c) => { if (inBin(c, bins) === "out") return; const k = [c.name, c.num, c.set, c.printing, c.lang].join("\u0001").toLowerCase(); (g[k] = g[k] || []).push(c); });
+    return Object.keys(g).map((k) => g[k]).filter((l) => new Set(l.map((c) => inCondOf(c, want))).size > 1)
+      .map((l) => ({ name: l[0].name, set: l[0].set, num: l[0].num, printing: l[0].printing, cards: l.slice().sort((a, b) => a.seq - b.seq) }))
+      .sort((a, b) => Math.max(...b.cards.map((c) => c.price)) - Math.max(...a.cards.map((c) => c.price)));
+  }
+  /** Copies per condition among the kept cards, and the line that says whether the mix is one he allows: Near Mint and
+   *  Lightly Played each keep their own batch, bar a stray card; Moderately Played, Heavily Played and Damaged may share. */
+  function inCondMix(cards, bins, want) {
+    const n = {}; cards.forEach((c) => { if (inBin(c, bins) === "out") return; const k = inCondOf(c, want); n[k] = (n[k] || 0) + c.qty; });
+    const list = IN_CONDS.filter((k) => n[k]).concat(Object.keys(n).filter((k) => IN_CONDS.indexOf(k) < 0));
+    const grp = { nm: n["Near Mint"] || 0, lp: n["Lightly Played"] || 0, pl: (n["Moderately Played"] || 0) + (n["Heavily Played"] || 0) + (n["Damaged"] || 0) };
+    const parts = [["Near Mint", grp.nm], ["Lightly Played", grp.lp], ["played (MP / HP / Damaged)", grp.pl]].filter((x) => x[1]).sort((a, b) => b[1] - a[1]);
+    const stray = parts.slice(1).reduce((k, x) => k + x[1], 0);
+    return { n, list, line: list.map((k) => n[k] + " " + (IN_COND_SHORT[k] || k)).join(" · "),
+      warn: parts.length > 1 && stray > 1 ? "Mostly " + parts[0][0] + ", with " + stray + " cards in another condition. Near Mint and Lightly Played each belong in their own batch (one stray card is fine)." : "" };
+  }
+
   /** True when (method, url) is one of the reads above, on ql-api.tcgplayer.com, with no query. */
   function inAllowed(method, url) {
     if (typeof url !== "string" || url.indexOf(QL) !== 0 || /[?#]/.test(url)) return false;
@@ -76,6 +175,8 @@
    *  A bin 3 card cannot be kept into a left-out bin: that choice counts as not made yet. */
   const inSkip = (bins, b) => !!(bins && bins["bin" + b] === "out");
   function inBin(c, bins) {
+    // one card left out by itself (2027-01-01: the second copy of a card that is in the batch in two conditions)
+    if (bins && bins["x" + c.seq] === "out") return "out";
     if (c.bin !== "3") return inSkip(bins, c.bin) ? "out" : c.bin;
     const b = bins && bins[c.seq]; return b === "1" || b === "2" ? (inSkip(bins, b) ? "" : b) : b === "out" ? "out" : "";
   }
@@ -83,7 +184,7 @@
    *  sheet has always read as "set aside, not in this intake" (what Derek typed in Batch Import by hand). Nothing else in a
    *  row changes, and with no bin left out the export goes as it is. */
   function inSheetCsv(text, cards, bins) {
-    const out = new Set(cards.filter((c) => c.bin !== "3" && inSkip(bins, c.bin)).map((c) => c.seq));
+    const out = new Set(cards.filter((c) => c.bin !== "3" && inBin(c, bins) === "out").map((c) => c.seq));
     if (!out.size) return text;
     const all = csv(text), q = (v) => { const t = String(v == null ? "" : v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
     let n = 0;
@@ -364,7 +465,7 @@
     return /^\d+$/.test(t) && parseInt(t, 10) === w.fresh.batch;
   }
 
-  const api = { inWhereAsk, inWhereRead, inWhereLine, inWhereFiled, IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
+  const api = { IN_CONDS, IN_COND_SHORT, inCondAllowed, inCondOf, inCondClean, inCondFill, inCondPlan, inCondBody, inCondDone, inCondTwins, inCondMix, inWhereAsk, inWhereRead, inWhereLine, inWhereFiled, IN_HEAD, QL, inPics, inAllowed, inPushAllowed, inPushPlan, inPushDone, inParse, inBin, inSkip, inSheetCsv, inPositions, inTopSeq, inBlock, inSaveBins, inTotals,
     IN_PX_HEAD, IN_FAR, inPxRows, inStagedCheck, inStagedSame, inUploadPlan, inUploadCSV, inCheckConverted, inStagedExact, inLiveCheck };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

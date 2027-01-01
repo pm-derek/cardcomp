@@ -356,3 +356,15 @@ body.cc .where .rec { flex: none; }
 body.cc .where label input { margin: 0; width: 16px; height: 16px; accent-color: var(--gold); flex: none; }
 body.cc .where .rec { color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 body.cc .where .warn { color: var(--amber); font-size: 13.5px; }
+
+/* Intake: conditions (2027-01-01) */
+body.cc details.cdd { margin: 2px 0 12px; } body.cc details.cdd > summary { cursor: pointer; width: fit-content; border-radius: 6px; }
+body.cc details.cdd > summary .lnk { color: var(--blue); font-size: 12.5px; margin-left: 6px; } body.cc details.cdd[open] > summary .lnk { display: none; }
+body.cc .cr .cdc { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font: 500 12.5px var(--body); flex-wrap: nowrap; }
+body.cc .cr .cdc select { height: 30px; font-size: 12.5px; } body.cc .cr.chg { border-color: var(--gold); background: rgba(245, 179, 1, .07); }
+body.cc .cr.chg .cdc select { border-color: var(--gold); color: var(--gold); font-weight: 600; } body.cc .cr .cdc .pile { border-color: var(--gold); color: var(--gold); }
+body.cc .twins .note { margin: 2px 0 8px; } body.cc .twr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+body.cc .twr > b { font-weight: 600; } body.cc .twc { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
+body.cc .cdout { flex-wrap: wrap; font-size: 12.5px; }
+body.cc .cr.outc { opacity: .55; }
+body.cc .step[data-state=ok] button#cdgo.main:not(:disabled) { background: var(--gold); border-color: var(--gold); color: #16130a; font-weight: 700; }
