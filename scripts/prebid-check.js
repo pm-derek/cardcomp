@@ -14,8 +14,8 @@ const WHATNOT = `<!doctype html><meta charset="utf-8"><title>stream</title><body
 <div id="quick"></div>
 <div data-testid="live-shop-panel" id="shop"></div><div id="portal"></div>
 <script>
-const $=(i)=>document.getElementById(i); window.CONF=[]; window.MAX=null; window.MIN=1; window.WRONG=false; window.LIE=null; window.SILENT=false; window.DELAY=0;
-window.shop=(list)=>{ $("shop").innerHTML=""; for(const n of list){ const d=document.createElement("div"); d.dataset.testid="listing-card"; d.innerHTML='<strong></strong><strong>$1</strong><span>0 bids</span><span>Qty. 878</span><button type="button"><span>Pre-bid</span></button>'; const s=d.querySelector("strong"); s.title=n; s.textContent=n.slice(0,20); d.querySelector("button").onclick=()=>setTimeout(()=>box(n),DELAY); $("shop").append(d); } };
+const $=(i)=>document.getElementById(i); window.CONF=[]; window.QTY1=false; window.MAX=null; window.MIN=1; window.WRONG=false; window.LIE=null; window.SILENT=false; window.DELAY=0;
+window.shop=(list)=>{ $("shop").innerHTML=""; for(const n of list){ const d=document.createElement("div"); d.dataset.testid="listing-card"; d.innerHTML='<strong></strong><strong>$1</strong><span>0 bids</span><span class="qty">Qty. 878</span><button type="button"><span>Pre-bid</span></button>'; if(QTY1) d.querySelector(".qty").textContent="Qty. 1"; const s=d.querySelector("strong"); s.title=n; s.textContent=n.slice(0,20); d.querySelector("button").onclick=()=>setTimeout(()=>box(n),DELAY); $("shop").append(d); } };
 window.box=(n)=>{ $("portal").innerHTML='<div role="dialog" style="position:fixed;left:30%;top:20%;width:420px;background:#222;padding:16px"><h2>Place Your Bid</h2><div class="n"></div><div>878 Available • Near Mint</div><div class="w"></div><div><button type="button" class="q">$5</button></div><label>Enter Max Bid<input id="amt" inputmode="numeric" style="width:300px;height:30px"></label><div class="i"></div><div>Bids are final. You can increase your bid at any time, but you cannot reduce or cancel your bid.</div><button type="button" id="cx">Cancel</button><button type="button" id="go" disabled>Confirm & bid</button></div>';
   const q=(s)=>$("portal").querySelector(s); q(".n").textContent=WRONG?"Some Other Listing":n; if(MAX!=null) q(".w").textContent="You are currently winning at $1. Enter an amount above your current max bid of $"+MAX+"."; q(".i").textContent="Enter an amount of $"+MIN+" or more. We'll automatically place bids for you.";
   const a=$("amt"), g=$("go"); a.oninput=()=>{ const v=+a.value; g.disabled=!(v>=MIN); g.textContent=v?"Confirm & bid $"+(LIE||v):"Confirm & bid"; }; q(".q").onclick=()=>{ a.value="5"; a.oninput(); };
@@ -51,32 +51,36 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     const open = async (q) => { await cc.evaluate((q) => { window.run(q); document.querySelector("#results .card .row .nm").click(); }, q); await cc.waitForTimeout(300); };
     await cc.waitForFunction("!!LOT"); await cc.waitForTimeout(3200);
     await open("umbreon neo discovery");
-    const btn = () => cc.evaluate(() => document.querySelector(".card.open .ovrpre").textContent);
+    const btn = () => cc.evaluate(() => document.querySelector(".card.open .ovrpre").textContent);   // the line where the pre-bid says what it did
+    let COND = "NM";
     const settle = () => cc.waitForFunction(() => !PRE_REQ, null, { timeout: 9000 });
-    const tap1 = async () => { await cc.evaluate(() => document.querySelector(".card.open .ovrpre").click()); await settle(); await cc.waitForTimeout(80); return btn(); };
+    const tap1 = async () => { await cc.evaluate((c) => document.querySelector('.card.open .cpre[data-cond="' + c + '"]').click(), COND); await settle(); await cc.waitForTimeout(80); return btn(); };
     const tap = async () => { const t = await tap1(); return /again/.test(t) ? tap1() : t; };   // the card that just sold asks twice (section 6)
     const W = (f, a) => wn.evaluate(f, a);
     const box = () => W(() => ({ open: !!document.getElementById("amt"), v: (document.getElementById("amt") || {}).value || "", go: (document.getElementById("go") || {}).textContent || "", conf: CONF.slice() }));
     const toast = () => W(() => ([...document.documentElement.children].find((e) => /^CardComp: /.test(e.textContent)) || {}).textContent || "");
     const sold = (n, o) => W(([n, o]) => window.lot(Object.assign({ t: "Made Up Singles | Starts L001 #" + n, b: 3, c: 4, sold: 1, lead: "someone_else" }, o)), [n, o || {}]);
     const live = (n, o) => W(([n, o]) => window.lot(Object.assign({ t: "Made Up Singles | Starts L001 #" + n, b: 1, c: 1, tm: "00:20" }, o)), [n, o || {}]);
-    const reset = async () => { await W(() => { if (document.getElementById("cx")) document.getElementById("cx").click(); MAX = null; MIN = 1; WRONG = false; LIE = null; SILENT = false; CONF.length = 0; shop(["Made Up Singles | Starts L001", "Made Up Slabs L001"]); }); await wn.waitForTimeout(400); };
+    const reset = async () => { await W(() => { if (document.getElementById("cx")) document.getElementById("cx").click(); MAX = null; MIN = 1; WRONG = false; LIE = null; SILENT = false; QTY1 = false; CONF.length = 0; shop(["Made Up Singles | Starts L001", "Made Up Slabs L001"]); }); await wn.waitForTimeout(400); };
     const shut = async (re, name, answer) => { const b = await box(), t = await toast(); ok(!b.open && !b.conf.length && re.test(t) && (!answer || answer), `${name} ("${t.slice(10, 120)}")`); };
 
-    // 1. the button
+    // 1. a button beside each condition row (Derek, 2027-01-01), none at the bottom
     const rec = await cc.evaluate(() => Math.floor(+document.querySelector('.card.open .bd[data-cond="NM"]').dataset.bid));
-    ok(rec > 5 && await btn() === `pre-bid $${rec} NM`, `button beside send reads the recommended max and the condition (${await btn()})`);
+    const g1 = await cc.evaluate(() => { const c = document.querySelector(".card.open"), R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
+      const rows = [...c.querySelectorAll(".condgrid .cpre")].map((b) => { const bd = c.querySelector('.bd.cpy[data-cond="' + b.dataset.cond + '"]'), be = [...c.querySelectorAll(".be.cpy")].find((x) => x.dataset.cond === b.dataset.cond), mg = b.nextElementSibling.nextElementSibling; return { cond: b.dataset.cond, off: b.disabled, vis: getComputedStyle(b).visibility, p: R(b), bd: R(bd), be: be ? R(be) : null, mg: R(mg) }; });
+      const g = R(c.querySelector(".condgrid")), o = c.querySelector(".obody").getBoundingClientRect();
+      return { rows, grid: g, body: { l: o.left, r: o.right }, bottom: c.querySelector("button.ovrpre") ? 1 : 0, st: c.querySelector(".ovrpre").tagName, over: c.querySelector(".condgrid").scrollWidth - c.querySelector(".condgrid").clientWidth }; });
+    ok(g1.rows.length >= 4 && g1.rows.every((r) => r.vis === "visible" && r.p.w >= 38 && r.p.h >= 28) && !g1.bottom && g1.st === "SPAN", `a pre-bid button on each of the ${g1.rows.length} condition rows, and no pre-bid button at the bottom`);
+    ok(g1.rows.every((r) => r.p.l >= r.bd.r + 8 && (!r.be || r.p.l >= r.be.r + 8) && r.p.r <= r.mg.l && r.p.t >= r.bd.t - 1 && r.p.b <= r.bd.b + 1) && g1.over <= 0 && g1.grid.r <= g1.body.r + 0.5, `at 660 px each sits on its row, clear of the max bid and the break-even chip, and the grid still fits (NM: bid ends ${Math.round(g1.rows[0].bd.r)}, pre-bid ${Math.round(g1.rows[0].p.l)} to ${Math.round(g1.rows[0].p.r)}, bid ${Math.round(g1.rows[0].bd.w)} px wide)`);
+    ok(await btn() === "", "the line under the bids is empty until a pre-bid is tapped");
+    const fit = await cc.evaluate(() => [...document.querySelectorAll(".card.open .cpre,.card.open .be.cpy,.card.open .bd.cpy")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.className + " " + b.textContent));
+    ok(!fit.length, "no bid, break-even or pre-bid label is cut at 660 px " + fit.join(" | "));
     await cc.evaluate((v) => { const i = document.querySelector(".card.open .ovrin"); i.value = v; i.dispatchEvent(new Event("input")); }, String(rec + 50));
-    ok(await btn() === `pre-bid $${rec} NM`, "a higher number typed in \"your bid\" never raises it over the max");
-    await cc.evaluate((v) => { const i = document.querySelector(".card.open .ovrin"); i.value = v; i.dispatchEvent(new Event("input")); }, String(rec - 3));
-    ok(await btn() === `pre-bid $${rec - 3} NM`, "a lower number is used");
-    await cc.evaluate((v) => { const i = document.querySelector(".card.open .ovrin"); i.value = v; i.dispatchEvent(new Event("input")); }, String(rec));
-    const row = await cc.evaluate(() => { const r = document.querySelector(".card.open .ovr").getBoundingClientRect(), b = document.querySelector(".card.open .ovrpre").getBoundingClientRect(), s = document.querySelector(".card.open .ovrsend").getBoundingClientRect(); return { same: Math.abs(b.top - s.top) < 2, inside: b.right <= r.right, h: r.height }; });
-    ok(row.same && row.inside, `at 660 px it sits on send's line (row ${Math.round(row.h)} px)`);
-
+    console.log("     geometry " + JSON.stringify({ grid: g1.grid, body: g1.body, over: g1.over, nm: g1.rows[0] }));
     // 2. fills, never confirms
     const a1 = await tap(); let b = await box();
-    ok(b.open && b.v === String(rec) && b.go === "Confirm & bid $" + rec && !b.conf.length && a1 === "confirm in Whatnot", `the box opens with $${rec} filled in and nothing is placed (${a1})`);
+    await cc.evaluate((v) => { const i = document.querySelector(".card.open .ovrin"); i.value = v; i.dispatchEvent(new Event("input")); }, String(rec));
+    ok(b.open && b.v === String(rec) && /* a bigger "your bid" never raises it */ b.go === "Confirm & bid $" + rec && !b.conf.length && /^pre-bid \$\d+ on "… Up Singles \| Starts L001": confirm in Whatnot$/.test(a1), `the box opens with $${rec} filled in and nothing is placed (${a1})`);
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await wn.screenshot({ path: SHOTS + "/whatnot-box.png" }); await cc.evaluate(() => document.querySelector(".card.open").scrollIntoView()); await cc.waitForTimeout(3700); await cc.screenshot({ path: SHOTS + "/cardcomp-660.png" }); }
     ok(/NEXT lot.*can't be cancelled/.test(await toast()), "the message says it buys the next lot and can't be cancelled");
     ok(await cc.evaluate(() => { const t = TAPS_THIS_LOT[TAPS_THIS_LOT.length - 1]; return t && t.lot === "next" && t.snap && /umbreon/i.test(t.n); }), "the tap labels the next lot with this card");
@@ -84,7 +88,7 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
 
     // 3. the auction starts while the box is open
     await live(119); await wn.waitForTimeout(700); await shut(/auction started/, "the box closes when the auction starts");
-    const a2 = await tap(); await shut(/./, "a tap during a live auction opens nothing", /live, use send/.test(a2));
+    const a2 = await tap(); await shut(/./, "a tap during a live auction opens nothing", /lot is live, use the bid/.test(a2));
     await sold(119); await cc.waitForTimeout(3200); await reset();
     await tap(); const raced = await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #120", b: 0, c: 1, tm: "00:20" }); document.getElementById("go").click(); return CONF.length; });
     await wn.waitForTimeout(200); ok(raced === 0 && !(await box()).open, "a click on Confirm in the same instant the auction starts is stopped");
@@ -124,6 +128,47 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
     await reset(); await W(() => { document.getElementById("tm").textContent = "00:20"; }); await wn.waitForTimeout(3200); await tap(); ok((await box()).open, "a clock standing still under \"Awaiting next item\" is not a live auction");
     await wn.click("#cx"); await sold(134); await wn.waitForTimeout(1500);
 
+    // 4d. one listing per card (Derek, 2027-01-01: "this seller has a 39, a 38, and 37 ... without accidentally bidding into the
+    // wrong one"; "what if they actually start number 39? Do we accidentally pre-bid into number 40"). Made-up seller.
+    const one = (nums, o) => W(([nums, o]) => { QTY1 = true; shop(nums.map((n) => (o.name || "Made Up Ones: NM - DMG") + " #" + n).concat(o.more || [])); }, [nums, o || {}]);
+    const lotOne = (n, o) => W(([n, o]) => window.lot(Object.assign({ t: "Made Up Ones: NM - DMG #" + n, b: 2, c: 3, sold: 1, lead: "someone_else" }, o)), [n, o || {}]);
+    const boxName = () => W(() => (document.querySelector("#portal .n") || {}).textContent || "");
+    await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900);
+    let s1 = await tap(); b = await box();
+    ok(b.open && !b.conf.length && await boxName() === "Made Up Ones: NM - DMG #39" && /#39": confirm in Whatnot/.test(s1), `#38 sold, #39 and #40 listed: the box is #39's, filled, not placed, and CardComp names it (${s1})`);
+    ok(/for "Made Up Ones: NM - DMG #39" ONLY.*whatever card the seller runs as #39.*can't be cancelled/.test(await toast()), "the message names the one listing and says it buys whatever card runs as #39");
+    await lotOne(39, { b: 0, c: 1, sold: 0, tm: "00:20" }); await wn.waitForTimeout(700); await shut(/auction started/, "#39 starts while the box is open: closed, nothing placed");
+    s1 = await tap1(); ok(!(await box()).open && /lot is live/.test(s1), "a tap while #39 runs opens nothing (never #40)");
+    await lotOne(39); await one([40]); await cc.waitForTimeout(2900); await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900);
+    await tap(); const r39 = await W(() => { window.lot({ t: "Made Up Ones: NM - DMG #39", b: 0, c: 1, tm: "00:20" }); document.getElementById("go").click(); return CONF.length; });
+    await wn.waitForTimeout(200); ok(r39 === 0 && !(await box()).open, "Confirm clicked in the instant #39 starts: stopped");
+    await lotOne(39); await cc.waitForTimeout(2900); await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900);
+    await tap(); await W(() => window.lot({ t: "Made Up Ones: NM - DMG #39", b: 0 })); await wn.waitForTimeout(500); ok((await box()).open, "#39 shown as the next item, not started: the box stays, it is still #39's");
+    await W(() => window.lot({ t: "Made Up Ones: NM - DMG #40", b: 0 })); ok(await go() === 0 && (await wn.waitForTimeout(400), !(await box()).open), "#40 shown instead: stopped, and it does not move to #40");
+    await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap();
+    await lotOne(39, { b: 1 }); ok(await go() === 0, "#39 sold without being seen running: stopped");
+    await cc.waitForTimeout(2900); await reset(); await one([39, 40]); await lotOne(38); await tap();
+    await one([37, 39, 40]); ok(await go() === 0 && /lower number opened/.test(await toast()), "a lower number appears in the Shop while the box is open: stopped");
+    // refusals: each says why
+    const refuse = async (nums, o, re, name, lotN) => { await reset(); await one(nums, o); await lotOne(lotN || 38, (o || {}).lot); await cc.waitForTimeout(2900); const a = await tap(); await shut(re, name + " [" + a + "]"); };
+    await refuse([40, 41], {}, /#39, is not in the Shop list/, "the seller skipped #39 (only #40, #41 listed) = refused, not #40");
+    await refuse([37, 39, 40], {}, /#37 is still open.*not going in order/, "an older number still open = refused");
+    await refuse([39, 39, 40], {}, /two Shop listings are called #39/, "two listings called #39 = refused");
+    await refuse([39, 40], { name: "Made Up Ones: Slabs" }, /not in the Shop/, "only another series (slabs) is numbered 39 = refused");
+    await refuse([39, 40], { lot: { sold: 0, b: 0, lead: "" } }, /has not sold yet/, "#38 on screen but not sold, with no listing of its own = refused");
+    await reset(); await one([38, 39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap(); await shut(/still lists.*just sold/, "the Shop still lists the one-card #38 that just sold = refused (the list is behind)");
+    await reset(); await one([39, 40]); await lotOne(38); await W(() => { const b = document.querySelector("#shop button"); b.textContent = "Bid"; b.disabled = true; }); await cc.waitForTimeout(2900); await tap(); await shut(/no Pre-bid button on #39/, "#39 has no Pre-bid button = refused");
+    await reset(); await one([39, 40], { more: ["Made Up Ones: Slabs #39"] }); await lotOne(38); await cc.waitForTimeout(2900); await tap();
+    ok((await box()).open && await boxName() === "Made Up Ones: NM - DMG #39", "slabs #39 listed beside singles #39: the singles one is taken");
+    await W(() => { document.querySelector("#portal .n").textContent = "Made Up Ones: Slabs #39"; }); ok(await go() === 0, "Whatnot's box turning into the slab listing: stopped");
+    // placed: it waits for #39 and only #39
+    await reset(); await one([39, 40]); await lotOne(38); await cc.waitForTimeout(2900); await tap(); await go(); await wn.waitForTimeout(1900);
+    ok((await box()).conf.length === 1 && await cc.evaluate(() => (LOT.prebids || []).length === 1), "his own Confirm places it once and the strip shows it waiting");
+    await lotOne(40, { b: 1, c: 1, sold: 0, tm: "00:20" }); await wn.waitForTimeout(700); ok(/another listing.*still waits.*#39/.test(await toast()) && await cc.evaluate(() => (LOT.prebids || []).length === 1), "the seller runs #40 first: it says the pre-bid still waits for #39, and puts it on no lot");
+    await lotOne(40); await wn.waitForTimeout(600); await lotOne(39, { b: 1, c: 1, sold: 0, tm: "00:20" }); await wn.waitForTimeout(700);
+    ok(/is on this lot/.test(await toast()) && await cc.evaluate(() => !(LOT.prebids || []).length), "#39 runs: the pre-bid is on that lot");
+    await lotOne(39); await wn.waitForTimeout(600); await sold(134); await cc.waitForTimeout(2900);
+
     // 5. over break-even needs a second click; then it is placed and followed
     await reset(); await tap();
     await wn.fill("#amt", "9000"); await wn.click("#go"); b = await box();
@@ -146,7 +191,7 @@ shop(["Made Up Singles | Starts L001","Made Up Slabs L001"]); lot({t:"Made Up Si
 
     // 6. the card that just sold, and the normal bid
     await cc.waitForTimeout(2600);
-    ok(/just sold. again/.test(await tap1()) && !(await box()).open, "the card that just sold asks for a second tap");
+    ok(/just sold. tap pre-bid again/.test(await tap1()) && !(await box()).open, "the card that just sold asks for a second tap");
     await tap1(); ok((await box()).open, "the second tap opens it"); 
     await W(() => { window.lot({ t: "Made Up Singles | Starts L001 #136", b: 0, c: 1, tm: "00:20" }); }); await wn.waitForTimeout(700);
     await cc.evaluate(() => document.querySelector(".card.open .ovrsend").click()); await wn.waitForTimeout(1500);

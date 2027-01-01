@@ -115,3 +115,21 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   more than one lot number back is called "probably used while you were away" and goes on no lot.
   The box's markup comes from Whatnot's page code, read signed out: not yet tried signed in. `node scripts/prebid-check.js`
   (real extension, made-up stream). Extension 0.9.92.
+- Pre-bid, 2027-01-01 (Derek): "put the pre-bid button next to the condition rows instead of having it as a dedicated button at
+  the bottom". Desktop: a small dashed "pre-bid" button on each condition row (`.cpre`, after the break-even chip), amount = that
+  row's max bid; "your bid" no longer lowers it (lower it in Whatnot's box). Its grid column is there from the start, so the
+  extension's hello moves nothing; the bid column's minimum went from 110 to 100 px and the break-even chip from 78 to 74 to fit
+  660 px. The old button's place (`.ovrpre`, now a span) says what the tap did, with the listing's name ("… #39").
+- Pre-bid, one listing per card, 2027-01-01 (Derek: "this seller has a 39, a 38, and 37. Pre-bidding needs to be smart enough to
+  identify which one to bid into without accidentally bidding into the wrong one, because sometimes they have slabs versus single
+  cards"; "what if they actually start number 39? Do we accidentally pre-bid into number 40 ... We need to avoid that"). Before
+  this such sellers were always refused ("not in the Shop list"): the lot that sold has no listing left. `pbNext`: the target is
+  #N+1 of the very same name and nothing else, and only when #N shows sold, every open listing of that name has a higher number,
+  and there is exactly one #N+1 with a live Pre-bid button. Chosen once on the tap (`p.series`), checked again every 250 ms and on
+  every Confirm click; it never moves to another number. While open the screen may show #N still, or #N+1 waiting; #N+1 running,
+  #N+1 sold, any other title, or a lower number opening in the Shop closes it. A one-card listing still in the Shop under the name
+  of the lot that just sold is a stale list: refused. After Confirm it waits for the lot titled exactly #N+1; another number running
+  first gets "still waits". prebid-check 4d.
+  NOT detectable, said to Derek: which card the seller runs as #N+1 (the card on camera is not tied to a listing; they can run
+  another card under that number, before or after his Confirm); a listing renamed to the same name; a Shop list Whatnot has not
+  fully drawn (it refuses then); and nothing can be undone after Confirm.
