@@ -42,7 +42,7 @@ Shrink order, from the 2026-12-16 rank list: when the panel is dragged smaller, 
 | P13 | Full view | Tap the card name or "full" | One line per condition (price, ✓ age, max bid, net), details ▾ for the rest . The five bids come first, then "your bid" and the profit steps; the small card's bids are not repeated on top |
 | P14 | Win celebration | Winning a lot | READ shows the win (BIG WIN gold, good green, loss amber, "NO CARD"), cents under $10 ("WON +$0.40"), with that card's % of market and the stream shipping that came off it ("70% MKT · $0.78 SHIP"), then the stream's new blended buy % ("STREAM 66% MKT", "9 WINS · +18% NET"), or the month ("SPENT $640 / $4.7K, 3D LEFT") when there is none or the budget is low |
 | P15 | Custom fill | A bid tap during a live lot | Bid typed into Whatnot's Custom box, never Place bid. Red line when the screen reader is off |
-| P16 | "Wrong results" mark | A scan of yours, for 3 minutes | A small thumbs-down on the picture's left edge (or a "wrong" tile after "search" on the pick row). Tap = this scan showed the wrong cards (gold); tap again takes it back. Saved with the scan. No bid or line moves; not shown when the picture is dropped |
+| P16 | "Wrong results" mark | A scan of yours, for 3 minutes | A small thumbs-down on the picture's left edge (or a narrow "wrong" tile pinned at the left of the pick row). Tap = this scan showed the wrong cards (gold); a second tap within about 25 seconds takes it back, after that it is saved for good. Saved with the scan. No bid or line moves and the pick row does not jump; not shown when the picture is dropped; below the red Japanese band when that is up |
 
 ## Desktop (CardComp in Chrome + the extension)
 

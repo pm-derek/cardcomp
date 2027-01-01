@@ -157,6 +157,10 @@ be used. It likely certainly means it's not 1 of the first 3 cards but false neg
   after "search" on the pick row. Only after his own scan, for 3 minutes. A tap sets `wrong: {at, shown, top: first 3 ids}` on that
   scan's phone-reads entry; a second tap takes it back. Once the entry is saved the mark goes to `phone-wrong/<same path>`
   (`{v, scan, read, at, shown, top}`), once, no take-back. It is not in the shrunk panel without a picture (s4 and smaller).
+  QA (same day) on the first cut: the pick row tile was at the far end (676 px of scrolling away) and a tap repainted the row
+  back to its start, so a second tap opened a card. Now the tile is first, pinned to the left, changed in place (no repaint) and
+  kept for the life of that list (`WRONG.sig`). The mark also sat on the red Japanese band: with the band up it sits lower (`.lo`)
+  and is hidden on the small picture.
   Treat it as a strong hint, not proof (his words). It never changes what is shown. `P.wrongTap`, `WRONG`; phone-check 3f.
 - Scans that did nothing, from the journal (Dec 30 to Jan 1, 544 of his scans): no scan failed silently that the journal could
   see. 21 bare "none" entries were all scans his own next tap cut off about 1.5 s in (9 before the first answer, 12 during the

@@ -214,6 +214,9 @@
         body: JSON.stringify({ message: "phone scan marked wrong", content: btoa(unescape(encodeURIComponent(JSON.stringify(Object.assign({ v: 1, scan: w.at, read: w.path }, mark))))) }) })
         .then((r) => { if (!r.ok) log("wrong mark: " + r.status); }, (er) => log("wrong mark: " + er.message));
     }
+    // the pick row is changed in place: a repaint would put the row back at its start under his thumb (QA, 2027-01-01)
+    const pt = document.querySelector("#phonebar .pkw");
+    if (pt) { pt.classList.toggle("on", w.on); if (pt.lastChild && pt.lastChild.nodeType === 3) pt.lastChild.nodeValue = w.on ? "marked" : "wrong"; return; }
     try { paintBar(); } catch (_) {}
   };
   P.wrongState = () => (WRONG ? { at: WRONG.at, on: WRONG.on, sent: WRONG.sent, open: !!WRONG.e, shown: wrongShown() } : null);   // tests
@@ -1134,7 +1137,8 @@
     "#phonebar .pimg{flex:none;width:var(--pw,82px);height:var(--ph,115px);border-radius:6px;overflow:hidden;background:var(--panel2);position:relative}" +
     "#phonebar .pbadges{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}#phonebar .pbadges.off{outline:2px solid var(--red);outline-offset:-2px}#phonebar .pbadge.miss{background:var(--red);font-size:9px;letter-spacing:0}" +
     "#phonebar .pwr{position:absolute;left:2px;top:42%;transform:translateY(-50%);z-index:2;width:26px;height:26px;border-radius:13px;font-size:13px;line-height:26px;text-align:center;background:rgba(13,16,20,.5);opacity:.6;-webkit-user-select:none;user-select:none}" +
-    "#phonebar .pkw{flex:0 0 44px}#phonebar .pkw b{font-size:15px;opacity:.7}#phonebar .pkw.on{border-style:solid;border-color:var(--gold);color:var(--gold)}#phonebar .pkw.on b{opacity:1}" +
+    "#phonebar .pks.pkw{flex:0 0 38px;position:sticky;left:0;z-index:2;background:var(--panel);font-size:9px}#phonebar .pks.pkw b{font-size:14px;opacity:.7}#phonebar .pks.pkw.on{border-style:solid;border-color:var(--gold);color:var(--gold)}#phonebar .pks.pkw.on b{opacity:1}" +
+    "#phonebar .pimg .pwr.lo{top:60%}#phonecard.s3 #phonebar .pimg .pwr.lo{display:none}" +
     "#phonebar .pwr.on{opacity:1;background:var(--gold);box-shadow:0 0 0 2px rgba(0,0,0,.5)}#phonecard.s3 #phonebar .pwr{width:20px;height:20px;border-radius:10px;font-size:10px;line-height:20px;left:1px}" +
     "#phonebar .pbadges .pbadge+.pbadge{border-top:1px solid rgba(0,0,0,.35)}#phonebar .pbadge.unl{background:#9aa5b1}" +
     "#phonebar .pbadge.sh,#phonebar .pbadge.long{letter-spacing:0}#phonebar .pbadge.long{font-size:9px}" +
@@ -1849,7 +1853,7 @@
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";
     const html =
       `<div class="pc">` +
-        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : nws + soldS}${badge}${wrongShown() ? `<span class="pwr${WRONG.on ? " on" : ""}" data-t="wrong" title="${WRONG.on ? "marked: this scan showed the wrong cards" + (WRONG.sent ? "" : " (tap to take it back)") : "the scan shows the wrong cards? tap to mark it"}">\uD83D\uDC4E</span>` : ""}</div>` +
+        `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : nws + soldS}${badge}${wrongShown() ? `<span class="pwr${WRONG.on ? " on" : ""}${jm ? " lo" : ""}" data-t="wrong" title="${WRONG.on ? "marked: this scan showed the wrong cards" + (WRONG.sent ? "" : " (tap to take it back)") : "the scan shows the wrong cards? tap to mark it"}">\uD83D\uDC4E</span>` : ""}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
           return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
@@ -1995,7 +1999,12 @@
         `<span class="pkim">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>` +
         `<em>${esc(r.n)}</em><small>${esc(r.s)} #${esc(r.num)}</small><small class="pkp">${m > 0 ? money(m) : ""}</small>${m > 0 && pricePrint(r) ? `<small class="pkf">${esc(pricePrint(r))}</small>` : ""}</span>`;
     }).join("");
-    const html = `<div class="pk"><div class="pkrow">${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span>${wrongShown() ? `<span class="pks pkw${WRONG.on ? " on" : ""}" data-t="wrong" title="none of these is the card? tap to mark the scan"><b>\uD83D\uDC4E</b>${WRONG.on ? "marked" : "wrong"}</span>` : ""}</div></div>`;
+    // RECOG the "wrong" tile: first in the row and pinned to its left edge, so it is in sight without scrolling. It stays for the
+    // life of this list (no 3 minute end here: taking it out would shift every tile under his thumb) and is gone with a new list.
+    const sig = order.slice(0, 10).map((c) => c.dataset.id).join(",");
+    if (WRONG && !WRONG.sig && wrongShown()) WRONG.sig = sig;
+    const wt = WRONG && WRONG.sig === sig ? `<span class="pks pkw${WRONG.on ? " on" : ""}" data-t="wrong" title="none of these is the card? tap to mark the scan"><b>\uD83D\uDC4E</b>${WRONG.on ? "marked" : "wrong"}</span>` : "";
+    const html = `<div class="pk"><div class="pkrow">${wt}${items}<span class="pks" data-t="search" title="search"><b>&#128269;</b>search</span></div></div>`;
     if (el.innerHTML !== html) {
       el.innerHTML = html; el.dataset.id = "";
       const wx = el.querySelector('[data-t="wrong"]'); if (wx) wx.onclick = (e) => { e.preventDefault(); e.stopPropagation(); P.wrongTap(); };   // RECOG
