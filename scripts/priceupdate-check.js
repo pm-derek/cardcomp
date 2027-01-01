@@ -125,7 +125,8 @@ const CHROME = `(() => {
   const listeners = [], changed = [];
   window.chrome = {
     // the worker's read of Live for the pricing rules: __pcRun (session) is its answer, default "read long ago" so any list is newer
-    runtime: { lastError: undefined, sendMessage(m, cb) { const n = JSON.parse(sessionStorage.getItem("__pcAsk") || "[]"); n.push(m); sessionStorage.setItem("__pcAsk", JSON.stringify(n));
+    runtime: { lastError: undefined, sendMessage(m, cb) { if (m.type === "cardcomp-pf-get") { const a = JSON.parse(sessionStorage.getItem("__pfAsk") || "[]"); a.push(m); sessionStorage.setItem("__pfAsk", JSON.stringify(a)); setTimeout(() => cb && cb((JSON.parse(sessionStorage.getItem("__pf") || "{}"))[m.sku] || { errs: ["no answer"] }), 20); return; }
+      const n = JSON.parse(sessionStorage.getItem("__pcAsk") || "[]"); n.push(m); sessionStorage.setItem("__pcAsk", JSON.stringify(n));
       setTimeout(() => cb && cb(JSON.parse(sessionStorage.getItem("__pcRun") || '{"ok":true,"wrote":true,"at":"2026-12-01T00:00:00.000Z"}')), 20); } },
     storage: { local: {
       get(k, cb) { const o = {}; [].concat(k).forEach((x) => { if (x in store) o[x] = JSON.parse(JSON.stringify(store[x])); }); cb(o); },
@@ -150,7 +151,7 @@ const CHROME = `(() => {
 let APPR = null;   // approved.json as the private repo would answer it
 const LA0 = () => ({ low: { 1: 120, 5: 110, 25: 110, 75: 104 }, beat: { 1: 120, 5: 105, 25: 105, 75: 100 }, none: { 1: 120, 5: 105, 25: 105, 75: 100 } });
 const laF = (f) => { const j = { v: 1, base: LA0(), typed: LA0() }; if (f) f(j.typed, j); return j; };   // made-up numbers
-let CURVE = null, LIST = { v: laF(), sha: "a" };  // price-curve/curve.json, the same way
+let CURVE = null, LIST = { v: laF(), sha: "a" }; let NUMS = null;  // price-curve/curve.json, the same way
 async function main() {
   const browser = await chromium.launch();
   const ctx = await browser.newContext(process.env.SHOT ? { deviceScaleFactor: 2, viewport: { width: 1100, height: 900 } } : {});   // SHOT=<file>: a picture of the Intake page after a send
@@ -208,6 +209,8 @@ async function main() {
       if (CURVE && CURVE.next && CURVE.seen++) CURVE.list = CURVE.next;   // the first look finds the old list, the next one the new
       return CURVE && !CURVE.fail ? route.fulfill({ status: 200, contentType: "application/json", headers: h, body: JSON.stringify(CURVE) }) : route.fulfill({ status: CURVE ? 500 : 404, headers: h, body: "{}" });
     }
+    { const nb = /\/(cohorts\/pids|price-curve\/console|cohorts\/cohorts)\.json/.exec(rq.url());   // what the numbers beside a card need
+      if (nb) return route.fulfill({ status: NUMS ? 200 : 404, contentType: "application/json", headers: h, body: JSON.stringify(NUMS ? NUMS[nb[1]] : {}) }); }
     if (APPR && APPR.hold) await APPR.hold;
     M.gh = (M.gh || []).concat(rq.method() + " " + rq.url() + " " + (rq.headers().authorization || ""));
     if (!APPR || APPR.fail) return route.fulfill({ status: APPR ? 500 : 404, headers: h, body: "{}" });
@@ -1266,7 +1269,7 @@ async function main() {
   const CD75 = (o) => { const c = CL(); c.on = c.on.concat(["7201", "7202", "7203", "7204"]); c.rows = c.rows.concat([["7203", 99.99, 110, 31, 0.99]]); c.over = [["7201", 99.99, 110, 31, 0.99], ["7202", 109.99, 120, 0, 0.99], ["7204", 159.99, 148, 0, 0.99]]; return Object.assign(c, o); };
   CURVE = CD75(); await auto({ live: LD(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /11 cards on it/.test(document.getElementById("cvnote").textContent)); await press("#cvsee"); await page.waitForSelector("#cvask:not([hidden])");
   cn = await cvNote(); assert(/2 price changes ready/.test(cn) && /3 more wait for your tick/.test(cn), cn); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.checked).length), 0);
-  assert.strictEqual(await page.$$eval("#cvarows tr", (r) => r.length), 3); assert(/Send 2 prices/.test(await page.$eval("#cvgo", (e) => e.textContent)));
+  assert.strictEqual(await page.$$eval("#cvarows tr:not(.fxr)", (r) => r.length), 3); assert(/Send 2 prices/.test(await page.$eval("#cvgo", (e) => e.textContent)));
   await page.click('#cvarows [data-sku="7201"]'); assert(/Send 3 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); assert(/3 price changes ready, -\$8\.51 in total\. 2 more wait/.test(await cvNote()), await cvNote());
   await page.click("#cvgo"); await page.waitForFunction(() => /tap to cancel/.test(document.getElementById("cvgo").textContent)); await page.click("#cvask th[data-s=name]"); await page.click("#cvgo"); assert.strictEqual(await page.$$eval("#cvarows input", (a) => a.filter((x) => x.disabled).length), 0);
   await page.click('#cvarows [data-sku="7202"]'); await page.click('#cvarows [data-sku="7202"]');
@@ -1277,6 +1280,26 @@ async function main() {
   assert.strictEqual(await page.$eval("#cvgo", (e) => e.hidden), true); ok("only dear cards: no Send until one is ticked");
   { const cv = { send: [], ask: [{ sku: "1", dir: "down", usd: -50 }, { sku: "2", dir: "down", usd: -5 }], before: 1000 }; assert(/off your listed value/.test(PU.puCurvePick(cv, { 1: true }).stop)); assert.strictEqual(PU.puCurvePick(cv, { 2: true }).stop, ""); assert.strictEqual(PU.puCurvePick(cv, { 2: "yes" }).send.length, 0);
     assert.strictEqual(PU.puCurve(CD75({ over: [["7201", 99.99, 110, 31, 0.5]] }), Date.now()), null); assert.strictEqual(PU.puCurve(CD75({ over: [["7001", 9, 10, 8, 0.9]] }), Date.now()), null); assert.strictEqual(PU.puCurve(CD75({ over: "x" }), Date.now()), null); ok("ticks count toward the day's limit; an odd dear row, or one in both lists, refuses the whole list"); }
+
+  // the numbers beside a card (Derek, 2027-01-01: "I want to understand lowest listed, lowest direct, median of recent sales, just everything we said before")
+  { const D = 864e5, T = Date.now(), co = (id, c) => { const a = Array(16).fill(0); a[15] = id; return a; };
+    NUMS = { "cohorts/pids": { v: 1, ids: { 7201: ["11"], 7202: ["12"], 7001: ["13"] } }, "price-curve/console": { facts: { days: 30, sales: 3, sellers: 3, near: 1.1 } }, "cohorts/cohorts": { v: 1, sku: [co(7201), co(7202)], rows: [[0, 0, 0, 0, 0, -1, 0, 60], [1, 0, 0, 0, 0, 4, 0, 50]] } };
+    const s3 = [[104, T - D], [100, T - 2 * D], [96, T - 3 * D]], a3 = [[101, "a", 101], [102, "b", 102], [105, "c", 105]];
+    CURVE = CD75(); const lv = LD(); lv.find((r) => String(r[0]) === "7202")[DLc] = "110"; await auto({ live: lv, sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /11 cards on it/.test(document.getElementById("cvnote").textContent));
+    await page.evaluate((o) => sessionStorage.setItem("__pf", JSON.stringify(o)), { 7201: { pid: "11", errs: [], asks: a3, sales: s3, print: "Holofoil" }, 7202: { pid: "12", errs: [], asks: [[115, "a", 115]], sales: [] }, 7001: { none: 1, errs: [] } });
+    await press("#cvsee"); await page.waitForSelector("#cvask:not([hidden])"); const fx = (k) => page.$eval(`[data-fx="${k}"]`, (e) => [...e.querySelectorAll(".f")].map((b) => b.innerText.replace(/\s+/g, " ").trim()).concat(e.querySelector(".fw").innerText)), H = () => page.$eval("#cvask", (e) => e.scrollHeight);
+    assert.strictEqual(await page.$$eval("#cvarows .fx", (r) => r.length), 3); const h0 = await H(); await page.$eval("#cvask", (e) => e.scrollIntoView()); await page.waitForFunction(() => /Median, 3 sales/.test((document.querySelector('[data-fx="7201"]') || {}).innerText || ""));
+    const a = await fx(7201); assert(/^Sells for \$100\.00 Median, 3 sales Last \$104\.00/.test(a[0]), a[0]); assert(/None right now/.test(a[1])); assert(/\$100\.00 New is 100%/.test(a[2]), a[2]); assert(/Others ask \$102\.00 Median, 3 lowest Lowest \$101\.00/.test(a[3]), a[3]); assert(/You paid \$60\.00/.test(a[4]), a[4]); assert(/Sells often: 3 sales in 30 days/.test(a[5]), a[5]);
+    assert.strictEqual(await page.$eval('[data-fx="7201"] .lead i', (e) => e.textContent), "Sells for"); assert(/^https:\/\/www\.tcgplayer\.com\/product\/11\?/.test(await page.$eval('[data-fx="7201"] a', (e) => e.href)));
+    await page.$eval('[data-fx="7202"]', (e) => e.scrollIntoView({ block: "center" })); await page.waitForFunction(() => /No sales found/.test(document.querySelector('[data-fx="7202"]').innerText)); const b = await fx(7202); assert(/\$110\.00 Another seller New: \$0\.01 under/.test(b[1]), b[1]); assert(/1 cent under the lowest Direct/.test(b[5])); assert(/Not recorded/.test(b[4]), "a sold copy's cost is not this one's: " + b[4]);
+    const c = await fx(7203); assert(/Not matched/.test(c[5]), c[5]); assert(/search\/all/.test(await page.$eval('[data-fx="7203"] a', (e) => e.href))); assert.strictEqual(await H(), h0); assert(await page.evaluate(() => { const r = document.querySelector('[data-fx="7201"]').getBoundingClientRect(), d = document.querySelector('#cvarows [data-sku="7201"]').closest("td").querySelector(".dim").getBoundingClientRect(); return r.top - d.bottom < 16; }), "the boxes sit right under their card");
+    ok("numbers under each waiting card: sales, Direct, market, listings, what he paid; gold on the one to go by; not matched says so; nothing moves as they arrive");
+    const go0 = await page.$eval("#cvgo", (e) => e.textContent), pf = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("__pfAsk") || "[]").map((m) => m.sku)), n0 = (await pf()).length; await page.click('#cvarows [data-sku="7201"]'); await page.waitForTimeout(150); assert(/Median, 3 sales/.test((await fx(7201))[0])); assert.strictEqual((await pf()).filter((x) => x === "7201").length, 1); await page.click('#cvarows [data-sku="7201"]');
+    assert.strictEqual(await page.$$eval("#cvrows .fx", (r) => r.length), 0); await page.click('[data-nb="7001"]'); assert.strictEqual(await page.$$eval("#cvrows .fx", (r) => r.length), 1); await page.waitForFunction(() => /Not matched/.test(document.querySelector('[data-fx="7001"]').innerText)); await page.click('[data-nb="7001"]'); assert.strictEqual(await page.$$eval("#cvrows .fx", (r) => r.length), 0);
+    assert.strictEqual(await page.$eval("#cvgo", (e) => e.textContent), go0); assert(n0 >= 1); assert.deepStrictEqual(writes(), []); ok("a tick keeps the numbers without reading again; an everyday card opens its own; what would be sent is the same");
+    if (process.env.SHOT_NUMS) { await page.click('[data-nb="7001"]'); const v = page.viewportSize(); for (const w of [1280, 660, 390]) { await page.setViewportSize({ width: w, height: 1500 }); await page.waitForTimeout(300); await (await page.$("#curve")).screenshot({ path: process.env.SHOT_NUMS.replace(".png", "-" + w + ".png") }); } await page.setViewportSize(v); }
+    NUMS = null; await auto({ live: LD(), sheet: SH7, appr: AP7() }, {}); await page.waitForFunction(() => /11 cards on it/.test(document.getElementById("cvnote").textContent)); await press("#cvsee"); await page.waitForSelector("#cvask:not([hidden])"); await page.waitForFunction(() => /Couldn't be read[^]*couldn't be looked up/.test(document.querySelector('[data-fx="7201"]').innerText));
+    assert(/Send 2 prices/.test(await page.$eval("#cvgo", (e) => e.textContent))); ok("numbers that can't be read: the boxes say so, the list and Send work as before"); }
 
   const CON = { puAuto: { on: false, curve: true, hour: 6 }, puAutoGo: "now", puCurveSeen: "0123456789ab" };
   CURVE = CD75(); await auto({ live: LD(), sheet: SH7, appr: AP7() }, CON); await cvLast(/^sent 2 prices/); assert.deepStrictEqual(["7001", "7201", "7202", "7203"].map(price), [9, 110, 120, 110]);

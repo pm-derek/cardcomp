@@ -224,7 +224,7 @@ async function main() {
   // the page's own requests are reads (the Live / Staged exports) and the Pull Sheet POST; writes to TCGplayer happen only inside the
   // Pricing page through update-tcg.js (scripts/priceupdate-check.js), never from here
   const page = fs.readFileSync(path.join(__dirname, "..", "extension", "pricing", "update.js"), "utf8");
-  assert.strictEqual((page.match(/fetch\(/g) || []).length, 6); assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
+  assert.strictEqual((page.match(/fetch\(/g) || []).length, 7); assert(/fetch\("https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/" \+ p \+ "\?ref=main", \{ headers:/.test(page)); /* the numbers beside a card: a read */ assert(/fetch\(EXPORT_URL, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert(/fetch\(cfg\.puUrl, \{ method: "POST"/.test(page));
   assert(/fetch\(url, \{ credentials: "include", cache: "no-store" \}\)/.test(page)); assert.deepStrictEqual([...page.matchAll(/readText\((\w+),/g)].map((m) => m[1]).filter((x) => x !== "url").sort(), ["EXPORT_URL", "STAGED_URL", "STAGED_URL"]);
   assert(!/innerHTML|insertAdjacentHTML|document\.write/.test(page)); ok("page: reads only (Live and Staged exports, GET), the Pull Sheet POST, text only");
   assert(/const APPROVED_URL = "https:\/\/api\.github\.com\/repos\/pm-derek\/cardcomp-data\/contents\/price-review\/approved\.json\?ref=main";/.test(page));

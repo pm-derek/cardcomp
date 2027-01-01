@@ -1,6 +1,6 @@
 // PRICECHECK: the numbers beside each card on the Pricing page's lists (Derek, 2026-12-30: "market, lowest listed, median of 3
 // lowest listed, last sale, median of last sale ... at a glance"). Read-only, one card at a time as it comes into view, kept
-// 6 hours. Loaded by bg.js after review-bg.js (shares its helpers). Only the extension's own Pricing page can ask.
+// 6 hours. Loaded by bg.js after review-bg.js (shares its helpers). Only the extension's own Pricing and Price update pages can ask.
 // - The product ids sent along are guesses (private repo, cohorts/pids.json). One counts only when that product's own SKU list
 //   holds this very SKU; its condition, printing and language are then the card's. No product holds it = nothing is shown.
 // - Photo listings and photo sales are left out: often another language, far under the real cheapest.
@@ -69,7 +69,7 @@ function pfGet(sku, pids) {
 function pfHandle(msg, sender, reply) {
   if (msg.type !== "cardcomp-pf-get") return false;
   const u = String((sender && sender.url) || "").split(/[?#]/)[0];
-  if (!sender || sender.id !== chrome.runtime.id || u !== chrome.runtime.getURL("pricing/console.html")) { reply({ errs: ["refused: not the Pricing page"] }); return true; }
+  if (!sender || sender.id !== chrome.runtime.id || !["pricing/console.html", "pricing/update.html"].some((p) => u === chrome.runtime.getURL(p))) { reply({ errs: ["refused: not a pricing page"] }); return true; }
   const sku = String(msg.sku || ""), pids = (Array.isArray(msg.pids) ? msg.pids : []).map(String).filter((p) => /^\d{1,9}$/.test(p)).slice(0, 6);
   if (!/^\d{1,12}$/.test(sku) || !pids.length) { reply({ errs: ["not matched"], none: true }); return true; }
   pfGet(sku, pids).then(reply, (e) => reply({ errs: [String(e.message)] }));

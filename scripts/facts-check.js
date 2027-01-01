@@ -22,9 +22,10 @@ const page = { id: "me", url: "chrome-extension://me/pricing/console.html#x" }, 
   reset(); r = await ask({ sku: "555", pids: ["11", "12"] }); assert(r.none && !r.asks && !r.sales); assert(!calls.some((u) => /listings|latestsales/.test(u))); ok("no product holds the SKU: nothing is read or shown, never a near match");
   reset(); W.fail = "details"; r = await ask({ sku: "556", pids: ["11"] }); assert(!r.none && r.errs.length); assert(!mem.pfFacts[556]); ok("a refused read is not taken for 'not matched', and is not kept");
   reset(); W.fail = "latestsales"; r = await ask({ sku: "778", pids: ["12"] }); assert(r.asks.length && !r.sales && r.errs.length && !mem.pfFacts[778]); ok("half an answer: that half only, and it is asked again next time");
+  reset(); r = await ask({ sku: "777", pids: ["12"] }, { id: "me", url: "chrome-extension://me/pricing/update.html" }); assert.strictEqual(r.pid, "12"); ok("the Price update page asks the same way");
   reset(); r = await ask({ sku: "900", pids: ["13"] }); assert.deepStrictEqual([r.asks.length, r.sales.length], [0, 0]); ok("a Japanese card never shows English listings or sales");
   reset(); for (const s of [{ id: "me", url: "https://store.tcgplayer.com/" }, { id: "other", url: page.url }, { id: "me", url: "chrome-extension://me/pricing/photo.html" }]) assert((await ask({ sku: "777", pids: ["12"] }, s)).errs[0].startsWith("refused"));
-  for (const m of [{ sku: "C-1", pids: ["12"] }, { sku: "777", pids: ["../x"] }, { sku: "777" }]) assert((await ask(m)).none); assert.strictEqual(calls.length, 0); ok("only the Pricing page can ask, and only for a number");
+  for (const m of [{ sku: "C-1", pids: ["12"] }, { sku: "777", pids: ["../x"] }, { sku: "777" }]) assert((await ask(m)).none); assert.strictEqual(calls.length, 0); ok("only the two pricing pages can ask, and only for a number");
   assert(!/updateinventory|store\.tcgplayer|chrome\.tabs/.test(X("pricing/facts-bg.js"))); ok("reads only");
   console.log("facts: " + n + " checks pass");
 })().catch((e) => { console.error(e); process.exit(1); });
