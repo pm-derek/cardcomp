@@ -174,5 +174,6 @@ be used. It likely certainly means it's not 1 of the first 3 cards but false neg
 - Same message: "we need to add the ability to see search results after you're already on a specific card page on mobile. It
   forces me to expand my module at times to find that button again." The ≡ (likely cards) button was dropped at s2 with the
   other buttons. It now stays from s2 to s5 as a 24 x 15 px button on the name line (the line's own height: the card is
-  121.9 px at s3 and 78.9 at s5, as before). Not at s6 (one line). phone-check 3f.
+  121.9 px at s3 and 78.9 at s5, as before). Not at s6 (one line): QA found it under the NM tile at 205 px there, where a tap on it filled a bid. It is 3.5 px under
+  the bid tiles at s2 to s5, so a thumb landing high fills a bid (a fill, never a placed bid). phone-check 3f.
 

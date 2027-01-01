@@ -492,13 +492,16 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   ok(c0.pw <= 18 && c0.ph <= 18, `the mark on the picture is small (${c0.pw} x ${c0.ph} px)`);
   // the "other results" button stays when the panel is shrunk (Derek, 2027-01-01), in the name line's own height
   const ch = await page.evaluate(async () => { const out = [];
+    window.__phone.room(48); await new Promise((r) => setTimeout(r, 350));
+    const b6 = document.querySelector('#phonebar .pi [data-t="choices"]'), s6 = /\bs6\b/.test(document.querySelector("#phonecard").className), v6 = !!b6 && b6.getBoundingClientRect().width > 0;
     for (const room of [0, 159, 95]) { window.__phone.room(room); await new Promise((r) => setTimeout(r, 350));
       const b = document.querySelector('#phonebar .pi [data-t="choices"]'), pi = document.querySelector("#phonebar .pi"), nm = document.querySelector("#phonebar .pt b"), pc = document.querySelector("#phonecard");
       const bb = b ? b.getBoundingClientRect() : null;
       out.push({ room, lvl: (pc.className.match(/\bs\d\b/g) || []).join(" "), has: !!b, w: bb ? Math.round(bb.width) : 0, h: bb ? Math.round(bb.height) : 0, piH: Math.round(pi.getBoundingClientRect().height * 10) / 10, nmH: Math.round(nm.getBoundingClientRect().height * 10) / 10, cardH: Math.round(pc.getBoundingClientRect().height * 10) / 10 }); }
     const b = document.querySelector('#phonebar .pi [data-t="choices"]'); if (b) b.click(); await new Promise((r) => setTimeout(r, 300));
     const pick = !!document.querySelector("#phonebar .pk"); window.__phone.room(0); await new Promise((r) => setTimeout(r, 350));
-    const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); await new Promise((r) => setTimeout(r, 400)); return { out, pick }; });
+    const k = document.querySelector('#phonebar [data-t="pick"]'); if (k) k.click(); await new Promise((r) => setTimeout(r, 400)); return { out, pick, s6, v6 }; });
+  ok(ch.s6 && !ch.v6, "the one-line card (smallest panel) has no other-results button: it would sit under the bid tile (s6 " + ch.s6 + ", shown " + ch.v6 + ")");
   ok(ch.out.every((x) => x.has && x.w > 0 && x.h > 0) && ch.out.slice(1).every((x) => x.h <= x.nmH + 1) && ch.pick,
     "shrunk panel: the other-results button is still there, no taller than the name line, and a tap shows the pick row: " + JSON.stringify(ch));
   await page.evaluate(() => { window.__puts.length = 0; document.querySelector('#phonebar [data-t="wrong"]').click(); window.__phone.journalNow(); }); await page.waitForTimeout(300);

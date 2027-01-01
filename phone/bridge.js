@@ -1254,7 +1254,7 @@
     // the way back to the other results stays at every size (Derek, 2027-01-01: "the ability to see search results after you're
     // already on a specific card page ... it forces me to expand my module at times to find that button again"): small, in the
     // name line's own height, so no line is added
-    "#phonecard.s2 #phonebar .pi .st[data-t=choices]{display:flex;width:24px;height:15px;min-width:0;border:0;border-radius:4px;background:var(--panel2);font-size:13px;line-height:15px;align-self:center}" +
+    "#phonecard.s2 #phonebar .pi .st[data-t=choices]{display:flex;width:24px;height:15px;min-width:0;border:0;border-radius:4px;background:var(--panel2);font-size:13px;line-height:15px;align-self:center}#phonecard.s6 #phonebar .pi .st[data-t=choices]{display:none}" +   // not on the one-line card: there it sat under the bid tile at 205 px and a tap filled a bid (QA)
     "#phonecard.s3 #phonebar .pb small{display:none}#phonecard.s3 #phonebar .pc>.prow{grid-template-rows:repeat(2,36px)}#phonecard.s3 #phonebar .pc>.prow .pb{height:36px}" +
     "#phonecard.s3 #phonebar .pimg{width:54px;height:75px}#phonecard.s3 #phonebar .pbadge{font-size:8px;padding:1px 1px 2px;letter-spacing:0}#phonecard.s3 #phonebar .pb b{font-size:17px}" +
     "#phonecard.s4 #phonebar .pimg{display:none}#phonecard.s4 #phonebar .pps{display:inline-block}#phonecard.s4 #phonebar .pt{display:flex;align-items:center;flex-wrap:wrap}#phonecard.s4 #phonebar .pt b{flex:1;min-width:0}#phonecard.s4 #phonebar .pt span{flex:1 1 100%}#phonecard.s4 #phonebar .pmiss{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
