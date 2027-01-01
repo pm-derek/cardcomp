@@ -284,4 +284,12 @@ sent, once he pressed again. It counts toward the read-now limit. The app (`onAu
 fills unless he touched the results since the read he asked for, and never over a better first answer. Off: chrome.storage
 `recogSecond` = false (no button). Lot records: the first read gets `again: true`, the second frame has trigger "second". Score it
 from `desk-scans/` on the every-scan basis.
+Review of the first cut (a fresh reviewer and the QA pass), all fixed with checks in recog-check: the line's "looking again" stayed
+for good when the second look was empty, worse, failed or never came (now it ends then, and after 10 s at the latest); at 1280 px
+the longer line wrapped and moved the bids 16 px (the words now take the place of the "picture: matching..." tail, so the line is
+never longer than before); the first frame's late picture ranking, or its 12 s "no reply", landed on the second look's card
+(`askPic` drops the old ask, `onPic` checks the frame); a failed second look made the first answer "old" and threw its picture
+ranking away (`LATEST` moves only when the second look is the one shown); a pointer resting on the results, the box cleared with
+its X, and the second look's own zoom and early answer now count as his hand on the results; a second look of the same rank that
+is no surer keeps the first; CardSight's late fill cancels it. Log rows: `recog.second` is true for a second look (new field).
 

@@ -264,20 +264,20 @@ async function recogOnFrame(msg, tab) {
     recogToApp(Object.assign({}, head, { partial: true, read, ms, model: RECOG_MODELS[s.recogModel || "sonnet"] || "", short: Math.min(frame.w || 0, frame.h || 0) }), tab);
   }, s.recogGame || "pkmn");
   const prev = recogPrev[tab ? tab.id : 0];
-  if (res.read) picKeep(key, n, frame.img, res.read.box);   // before CardComp hears of it: it asks for the picture match next
+  if (res.read && !stale()) picKeep(key, n, frame.img, res.read.box);   // before CardComp hears of it: it asks for the picture match next
   await recogLot(key, (rec) => { lotHead(rec); rec.frames.push(fr); rec.reads.push(Object.assign({ n, modelPicked: s.recogModel || "sonnet" }, res)); });
   const shadow = await claudeShadow();
   // Second look (Derek, 2026-12-29, the phone's rule from PR 275): a read he asked for that comes back with no card, no name
   // or the reader under 60% sure takes one fresh picture by itself. Never after a failed read, never when CardSight's answer
   // is the one showing, never a third, and his own next press drops it (recogSeq). Off: chrome.storage recogSecond = false.
   const weakRead = !res.error && (!res.read || res.read.card_visible === false || !res.read.name || (res.read.confidence || 0) < RECOG_SECOND_CONF);
-  const again = msg.trigger === "manual" && weakRead && !shadow && s.recogSecond !== false && !!tab && recogSeq[tid] === mySeq && Date.now() - head.capAt < RECOG_SECOND_MAX_MS;
+  let again = msg.trigger === "manual" && weakRead && !shadow && s.recogSecond !== false && !!tab && recogSeq[tid] === mySeq && Date.now() - head.capAt < RECOG_SECOND_MAX_MS;
   recogToApp(Object.assign({}, head, { again, src: "claude", shadow, read: res.read || null, error: res.error || "", model: res.model || "", ms: res.ms || 0, cost: res.cost || 0, short: Math.min(frame.w || 0, frame.h || 0) }), tab);
   // Claude came back empty or failed while CardSight answered: CardSight fills instead (the coin only decides between two answers)
   if (cs && !cs.shown && !(res.read && res.read.name && res.read.card_visible !== false)) { await cs.p; if (csUsable()) { cs.shown = true; cs.fallback = true; csShow(); } }
   // no number (or unsure): read the enlarged card from the same frame; CardComp keeps it only if it is better
   let best = res.read;
-  if (res.read && res.read.card_visible !== false && res.read.name && res.read.item !== "sealed" && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey && !again) {   // a sealed product has no number to find
+  if (res.read && res.read.card_visible !== false && res.read.name && res.read.item !== "sealed" && (!res.read.number || (res.read.confidence || 0) < 0.7) && s.recogKey && !again && !stale()) {   // a sealed product has no number to find
     let zc = null; try { zc = await recogZoom(frame.img, res.read.box); } catch (_) {}
     if (zc && recogCapOK(kind)) {
       const zr = await recogRead(zc.img, s.recogModel || "sonnet", s.recogKey, null, s.recogGame || "pkmn");
@@ -289,7 +289,8 @@ async function recogOnFrame(msg, tab) {
       }
     }
   }
-  if (again) {
+  if (again && cs && cs.fallback) again = false;   // CardSight's answer filled after all: it stays
+  if (again && recogSeq[tid] === mySeq) {
     const seq = mySeq;
     await recogLot(key, (rec) => { const x = rec.reads.filter((y) => y.n === n && !y.zoom && !y.src).pop(); if (x) x.again = true; });
     const p = chrome.tabs.sendMessage(tab.id, { type: "recog-grab-again", key, n: n + 1, second: { since: head.capAt, seq } }); if (p && p.catch) p.catch(() => {});

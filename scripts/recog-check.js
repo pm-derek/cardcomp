@@ -853,7 +853,7 @@ async function appPage(browser, base, blockRecog) {
     const s1 = await q();
     await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
     const s2 = await q();
-    ok(/numel/i.test(s1.q) && /looking again/.test(s1.line) && /pikachu/i.test(s2.q) && /second look/.test(s2.line) && !/looking again/.test(s2.line), "second look (app): the shaky answer shows with 'looking again', then the second look's card fills and says so (" + JSON.stringify([s1.q, s2.q, s2.line.slice(0, 60)]) + ")");
+    ok(/numel/i.test(s1.q) && /looking again/.test(s1.line) && /pikachu/i.test(s2.q) && /second look/.test(s2.line) && !/looking again/.test(s2.line) && !/picture: matching/.test(s2.line), "second look (app): the shaky answer shows with 'looking again', then the second look's card fills and says so (" + JSON.stringify([s1.q, s2.q, s2.line.slice(0, 60)]) + ")");
     k2 = Date.now();
     await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
     await ap.evaluate(() => { const i = document.querySelector("#q"); i.value = "charizard base"; i.dispatchEvent(new Event("input", { bubbles: true })); }); await ap.waitForTimeout(300);
@@ -866,7 +866,29 @@ async function appPage(browser, base, blockRecog) {
     const s4 = await q();
     await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 900 }); await ap.waitForTimeout(250);
     const s5 = await q();
-    ok(/pikachu/i.test(s4.q) && /pikachu/i.test(s5.q), "second look (app): a second look that sees no card, or reads worse, leaves the first answer up (" + JSON.stringify([s4.q, s5.q]) + ")");
+    ok(/pikachu/i.test(s4.q) && /pikachu/i.test(s5.q) && !/looking again/.test(s4.line) && /read Pikachu/.test(s4.line), "second look (app): a second look that sees no card, or reads worse, leaves the first answer up and the line stops saying 'looking again' (" + JSON.stringify([s4.q, s5.q, s4.line.slice(-60)]) + ")");
+    // the reviewer's cases: the first answer's late picture ranking is not pinned on the second look's card; a pointer resting
+    // on the results, or the box cleared with its X, keeps the second look from filling; the log row says "second"
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    const asked = await ap.evaluate((N) => { const m = window.autoMatch(N, { short: 900, model: "claude-sonnet-5-5" }); return { cands: (m.pool || m.cards).slice(0, 6).map((c) => ({ id: c.id })) }; }, N);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    if (asked) await send({ type: "cardcomp-auto-img-ack", key: k2, n: 9, ok: true, cands: asked.cands.length, pics: asked.cands.length, ms: 90, box: true, ranked: asked.cands.map((c, i) => ({ id: c.id, s: 0.9 - i * 0.1 })), v: { top: asked.cands[0].id, s: 0.9, group: [asked.cands[0].id], next: asked.cands[1].id, ns: 0.5, sure: true } });
+    await ap.waitForTimeout(300); const s6 = await q();
+    const lrec2 = await ap.evaluate((k) => { const rec = { startedAt: k, card: null, final: 3, me: false, title: "#9" }; window.recogLotDone(rec); return rec; }, k2);
+    ok(asked.cands.length > 1 && /pikachu/i.test(s6.q) && !/picture looks like|no reply/.test(s6.line) && lrec2.recog && lrec2.recog.second === true && !(lrec2.recog.pic && lrec2.recog.pic.top), "second look (app): the first frame's late picture ranking is not applied to the second look's card; the log row is marked second (" + JSON.stringify([s6.line.slice(-50), lrec2.recog && lrec2.recog.second, lrec2.recog && lrec2.recog.pic]) + ")");
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    await ap.evaluate(() => document.querySelector("#results").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))); await ap.waitForTimeout(50);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    const s7 = await q();
+    ok(/numel/i.test(s7.q) && /show/.test(s7.line), "second look (app): the pointer rests on the results, so the list does not change under it; the second look is offered (" + JSON.stringify(s7.q) + ")");
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(1600);
+    await ap.evaluate(() => document.querySelector("#qclear").click()); await ap.waitForTimeout(100);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2 + 1500, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    const s8 = await q();
+    ok(!/pikachu/i.test(s8.q), "second look (app): he cleared the box with its X, so the second look does not refill it (" + JSON.stringify(s8.q) + ")");
   }
   // CardSight side by side, app: the shown answer fills (labelled CardSight), the shadow never touches the screen, the log
   // row carries both (rec.recog.src / rec.recog.alt)
