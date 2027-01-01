@@ -108,7 +108,7 @@
       if (top && top !== m.printing) what += ` <span class="bad">&middot; tile bid is ${esc(top)} $${pm(top).toFixed(2)}, read ${esc(m.printing)} $${pm(m.printing).toFixed(2)}: open the card</span>`;
     }
     const t = `${d.src === "cardsight" ? "CardSight" : MODELS[Object.keys(MODELS).find((k) => (d.model || "").includes(k))] || d.model || ""} ${((d.ms || 0) / 1000).toFixed(1)}s`;
-    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
+    return langTag(m, r, d) + `${d.pre ? "before start: " : d.manual ? "read now: " : d.second ? "second look: " : ""}${d.zoom ? "zoomed " + d.zoom + "x: " : ""}read <span title="${esc(JSON.stringify(Object.assign({}, r, { why: m.why })))}">${read}</span> &rarr; ${what} <span style="color:var(--faint)">&middot; ${esc(t)}</span>${vsNote(m, d)}`;
   }
   // The read button (Derek, 2026-10: "read now" was too small a target, and he presses it every lot because he is
   // faster than the automatic trigger). A tall button left of the search box, in the sticky row, so it never moves.
@@ -219,7 +219,7 @@
     if (!d.manual && a && a.best) return;   // this lot already shows a full reading
     const r = d.read; if (!r || !r.name || typeof window.autoMatch !== "function") return;
     if (/^(zh|ko|other)/.test(String(r.language || ""))) return;   // the foreign warning waits for the full reply
-    if (!d.manual && (engaged() || TOUCH > at - 1500)) return;
+    if (d.second ? TOUCH > (d.since || at) - 1500 : !d.manual && (engaged() || TOUCH > at - 1500)) return;
     const m = window.autoMatch(r, { short: d.short || 0, model: d.model || "" });
     if (!m.cards.length) return;
     LATEST = Math.max(LATEST, at);
@@ -287,18 +287,31 @@
     if (d.src === "claude" && judge(a)) repaintVs(a);
     post({ type: "cardcomp-auto-match", key: d.key, n: d.n, shadow: true, src: sum.src, kind: sum.kind || "", strength: sum.strength || null, suggestion: sum.sug ? sum.sug.id : null, filled: false });
   }
+  // "looking again" on the first answer of a shaky read now. It ends when the second look lands, fails, reads worse, or
+  // never comes (tab closed, no video, dropped for his newer read): the line goes back to the plain first answer.
+  const AGAIN_TXT = ' &middot; <span style="color:var(--gold)" id="autoagain">looking again</span>', AGAIN_MAX_MS = 10000;
+  function againStart(a, ak) { const t = a.again = Date.now(); setTimeout(() => { if (AUTO[ak] === a && a.again === t) againOver(a); }, AGAIN_MAX_MS); }
+  function againOver(a) {
+    a.again = 0;
+    if (!/looking again/.test(MSG)) return;
+    if (a.best) MSG = describe(a.best.m, a.best.r, a.best.d) + (SHOW ? ' &middot; <a id="autoshow">show</a>' : ""); else MSG = "no card in view";
+    paint();
+  }
   function onAuto(d) {
     if (d.partial) { onPartial(d); return; }
     if (d.shadow) { onShadow(d); return; }
     if (d.manual) { READING = 0; paintRead(d.error ? "bad" : ""); }   // a read you asked for came back (any outcome)
     const at = d.capAt || d.key || 0;   // capture time: a lot's key can be older than a pre-start reading
-    LATEST = Math.max(LATEST, at);
+    // a second look counts as the latest reading only once it is the one shown: a second look that fails or reads worse
+    // must not make the first answer "old" (its picture ranking was then thrown away; reviewer, 2027-01-01)
+    if (!d.second) LATEST = Math.max(LATEST, at);
     if (at < LATEST) return;   // a late reply for an older frame
     const ak = ADOPT[d.key] || d.key, a = AUTO[ak] = AUTO[ak] || {};
-    if (d.error) { if (!a.best) { MSG = `<span class="bad">${esc(d.error)}</span>`; paint(); } return; }
+    if (d.again) againStart(a, ak); else if (d.second && !d.zoom) a.again = 0;
+    if (d.error) { if (!a.best) { MSG = `<span class="bad">${esc(d.error)}</span>`; paint(); } else if (d.second) againOver(a); return; }
     const r = d.read;
     if (!r || r.card_visible === false || !r.name) {
-      if (!a.best) { MSG = d.n === 1 ? "no card in view, looking again" : "no card in view"; paint(); }
+      if (!a.best) { MSG = d.n === 1 || d.again ? "no card in view, looking again" : "no card in view"; paint(); } else if (d.second) againOver(a);
       post({ type: "cardcomp-auto-match", key: d.key, n: d.n, kind: "no-card", filled: false });
       return;
     }
@@ -309,17 +322,23 @@
     // keep the better of a lot's readings (a read you asked for always shows; its zoomed re-read only when it ranks higher
     // or picks where the first could not)
     const zoomWorse = d.zoom && a.best && !((RANK[m.kind] || 0) > (RANK[a.best.m.kind] || 0) || (m.suggestion && !a.best.m.suggestion));
-    if (zoomWorse || (!d.manual && a.best && (RANK[m.kind] || 0) < (RANK[a.best.m.kind] || 0))) {
+    // a second look of the same rank that names another card and is no surer than the first does not replace it
+    const secondNoBetter = d.second && !d.zoom && a.best && (RANK[m.kind] || 0) === (RANK[a.best.m.kind] || 0) && String(r.name).toLowerCase() !== String(a.best.r.name).toLowerCase() && (r.confidence || 0) <= (a.best.r.confidence || 0);
+    if (zoomWorse || secondNoBetter || (!d.manual && a.best && (RANK[m.kind] || 0) < (RANK[a.best.m.kind] || 0))) {
+      if (d.second && !d.zoom) againOver(a);
       post({ type: "cardcomp-auto-match", key: d.key, n: d.n, kind: m.kind, strength: m.strength, suggestion: m.suggestion, printing: m.printing || "", note: m.note, why: m.why, cards, filled: false });
       return;
     }
     a.best = { m, r, d }; a.vs = null; a.picNote = "";
+    if (d.second) LATEST = Math.max(LATEST, at);
     judge(a); m = a.best.m;   // Claude's shadow can land first
     // Derek typed or tapped a result for THIS card (within 1.5 s before the frame, or while it was being read):
     // leave his search alone. Measured from the frame, not the lot: the lot can exist well before its card is shown,
     // and a tap on the previous card then blocked the new one (live test).
     // a zoomed re-read fills unless Derek touched the results since the frame (the read-now that started it does not count)
-    const touched = d.zoom ? TOUCH > (d.capAt || d.key) - 1500 : !d.manual && (engaged() || TOUCH > (d.capAt || d.key) - 1500);
+    // the second look after a shaky read-now fills like the zoom: unless he touched the results since the read he asked for
+    // (also for the second look's own zoom), and not while the pointer rests on the results he may be about to tap
+    const touched = d.second ? TOUCH > (d.since || d.capAt || d.key) - 1500 || (!!a.filledAt && HOVER > a.filledAt) : d.zoom ? TOUCH > (d.capAt || d.key) - 1500 : !d.manual && (engaged() || TOUCH > (d.capAt || d.key) - 1500);
     if (!touched) fill(m, r);
     a.filledAt = touched ? 0 : Date.now(); a.pic = null;
     if (!touched) markVs(a);
@@ -327,7 +346,7 @@
     askZh(d, m, a, ctxOf(d));
     if (d.manual) ENGAGED = Date.now();
     SHOW = touched ? { m, r } : null;
-    MSG = describe(m, r, d) + (a.zhAsk && a.zhAsk.key === d.key ? ' &middot; <span style="color:var(--gold)">中 open the right card for its Chinese price</span>' : "") + (touched ? ' &middot; <a id="autoshow">show</a>' : "") + (a.picAsk && a.picAsk.key === d.key && !a.pic ? ' &middot; <span class="wt" id="picwait">' + picWaitTxt() + '</span>' : "");
+    MSG = describe(m, r, d) + (a.zhAsk && a.zhAsk.key === d.key ? ' &middot; <span style="color:var(--gold)">中 open the right card for its Chinese price</span>' : "") + (touched ? ' &middot; <a id="autoshow">show</a>' : "") + (d.again ? AGAIN_TXT : a.picAsk && a.picAsk.key === d.key && !a.pic ? ' &middot; <span class="wt" id="picwait">' + picWaitTxt() + '</span>' : "");
     paint();
     post({ type: "cardcomp-auto-match", key: d.key, n: d.n, kind: m.kind, strength: m.strength, suggestion: m.suggestion, printing: m.printing || "", note: m.note, why: m.why, cards, filled: !touched });
   }
@@ -339,6 +358,7 @@
   // the pointer: once Derek touched or hovered the results since they were filled, it offers "show" instead.
   const picUrl = (c) => c.pid ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.pid}_200w.jpg` : (typeof imgOf === "function" ? imgOf(c) : "");
   function askPic(d, m, a) {
+    a.picAsk = null;   // the previous reading's ask: its late reply, or its 12 s "no reply", is not about this reading
     if (m.kind === "foreign" || m.kind === "none" || m.kind === "sealed" || ((m.kind === "exact" || m.kind === "level") && m.strength === "strong")) return;   // a sure number or level: no picture match
     const pool = (m.pool || m.cards).filter((c) => picUrl(c));
     if (pool.length < 2) return;
@@ -413,6 +433,7 @@
     // matched on the reading's key: extension 0.7.0-0.7.1 replied with n = the candidate count, which dropped every
     // ranking (Derek, live 2026-10-20: "no reply from the extension"); n is only checked on replies from 0.7.2+ (they carry cands)
     if (!a || !a.best || !a.picAsk || a.picAsk.key !== d.key || (d.cands != null && a.picAsk.n !== (d.n || 1))) return;
+    if ((a.best.d.n || 1) !== a.picAsk.n) return;   // the ranking is for another frame of this lot than the reading shown
     const { m, r } = a.best, bd = a.best.d;
     if (!d.ok) { a.pic = { err: d.why || "failed" }; MSG = describe(m, r, bd) + ` <span style="color:var(--faint)">&middot; picture: ${esc(d.why || "failed")}</span>`; paint(); return; }
     const v = d.v, S = new Map(d.ranked.map((x) => [x.id, x.s])), grp = new Set(v.group), pool = m.pool || m.cards;
@@ -466,7 +487,7 @@
     // export to upload (it had reached 109 MB with frames) and no hand review for lots with a tapped / opened card.
     if (b) try {
       const sg = b.m.suggestion && b.m.cards.find((x) => x.id === b.m.suggestion), rd = b.r || {};
-      rec.recog = { at: +key || 0, src: b.d.src || "claude", model: (b.d.model || "").replace("claude-", ""), ms: b.d.ms || 0, pre: !!b.d.pre, manual: !!b.d.manual, zoom: b.d.zoom || 0, short: b.d.short || 0,
+      rec.recog = { at: +key || 0, src: b.d.src || "claude", model: (b.d.model || "").replace("claude-", ""), ms: b.d.ms || 0, pre: !!b.d.pre, manual: !!b.d.manual, second: !!b.d.second, zoom: b.d.zoom || 0, short: b.d.short || 0,
         read: { name: rd.name || "", number: rd.number || "", total: rd.total || "", rarity: rd.rarity || "", finish: rd.finish || "", stamp: rd.stamp || "", set: rd.set || "", lang: rd.language || "", conf: rd.confidence },
         kind: b.m.kind, strength: b.m.strength || null, printing: b.m.printing || "",
         sug: sg ? { id: sg.id, n: sg.n, s: sg.s, num: sg.num, r: sg.r || "" } : null, ids: b.m.cards.slice(0, 8).map((x) => x.id),
@@ -479,6 +500,7 @@
   };
 
   document.addEventListener("input", (e) => { if (e.target && e.target.id === "q") { TOUCH = ENGAGED = Date.now(); releaseLine(); } }, true);
+  document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("#qclear")) TOUCH = ENGAGED = Date.now(); }, true);   // clearing the box is his hand on the search
   document.addEventListener("pointermove", (e) => { if (e.target && e.target.closest && e.target.closest("#results")) HOVER = Date.now(); }, true);
   document.addEventListener("pointerdown", (e) => { if (e.target && e.target.closest && e.target.closest("#results,#sug")) TOUCH = ENGAGED = Date.now(); }, true);
   // the game selected in CardComp picks the reader's prompt (recog-read.js RECOG_GAMES): told on hello and on every switch

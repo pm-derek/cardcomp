@@ -467,7 +467,7 @@ async function appPage(browser, base, blockRecog) {
 
   // ---------- 5. auto mode, extension side: lot timer -> frame -> API (mocked) -> CardComp message + lot record
   console.log("5. auto mode: lot start -> frame -> model (mocked API) -> CardComp, recorded per lot");
-  let apiMode = "ok", apiCalls = [], zoomSeen = 0;
+  let apiMode = "ok", apiCalls = [], zoomSeen = 0; let weakLeft = 0, noCardLeft = 0;
   const READS = { first: { card_visible: true, name: "Kyurem ex", number: "157", total: "086", language: "en", rarity: "Ultra Rare full art", set: "", confidence: 0.9 } };
   await ctx.route("https://api.anthropic.com/v1/messages", async (route) => {
     const req = route.request(), cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
@@ -477,7 +477,7 @@ async function appPage(browser, base, blockRecog) {
     if (apiMode === "401") return route.fulfill({ status: 401, headers: cors, contentType: "application/json", body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
     if (body.stream) {   // the real API streams: short keys in answer order, split into pieces like text deltas
       const far = apiMode === "zoom" && !(zoomSeen++ % 2);   // zoom mode: the frame gives no number and a small box, the enlarged crop gives the number
-      const R = READS.first, txt = JSON.stringify({ visible: R.card_visible, name: R.name, lang: R.language, num: far ? "" : R.number, total: far ? "" : R.total, rarity: R.rarity, stamp: R.stamp || "", finish: R.finish || "unknown", set: R.set || "", conf: far ? 0.6 : R.confidence, box: far ? [300, 420, 700, 720] : [] });
+      const R = READS.first, weak = weakLeft > 0 ? (weakLeft--, true) : false, gone = noCardLeft > 0 ? (noCardLeft--, true) : false, txt = JSON.stringify({ visible: gone ? false : R.card_visible, name: R.name, lang: R.language, num: far ? "" : R.number, total: far ? "" : R.total, rarity: R.rarity, stamp: R.stamp || "", finish: R.finish || "unknown", set: R.set || "", conf: far ? 0.6 : weak ? 0.4 : R.confidence, box: far ? [300, 420, 700, 720] : [] });
       const ev = (o) => "event: " + o.type + "\ndata: " + JSON.stringify(o) + "\n\n", parts = [txt.slice(0, 20), txt.slice(20, 70), txt.slice(70)];
       return route.fulfill({ status: 200, headers: cors, contentType: "text/event-stream", body: ev({ type: "message_start", message: { model: body.model, usage: { input_tokens: 2900, output_tokens: 1 } } }) +
         parts.map((t) => ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: t } })).join("") +
@@ -651,6 +651,29 @@ async function appPage(browser, base, blockRecog) {
   await mp.waitForTimeout(2500);
   const r6b = await lotRec(k6);
   ok(apiCalls.length === before + 1 && r6b.reads.length === 2 && r6b.frames.some((f) => f.trigger === "manual" && f.n === 9), "read now during a running lot: one more read on the same lot entry, nothing automatic after it");
+  // Second look (Derek, 2026-12-29; the phone's rule): a read he asked for that comes back shaky takes one fresh picture by
+  // itself. Once, never after a sure read, and his own next press drops it.
+  {
+    const again = async (setup, press2) => {
+      const b0 = apiCalls.length, m0 = (await toApp()).length; setup();
+      await mp.evaluate((twice) => { for (let i = 0; i < (twice ? 2 : 1); i++) window.__listeners.forEach((f) => f({ type: "recog-read-now" }, {}, () => {})); }, !!press2);   // twice: his second press lands while the first is still being read
+      await mp.waitForTimeout(3000);
+      const ms = (await toApp()).slice(m0), rec = await lotRec(k6);
+      return { calls: apiCalls.length - b0, ms: ms.map((m) => [m.manual ? "manual" : m.second ? "second" : "other", m.n, !!m.again, m.read ? m.read.confidence : null, m.since ? 1 : 0].join(":")), trig: rec.frames.map((f) => f.trigger).slice(-3).join() };
+    };
+    const sure = await again(() => {});
+    ok(sure.calls === 1 && sure.ms.length === 1 && /^manual:9:false/.test(sure.ms[0]), "second look: a sure read now is one read, no second look (" + JSON.stringify(sure) + ")");
+    const weak = await again(() => { weakLeft = 1; });
+    ok(weak.calls === 2 && weak.ms.length === 2 && /^manual:9:true:0.4/.test(weak.ms[0]) && /^second:10:false:0.9:1$/.test(weak.ms[1]) && /manual,second$/.test(weak.trig),
+      "second look: a read under 60% sure takes one fresh picture by itself; the first answer says so, the second is marked and not zoomed (" + JSON.stringify(weak) + ")");
+    const twice = await again(() => { noCardLeft = 2; });
+    ok(twice.calls === 2 && twice.ms.length === 2 && /^second:10:false/.test(twice.ms[1]), "second look: no card twice is two reads, never a third (" + JSON.stringify(twice) + ")");
+    const his = await again(() => { weakLeft = 1; }, true);
+    ok(his.calls === 2 && his.ms.filter((m) => /^second/.test(m)).length === 0 && his.ms.filter((m) => /^manual/.test(m)).length === 2, "second look: he presses read again first, so his read shows and the second look's answer is dropped (" + JSON.stringify(his) + ")");
+    await mp.evaluate(() => chrome.storage.local.set({ recogSecond: false })); const off = await again(() => { weakLeft = 1; });
+    await mp.evaluate(() => chrome.storage.local.set({ recogSecond: true })); weakLeft = 0; noCardLeft = 0;
+    ok(off.ms.every((m) => !/^second/.test(m)) && off.ms.length === 1, "second look: switched off, a shaky read stays one read (" + JSON.stringify(off) + ")");
+  }
   await sold();
   const watch = await mp.evaluate(() => window.__runtime.filter((m) => m.type === "cardcomp-auto-watch").map((m) => m.why));
   ok(watch.length > 0 && watch.some((w) => /same picture|same card|waiting|changing|just read/.test(w)), "watcher reports what it is doing (" + [...new Set(watch)].slice(0, 3).join(" / ") + ")");
@@ -819,6 +842,54 @@ async function appPage(browser, base, blockRecog) {
   const oc = (await posted()).filter((m) => m.type === "cardcomp-auto-outcome").pop();
   ok(oc && oc.key === key && oc.outcome.card.id === "sv8-238" && oc.outcome.me === true && oc.outcome.card.r === "Special Illustration Rare", "lot end: tapped card reported as the outcome, with its rarity");
   ok(lrec.recog && lrec.recog.read.name === "Kyurem ex" && lrec.recog.read.number === "157" && lrec.recog.kind === "number-miss" && lrec.recog.sug === null && lrec.recog.ids.length > 0 && /opus/.test(lrec.recog.model), "the auction log row carries the lot's auto reading (Kyurem ex 157, no pick, listed ids)");
+  // Second look on desktop, app side: it fills like a read he asked for unless he touched the results since; an empty or
+  // worse second answer never replaces the first
+  {
+    const P = { card_visible: true, name: "Pikachu ex", number: "238", total: "191", language: "en", rarity: "Special Illustration Rare", confidence: 0.9 };
+    const N = { card_visible: true, name: "Numel", number: "", total: "", language: "en", rarity: "", confidence: 0.4 };
+    const q = () => ap.evaluate(() => ({ q: document.querySelector("#q").value, line: document.querySelector("#autoline").textContent }));
+    await ap.waitForTimeout(1700); let k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    const s1 = await q();
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    const s2 = await q();
+    ok(/numel/i.test(s1.q) && /looking again/.test(s1.line) && /pikachu/i.test(s2.q) && /second look/.test(s2.line) && !/looking again/.test(s2.line) && !/picture: matching/.test(s2.line), "second look (app): the shaky answer shows with 'looking again', then the second look's card fills and says so (" + JSON.stringify([s1.q, s2.q, s2.line.slice(0, 60)]) + ")");
+    k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    await ap.evaluate(() => { const i = document.querySelector("#q"); i.value = "charizard base"; i.dispatchEvent(new Event("input", { bubbles: true })); }); await ap.waitForTimeout(300);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    const s3 = await q();
+    ok(s3.q === "charizard base" && /show/.test(s3.line), "second look (app): he typed a search meanwhile, so it is only offered ('show'), never filled (" + JSON.stringify(s3.q) + ")");
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: Object.assign({}, P, { confidence: 0.5 }), model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: { card_visible: false }, model: "claude-sonnet-5-5", ms: 900 }); await ap.waitForTimeout(250);
+    const s4 = await q();
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 900 }); await ap.waitForTimeout(250);
+    const s5 = await q();
+    ok(/pikachu/i.test(s4.q) && /pikachu/i.test(s5.q) && !/looking again/.test(s4.line) && /read Pikachu/.test(s4.line), "second look (app): a second look that sees no card, or reads worse, leaves the first answer up and the line stops saying 'looking again' (" + JSON.stringify([s4.q, s5.q, s4.line.slice(-60)]) + ")");
+    // the reviewer's cases: the first answer's late picture ranking is not pinned on the second look's card; a pointer resting
+    // on the results, or the box cleared with its X, keeps the second look from filling; the log row says "second"
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    const asked = await ap.evaluate((N) => { const m = window.autoMatch(N, { short: 900, model: "claude-sonnet-5-5" }); return { cands: (m.pool || m.cards).slice(0, 6).map((c) => ({ id: c.id })) }; }, N);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    if (asked) await send({ type: "cardcomp-auto-img-ack", key: k2, n: 9, ok: true, cands: asked.cands.length, pics: asked.cands.length, ms: 90, box: true, ranked: asked.cands.map((c, i) => ({ id: c.id, s: 0.9 - i * 0.1 })), v: { top: asked.cands[0].id, s: 0.9, group: [asked.cands[0].id], next: asked.cands[1].id, ns: 0.5, sure: true } });
+    await ap.waitForTimeout(300); const s6 = await q();
+    const lrec2 = await ap.evaluate((k) => { const rec = { startedAt: k, card: null, final: 3, me: false, title: "#9" }; window.recogLotDone(rec); return rec; }, k2);
+    ok(asked.cands.length > 1 && /pikachu/i.test(s6.q) && !/picture looks like|no reply/.test(s6.line) && lrec2.recog && lrec2.recog.second === true && !(lrec2.recog.pic && lrec2.recog.pic.top), "second look (app): the first frame's late picture ranking is not applied to the second look's card; the log row is marked second (" + JSON.stringify([s6.line.slice(-50), lrec2.recog && lrec2.recog.second, lrec2.recog && lrec2.recog.pic]) + ")");
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(250);
+    await ap.evaluate(() => document.querySelector("#results").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))); await ap.waitForTimeout(50);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    const s7 = await q();
+    ok(/numel/i.test(s7.q) && /show/.test(s7.line), "second look (app): the pointer rests on the results, so the list does not change under it; the second look is offered (" + JSON.stringify(s7.q) + ")");
+    await ap.waitForTimeout(1700); k2 = Date.now();
+    await send({ type: "cardcomp-auto", key: k2, capAt: k2, n: 9, manual: true, again: true, src: "claude", read: N, model: "claude-sonnet-5-5", ms: 1200 }); await ap.waitForTimeout(1600);
+    await ap.evaluate(() => document.querySelector("#qclear").click()); await ap.waitForTimeout(100);
+    await send({ type: "cardcomp-auto", key: k2, capAt: Date.now(), n: 10, second: true, since: k2 + 1500, src: "claude", read: P, model: "claude-sonnet-5-5", ms: 1300 }); await ap.waitForTimeout(250);
+    const s8 = await q();
+    ok(!/pikachu/i.test(s8.q), "second look (app): he cleared the box with its X, so the second look does not refill it (" + JSON.stringify(s8.q) + ")");
+  }
   // CardSight side by side, app: the shown answer fills (labelled CardSight), the shadow never touches the screen, the log
   // row carries both (rec.recog.src / rec.recog.alt)
   {
