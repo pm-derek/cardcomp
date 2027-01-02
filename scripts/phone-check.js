@@ -805,6 +805,22 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
         if (process.env.SHOTS) await page.screenshot({ path: `/tmp/english-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
         ok(fit && fit.inside, `${w} px: the English? line and its EN button stay inside the card (${fit && fit.w} px wide)`);
       }
+      // Derek, 2027-01-02 ("it wasn't obvious it was a Japanese result"): a Japanese card says JAPANESE on its picture, always
+      const band = () => page.evaluate(() => { const w = document.querySelector("#phonecard"), e = w.querySelector("#phonebar .pjp"), t = document.querySelector("#phonebar .pbt, #phonebar .bt"); const cut = (x) => { if (!x || !x.offsetWidth) return "hidden"; const r = document.createRange(); r.selectNodeContents(x); return r.getBoundingClientRect().width <= x.getBoundingClientRect().width + 0.5 ? "" : "cut"; };
+        return { txt: e ? e.textContent : "", jq: !!(e && e.classList.contains("jq")), edge: w.classList.contains("jpmis"), cut: cut(e), h: Math.round(w.querySelector("#phonebar").getBoundingClientRect().height), chip: (w.querySelector("#phonebar .pjn") || {}).textContent || "" }; });
+      for (const w of [360, 250, 205]) {
+        await page.setViewportSize({ width: w, height: w === 360 ? 240 : 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.dock(false); window.__phone.paintNow(); }); await page.waitForTimeout(250);
+        const q1 = await band();
+        if (process.env.SHOTS) await page.screenshot({ path: `/tmp/jpcard-${w}-unsure.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+        ok(ll.id !== "jp:709232" || (/JAPANESE\?/.test(q1.txt) && q1.jq && q1.edge && q1.cut !== "cut"), `${w} px: a Japanese card from a read with no number: red "JAPANESE?" on the picture, red edge, whole: ` + JSON.stringify(q1));
+        const keep = await page.evaluate(() => { const k = window.__phone.readLangOff(); window.__phone.paintNow(); return k; }); await page.waitForTimeout(200);
+        const q2 = await band();
+        if (process.env.SHOTS) await page.screenshot({ path: `/tmp/jpcard-${w}.png`, clip: { x: 0, y: 0, width: w, height: 320 } });
+        ok(ll.id !== "jp:709232" || (/^JAPANESE/.test(q2.txt) && !/\?/.test(q2.txt) && /JP prices/.test(q2.txt) && !q2.jq && !q2.edge && q2.cut !== "cut"), `${w} px: any other Japanese card: a steady "JAPANESE / JP prices" band, whole: ` + JSON.stringify(q2));
+        ok(q1.h === q2.h, `${w} px: the band adds no height (${q1.h} / ${q2.h})`);
+        await page.evaluate((k) => { window.__phone.readLangOn(k); window.__phone.paintNow(); }, keep); await page.waitForTimeout(150);
+      }
+      await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.paintNow(); }); await page.waitForTimeout(200);
       await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => window.__phone.sizeNow());
       await page.evaluate(() => { window.autoMatch({ name: "Magmortar", number: "079", total: "076", language: "jp", rarity: "full art", finish: "holo", set: "", card_visible: true, confidence: 0.9 }, {}); });
       ok(!(await page.evaluate(() => window.__phone.langLine())), "a Japanese read with its number: no question");

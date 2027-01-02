@@ -310,3 +310,17 @@ mark is seen beside the name, and to leave it off when unsure. Not tested (no re
 lots read both ways, and watch for real ex cards now read plain. A picture check across suffixes was tried Dec 31 and dropped
 (2 real catches in 25 flags).
 
+
+2027-01-02, English M / Mega cards read as Japanese (Derek: "I just took the biggest L ever because you scanned a card as
+Japanese when it was actually English ... it wasn't obvious it was a Japanese result"; M Venusaur-EX Evolutions 100/108, phone,
+bid off the Japanese CP6 089/087 at $463, the English card is $32). The read said `jp` at 0.85 with no number: the full art has
+big Japanese lettering in the ART on the English card too, and the prompt's "say jp only when you can see Japanese characters"
+was satisfied by it. Only the three Japanese printings were listed. Phone journal to that day, Japanese reads with no number and
+a confirmed card: M / Mega names 22 English of 55; every other name 8 of 192. Three changes:
+- `autoMatch`: language `jp`, no number, a name starting "M " or "Mega ", and English cards of that name exist: both languages
+  are listed in turn (so both are in the first three), `kind: "ambiguous"`, no suggestion, `langUnsure: true`, note "JAPANESE or
+  ENGLISH? no number read: check the card, both are listed". The M / Mega split holds (each language is matched by itself). A
+  number read keeps the old path. Other names are left alone: 4% is not worth doubling every Japanese list.
+- The prompt: lettering inside the artwork never makes a card `jp`; English name, attack text or rule box means `en`. Not
+  tested here (no API key in the build environment): score `jp` reads of M / Mega names from the journal after it ships.
+- The phone says JAPANESE on the picture of every Japanese card (docs/notes/phone.md, same date).
