@@ -1439,6 +1439,7 @@
     wrapEl.addEventListener("contextmenu", (e) => { if (e.target.closest(".pimg, .pkim")) e.preventDefault(); });
     wrapEl.querySelector("#phonestat").onclick = (e) => {
       if (e.target.closest("a.pbgo")) { e.preventDefault(); prebidGo(); return; }
+      if (NOTE && NOTE.act === "wait" && NOTE.until > Date.now()) return;
       if (e.target.closest("a.fr")) { e.preventDefault(); if (P.lastFrame && typeof zoom === "function") { setMode("list"); zoom(P.lastFrame); } return; }
       setMode("list");
     };
@@ -2169,20 +2170,23 @@
   let LASTBID = null;
   const note = (n, ms) => { NOTE = Object.assign(n, { until: Date.now() + ms }); paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, ms + 100); };
   function prebidOffer() {
-    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)") return;
+    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)" || !SELLER) return;
     if (!LASTBID || !(LASTBID.amount >= 1) || Date.now() - LASTBID.at > 5000) return;
-    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount + " on the next one", amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt }, 12000);
+    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount + " on the next one", amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt, seller: SELLER }, 12000);
+    LASTBID = null;   // one offer per bid tap
   }
   function prebidGo() {
     const n = NOTE; if (!n || n.act !== "prebid" || n.until < Date.now()) return;
     if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ txt: "pre-bid: the next lot has started. Nothing entered." }, 6000); return; }
-    let r = {}; try { r = JSON.parse(A.prebid(String(n.title), String(n.amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
-    if (r.pending) note({ ok: true, txt: "opening the pre-bid box…" }, 8000); else P.prebidAck(r);
+    if (SELLER !== n.seller) { note({ txt: "pre-bid: this is another seller's stream. Nothing entered." }, 6000); return; }
+    // the app checks the seller again on Whatnot's own screen, and that the lot is still shown as over
+    let r = {}; try { r = JSON.parse(A.prebid(String(n.title), String(n.seller), String(n.amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
+    if (r.pending) note({ ok: true, act: "wait", txt: "opening the pre-bid box…" }, 8000); else P.prebidAck(r);
   }
   P.prebidAck = function (r) {
     r = r || {};
     if (r.ok) note({ ok: true, txt: "pre-bid $" + (+r.amount || "") + " is in the box · check the card, then Submit" }, 15000);
-    else { log("pre-bid: " + (r.why || "?")); note({ txt: "pre-bid: " + String(r.why || "not done").slice(0, 80) + ". Nothing entered." }, 9000); }
+    else { log("pre-bid: " + (r.why || "?")); note({ txt: "pre-bid: " + String(r.why || "not done").slice(0, 80) + (r.left ? ". CHECK THE BOX: an amount may be in it." : ". Nothing entered.") }, r.left ? 20000 : 9000); }
   };
   P.bidAck = function (r) {
     r = r || {}; toApp(Object.assign({ type: "cardcomp-bid-ack" }, r)); flashBid(r);

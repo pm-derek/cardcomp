@@ -985,14 +985,14 @@ class OverlayService : Service() {
             return JSONObject().put("pending", true).toString()
         }
 
-        /** Pre-bid (13): opens the Shop listing whose whole name is the lot's title, opens its "Place your Bid" box and
+        /** Pre-bid (13): from the live screen of the lot's own seller, between lots: opens the Shop listing that carries the lot's name, opens its "Place your Bid" box and
          *  enters the amount. Never presses Submit. Answers through window.__phone.prebidAck({ok, name, amount} / {why}). */
-        @JavascriptInterface fun prebid(title: String, amount: String): String {
+        @JavascriptInterface fun prebid(title: String, seller: String, amount: String): String {
             val r = WhatnotReader.instance
             val v = amount.toIntOrNull()
             if (r == null) return JSONObject().put("ok", false).put("why", "the screen reader is off").toString()
             if (v == null || v < 1 || !prefs.fillBid) return JSONObject().put("ok", false).put("why", "filling bids is switched off in the app").toString()
-            r.fillPrebid(title, v) { res -> js("window.__phone&&window.__phone.prebidAck(" + res.toString() + ")") }
+            r.fillPrebid(title, seller, v) { res -> js("window.__phone&&window.__phone.prebidAck(" + res.toString() + ")") }
             return JSONObject().put("pending", true).toString()
         }
 

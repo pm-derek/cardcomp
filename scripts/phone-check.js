@@ -66,7 +66,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       toast(t) { rec("toast", [t]); },
       log(s) { rec("log", [s]); },
       dump() { rec("dump", []); },
-      prebid(t, a) { rec("prebid", [t, a]); return JSON.stringify({ pending: true }); },
+      prebid(t, s, a) { rec("prebid", [t, s, a]); return JSON.stringify({ pending: true }); },
       copy(t) { rec("copy", [t]); },
       img(url, req) {   // a different solid color per photo, so the matcher has distinct templates
         rec("img", [url]);
@@ -1934,19 +1934,36 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     ok(/pre-bid \$12/.test(o1.link) && (await nPre()).length === 0, "after the lot is over, the bid tap offers \"tap to pre-bid $12\" and nothing is sent yet: " + JSON.stringify(o1));
     await page.evaluate(() => document.querySelector("#phonestat a.pbgo").click()); await page.waitForTimeout(200);
     const c1 = await nPre();
-    ok(c1.length === 1 && c1[0].a[0] === "Card on screen #300" && c1[0].a[1] === "12", "a tap on the offer asks the app once, with the lot's own title and the amount: " + JSON.stringify(c1));
+    await page.evaluate(() => { const st = document.querySelector("#phonestat"); (st.firstElementChild || st).click(); }); await page.waitForTimeout(150);
+    ok((await nPre()).length === 1 && /opening the pre-bid box/.test((await stat()).t), "a second tap while the box opens does nothing");
+    ok(c1.length === 1 && c1[0].a[0] === "Card on screen #300" && c1[0].a[1] === "domvault_card" && c1[0].a[2] === "12", "a tap on the offer asks the app once, with the lot's own title, its seller and the amount: " + JSON.stringify(c1));
     await page.evaluate(() => window.__phone.prebidAck({ ok: true, name: "Card on screen", amount: 12, qty: 328 })); await page.waitForTimeout(200);
     const o2 = await stat();
     ok(o2.ok && /\$12/.test(o2.t) && /Submit/.test(o2.t) && !o2.link, "the answer says the amount is in the box and Submit is his: " + JSON.stringify(o2));
     await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "more than one listing with this name" })); await page.waitForTimeout(200);
     const o3 = await stat();
+    await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the box changed while the amount went in", left: true })); await page.waitForTimeout(200);
+    const o3b = await stat();
+    ok(o3b.bad && /CHECK THE BOX/.test(o3b.t) && !/Nothing entered/.test(o3b.t), "an amount that may still be in the box is never called \"Nothing entered\": " + JSON.stringify(o3b));
     ok(o3.bad && /more than one listing/.test(o3.t) && /Nothing entered/.test(o3.t), "a refusal shows its reason and that nothing was entered: " + JSON.stringify(o3));
     // the offer is for the lot that ended: once the next lot starts, a tap on it enters nothing
     await tapBid("15", "sold"); await page.waitForTimeout(250);
     ok(/pre-bid \$15/.test((await stat()).link), "a new offer shows");
     await feed(live(301, 1, "00:15", "", 2)); await page.waitForTimeout(300);
     await page.evaluate(() => { const a = document.querySelector("#phonestat a.pbgo"); if (a) a.click(); }); await page.waitForTimeout(200);
-    ok((await nPre()).length === 1, "the next lot has started: the old offer sends nothing");
+    ok((await nPre()).length === 1 && /next lot has started/.test((await stat()).t), "the next lot has started: the old offer sends nothing and says so");
+    // another seller's stream in front (he swiped): the offer made on the first seller enters nothing
+    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
+    await tapBid("15", "sold"); await page.waitForTimeout(250);
+    ok(/pre-bid \$15/.test((await stat()).link), "an offer on the first seller's ended lot");
+    await feed(sold(301, 4, "someone_else").map((x) => x.t === "domvault_card" ? Object.assign({}, x, { t: "other_seller9" }) : x)); await page.waitForTimeout(400);
+    await page.evaluate(() => { const a = document.querySelector("#phonestat a.pbgo"); if (a) a.click(); }); await page.waitForTimeout(200);
+    ok((await nPre()).length === 1 && /another seller/.test((await stat()).t), "another seller's stream in front: nothing is sent: " + JSON.stringify(await stat()));
+    // one offer per bid tap: a "sold" answer with no fresh tap offers nothing
+    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
+    await page.evaluate(() => new Promise((res) => setTimeout(() => { window.__phone.bidAck({ ok: false, why: "sold" }); res(); }, 100)));
+    await page.waitForTimeout(200);
+    ok(!(await stat()).link, "no bid tap, no offer");
     // an app without the pre-bid call (older APK): no offer at all
     await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
     await page.evaluate(() => { window.__pb = window.Android.prebid; delete window.Android.prebid; });

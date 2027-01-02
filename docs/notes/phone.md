@@ -212,14 +212,24 @@ chip. Pick tiles of Japanese cards carry a purple "JP" corner tag on the picture
 same date) shows which is which. The "English?" line (`langLine`) stays. phone-check: the band at 360 / 250 / 205. Bridge 0.16.54.
 2027-01-02, pre-bid on the phone (Derek, 2027-01-01: "I want to add prebids to mobile too"; his two "copy screen" captures of
 2027-01-02). A bid tile tapped after the lot is over cannot go into Custom (the app answers "sold"), so the status line offers
-"lot over · tap to pre-bid $N on the next one" for 12 s. A tap calls `Android.prebid(title, amount)` (NATIVE_API 13,
-`WhatnotReader.prebid`): open the Shop (#storeButton) if needed, find the row whose whole name is the lot's title (with or
-without "#119"), exactly once on screen, Qty 2+, tap its Pre-bid, check that "Place your Bid" names the same listing, set the
-amount, read it back. It never presses Submit; nothing in the file does. Refusals, each with its reason and a saved screen: an
-auction running ("Bid $N" on screen), the Custom box open, no such listing, the name twice, one listing per card (Qty 1:
-that case stays on the computer), a box for another listing, an amount that does not read back (the box is emptied). An amount
-still in the box after 90 s is taken out. The offer belongs to the lot that ended: once the next lot starts its tap enters
-nothing. An app without the call (before this APK) is never offered it. The Shop rows carry no ids: they are found by text and
-position. Not known, so not covered: what the Shop row of a listing that already has a pre-bid looks like; whether an auction
-starting closes the box (with the Shop or the box open the live screen's texts are not in the tree). Not logged: the phone log
-has no `prebid` field yet. The status line is hidden at the smallest sizes, so there is no offer there.
+"lot over · tap to pre-bid $N on the next one" for 12 s, once per bid tap. A tap calls `Android.prebid(title, seller, amount)`
+(NATIVE_API 13, `WhatnotReader.prebid`). Never presses Submit; nothing in the file does. The rules, each from the skeptic
+review of the first cut (a pre-bid cannot be lowered or cancelled, so every one is about the wrong listing or moment):
+- It starts only from the live screen: the lot's own seller in the header, "Sold" or "Awaiting Next Item" showing, no
+  "Bid $N" / "Max bid added". A Shop or a pre-bid box that is already open is refused (whose it is cannot be proven). The
+  page refuses first when `SELLER` or the lot changed since the offer.
+- Only on-screen nodes count (`isVisibleToUser`), and exactly one `#storeButton`.
+- Every listing must be on screen: "Products (N)" must equal the "Qty …" rows drawn, else "the Shop has more listings than
+  fit on screen: pre-bid from the computer". So a same-name listing cannot hide below the fold. This refuses big Shops on
+  purpose; scrolling or "Search shop…" would be the next step, from a capture.
+- The listing carries the lot's name without its "#119", exactly once, Qty 2+. Any text that is the name WITH a number
+  means one listing per card: refused, that case stays on the computer (`pbNext` in extension/prebid.js).
+- The box must name that listing; one editable between the heading and Submit; the amount is set and read back (hint text
+  never counts; the box is found again when Whatnot re-makes it). A refusal after the box was touched says "CHECK THE BOX"
+  unless the box reads back empty. A refusal after the Shop opened closes it with its own "Go Back".
+- An amount still in the box after 90 s is taken out (`pbClear`, its own queue: a later bid tap does not cancel it).
+Not known, so not covered: what the Shop row of a listing that already has a pre-bid looks like; whether an auction starting
+closes the box (with the Shop or the box open the live texts are not in the tree, so a lot starting in those 1 to 3 seconds
+is not seen: his own look before Submit is the guard, as the box's text says which listing). Not logged: the phone log has
+no `prebid` field yet. The status line is hidden at the smallest sizes, so there is no offer there. The Kotlin has no test
+here (no Android build in the checks beyond compiling); scripts/phone-check.js 25 covers the page side. First real try: $1.
