@@ -318,6 +318,30 @@
         }
       }
     }
+    // Language unsure (Derek, 2027-01-02: an English M Venusaur-EX 100/108 was read "jp", only the three Japanese printings
+    // were listed, and he bid $300 off the $463 Japanese card for a $32 one: "you often misread these cards"). M / Mega
+    // full arts carry big Japanese lettering in the ART on English cards too, so "jp" with no number read says little there
+    // (phone journal to 2027-01-02, Japanese reads of M / Mega names with no number and a confirmed card: 22 English, 33
+    // Japanese; every other name: 8 English, 184 Japanese). Both languages are listed, in turn, nothing is suggested, and
+    // the note says so. Number + total keep the old path (they already switch the language above).
+    if (lang === "jp" && !ctx.noSwap && !(depad(read.number) && (parseInt(read.total, 10) || 0)) && /^(m|mega)[\s.\-]/i.test(String(read.name || "").trim())) {
+      const one = Object.assign({}, ctx, { noSwap: true });
+      const en = autoMatch(Object.assign({}, read, { language: "en" }), one);
+      if (en && en.cards && en.cards.length) {
+        const jp = autoMatch(read, one);
+        // the Japanese card of this name has the very number read: the old, sure path. The other way round (only an English
+        // card has the number) is NOT enough to switch and pick (2026-11-03 Mega Charizard X ex, read jp "023": the Japanese
+        // card was right): both are listed.
+        const hasNum = (m) => !!depad(read.number) && !!m && (m.kind === "exact" || m.kind === "near" || m.kind === "number");
+        if (hasNum(jp) && !hasNum(en)) return jp;
+        const mix = (a, b) => { const o = []; for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) o.push(a[i]); if (b[i]) o.push(b[i]); } return o; };
+        const jc = (jp && jp.cards) || [], cards = mix(jc, en.cards).slice(0, 16), pool = mix((jp && jp.pool) || jc, en.pool || en.cards).slice(0, 80);
+        return { kind: "ambiguous", strength: null, suggestion: null, cards, pool, lang, langUnsure: true,
+          note: !jc.length ? "JAPANESE or ENGLISH? read as Japanese, but only English cards carry this name: check the card"
+            : "JAPANESE or ENGLISH? " + (depad(read.number) ? "no set total read" : "no number read") + ": check the card, both are listed",
+          why: ["read as Japanese with no number: M / Mega art has Japanese lettering on English cards too"].concat((jp && jp.why) || []) };
+      }
+    }
     const why = [];
     const nm = byName(read.name, lang);
     if (nm.level > 1) why.push("name matched loosely (level " + nm.level + ")");

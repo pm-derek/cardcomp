@@ -310,3 +310,24 @@ mark is seen beside the name, and to leave it off when unsure. Not tested (no re
 lots read both ways, and watch for real ex cards now read plain. A picture check across suffixes was tried Dec 31 and dropped
 (2 real catches in 25 flags).
 
+
+2027-01-02, English M / Mega cards read as Japanese (Derek: "I just took the biggest L ever because you scanned a card as
+Japanese when it was actually English ... it wasn't obvious it was a Japanese result"; M Venusaur-EX Evolutions 100/108, phone,
+bid off the Japanese CP6 089/087 at $463, the English card is $32). The read said `jp` at 0.85 with no number: the full art has
+big Japanese lettering in the ART on the English card too, and the prompt's "say jp only when you can see Japanese characters"
+was satisfied by it. Only the three Japanese printings were listed. Phone journal to that day, Japanese reads with no number and
+a confirmed card: M / Mega names 22 English of 55; every other name 8 of 192. Three changes:
+- `autoMatch`: language `jp`, no number, a name starting "M " or "Mega ", and English cards of that name exist: both languages
+  are listed in turn (so both are in the first three), `kind: "ambiguous"`, no suggestion, `langUnsure: true`, note "JAPANESE or
+  ENGLISH? no number read: check the card, both are listed". The M / Mega split holds (each language is matched by itself). A
+  number read keeps the old path. Other names are left alone: 4% is not worth doubling every Japanese list.
+- The prompt: lettering inside the artwork never makes a card `jp`; English name, attack text or rule box means `en`. Not
+  tested here (no API key in the build environment): score `jp` reads of M / Mega names from the journal after it ships.
+- The phone says JAPANESE on the picture of every Japanese card (docs/notes/phone.md, same date).
+Skeptic round, same day (replay of 7,669 phone scans: 96 change, all jp-read M / Mega names; confirmed card listed 12 -> 25 of 26,
+none lost). Three holes closed: (1) `onPic` in auto-ui.js: a `langUnsure` list never takes a suggestion from the picture (the
+English and Japanese card share one picture: fingerprints 0.91 alike) and the languages keep taking turns after the picture's
+sort; (2) the phone's autoMatch wrapper no longer sets `READ_JP` for a `langUnsure` list, so its English cards are not told
+"JAPANESE CARD / EN prices"; they ask "ENGLISH? / check card" (`eq` in paintBar), the Japanese ones "JAPANESE?"; (3) a number
+with no total: the language whose card of that name has the number wins; both or neither = the mixed list. A name only English
+cards carry returns the English answer with its own note. Known, left: a later search from the box is one language again.

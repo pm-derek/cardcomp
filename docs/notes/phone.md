@@ -201,3 +201,12 @@ Works on any Whatnot screen, no app update. Never put a pasted dump in this repo
     his thumb. Under 240 dp wide ⠿ gives it its room; holding ▸ swaps the two layouts there.
   - Review (same day) found, all fixed with checks: a fast double tap answered its own "you have a bid here" question; a room he bid
     in was offered again and again; a show not live yet became "live" once its picture scrolled off.
+
+2027-01-02, a Japanese card always says so (Derek, after bidding off a Japanese M Venusaur EX for an English card: "it wasn't
+obvious it was a Japanese result"). Until now only an ENGLISH card under a Japanese read was loud (`jpMis`); a Japanese card
+showed "· JP" in the grey line and the language button. Now, on the small card's picture, with no added height and no bid
+moved: a steady purple "JAPANESE / JP prices" band on every Japanese Pokemon single (`jc` in `paintBar`), and a red pulsing
+"JAPANESE? / check card" band with the red edge when the reading that offered it saw no number (`jq`, from `READ_LANG`). The
+band is a label: a tap does nothing. With the picture dropped (s4) and in the list view the name starts with a "JP" / "JP?"
+chip. Pick tiles of Japanese cards carry a purple "JP" corner tag on the picture (`.pkj`), so a mixed list (recognition.md,
+same date) shows which is which. The "English?" line (`langLine`) stays. phone-check: the band at 360 / 250 / 205. Bridge 0.16.54.
