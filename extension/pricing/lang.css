@@ -94,5 +94,5 @@ body.cc .findp .findres .alt:hover, body.cc .findp .findres .alt:focus-visible {
 body.cc #lg .li .hand { color: var(--blue); }
 body.cc .findp .findl { min-height: 0; overflow: hidden; } body.cc .findp .findres .alt img.nopic { visibility: hidden; } body.cc .findp .findres .alt .nop { margin-top: -90px; height: 87px; color: var(--faint); }
 @media (max-height: 560px) { body.cc .findp .findl img { width: 150px; height: 202px; } body.cc .findp .findb { grid-template-columns: 150px minmax(0, 1fr); } }
-@media (max-width: 760px) { body.cc .findp .findb { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); overflow: auto; } body.cc .findp .findl img { width: 150px; height: 202px; } }
+@media (max-width: 760px) { body.cc .findp .findb { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); } body.cc .findp .findl { display: none; } body.cc .findp .findl img { width: 150px; height: 202px; } }
 body.cc .findp .findlang { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; } body.cc .findp .findlang button { height: 38px; padding: 0 14px; }
