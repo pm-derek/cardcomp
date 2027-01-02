@@ -134,7 +134,7 @@ measure did not hold up.
   whole one, only a new whole read replaces it. Shows carry their own age: dimmed with "9m old" after 7 min, gone after 20. A gold
   line says "only part of the list" or "N minutes old". `liveRank` compares badges first (top, good / try, ok, weak). Not confirmed
   live yet: Whatnot's page was only mocked.
-- Weak last hour (same day, same pick): `scoutWeakHour`, red "⚠ weak last hour" when the last 60 clock minutes here (a gap between lots
+- Weak last hour (same day, same pick): `scoutWeakHour`, red "⚠ weak hour" when the last 60 clock minutes here (a gap between lots
   counts 15 min at most) made under $10. The whole-stay rule stays. Replay with this page's own net: in ACTIVE time the rule almost
   never fires, because watching a dead room is not active; in clock time it fired in 16 stays since Oct 16, in 11 of them before the
   old rule, and the rest of those stays paid well under half of what the others did (small sample, near one a week).

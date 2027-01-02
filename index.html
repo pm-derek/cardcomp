@@ -3762,7 +3762,7 @@ function scoutWeakHour(rows){
   const hr=rows.length>2 && rows[0].at>0 ? scoutHour(rows) : null; if(!hr) return null;
   const h=haul(hr); if(h.n>0 && (h.n-h.priced)*4>h.n) return null;   // same silence as below: wins it cannot price
   if(h.net>=SCOUT_WEAK_HR) return null;
-  return { lvl:"red", txt:"⚠ weak last hour", hour:true, rate:`${h.net<0?"−":"+"}$${Math.abs(h.net).toFixed(0)} last hour`, min:60,
+  return { lvl:"red", txt:"⚠ weak hour", hour:true, rate:`${h.net<0?"−":"+"}$${Math.abs(h.net).toFixed(0)} last hour`, min:60,
     why:`${h.priced?`${h.net<0?"−":"+"}$${Math.abs(h.net).toFixed(0)}`:"No priced wins"} in the last hour here. In your log, rooms with under $${SCOUT_WEAK_HR} in an hour went on to pay well under half of what the others did.` };
 }
 function scoutWeak(rows, H){
