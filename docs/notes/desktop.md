@@ -32,6 +32,9 @@ jumped when the sales chip loaded). Desktop only, from 600 px and never `body.ph
   under 480 px, try over the chips, then over the card reader's line and the lot strip's small print, each only when it makes the
   picture 15%+ taller. Every price button, the price on stream with its clock, the status beside it and any warning (weak
   room, "Claude reads X") are never covered; the red "JAPANESE CARD" tag only when there is no other spot.
+- List pictures, 2027-01-02, Derek: "these preview images are way too small now" (he compares the art with the card on stream when a
+  scan is unsure). The Dec 22 redesign had cut them from 60x84 to 48x67 and the pre-bid label then covered the bottom. Now the top
+  of the card at 116x104, cropped as in Tiles: about 5 results in a 900 px window instead of 7. Do not shrink them to fit more rows.
 Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
 
 Phone pass (same request, 2026-12-22, bridge 0.16.35, no APK): with the panel dragged shorter than the card, a last-sold line or an

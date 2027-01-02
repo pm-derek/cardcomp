@@ -189,6 +189,10 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     await p.evaluate(() => { const im = document.querySelectorAll("#results .card .row>img")[1]; im.src = im.dataset.s; }); await p.waitForTimeout(150);
     { const c = await p.evaluate(() => { const r = document.querySelectorAll("#results .card .row>img")[1].getBoundingClientRect(); return [r.left + 20, r.top + 30]; }); await p.mouse.move(c[0], c[1]); await p.waitForTimeout(330); ok(good(await look(T, 1)), `${tag}: a picture that loads late still shows`); }
     await p.evaluate(() => { setView("list"); window.run("umbreon"); }); await p.waitForTimeout(300); const li = [await over(T, 0), await over(T, 3)]; ok(li.every(good), `${tag}: list (${say(li)} px)`);
+    // Derek, 2027-01-02: "these preview images are way too small now" (48x67 with the pre-bid label over the bottom)
+    const pv = await p.evaluate(() => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, cs = [...document.querySelectorAll("#results .card")].slice(0, 12);
+      return { w: Math.min(...cs.map((c) => c.querySelector(".row>img").offsetWidth)), n: cs.filter((c) => c.querySelector(".tpre")).length, over: cs.filter((c) => { const t = c.querySelector(".tpre"); return t && hit(t.getBoundingClientRect(), c.querySelector(".row>img").getBoundingClientRect()); }).length }; });
+    ok(pv.w >= 110 && pv.n && !pv.over, `${tag}: list pictures are wide enough to compare art, the pre-bid label is not on them (${JSON.stringify(pv)})`);
     await p.evaluate(() => document.body.classList.add("phone")); ok(!(await over(T, 1)).on, `${tag}: never in the phone app`);
     ok(!errs.length, `${tag}: no page errors (${errs.join("; ")})`); await p.context().close();
   };

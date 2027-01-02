@@ -141,8 +141,8 @@ Desktop path: a Chrome extension (MV3, `extension/`, load unpacked, see its READ
   first gets "still waits". prebid-check 4d.
 - Pre-bid from a closed result, 2027-01-01 (Derek: "I like to prebid from the minimized view on a search result ... it should then
   open it up and check to see if the prices have changed enough to change my prebid or any of my bids"). "pre-bid NM" on every
-  closed result of a single card (`.tpre`, desktop; none on sealed). It is pinned to the result, out of the layout: on the
-  picture's bottom edge in the list (52 px wide, the picture is 48: under the set line it covered wrapped set names), on the
+  closed result of a single card (`.tpre`, desktop; none on sealed). It is pinned to the result, out of the layout: in the list
+  under the set line, in room kept for it on every result (since 2027-01-02; before, it covered the bottom of the picture), on the
   picture's top right corner in Tiles, so no chip, name or tile differs by a pixel (in the row of chips
   it moved the bids 76 px and overflowed 4-column tiles: QA). Not in `HOV_KEEP`: it shows no price, and a kept pill on every tile
   left the enlarged picture no room. The tap opens the card, which reads every condition on TCGplayer. Only a read of THIS
