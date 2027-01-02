@@ -63,7 +63,7 @@ class WhatnotReader : AccessibilityService() {
         lastPush = System.currentTimeMillis()
         val svc = OverlayService.instance ?: return
         val all = try { nodes() } catch (_: Exception) { return }
-        if (all.none { it.pkg == WHATNOT && LIVE.containsMatchIn(it.text) }) { svc.controls(NO_CONTROLS); return }   // chat minimized: the bid row still says it is live
+        if (all.none { it.pkg == WHATNOT && LIVE.containsMatchIn(it.text) }) { svc.controls(NO_CONTROLS); try { listShows(all, svc) } catch (_: Exception) {}; return }   // chat minimized: the bid row still says it is live
         val arr = org.json.JSONArray()
         for (n in all) {
             // Whatnot's own window only (2026-10-30: in split screen the other half, Chrome on eBay / TCGplayer / CardComp,
@@ -79,6 +79,39 @@ class WhatnotReader : AccessibilityService() {
         }
         svc.pushScreen(arr.toString())
         try { svc.controls(controls(all)) } catch (_: Exception) {}
+    }
+
+    /** The shows on Whatnot's list screen, as Derek scrolls it (▸ next room, 2027-01-02; layout from his screen copies that day):
+     *  a tile is #show_item_<id>, its seller #show_item_host_<name>, the viewers are on #show_item_thumbnail, the title, category
+     *  and tags below it. Texts only, sorted out in the page. Read only: nothing is tapped or scrolled. */
+    private val SHOW = Regex("^show_item_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$", RegexOption.IGNORE_CASE)
+    private var listSig = ""
+    private var listAt = 0L
+    private fun idOf(n: AccessibilityNodeInfo) = (n.viewIdResourceName ?: "").substringAfterLast('/')
+    private fun listShows(all: List<N>, svc: OverlayService) {
+        val arr = org.json.JSONArray()
+        for (n in all) {
+            if (n.pkg != WHATNOT) continue
+            val id = SHOW.find(idOf(n.node))?.groupValues?.get(1) ?: continue
+            if (!n.node.isVisibleToUser) continue
+            var host = ""; val pic = org.json.JSONArray(); val under = org.json.JSONArray()
+            fun walk(x: AccessibilityNodeInfo, d: Int, part: Int) {   // part: 0 under the picture, 1 the seller, 2 the picture
+                if (d > 25) return
+                val xi = idOf(x); var p = part
+                if (xi.startsWith("show_item_host_")) { host = xi.removePrefix("show_item_host_"); p = 1 } else if (xi == "show_item_thumbnail") p = 2
+                val t = (x.text ?: "").toString().replace('\n', ' ').trim().take(160)
+                if (t.isNotEmpty() && p != 1) { val to = if (p == 2) pic else under; if (to.length() < 12) to.put(t) }
+                for (i in 0 until x.childCount) { val c = try { x.getChild(i) } catch (_: Exception) { null } ?: continue; walk(c, d + 1, p) }
+            }
+            walk(n.node, 0, 0)
+            arr.put(org.json.JSONObject().put("id", id.lowercase()).put("host", host).put("v", pic).put("x", under))
+            if (arr.length() >= 40) break
+        }
+        if (arr.length() == 0) return
+        val s = arr.toString(); val now = System.currentTimeMillis()
+        if (s == listSig && now - listAt < 10000) return
+        listSig = s; listAt = now
+        svc.pushList(s)
     }
 
     /** Where Whatnot's key controls are (OverlayService.controls keeps only Whatnot's window now; the floor is gone): the Bid / Custom row and, on

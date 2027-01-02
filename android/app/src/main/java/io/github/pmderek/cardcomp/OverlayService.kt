@@ -81,7 +81,7 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var instance: OverlayService? = null
         /** what this APK's Bridge offers; phone/bridge.js says which it needs (PHONE_API) */
-        const val NATIVE_API = 11   // 11: idle (READ at rest shows stream / month numbers); 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
+        const val NATIVE_API = 12   // 12: list, nextBtn, openShow (▸ next room); 11: idle (READ at rest shows stream / month numbers); 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
         /** After each page load: run the newest bridge that this APK can serve. The live site's copy (main) wins when its
          *  version is higher than the one built into the APK and it needs no newer native API; else the built-in one.
          *  So page-side fixes reach the phone with no new APK once they are merged. Indirect eval keeps the globals global. */
@@ -118,6 +118,11 @@ class OverlayService : Service() {
     private var bandLp: WindowManager.LayoutParams? = null
     /** READ on the panel's top bar (2026-12-10, Derek: "a larger scan button"; the bubble is gone) */
     private var readBtn: ReadButton? = null
+    /** ▸ next room (Derek, 2027-01-01), on the top bar and the pill: shown once Whatnot's list was read, with the rooms left */
+    private var nextBar: TextView? = null
+    private var nextPill: TextView? = null
+    private var nextLeft = -1
+    private var dotsBar: View? = null
     /** the READ pill: the panel minimized with –; READ / ⤢ (open) / ✕ (hide everything, the capture keeps running) */
     private var pill: LinearLayout? = null
     private var pillLp: WindowManager.LayoutParams? = null
@@ -186,7 +191,7 @@ class OverlayService : Service() {
         try { band?.let { wm.removeView(it) } } catch (_: Exception) {}
         try { pill?.let { wm.removeView(it) } } catch (_: Exception) {}
         try { web?.destroy() } catch (_: Exception) {}
-        web = null; band = null; pill = null; readBtn = null; pillRead = null
+        web = null; band = null; pill = null; nextBar = null; nextPill = null; dotsBar = null; readBtn = null; pillRead = null
         super.onDestroy()
     }
 
@@ -550,8 +555,12 @@ class OverlayService : Service() {
         // narrower side buttons so READ keeps its width with 🔍 beside it (QA, PR 202): 36 + 36 + 28 + 36 dp (was 44 + 40 + 44)
         grip.addView(collapse, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
         grip.addView(find, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
+        val next = nextText(); nextBar = next
+        grip.addView(next, LinearLayout.LayoutParams(dp(38), ViewGroup.LayoutParams.MATCH_PARENT))
         grip.addView(rb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
         grip.addView(dots, LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT))
+        dotsBar = dots
+        grip.addOnLayoutChangeListener { _, l, _, rr, _, ol, _, or, _ -> if (rr - l != or - ol) main.post { fitBar() } }
         grip.addView(resize, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, GRIP))
 
@@ -657,6 +666,8 @@ class OverlayService : Service() {
         val open = gripText("⤢", 17f, "#c9d2dc").apply { contentDescription = "open the panel" }
         val close = gripText("✕", 15f, "#8b97a5").apply { contentDescription = "hide CardComp (Show in the notification)" }
         root.addView(rb, LinearLayout.LayoutParams(dp(104), dp(40)))
+        val next = nextText(); nextPill = next
+        root.addView(next, LinearLayout.LayoutParams(dp(44), dp(40)))
         root.addView(open, LinearLayout.LayoutParams(dp(40), dp(40)))
         root.addView(close, LinearLayout.LayoutParams(dp(36), dp(40)))
         val w = dp(104 + 40 + 36 + 6); val h = dp(48)
@@ -678,7 +689,41 @@ class OverlayService : Service() {
         root.visibility = View.GONE
         wm.addView(root, lp)
         pill = root; pillLp = lp; pillRead = rb
+        paintNext()
     }
+
+    // ---------------------------------------------------------------- ▸ next room: the page picks (phone/bridge.js NEXT), only on a tap
+    private fun nextText(): TextView = gripText("▸", 14f, "#58a6ff").apply {
+        visibility = View.GONE; maxLines = 1
+        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); js("window.__phone && window.__phone.next && window.__phone.next()") }
+    }
+    /** a narrow panel (under 240 dp) has no room for both ▸ and ⠿: READ drags the panel too, so ⠿ steps aside */
+    private fun fitBar() {
+        val w = bandLp?.width ?: return
+        dotsBar?.visibility = if (nextLeft >= 0 && w < dp(240)) View.GONE else View.VISIBLE
+    }
+    private fun paintNext() {
+        fitBar()
+        for (b in listOfNotNull(nextBar, nextPill)) {
+            b.visibility = if (nextLeft >= 0) View.VISIBLE else View.GONE
+            b.text = if (nextLeft > 99) "99▸" else "${maxOf(0, nextLeft)}▸"
+            b.setTextColor(Color.parseColor(if (nextLeft > 0) "#58a6ff" else "#5b6573"))
+            b.contentDescription = "next room, ${maxOf(0, nextLeft)} left"
+        }
+        val lp = pillLp ?: return; val root = pill ?: return
+        val w = dp(104 + 40 + 36 + 6 + (if (nextLeft >= 0) 44 else 0))
+        if (lp.width == w) return
+        lp.width = w; lp.x = lp.x.coerceIn(0, maxOf(0, screenW - w))
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
+    }
+    /** the stream itself, in the Whatnot app; the id is checked, so the page can open nothing else with this */
+    private fun openShow(id: String) {
+        if (!SHOW_ID.matches(id)) return
+        val url = "https://www.whatnot.com/live/$id"
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.whatnot_mobile").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { openExternal(url) }
+    }
+    private val SHOW_ID = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
     private fun dragListener(lp: WindowManager.LayoutParams, win: View, onTap: () -> Unit, onLong: (() -> Unit)?, save: () -> Unit, slopPx: Int = 0): View.OnTouchListener = object : View.OnTouchListener {
         val slop = if (slopPx > 0) slopPx else ViewConfiguration.get(this@OverlayService).scaledTouchSlop
@@ -863,6 +908,9 @@ class OverlayService : Service() {
     /** Whatnot's screen texts from WhatnotReader -> the page's lot reader */
     fun pushScreen(json: String) { js("window.__phone&&window.__phone.screen&&window.__phone.screen($json,${screenW},${screenH})") }
 
+    /** the shows on Whatnot's list screen (WhatnotReader.listShows) -> the page's next-room list */
+    fun pushList(json: String) { js("window.__phone&&window.__phone.list&&window.__phone.list($json)") }
+
     private fun js(code: String) { main.post { web?.evaluateJavascript(code, null) } }
     private fun toast(t: String) { main.post { Toast.makeText(this, t, Toast.LENGTH_SHORT).show() } }
 
@@ -977,6 +1025,9 @@ class OverlayService : Service() {
         @JavascriptInterface fun bundled(): String = this@OverlayService.bundled()
         @JavascriptInterface fun bundledVer(): String = Regex("const VER = \"([0-9.]+)\"").find(bundled())?.groupValues?.get(1) ?: "0"
         @JavascriptInterface fun open(url: String) { if (url.startsWith("https://")) main.post { openExternal(url) } }
+        /** ▸ next room (12): rooms left, -1 = no list read; and the stream to open */
+        @JavascriptInterface fun nextBtn(left: Int) { main.post { nextLeft = left; paintNext() } }
+        @JavascriptInterface fun openShow(id: String) { main.post { this@OverlayService.openShow(id) } }
         @JavascriptInterface fun focus(want: Boolean) { main.post { setFocusable(want, want) } }
         /** the page's mode changed (card, list, typing) or a read landed: the panel shows, collapsed or not */
         @JavascriptInterface fun layout(s: String) { main.post {

@@ -1837,6 +1837,33 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; window.__auto = null; });
   }
 
+  // 25. ▸ next room (Derek, 2027-01-01): the app's list tiles -> the count on ▸ -> his tap opens the best one; app API 12
+  {
+    const r = await page.evaluate(async () => {
+      const z = (ms) => new Promise((r) => setTimeout(r, ms)), id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+      const btn = [], opened = [], toasts = [], t0 = window.Android.toast, now0 = Date.now; let skew = 0; Date.now = () => now0() + skew;
+      localStorage.removeItem("cardcomp_next_rooms"); localStorage.removeItem("cardcomp_live_seen"); VISITS.clear(); LAST_TAP = null;
+      window.Android.toast = (t) => toasts.push(t); window.Android.nextBtn = (n) => btn.push(n); window.Android.openShow = (x) => opened.push(x);
+      const T = (n, v) => ({ id: id(n), host: "room" + n, v: [String(v)], x: ["$1 SINGLES", "Pokémon Cards", "•", "$1 Starts"] });
+      window.Android.api = () => 11; window.__phone.list([T(1, 20)]); const old = [btn.length, window.__phone.next()];
+      window.Android.api = () => 12; window.__phone.list([T(1, 20), T(2, 3), T(3, 30)]); window.__phone.list([T(1, 20)]);
+      const b1 = btn.slice();
+      const X = (t, l, y, r, b) => ({ t, l, y, r, b, c: 0 }), live = (extra) => window.__phone.screen([X("Say something…", 40, 2100, 500, 2160), X("here1", 150, 130, 400, 180), X("Singles #9", 40, 1850, 500, 1900), X("$5", 900, 1850, 1000, 1900), X("00:0" + (5 - extra.length % 5), 900, 1920, 1000, 1960), X("Custom", 60, 2000, 400, 2080), X("Bid $6", 500, 2000, 1000, 2080)].concat(extra), 1080, 2340);
+      live([X("Max bid added: $9", 40, 1960, 500, 1995)]); skew += 1500; live([X("Max bid added: $9", 40, 1960, 500, 1995)]); await z(50);
+      const g1 = window.__phone.next(), warn = toasts.slice(-1)[0]; skew += 2000; const g2 = window.__phone.next();
+      const dbl = window.__phone.next(); skew += 20000;
+      LAST_TAP = { id: "x", at: Date.now() }; const busy = [window.__phone.next(), toasts.slice(-1)[0]]; LAST_TAP = null;
+      const g3 = window.__phone.next(); skew += 2000; const g4 = window.__phone.next(); skew += 2000; const g5 = window.__phone.next(), none = toasts.slice(-1)[0];
+      Date.now = now0; window.Android.toast = t0; delete window.Android.api; delete window.Android.nextBtn; delete window.Android.openShow; localStorage.removeItem("cardcomp_next_rooms");
+      return { old, b1, g1, warn, g2, dbl, busy, g3, g4, g5, none, opened, last: btn.slice(-1)[0], toasts };
+    });
+    const n = (x) => +String(x || "").slice(-3) || 0;
+    ok(r.old[0] === 0 && r.old[1] === "" && r.b1.join() === "3", `▸ only with app API 12; it shows the rooms left and is redrawn only when that changes (${JSON.stringify(r.b1)})`);
+    ok(r.g1 === "" && /tap ▸ again/.test(r.warn) && n(r.g2) === 3 && r.dbl === "", `with a max on the running lot the first tap only asks, the second leaves for the best room; a double tap opens one (${r.warn} / ${r.toasts[1]})`);
+    ok(r.busy[0] === "" && /going in/.test(r.busy[1]), `never leaves while a bid is going in (${r.busy[1]})`);
+    ok(n(r.g3) === 1 && n(r.g4) === 2 && r.g5 === "" && /scroll Whatnot/.test(r.none) && r.opened.length === 3 && r.last === 0, `each tap a new room, none twice; then it says to scroll the list (${r.opened.map(n)})`);
+  }
+
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} FAILED` : "\nall ok");
