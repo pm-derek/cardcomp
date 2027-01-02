@@ -16,7 +16,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const usd = (v) => "$" + (Number(v) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  let S = { cfg: null, tab: null, batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, bins: {}, busy: false, mixOpen: {}, cw: {}, cwLast: 0, cwOpen: false };
+  let S = { cfg: null, tab: null, batch: null, csv: "", cards: [], flags: [], unid: 0, at: 0, bins: {}, busy: false, mixOpen: {}, cw: {}, cwLast: 0, cwOpen: false, cwSel: {}, cwAnchor: 0 };
 
   document.querySelectorAll("button.q").forEach((b) => {
     b.setAttribute("aria-expanded", "false");
@@ -233,7 +233,7 @@
     document.querySelectorAll(".bname").forEach((x) => { x.textContent = "batch " + b.name; });
     try { S.bins = (JSON.parse(localStorage.getItem("inBins") || "{}")[b.id]) || {}; } catch (_) { S.bins = {}; }
     S.where = null;
-    S.mixOpen = {}; S.cw = {}; S.cwLast = 0; S.cwUnsure = false; S.cwOpen = false; $("cdst").textContent = "";
+    S.mixOpen = {}; S.cw = {}; S.cwSel = {}; S.cwAnchor = 0; S.cwLast = 0; S.cwUnsure = false; S.cwOpen = false; $("cdst").textContent = "";
     $("fix").href = PORTAL + "/batch/" + b.id;
     read();
   }
@@ -249,7 +249,7 @@
     variant: ["A special version of the card exists", "Is each the plain one? (the special is named on the card)", 3], other: ["Often scanned as a look-alike", "Compare each with the real card", 4],
   };
   const MIX_SHOW = 6;
-  const mixGet = () => { let m = null; try { m = JSON.parse(localStorage.getItem("inMixOk") || "{}")[S.batch && S.batch.id]; } catch (_) { /* none */ } m = m && typeof m === "object" ? m : {}; return { ok: m.ok && typeof m.ok === "object" ? m.ok : {}, fix: m.fix && typeof m.fix === "object" ? m.fix : {} }; };
+  const mixGet = () => { let m = null; try { m = JSON.parse(localStorage.getItem("inMixOk") || "{}")[S.batch && S.batch.id]; } catch (_) { /* none */ } m = m && typeof m === "object" ? m : {}; return { ok: m.ok && typeof m.ok === "object" ? m.ok : {}, fix: m.fix && typeof m.fix === "object" ? m.fix : {}, seen: m.seen && typeof m.seen === "object" ? m.seen : {} }; };
   const mixPut = (m) => { try { const all = JSON.parse(localStorage.getItem("inMixOk") || "{}"); const ids = Object.keys(all); if (ids.length > 40) delete all[ids[0]]; all[S.batch.id] = m; localStorage.setItem("inMixOk", JSON.stringify(all)); } catch (_) { /* a note only */ } };
   const binsSave = () => { try { const all = JSON.parse(localStorage.getItem("inBins") || "{}"); all[S.batch.id] = S.bins; localStorage.setItem("inBins", JSON.stringify(all)); } catch (_) { /* kept until the tab closes */ } };
 
@@ -452,7 +452,25 @@
       // The rows are built once per read and kept: only each row's condition cell is redrawn when he picks. Nothing above the list
       // appears or goes when he picks (the red box, the left-out line, the button and the status all sit below it, the button bar
       // stuck to the bottom of the window), and every row has its height from the start, so the list never moves under the mouse.
-      const list = $("cdl");
+      // Several cards at once (Derek, 2027-01-01: "i need to be able to quickly select multiple cards at once. could be a shift
+      // click like on spreadsheets"): a click on a row ticks it, Shift+click ticks every card from the last ticked one to this
+      // one, and the buttons in the bar at the bottom give all the ticked cards one condition. It replaces the "also the N
+      // scanned after" button, which gave wrong piles when he marked several piles before sending. Ticking sends nothing.
+      const list = $("cdl"), canPick = (c) => inCondCan(c) && inBin(c, S.bins) !== "out";
+      Object.keys(S.cwSel).forEach((q) => { const c = by[q]; if (!S.cwOpen || off || !c || !canPick(c)) delete S.cwSel[q]; });
+      const pick = (seq, shift) => {
+        if (condOff()) return;
+        const ok = C.filter(canPick).map((c) => c.seq).sort((a, b) => a - b);
+        if (ok.indexOf(seq) < 0) return;
+        if (shift && S.cwAnchor && ok.indexOf(S.cwAnchor) >= 0 && S.cwAnchor !== seq) { const lo = Math.min(seq, S.cwAnchor), hi = Math.max(seq, S.cwAnchor); ok.forEach((q) => { if (q >= lo && q <= hi) S.cwSel[q] = 1; }); }
+        else if (S.cwSel[seq]) delete S.cwSel[seq]; else S.cwSel[seq] = 1;
+        S.cwAnchor = seq; paint();
+      };
+      const setSel = (cond) => {
+        if (condOff() || IN_CONDS.indexOf(cond) < 0) return;
+        const o = Object.assign({}, S.cw); Object.keys(S.cwSel).forEach((q) => { o[q] = cond; });
+        S.cw = inCondClean(C, o); S.cwSel = {}; S.cwAnchor = 0; S.cwUnsure = false; $("cdst").textContent = ""; paint();
+      };
       if (!S.cwOpen) { list.replaceChildren(); CDR = null; }
       else {
         const sorted = C.slice().sort((a, b) => a.seq - b.seq);
@@ -464,18 +482,24 @@
             r.querySelector(".crc .dim").textContent = [c.set + " " + c.num, c.printing].filter(Boolean).join(" · ");   // the condition is the control on the right
             r.querySelector(".crw span").textContent = "scan " + c.seq + (out ? " · left out" : "");   // every message here names the scan number
             if (out) r.classList.add("outc");
-            CDR.cells[c.seq] = { r, cell }; list.append(r);
+            const tick = document.createElement("input"); tick.type = "checkbox"; tick.className = "cdk"; tick.dataset.tick = c.seq; tick.setAttribute("aria-label", "Select " + c.name + ", scan " + c.seq);
+            r.querySelector(".crw").prepend(tick);
+            r.addEventListener("mousedown", (e) => { if (e.shiftKey && !e.target.closest("select")) e.preventDefault(); });   // Shift+click must not select the page's text
+            r.addEventListener("click", (e) => { if (e.target.closest("select, button, a")) return; pick(c.seq, e.shiftKey); });   // a click on the tick box itself: paint() sets the box from his selection
+            CDR.cells[c.seq] = { r, cell, tick }; list.append(r);
           }
         }
         for (const c of sorted) {
-          const { r, cell } = CDR.cells[c.seq], now = inCondOf(c, want), out = inBin(c, S.bins) === "out"; cell.replaceChildren();
-          r.classList.toggle("chg", !!want[c.seq]);
+          const { r, cell, tick } = CDR.cells[c.seq], now = inCondOf(c, want), out = inBin(c, S.bins) === "out"; cell.replaceChildren();
+          r.classList.toggle("chg", !!want[c.seq]); r.classList.toggle("sel", !!S.cwSel[c.seq]); r.classList.toggle("pk", !off && canPick(c));
+          tick.checked = !!S.cwSel[c.seq]; tick.disabled = off || !canPick(c);
           // two copies in one scan, or a condition outside the five: said on the row, never sent
           if (!inCondCan(c)) { cell.append(el("span", "dim", (c.qty !== 1 ? c.qty + " copies · " : "") + (IN_COND_SHORT[c.cond] || c.cond) + " · change in Scan & Identify")); continue; }
           const sel = el("select"); sel.setAttribute("aria-label", "Condition of " + c.name); sel.dataset.cond = c.seq; sel.disabled = off || out;
           IN_CONDS.forEach((k) => { const o = el("option", "", k); o.value = k; o.selected = k === now; sel.append(o); });
           sel.onchange = () => {
             if (condOff()) return paint();
+            if (S.cwSel[c.seq] && Object.keys(S.cwSel).length > 1) return setSel(sel.value);   // a pick on a ticked row is a pick for all the ticked rows
             S.cw = inCondFill(C, S.cw, c.seq, sel.value, false, S.bins);
             S.cwLast = c.seq; S.cwUnsure = false; $("cdst").textContent = ""; paint();
             const again = list.querySelector('select[data-cond="' + c.seq + '"]'); if (again) again.focus();
@@ -484,16 +508,14 @@
           cell.append(sel);
         }
       }
-      // the pile: after a pick, one tap gives the cards scanned after it the same condition, up to his next pile. The button is in
-      // the bar at the bottom of the window, so it is in reach wherever he is in the list and no row changes height.
-      const last = S.cwOpen && S.cwLast && want[S.cwLast] ? C.find((c) => c.seq === S.cwLast) : null, pile = $("cdpile");
-      const reach = last ? inCondReach(C, S.cw, last.seq, S.bins) : { seqs: [] };
-      pile.hidden = !reach.seqs.length || off;
-      if (!pile.hidden) {
-        pile.textContent = "Also the " + reach.seqs.length + " scanned after scan " + last.seq + (reach.stop ? " (up to your next pile)" : "") + ": " + short(want[last.seq]);
-        pile.onclick = () => { if (condOff()) return; S.cw = inCondFill(C, S.cw, last.seq, want[last.seq], true, S.bins); S.cwLast = 0; paint(); };
+      // the ticked cards: one row of buttons in the bar at the bottom of the window, in reach wherever he is in the list
+      const nsel = Object.keys(S.cwSel).length, sb = $("cdsel"); sb.hidden = !nsel;
+      if (nsel) {
+        $("cdseln").textContent = nsel + " selected: set to";
+        sb.querySelectorAll("button[data-set]").forEach((b) => { b.disabled = off; b.onclick = () => setSel(b.dataset.set); });
+        $("cdselx").onclick = () => { S.cwSel = {}; S.cwAnchor = 0; paint(); };
       }
-      $("cdbar").hidden = !nw && !$("cdst").textContent && pile.hidden;
+      $("cdbar").hidden = !nw && !$("cdst").textContent && !nsel;
       $("cdgo").hidden = !nw; $("cdundo").hidden = !nw; $("cdgo").disabled = locked() || pinned || CDRUN; $("cdundo").disabled = off;
       if (!CDC) $("cdgo").textContent = "Change " + nw + " condition" + (nw === 1 ? "" : "s") + " in Scan & Identify";
       $("cdpin").hidden = !pinned || !S.cwOpen;
@@ -512,30 +534,47 @@
     }
     const price = (x) => (by[x.f.seq] || {}).price || 0, ord = (k) => Math.min(...groups[k].kinds.map((q) => MIXQ[q][2]));
     const keys = Object.keys(groups).sort((a, b) => (ord(a) - ord(b)) || (Math.max(...groups[b].cards.map(price)) - Math.max(...groups[a].cards.map(price))));
+    // A check belongs to a CARD, not to a group (Derek, 2027-01-01: "once i validate cards, they sdhoulnt show up again if i
+    // 're-read' the batch (which ahppens after i fix those cards on tcgp)"). What he checked is kept per scan as the card it
+    // was then (TCGplayer's id for card + condition + printing, its name, set and number) and the questions it was asked. After
+    // Read again the same card stays checked; a scan that is now another card, condition or printing, or is asked something
+    // new, shows again. A "wrong" mark is kept the same way, so a card he fixed is no longer marked wrong and asks to be checked.
     const mo = mixGet(), sig = (k) => groups[k].cards.map((x) => x.f.seq).sort((a, b) => a - b).join(",");
-    Object.keys(mo.ok).forEach((k) => { if (!groups[k] || mo.ok[k] !== sig(k)) delete mo.ok[k]; });   // a tick covers the cards it was given for: a new card in the group asks again
-    const nfix = mixes.filter((f) => mo.fix[f.seq]).length, nok = keys.filter((k) => mo.ok[k]).length;
+    const kOf = {}; keys.forEach((k) => groups[k].cards.forEach((x) => { kOf[x.f.seq] = k; }));
+    const cs = (seq) => { const c = by[seq] || {}; return [c.id, c.name, c.set, c.num, c.cond, c.printing, kOf[seq]].join("|"); };
+    let moved = false;   // a tick from before this change becomes checks on its cards, once
+    Object.keys(mo.ok).forEach((k) => { if (groups[k] && mo.ok[k] === sig(k)) { groups[k].cards.forEach((x) => { if (!mo.fix[x.f.seq]) mo.seen[x.f.seq] = cs(x.f.seq); }); delete mo.ok[k]; moved = true; } });
+    if (moved) mixPut({ ok: mo.ok, fix: mo.fix, seen: Object.assign({}, mo.seen) });
+    Object.keys(mo.seen).forEach((q) => { if (!kOf[q] || mo.seen[q] !== cs(q)) delete mo.seen[q]; });
+    Object.keys(mo.fix).forEach((q) => { if (!kOf[q] || (mo.fix[q] !== 1 && mo.fix[q] !== cs(q))) delete mo.fix[q]; });
+    const isDone = (k) => groups[k].cards.some((x) => mo.seen[x.f.seq]) && groups[k].cards.every((x) => mo.seen[x.f.seq] || mo.fix[x.f.seq]);
+    const nfix = mixes.filter((f) => mo.fix[f.seq]).length, nok = keys.filter(isDone).length;
     $("mxwrap").hidden = !mixes.length; $("mxn").textContent = "(" + mixes.length + (mixes.length === 1 ? " card" : " cards") + " in " + keys.length + (keys.length === 1 ? " group)" : " groups)");
     $("mxsum").textContent = (nok ? nok + " of " + keys.length + " groups checked. " : "Cards that share the same checks are one group: look at them, then tick the group. ") +
       (nfix ? nfix + " card(s) marked wrong: fix them in Scan & Identify, then Read again." : "Tap a card that is wrong to mark it. Nothing is changed for you.");
     $("mxsum").className = "note" + (nfix ? " warn" : "");
     $("mxg").replaceChildren(...keys.map((k) => {
-      const G = groups[k], g = G.cards.slice().sort((a, b) => price(b) - price(a)), box = el("div", "mxg" + (mo.ok[k] ? " done" : "")), head = el("div", "mxh"), ttl = el("div", "mxq");
-      const wrong = g.filter((x) => mo.fix[x.f.seq]).length, same = g.length > 1 && g[0].note && g.every((x) => x.note === g[0].note);
+      const G = groups[k], g = G.cards.slice().sort((a, b) => price(b) - price(a)), done = isDone(k), box = el("div", "mxg" + (done ? " done" : "")), head = el("div", "mxh"), ttl = el("div", "mxq");
+      const wrong = g.filter((x) => mo.fix[x.f.seq]).length, had = done ? 0 : g.filter((x) => mo.seen[x.f.seq]).length, same = g.length > 1 && g[0].note && g.every((x) => x.note === g[0].note);
       box.dataset.k = k;
       G.kinds.forEach((q) => ttl.append(el("b", "", MIXQ[q][1])));
-      ttl.append(el("span", "dim", (G.kinds.length === 1 ? MIXQ[G.kinds[0]][0] + " · " : "") + g.length + (g.length === 1 ? " card" : " cards") + (same ? " · " + g[0].note : "") + (wrong ? " · " + wrong + " marked wrong" : "")));
-      const btn = el("button", "sm mxok", mo.ok[k] ? "✓ Checked · undo" : (wrong ? "The rest look right" : (g.length === 1 ? "Looks right" : "All look right")));
-      btn.onclick = () => { const m = mixGet(); if (m.ok[k] === sig(k)) delete m.ok[k]; else m.ok[k] = sig(k); mixPut(m); paint(); };
+      ttl.append(el("span", "dim", (G.kinds.length === 1 ? MIXQ[G.kinds[0]][0] + " · " : "") + g.length + (g.length === 1 ? " card" : " cards") + (same ? " · " + g[0].note : "") + (wrong ? " · " + wrong + " marked wrong" : "") + (had ? " · " + had + " already checked" : "")));
+      const btn = el("button", "sm mxok", done ? "✓ Checked · undo" : (wrong === g.length ? "Marked wrong" : (wrong || had ? "The rest look right" : (g.length === 1 ? "Looks right" : "All look right"))));
+      btn.disabled = !done && wrong === g.length;   // nothing left to call right: fix them in Scan & Identify, then Read again
+      btn.onclick = () => {
+        const m = mixGet(); delete m.ok[k];
+        G.cards.forEach((x) => { if (done) delete m.seen[x.f.seq]; else if (!mo.fix[x.f.seq]) m.seen[x.f.seq] = cs(x.f.seq); });
+        mixPut(m); paint();
+      };
       head.append(ttl, btn); box.append(head);
-      if (mo.ok[k]) g.splice(0, g.length, ...g.filter((x) => mo.fix[x.f.seq]));   // checked: only the cards marked wrong stay in sight
+      g.splice(0, g.length, ...g.filter((x) => mo.fix[x.f.seq] || !mo.seen[x.f.seq]));   // checked cards leave; the ones marked wrong stay in sight
       if (!g.length) return box;
-      const open = mo.ok[k] || S.mixOpen[k] || g.length <= MIX_SHOW + 1, list = el("div", "crl");
+      const open = done || S.mixOpen[k] || g.length <= MIX_SHOW + 1, list = el("div", "crl");
       (open ? g : g.slice(0, MIX_SHOW)).forEach((x) => {
         const r = cardRow(x.f, same ? "" : x.note, x.f.rest ? String(x.f.rest).split("; ") : []);
         if (mo.fix[x.f.seq]) { r.classList.add("fix"); r.querySelector(".crp").append(el("span", "tag bad", "wrong")); }
         r.tabIndex = 0; r.setAttribute("role", "button"); r.title = "Tap if this card was scanned wrong";
-        const tog = () => { const m = mixGet(); if (m.fix[x.f.seq]) delete m.fix[x.f.seq]; else m.fix[x.f.seq] = 1; mixPut(m); paint(); };
+        const tog = () => { const m = mixGet(); if (mo.fix[x.f.seq]) delete m.fix[x.f.seq]; else m.fix[x.f.seq] = cs(x.f.seq); mixPut(m); paint(); };
         r.onclick = tog; r.onkeydown = (e) => { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tog(); } };
         list.append(r);
       });
@@ -651,7 +690,7 @@
   });
   $("cdundo").onclick = () => {
     if (locked() || CDC || CDRUN) return;
-    const unsure = S.cwUnsure; S.cw = {}; S.cwLast = 0; S.cwUnsure = false; $("cdst").textContent = ""; paint();
+    const unsure = S.cwUnsure; S.cw = {}; S.cwSel = {}; S.cwAnchor = 0; S.cwLast = 0; S.cwUnsure = false; $("cdst").textContent = ""; paint();
     if (unsure) read();   // changes were sent and not all shown: what Scan & Identify holds is read fresh before step 3 opens
   };
   $("cdgo").onclick = () => {
@@ -677,7 +716,7 @@
     const batch = S.batch, id = batch.id, want = inCondClean(S.cards, S.cw), total = Object.keys(want).length;
     if (!total || locked() || CDRUN || S.bins.pin === "1") return;
     let sent = false, why = "";
-    CDRUN = true; S.busy = true; S.cwLast = 0;
+    CDRUN = true; S.busy = true; S.cwLast = 0; S.cwSel = {}; S.cwAnchor = 0;
     try {
       paint(); ["again", "list", "go", "save"].forEach((x) => { $(x).disabled = true; });
       if (pushMarkAt(id)) throw new Error("this page pushed this batch to Staged at " + clock(pushMarkAt(id)) + ", so its conditions can't change here any more.");

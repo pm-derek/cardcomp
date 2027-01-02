@@ -383,7 +383,12 @@ body.cc .cr .cdc select { height: 30px; font-size: 12.5px; max-width: 100%; } bo
 body.cc .cr.chg .cdc select { border-color: var(--gold); color: var(--gold); font-weight: 600; } body.cc .cr.outc { opacity: .55; }
 /* the button bar stays at the bottom of the window while the list is long */
 body.cc .cdbar { position: sticky; bottom: 0; z-index: 3; flex-wrap: wrap; background: var(--bg, #0b0d10); padding: 10px 0; margin: 0 0 8px; border-top: 1px solid var(--line); }
-body.cc .cdbar .pile { border-color: var(--gold); color: var(--gold); height: 36px; }
+/* several cards at once: a tick per row (click, Shift+click for a run), then one row of condition buttons in the bar */
+body.cc #cdl .cr.pk { cursor: pointer; } body.cc #cdl .cr.pk select { cursor: auto; }
+body.cc #cdl .cr .crw .cdk { justify-self: start; width: 18px; height: 18px; margin: 0 0 5px; cursor: pointer; accent-color: var(--blue); }
+body.cc #cdl .cr.sel { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+body.cc .cdbar .cdsel { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding-right: 10px; margin-right: 4px; border-right: 1px solid var(--line); }
+body.cc .cdbar .cdsel b { font-weight: 600; margin-right: 2px; } body.cc .cdbar .cdsel button { height: 34px; min-width: 42px; padding: 0 9px; } body.cc .cdbar .cdsel #cdselx { color: var(--dim); border-color: transparent; background: transparent; }
 body.cc .step[data-state=ok] button#cdgo.main:not(:disabled) { background: var(--gold); border-color: var(--gold); color: #16130a; font-weight: 700; }
 body.cc .twins .note { margin: 2px 0 8px; } body.cc .twr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 body.cc .twr > b { font-weight: 600; } body.cc .twc { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }

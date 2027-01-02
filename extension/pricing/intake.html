@@ -60,14 +60,14 @@
       <div id="cdwrap" hidden>
         <details class="cdd" id="cdd">
           <summary><b>Conditions</b> <span class="dim" id="cdline"></span> <span class="lnk">change</span></summary>
-          <p class="note">Scanned a few piles in one go? Find the first card of a pile and pick its condition. A button then shows
-            at the bottom to give the cards scanned after it the same condition. If that first card already has the right
-            condition, start on the second. One stray card: just pick its condition. Cards are in the order you scanned them.
+          <p class="note">Scanned a few piles in one go? Click the first card of a pile, then hold Shift and click its last card:
+            every card between is selected. Then pick the condition in the bar at the bottom. Do the next pile the same way.
+            One stray card: just pick its condition on its row. Cards are in the order you scanned them.
             Nothing changes on TCGplayer until you press the gold button.</p>
           <p class="note warn" id="cdpin" hidden>This batch was pushed to Staged, so its conditions can't change here now.</p>
           <div id="cdl" class="crl"></div>
         </details>
-        <div class="bar cdbar" id="cdbar" hidden><button id="cdpile" class="sm pile" hidden></button><button id="cdgo" class="main"></button><button id="cdundo" class="sm">Undo my changes</button><span id="cdst"></span></div>
+        <div class="bar cdbar" id="cdbar" hidden><span class="cdsel" id="cdsel" hidden><b id="cdseln"></b><button class="sm" data-set="Near Mint">NM</button><button class="sm" data-set="Lightly Played">LP</button><button class="sm" data-set="Moderately Played">MP</button><button class="sm" data-set="Heavily Played">HP</button><button class="sm" data-set="Damaged">DMG</button><button class="sm ghost" id="cdselx">Clear</button></span><button id="cdgo" class="main"></button><button id="cdundo" class="sm">Undo my changes</button><span id="cdst"></span></div>
         <p class="note warn" id="cdwarn" hidden></p>
         <div class="callout stop twins" id="cdtw" hidden></div>
         <div class="bar cdout" id="cdout" hidden></div>

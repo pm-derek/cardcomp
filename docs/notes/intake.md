@@ -296,4 +296,18 @@ conditions on my behalf in a way that's really easy".
   and `isPushed` still stop a change); a hand push in Scan & Identify in the second between the last read and the call is
   only caught by TCGplayer's version number, if it counts a push.
 - 2027-01-02 (0.9.133, needs the Pull Sheet script of the same day): `inWhereAsk` also returns `cards` ([name, number, condition, copies] of the kept cards) and `sig`; the page sends the cards with `intakewhere` and the sig is part of the box's key, so a changed condition asks the sheet again. The sheet owns the rule (which conditions may share a batch, and never a batch that holds one of these cards in another condition, Derek: "make sure that there are no cards of the same name but different condition"); the page only shows what comes back. An older script ignores the cards and answers as before.
-
+- 2027-01-01 evening (0.9.136), two changes Derek asked for mid batch:
+  - Mix-up checks stick. Derek: "once i validate cards, they sdhoulnt show up again if i 're-read' the batch (which ahppens
+    after i fix those cards on tcgp)". A tick used to belong to the whole group and held only while the group's list of scans
+    was the same, so one fix un-ticked every card in it. Now `inMixOk` keeps `seen[scan]` = that scan's card id, name, set,
+    number, condition, printing and group. After Read again a checked scan shows again only when one of those changed; a
+    "wrong" mark is dropped the same way once the scan changed. Old group ticks become per-card checks once. A group folds when
+    every card in it is checked; a group whose every card is marked wrong has nothing to tick.
+  - Several cards at once in Conditions. Derek: "i need to be able to quickly select multiple cards at once. could be a shift
+    click like on spreadsheets or a lcick and drag". A tick box per row; a click on the row ticks it, Shift+click ticks every
+    card from the last ticked one to this one (left-out cards and rows the page can't change are never ticked); the bar at the
+    bottom then shows "N selected: set to NM / LP / MP / HP / DMG" and Clear. A pick in the dropdown of a ticked row also goes
+    to all ticked rows. It REPLACES "Also the N scanned after scan X": marking three piles in a row with that button, without
+    sending between, gave wrong piles (every later card already counted as chosen, so the next pile reached nothing).
+    `inCondReach` and the `after` argument of `inCondFill` are no longer used by the page. Ticking sends nothing; the gold
+    button, its countdown and `inCondPlan` are unchanged.

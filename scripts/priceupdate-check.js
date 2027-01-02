@@ -166,7 +166,7 @@ async function main() {
     const sj = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true" }, body: JSON.stringify(o) });
     if (b.op === "propose" && M.propose) return sj(M.propose);
     if (b.op === "applied" && M.busyApplied) { M.busyApplied--; return sj({ ok: false, why: "the Pull Sheet is still busy after 2.5 minutes (another run is going). Nothing was changed: wait a minute, then press the button again" }); }
-    if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, { seq: 4, why: "MIX-UP: 1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol | high value", mix: "1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol", rest: "high value", mk: [["first", ""], ["set", "Base Set = no symbol; also in Base Set 2"]] }, { seq: 2, why: "special set (Blister Exclusives)" }] });
+    if (b.op === "batchcheck") return sj({ ok: true, total: 6, flags: [{ seq: 6, why: "high value" }, ...(M.mix2 ? [{ seq: 1, why: "MIX-UP: 1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol", mix: "1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol", mk: [["first", ""], ["set", "Base Set = no symbol; also in Base Set 2"]] }] : []), { seq: 4, why: "MIX-UP: 1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol | high value", mix: "1st Edition: check the stamp is there; also printed in Base Set 2: check the set symbol", rest: "high value", mk: [["first", ""], ["set", "Base Set = no symbol; also in Base Set 2"]] }, { seq: 2, why: "special set (Blister Exclusives)" }] });
     if (b.op === "stagedsave") { const rs = b.csv.trim().split("\r\n").slice(1); return sj(M.stWhy ? { ok: false, why: M.stWhy } : { ok: true, rows: rs.length, copies: 5, idsOff: 0, batch: b.batch || "", note: M.stNote || "" }); }
     // the sheet's send marks, as inSent_ / stUpload_ keep them: moving before the move, live after, never handed over twice
     if (b.op === "intakesent") {
@@ -572,11 +572,35 @@ async function main() {
   ok("common mix-ups show above the other checks: a card once, under the questions it shares with others, with its other flag");
   await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg .cr", (e) => e.classList.contains("fix")));
   assert(/1 card\(s\) marked wrong: fix them in Scan & Identify/.test(await page.$eval("#mxsum", (e) => e.textContent)));
-  await page.click("#mxg .mxg .mxok"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && e.querySelectorAll(".cr.fix").length === 1));
+  assert(await page.$eval("#mxg .mxg .mxok", (b) => b.disabled && b.textContent === "Marked wrong") && await page.$eval("#mxg .mxg", (e) => !e.classList.contains("done")));
+  await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg .mxok", (b) => !b.disabled && b.textContent === "Looks right"));
+  await page.click("#mxg .mxg .mxok"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && !e.querySelector(".cr")));
   assert(/1 of 1 groups checked/.test(await page.$eval("#mxsum", (e) => e.textContent)));
-  await page.click("#mxg .mxg .cr"); assert(await page.$eval("#mxg .mxg", (e) => e.classList.contains("done") && !e.querySelector(".cr")));
   await page.click("#mxg .mxg .mxok"); assert.strictEqual((await mixRows()).length, 1);
-  ok("a group ticked folds to one line (cards marked wrong stay in sight); both are notes that block nothing");
+  ok("a group ticked folds to one line; a group whose every card is marked wrong has nothing left to tick; both are notes that block nothing");
+  {
+    // Derek, 2027-01-01: "once i validate cards, they sdhoulnt show up again if i 're-read' the batch (which ahppens after i fix those cards on tcgp)"
+    const again = async () => { await page.click("#again"); await page.waitForTimeout(250); await page.waitForFunction(() => /^Read /.test(document.getElementById("rst").textContent), null, { timeout: 20000 }); };
+    const seqs = async () => (await mixRows()).map((r) => r[3]).sort(), grp = () => page.$eval("#mxg .mxg", (e) => [e.classList.contains("done"), e.querySelector(".mxok").textContent, e.querySelector(".mxq").textContent]);
+    const ql0 = QL.length, sc0 = M.sheetCalls.length, pc0 = PICS.length;
+    M.mix2 = true; await again(); assert.deepStrictEqual(await seqs(), ["1", "4"]);
+    await page.click("#mxg .mxg .mxok"); assert.deepStrictEqual(await seqs(), []); assert((await grp())[0]);
+    await again(); assert.deepStrictEqual(await seqs(), []); assert((await grp())[0]);
+    ok("Read again with nothing changed: the cards he checked stay checked");
+    QLP.cond = { 1: "Lightly Played" }; await again();
+    let g = await grp(); assert.deepStrictEqual(await seqs(), ["1"]); assert(!g[0] && g[1] === "The rest look right" && /2 cards.*1 already checked/.test(g[2]), g.join(" / "));
+    ok("Read again after one scan changed: only that scan shows again, the other stays checked");
+    await page.click("#mxg .mxg .mxok"); assert((await grp())[0]); await again(); assert((await grp())[0]);
+    await page.click("#mxg .mxg .mxok"); assert.deepStrictEqual(await seqs(), ["1", "4"]);   // undo brings the whole group back
+    await page.click('#mxg .cr[data-seq="1"]'); assert(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix")));
+    await page.click("#mxg .mxg .mxok"); assert.deepStrictEqual(await seqs(), ["1"]);   // the rest look right: the wrong one stays in sight
+    await again(); assert(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix")));
+    QLP.cond = { 1: "Damaged" }; await again();
+    g = await grp(); assert.deepStrictEqual(await seqs(), ["1"]); assert(!(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix"))) && !g[0] && /1 already checked/.test(g[2]), g.join(" / "));
+    ok("a card marked wrong and then fixed in Scan & Identify: the mark is gone after Read again and it asks to be checked, the rest stay checked");
+    M.mix2 = false; QLP.cond = null; await page.evaluate(() => localStorage.removeItem("inMixOk")); await again(); assert.deepStrictEqual(await seqs(), ["4"]);
+    QL.length = ql0; M.sheetCalls.length = sc0; PICS.length = pc0;   // the later counts are of the first read and the save
+  }
   await page.setViewportSize({ width: 900, height: 800 });
   assert(await page.$$eval("#flags, #mxg", (ts) => ts.every((t) => t.scrollWidth <= t.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1)), "a list scrolls sideways at 900 px");
   ok("both lists fit a 900 px window with no sideways scrolling");
@@ -682,25 +706,37 @@ async function main() {
     assert(/^scan 4$/.test(await cd('#cdl .cr[data-seq="4"] .crw span')) && /scan 2 · left out/.test(await cd('#cdl .cr[data-seq="2"] .crw span')) && await page.$eval('#cdl select[data-cond="2"]', (e) => e.disabled), "each row names its scan; a left-out card can't be picked");
     // nothing moves under the mouse: the rows keep their place through a pick, the pile tap and the red box (review, 2027-01-01)
     const ys = () => page.$$eval("#cdl .cr", (l) => l.map((r) => Math.round(r.getBoundingClientRect().top + scrollY) + "/" + Math.round(r.getBoundingClientRect().height)).join(" ")), y0 = await ys();
-    // a pile: pick on the first card, then one tap for the rest
-    await page.selectOption('#cdl select[data-cond="4"]', "Moderately Played");
-    assert.strictEqual(await cd("#cdpile"), "Also the 2 scanned after scan 4: MP"); assert.strictEqual(await cd("#cdgo"), "Change 1 condition in Scan & Identify"); assert.strictEqual(await ys(), y0, "the list stays put after a pick");
-    await page.click("#cdpile");
+    // a pile (Derek, 2027-01-01: "i need to be able to quickly select multiple cards at once. could be a shift click like on spreadsheets"):
+    // click its first card, Shift+click its last, then one pick for all of them
+    const tk = () => page.$$eval("#cdl .cdk", (l) => l.filter((k) => k.checked).map((k) => k.dataset.tick).join(","));
+    await page.click('#cdl .cdk[data-tick="4"]'); assert.strictEqual(await tk(), "4"); assert.strictEqual(await cd("#cdseln"), "1 selected: set to"); assert.strictEqual(await ys(), y0, "the list stays put after a tick");
+    await page.click('#cdl .cr[data-seq="6"] .crc b', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "4,5,6"); assert.strictEqual(await cd("#cdseln"), "3 selected: set to");
+    assert(await page.$eval('#cdl .cr[data-seq="5"]', (r) => r.classList.contains("sel")) && await page.$eval("#cdgo", (e) => e.hidden)); assert.strictEqual((QLP.conds || []).length, 0, "ticking sends nothing");
+    await page.click('#cdl .cr[data-seq="5"] .crc b'); assert.strictEqual(await tk(), "4,6", "a click on a ticked row unticks it"); await page.click('#cdl .cdk[data-tick="5"]'); assert.strictEqual(await tk(), "4,5,6");
+    await page.click("#cdselx"); assert.strictEqual(await tk(), ""); assert(await page.$eval("#cdbar", (e) => e.hidden));
+    await page.click('#cdl .cdk[data-tick="6"]'); await page.click('#cdl .cdk[data-tick="4"]', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "4,5,6", "Shift+click works upwards too");
+    await page.selectOption('#cdl select[data-cond="4"]', "Moderately Played");   // a pick on a ticked row is a pick for all the ticked rows
+    assert.strictEqual(await tk(), ""); assert(await page.$eval("#cdsel", (e) => e.hidden)); assert.strictEqual(await ys(), y0, "the list stays put after a pick");
     assert.deepStrictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.map((r) => r.dataset.seq + ":" + r.querySelector("select").value)), ["4:Moderately Played", "5:Moderately Played", "6:Moderately Played"]);
-    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG after your 3 changes"); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify"); assert(await page.$eval("#cdpile", (e) => e.hidden));
+    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG after your 3 changes"); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify");
     // the two Gammas (scan 3 Heavily Played, scan 5 now Moderately Played) are the same card in two conditions
     assert(/same card is in this batch in two conditions/.test(await cd("#cdtw")) && /Gamma/.test(await cd("#cdtw"))); assert.strictEqual(await ys(), y0, "the list stays put when the red box shows");
     assert(await page.$eval("#go", (e) => e.disabled) && /3 condition changes are not in Scan & Identify yet/.test(await cd("#savesum")) && await page.$eval("#block", (e) => e.hidden), "step 3 waits for the changes, and says so in step 3");
     assert.strictEqual((QLP.conds || []).length, 0, "choosing sends nothing");
-    // a second pile started above stops at the one below
-    await page.selectOption('#cdl select[data-cond="1"]', "Lightly Played"); assert.strictEqual(await cd("#cdpile"), "Also the 1 scanned after scan 1 (up to your next pile): LP");
-    await page.selectOption('#cdl select[data-cond="1"]', "Damaged"); assert(await page.$eval("#cdpile", (e) => e.hidden)); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify");
+    // a second pile marked before sending: the first pile's picks stay as they are (coordinator, 2027-01-01: the old "also the N
+    // scanned after" button gave MMM HMM DMM for three piles marked in a row), and a left-out card is never ticked
+    await page.click('#cdl .cdk[data-tick="1"]'); await page.click('#cdl .cr[data-seq="3"] .crc b', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "1,3");
+    assert(await page.$eval('#cdl .cdk[data-tick="2"]', (k) => k.disabled));
     if (process.env.SHOTC) { await page.evaluate(() => document.querySelectorAll("body *").forEach((e) => { if (/fixed|sticky/.test(getComputedStyle(e).position) && !e.closest("#cdwrap")) e.style.visibility = "hidden"; })); await page.locator("#cdwrap").screenshot({ path: process.env.SHOTC }); }
+    await page.click('#cdsel button[data-set="Lightly Played"]');
+    assert.deepStrictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.map((r) => r.dataset.seq + ":" + r.querySelector("select").value)), ["1:Lightly Played", "3:Lightly Played", "4:Moderately Played", "5:Moderately Played", "6:Moderately Played"]);
+    assert.strictEqual(await cd("#cdgo"), "Change 5 conditions in Scan & Identify"); assert.strictEqual((QLP.conds || []).length, 0);
+    await page.selectOption('#cdl select[data-cond="1"]', "Damaged"); await page.selectOption('#cdl select[data-cond="3"]', "Heavily Played"); assert.strictEqual(await cd("#cdgo"), "Change 3 conditions in Scan & Identify");
     // narrow window: no row grows or overflows
     { await page.setViewportSize({ width: 660, height: 900 }); const hs = await page.$$eval("#cdl .cr", (l) => l.map((r) => [Math.round(r.getBoundingClientRect().height), r.scrollWidth <= r.clientWidth + 1]));
       assert(hs.every((h) => h[0] <= 140 && h[1]), JSON.stringify(hs)); await page.setViewportSize({ width: 1280, height: 900 }); }
     // the button counts down and can be cancelled; during the countdown nothing can be picked, so what he confirmed is what goes
-    await page.click("#cdgo"); assert(/^Cancel \(changing in/.test(await cd("#cdgo"))); assert(await page.$eval('#cdl select[data-cond="1"]', (e) => e.disabled) && await page.$eval("#cdundo", (e) => e.disabled), "locked during the countdown");
+    await page.click("#cdgo"); assert(/^Cancel \(changing in/.test(await cd("#cdgo"))); assert(await page.$eval('#cdl .cdk[data-tick="1"]', (e) => e.disabled) && await page.$eval('#cdl select[data-cond="1"]', (e) => e.disabled) && await page.$eval("#cdundo", (e) => e.disabled), "locked during the countdown");
     await page.click("#cdgo"); assert(/Cancelled\. Nothing was changed/.test(await cd("#cdst"))); assert.strictEqual((QLP.conds || []).length, 0); assert(!(await page.$eval('#cdl select[data-cond="1"]', (e) => e.disabled)));
     // a push on record for this batch: nothing is sent
     await page.evaluate(() => localStorage.setItem("inPushAt", JSON.stringify({ 81001: Date.now() })));
@@ -708,9 +744,9 @@ async function main() {
     await page.evaluate(() => localStorage.removeItem("inPushAt"));
     await page.click("#cdgo"); await page.waitForFunction(() => /^✓ 3 conditions changed/.test(document.getElementById("cdst").textContent), null, { timeout: 30000 });
     assert.strictEqual(QLP.conds.length, 1); assert.deepStrictEqual(QLP.conds[0], { updates: [4, 5, 6].map((q) => ({ batchItemId: 9000 + q, productCatalogId: "catAbC" + q, condition: "Moderately Played", version: 0, prevProductCatalogId: "catAbC" + q, prevCondition: q === 5 ? "Heavily Played" : "Damaged" })), waitForIndexing: true });
-    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG"); assert.strictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.length), 0); assert(await page.$eval("#cdgo", (e) => e.hidden) && await page.$eval("#cdpile", (e) => e.hidden));
+    assert.strictEqual(await cd("#cdline"), "3 MP · 1 HP · 1 DMG"); assert.strictEqual(await page.$$eval("#cdl .cr.chg", (l) => l.length), 0); assert(await page.$eval("#cdgo", (e) => e.hidden) && await page.$eval("#cdsel", (e) => e.hidden));
     assert(!/condition change/.test(await cd("#savesum")), "step 3 opens again");
-    ok("a pile in two taps that stops at the next pile, rows that never move, a countdown he can cancel with the pickers locked, one call with exactly those scans, then the batch read fresh");
+    ok("a pile by click and Shift+click then one pick, a second pile that leaves the first alone, rows that never move, a countdown he can cancel with the pickers locked, one call with exactly those scans, then the batch read fresh");
     // leave one of the two Gammas out, and put it back
     await page.click('#cdtw button[data-out="5"]'); assert(await page.$eval("#cdtw", (e) => e.hidden)); assert(/Left out of this intake:.*Gamma · MP · scan 5/.test(await cd("#cdout"))); assert(/Saves 4 card/.test(await cd("#savesum")));
     await page.click('#cdout button[data-back="5"]'); assert(!(await page.$eval("#cdtw", (e) => e.hidden)) && await page.$eval("#cdout", (e) => e.hidden));
