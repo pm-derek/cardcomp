@@ -233,6 +233,26 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     assert.strictEqual(await jr(1).locator("input.price").inputValue(), "17.99"); assert.strictEqual(M.store.lgB77.fix[501].cond, "LP"); assert.strictEqual(String(M.store.lgB77.picks[501].pid), "9001"); assert(/Confirmed/.test(await row(1).textContent())); ok("the condition is one tap on the row: the listing id and price follow, the confirmed card stays");
     await row(2).locator(".lgsel.cond").selectOption("LP"); await page.waitForFunction(() => /Left out/.test(document.querySelectorAll("#jptab tbody tr")[1].textContent)); assert(/no listing id for this card in Lightly Played/.test(await jr(2).textContent())); assert(/1 card, 1 copy in the file\. 1 left out/.test(await txt("jdst")));
     await row(2).locator(".lgsel.cond").selectOption("NM"); await page.waitForFunction(() => !/Left out/.test(document.querySelector("#jptab").textContent)); assert.strictEqual(M.store.lgB77.fix[502], undefined); ok("a condition TCGplayer has no id for is left out of the file with the reason");
+    {
+      // Derek, 2027-01-01: "i need to be able to quickly select multiple cards at once. could be a shift click like on spreadsheets", then "non-eng scans can also do conditon updates right?"
+      const tk = () => page.$$eval("#rows .lk", (l) => l.filter((k) => k.checked).map((k) => k.closest(".lr").dataset.seq).join(",")), calls0 = M.calls.length;
+      const ids = await page.$$eval("#rows .lr", (l) => l.filter((e) => e.querySelector(".lk")).map((e) => e.dataset.seq)); assert(ids.length >= 2, ids.join());
+      const a = Number(ids[0]), b = Number(ids[ids.length - 1]);
+      await row(a).locator(".lk").click(); assert.strictEqual(await tk(), String(a)); assert(await page.locator("#selbar").isVisible());
+      await row(b).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), ids.join(), "Shift+click ticks every row on screen between"); assert(new RegExp("^" + ids.length + " selected \\(#" + a + " to #" + b + "\\): condition$").test(await txt("seln")), await txt("seln"));
+      await page.click("#selx"); assert.strictEqual(await tk(), ""); assert(await page.locator("#selbar").isHidden());
+      await row(a).locator(".lk").click(); await row(a).locator(".lk").click(); await row(b).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), String(b), "Shift+click never runs from a row that is no longer ticked"); await page.click("#selx");
+      await row(1).locator(".lk").click(); await row(2).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), "1,2");
+      if (SHOT) await page.screenshot({ path: path.join(SHOT, "lang-select.png") });
+      await page.click('#selbar button[data-set="MP"]'); await page.waitForFunction(() => !document.querySelector("#rows .lk:checked"));
+      assert.strictEqual(M.store.lgB77.fix[501].cond, "MP"); assert.strictEqual(M.store.lgB77.fix[502].cond, "MP"); assert.strictEqual(await row(1).locator(".lgsel.cond").inputValue(), "MP"); assert(await page.locator("#selbar").isHidden());
+      assert.strictEqual(Object.keys(M.store.lgB77.fix).filter((k) => (M.store.lgB77.fix[k] || {}).cond === "MP").length, 2, "only the ticked scans");
+      await row(1).locator(".lk").click(); await row(2).locator(".lk").click({ modifiers: ["Shift"] }); await row(1).locator(".lgsel.cond").selectOption("LP");   // a pick on a ticked row goes to all ticked rows
+      await page.waitForFunction(() => !document.querySelector("#rows .lk:checked")); assert.strictEqual(M.store.lgB77.fix[501].cond, "LP"); assert.strictEqual(M.store.lgB77.fix[502].cond, "LP");
+      await row(2).locator(".lgsel.cond").selectOption("NM"); await page.waitForFunction(() => !/Left out/.test(document.querySelector("#jptab").textContent)); assert.strictEqual(M.store.lgB77.fix[502], undefined);
+      assert.strictEqual(await jr(1).locator("input.price").inputValue(), "17.99"); assert.strictEqual(M.calls.slice(calls0).filter((c) => !/^GH GET |^GET /.test(c)).length, 0, "nothing is written anywhere but this page's own notes");
+      ok("several scans at once: tick, Shift+click, one condition from the bar or from a ticked row's picker; only the ticked scans, nothing sent to TCGplayer");
+    }
     await jr(1).locator("input.price").fill("$30"); await jr(1).locator("input.price").press("Enter"); await page.waitForFunction(() => document.querySelector("#jptab input.price.fixed")); assert.strictEqual(M.store.lgB77.price[501], 30);
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#jpdl")]); const csv = fs.readFileSync(await dl.path(), "utf8").trim().split("\r\n");
     assert(/^japanese-upload-.*\.csv$/.test(dl.suggestedFilename())); assert.strictEqual(csv.length, 3); assert(/^112,Pokemon Japan,SV4a: Shiny Treasure ex,Ditto 309 190,,309,,Lightly Played Holofoil,15,,,,,1,30\.00,$/.test(csv[1]), csv[1]); assert(/^131,.*,Near Mint Holofoil,60,,,,,1,70\.00,$/.test(csv[2]), csv[2]);
