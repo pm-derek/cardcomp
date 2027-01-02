@@ -320,6 +320,18 @@
     if (title) info.append(el("span", "ttl", title));
     else if (chosen && chosen.kind === "en") info.append(el("span", "lflag", "No listing title yet: type the number printed on the card."));
     if (st === "todo" && S.changed && S.changed[r.id]) info.append(el("span", "lflag", "You changed this card in Scan & Identify after confirming it here: check it again."));
+    // the printing is his to pick, never preselected (Derek, 2027-01-02: "reverse holofoil, holofoil, unlimited ... shadowless,
+    // don't we need the ability to check those?"). Only on a card he confirmed, and only when CardComp knows more than one.
+    if (st === "ok") { const ps = lgPrints(S.idx, chosen.pid), cur = S.print[r.id];
+      if (ps.length > 1 || (cur != null && !ps.some((x) => lgPrintKey(x.k) === lgPrintKey(cur)))) {
+        const w = el("label", "prow"), sl = el("select", "lgsel print"); sl.disabled = S.busy; sl.setAttribute("aria-label", "Printing of scan " + r.seq);
+        const has = cur != null && ps.some((x) => lgPrintKey(x.k) === lgPrintKey(cur)); if (cur == null) sl.append(new Option("Which printing?", "?"));
+        ps.forEach((x) => sl.append(new Option(x.k + (x.m > 0 && chosen.kind === "jp" ? " · " + usd(x.m) : ""), x.k)));   // the market price is the Japanese card's own; a Chinese / Korean copy on the English page has no such price if (cur != null && !has) sl.append(new Option(cur || "Normal", cur));
+        sl.value = cur == null ? "?" : has ? ps.find((x) => lgPrintKey(x.k) === lgPrintKey(cur)).k : cur;
+        sl.onchange = () => { if (sl.value === "?") return; S.print[r.id] = sl.value; delete S.price[r.id]; S.again = false; S.keep.add(r.id); save(); paint(); };
+        w.append(el("span", "", "Printing"), sl); info.append(w);
+        if (cur == null) info.append(el("span", "lflag", "Pick the printing of your card" + (r.read && r.read.finish && r.read.finish !== "unknown" ? " (the scan looks " + r.read.finish + ")" : "") + "."));
+      } }
     if (st === "todo" && !r.waiting) r.flags.forEach((f) => info.append(el("span", "lflag", f)));
     const act = el("div", "la");
     if (st === "todo") {
@@ -480,7 +492,10 @@
     if (!J) return out;
     let list = (J.skus[String(p.pid)] || []).filter((x) => x.c === code);
     out.prints = [...new Set(list.map((x) => x.p || ""))];
-    if (out.prints.length > 1) list = list.filter((x) => (x.p || "") === S.print[r.id]); else out.print = out.prints[0] || "";
+    const want = S.print[r.id]; out.mine = out.prints.find((x) => want != null && lgPrintKey(x) === lgPrintKey(want));
+    if (out.prints.length > 1) list = list.filter((x) => out.mine !== undefined && (x.p || "") === out.mine); else out.print = out.prints[0] || "";
+    if (want != null && out.mine === undefined) list = [];   // his printing is not the one TCGplayer lists: no price of another printing on this line
+    if (want == null && lgPrints(S.idx, p.pid).length > 1) list = [];   // the row still asks for the printing
     if (list.length === 1) {
       const x = list[0]; out.m = Number(x.m) || 0;
       const mine = J.pc && J.pc[x.s];
@@ -508,8 +523,8 @@
       const tr = document.createElement("tr"), td = (t, c) => { const d = el("td", c || "", t); tr.append(d); return d; }, why = outBy.get(L.r.seq);
       td("#" + L.r.seq, "n"); const c = td(""); c.append(el("b", "", L.p.name), el("span", "lsub", [L.p.set, L.p.num].filter(Boolean).join(" · ")));
       const cc = td(L.code ? LG_CONDS[L.code] : "Not chosen");
-      if (L.prints.length > 1) { const ps = el("select", "lgsel print"); ps.setAttribute("aria-label", "Printing of scan " + L.r.seq); if (!L.prints.includes(S.print[L.r.id])) ps.append(new Option("Which printing?", "")); L.prints.forEach((x) => ps.append(new Option(x || "Normal", x))); ps.value = L.prints.includes(S.print[L.r.id]) ? S.print[L.r.id] : "";
-        ps.onchange = () => { if (ps.value === "" && !L.prints.includes("")) return; S.print[L.r.id] = ps.value; delete S.price[L.r.id]; S.again = false; save(); paintJp(); }; cc.append(ps); }
+      if (L.prints.length > 1) { const ps = el("select", "lgsel print"); ps.setAttribute("aria-label", "Printing of scan " + L.r.seq); if (L.mine === undefined) ps.append(new Option("Which printing?", "?")); L.prints.forEach((x) => ps.append(new Option(x || "Normal", x))); ps.value = L.mine === undefined ? "?" : L.mine;
+        ps.onchange = () => { if (ps.value === "?") return; S.print[L.r.id] = ps.value || "Normal"; delete S.price[L.r.id]; S.again = false; save(); paintJp(); }; cc.append(ps); }
       else if (L.print) cc.append(el("span", "lsub", L.print));
       td(L.m ? usd(L.m) : "none", "n");
       const pc = td("", "n"), i = el("input", "num price"); i.type = "text"; i.inputMode = "decimal"; i.size = 7; i.maxLength = 9; i.autocomplete = "off"; i.setAttribute("aria-label", "Your price for scan " + L.r.seq);
@@ -552,7 +567,7 @@
 
   $("copy").onclick = async () => {
     const fresh = {}; for (const r of S.rows) { const p = S.picks[r.id]; if (p) fresh[r.id] = Object.assign({}, p, { title: titleOf(r, p) }); }   // titles as the rows show them now, also for cards confirmed by an older version
-    const text = lgList(S.rows, fresh);
+    const text = lgList(S.rows, fresh, S.print);
     try { await navigator.clipboard.writeText(text); $("cst").className = "ok"; $("cst").textContent = "✓ Copied " + (text.split("\n").length - 1) + " cards. Paste into a sheet."; }
     catch (_) { $("cst").className = "err"; $("cst").textContent = "Couldn't copy. Click the page once and press it again."; }
   };
