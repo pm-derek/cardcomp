@@ -1739,6 +1739,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       return { t: a.textContent, w: b.width, h: b.height, x: b.left + b.width / 2, y: b.top + b.height / 2, hit: document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === a, below: p.top >= r.bottom - 1 }; });
     ok(sw && sw.t === "on" && sw.w > 10 && sw.h >= 24 && sw.hit && sw.below, "full view: \"scan fast pick: on\" is in sight under the results: " + JSON.stringify(sw));
     if (process.env.PM_SHOT) await page.screenshot({ path: process.env.PM_SHOT });
+    {   // "copy screen" (2027-01-01): the app's screen dump from the panel, since the notification's button captured the shade
+      const d0 = (await calls()).filter((x) => x.n === "dump").length;
+      const dm = await page.evaluate(() => { const a = document.querySelector("#phonepm a.pmdump"); if (!a) return null; a.scrollIntoView({ block: "center" }); const b = a.getBoundingClientRect(), r = document.querySelector("#results").getBoundingClientRect(); a.click(); return { h: b.height, below: b.top >= r.bottom - 1, t: a.textContent }; });
+      const d1 = (await calls()).filter((x) => x.n === "dump").length;
+      ok(dm && dm.h >= 24 && dm.below && d1 === d0 + 1 && /copied/.test(dm.t), "full view: \"copy screen\" sits under the results and asks the app for one dump: " + JSON.stringify(dm));
+      const still = await page.evaluate(() => ({ t: (document.querySelector("#phonepm a.pmsw") || {}).textContent, ls: localStorage.getItem("cardcomp_picmodel") }));
+      ok(still.t === "on" && still.ls !== "off", "and it leaves the scan fast pick switch alone");
+      await page.evaluate(() => document.querySelector("#phonepm a.pmsw").scrollIntoView({ block: "center" }));
+    }
     if (sw) await page.mouse.click(sw.x, sw.y); await page.waitForTimeout(300);
     const sw2 = await page.evaluate(() => ({ t: (document.querySelector("#phonepm a.pmsw") || {}).textContent || "", ls: localStorage.getItem("cardcomp_picmodel"), on: window.__phone.pm().on }));
     ok(sw2.t === "off" && sw2.ls === "off" && !sw2.on, "a tap turns it off: " + JSON.stringify(sw2));

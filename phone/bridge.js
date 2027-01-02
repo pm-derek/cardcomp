@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.50";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.51";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -317,6 +317,9 @@
       el = document.createElement("div"); el.id = "phonepm";
       el.style.cssText = "margin:14px 10px 18px;font-size:12px;color:var(--dim)";
       el.onclick = (e) => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); e.stopPropagation();
+        // "copy screen": the app's screen dump, started from the panel. The notification's button ran with the shade down,
+        // so it captured the shade and nothing of Whatnot (Derek, 2027-01-01). Goes to his clipboard only, nothing is sent.
+        if (a.classList.contains("pmdump")) { try { A.dump(); } catch (_) {} a.textContent = "copied: paste it to Claude"; setTimeout(() => { a.textContent = "copy screen"; }, 4000); return; }
         if (pmFailed()) { pmStarted = null; pmDone = false; if (typeof PM !== "undefined") { PM.loading = null; PM.err = ""; } }   // try the download again
         else { try { localStorage.setItem("cardcomp_picmodel", pmWanted() ? "off" : "on"); } catch (_) {} }
         pmLoad(); pmPaint(); };
@@ -324,7 +327,7 @@
     }
     const show = MODE === "list" ? "" : "none"; if (el.style.display !== show) el.style.display = show;
     const st = !pmWanted() ? "off" : pmOn() ? "on" : pmFailed() ? "did not load" : "loading";
-    const html = `scan fast pick: <a class="pmsw" href="#" style="color:var(--blue);padding:8px 4px">${st}</a> <span>${st === "on" ? "one read, the picture picks the printing · tap to turn off" : st === "off" ? "scans read twice, as before · tap to turn on" : st === "loading" ? "scans read twice until it is ready" : "scans read twice, as before · tap to try again"}</span>`;
+    const html = `scan fast pick: <a class="pmsw" href="#" style="color:var(--blue);padding:8px 4px">${st}</a> <span>${st === "on" ? "one read, the picture picks the printing · tap to turn off" : st === "off" ? "scans read twice, as before · tap to turn on" : st === "loading" ? "scans read twice until it is ready" : "scans read twice, as before · tap to try again"}</span>` + (typeof A.dump === "function" ? `<br><a class="pmdump" href="#" style="color:var(--dim);padding:8px 4px;display:inline-block">copy screen</a>` : "");
     if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   }
   P.pm = () => ({ wanted: pmWanted(), on: pmOn(), err: typeof PM !== "undefined" ? PM.err : "" }); P.pmLoad = pmLoad;   // tests
