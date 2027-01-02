@@ -60,6 +60,7 @@
   // the tiles it drew when it loaded, ended shows included, and the old resend once a minute kept them "fresh" for as
   // long as the tab stayed open. Each show now carries when this page last drew or changed its tile (`at`: first seen
   // in this load, or its text changed since); CardComp dims a show not confirmed in 7 min and drops it after 20.
+  const MAX = 240, BORN = Date.now();   // most rooms read off one page; when this page's script started
   const DRAWN = new Map();   // id -> [tile text, time first drawn like this]
   function read() {
     const cur = here(), seen = new Set(), shows = [], now = Date.now();
@@ -71,19 +72,18 @@
       if (!d || d[0] !== sig) DRAWN.set(id, [sig, now]);
       delete sh.live; sh.at = DRAWN.get(id)[1];
       shows.push(sh);
-      if (shows.length >= 120) break;
+      if (shows.length >= MAX) break;
     }
     return shows;
   }
-  function send() {
+  function send(whole, then) {   // whole: a refresh just reached the end. Only that one read says so: pressing Back redraws the first screen only
     const shows = read(), sig = JSON.stringify(shows.map((x) => [x.id, x.at]));
     // a changed list now; the same list once a minute, so "last checked" stays true while the page sits open
     if (sig === LAST_SIG && Date.now() - LAST_AT < 60000) return;
     if (!shows.length && !LAST_SIG) return;   // a page that never showed a show says nothing
     LAST_SIG = sig; LAST_AT = Date.now();
-    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-live", page: location.pathname.slice(0, 80), shows, fullAt: FULL_URL === location.href ? FULL_AT : 0 }, () => chrome.runtime.lastError); } catch (_) {}   // extension reloaded: orphaned copy
+    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-live", page: location.pathname.slice(0, 80), shows, fullAt: whole ? Date.now() : 0 }, () => { void chrome.runtime.lastError; if (then) then(); }); } catch (_) {}   // extension reloaded: orphaned copy
   }
-  let FULL_AT = 0, FULL_URL = "";   // when a refresh last reached the end of this feed (the list is whole), and which feed
   // at most every 2 s: a stream page changes all the time (chat, timer), so a debounce would never settle
   const soon = () => { if (!T) T = setTimeout(() => { T = 0; send(); }, 2000); };
   function load() {
@@ -126,10 +126,8 @@
     const done = () => {
       ev.forEach((t) => window.removeEventListener(t, stopScroll, { capture: true }));
       const byHand = SC.stop, end = !byHand && SC.still >= 4; SC = null;
-      if (end) { FULL_AT = Date.now(); FULL_URL = location.href; }
-      LAST_SIG = ""; LAST_AT = 0; send();   // now, before the tab goes back behind the stream
+      LAST_SIG = ""; LAST_AT = 0; send(end && read().length < MAX, then && (() => then(byHand, end)));   // "done" only once the list is stored   // now, before the tab goes back behind the stream
       if (!byHand) saved.forEach(([b, y]) => { if (b) b.scrollTop = y; else window.scrollTo(0, y); });   // back where it was; left alone if he took over
-      if (then) then(byHand, end);
     };
     const atEnd = () => boxes.length ? boxes.every((b) => b.scrollTop + b.clientHeight >= b.scrollHeight - 2) : window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
     const step = () => {
@@ -157,7 +155,7 @@
   }
   function ask(left) {
     if (!FEED()) return;
-    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-mine" }, (r) => { if (chrome.runtime.lastError) return; if (r && r.scroll) asked(); else if (left) setTimeout(() => ask(left - 1), 1000); }); } catch (_) {}
+    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-mine", born: BORN }, (r) => { if (chrome.runtime.lastError) return; if (r && r.scroll) asked(); else if (left) setTimeout(() => ask(left - 1), 1000); }); } catch (_) {}
   }
   ask(2);   // again 1 and 2 s later: a tab the refresh just opened can be here before the extension noted it
   window.__ccScoutRead = read;   // tests

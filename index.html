@@ -2476,6 +2476,7 @@ window.addEventListener("message", e=>{
   if(!(fromSelf||fromPanel)) return;
   const p=WN_PENDING; if(!p || Date.now()-p.at>3000) return;
   if(!d.ok && d.why==="sold"){ p.show("lot sold, not sent", "var(--gold)"); WN_PENDING=null; return; }   // late tap after "Sold": logged for that card, nothing entered in Whatnot
+  if(!d.ok && d.why==="nostream"){ p.show("no stream in front, not sent", "var(--gold)"); WN_PENDING=null; return; }   // the Whatnot list is in front (Live now is refreshing)
   if(!d.ok && d.why==="under" && d.min){   // priced out: nothing opened in Whatnot; put the minimum in "your bid" so one tap on send bids it
     p.show("under next $"+d.min, "var(--red)"); WN_PENDING=null;
     document.querySelectorAll(".ovrin").forEach(i=>{ i.value=String(d.min); i.style.borderColor="var(--red)"; setTimeout(()=>{ i.style.borderColor=""; }, 4000); });
@@ -3571,25 +3572,29 @@ window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-scout-live-get-ack") return;
   const fromSelf=e.source===window && e.origin===location.origin, fromPanel=window.parent!==window && e.source===window.parent;
   if(!(fromSelf||fromPanel) || !d.ok || !Array.isArray(d.shows)) return;
-  LIVE_NOW={ at:Date.now(), checkedAt:+d.checkedAt||0, fullAt:+d.fullAt||0, can:d.canRefresh===true, shows:d.shows.filter(x=>x && /^[A-Za-z0-9-]{6,64}$/.test(x.id||"")) };
+  LIVE_NOW={ at:Date.now(), checkedAt:+d.checkedAt||0, fullAt:+d.fullAt||0, can:d.canRefresh===true, busy:d.busy===true, last:d.last||null, shows:d.shows.filter(x=>x && /^[A-Za-z0-9-]{6,64}$/.test(x.id||"")) };
+  if(LIVE_ACK && !LIVE_NOW.busy && LIVE_NOW.at>LIVE_ACK+500){   // the refresh is over: say how it ended when it did not load the list
+    const how=LIVE_NOW.last && +LIVE_NOW.last.at>=LIVE_BUSY ? LIVE_NOW.last.how : ""; LIVE_BUSY=LIVE_ACK=0; LIVE_WHY=how==="fail"?"fail":how==="other"?"page":""; }
   scoutTilesKeep(LIVE_NOW.shows);
   paintLiveBtn(); if(LIVE_OPEN && !(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("lvq"))) paintLiveBox();   // never repaint under the cursor while he types a search
 });
 setInterval(liveAsk, 20e3);
 // Refresh (Derek, 2027-01-01: the list must be whole, and refresh "only on your tap"): the extension brings his Whatnot list tab
-// forward, loads it, scrolls it to the end and puts the stream back. LIVE_BUSY = when he tapped; over when a newer read is in.
-const LIVE_BUSY_MS=45e3, SCOUT_OLD_MS=7*60e3; let LIVE_BUSY=0, LIVE_WHY="";
-const liveBusy=()=>!!LIVE_BUSY && Date.now()-LIVE_BUSY<LIVE_BUSY_MS && !(LIVE_NOW && LIVE_NOW.fullAt>LIVE_BUSY);
+// forward, loads it, scrolls it to the end and puts the stream back. LIVE_BUSY = when he tapped, LIVE_ACK = when
+// it started; over when the extension says so (it ends a stuck one itself), 130 s at most.
+const LIVE_BUSY_MS=130e3, SCOUT_OLD_MS=7*60e3; let LIVE_BUSY=0, LIVE_ACK=0, LIVE_WHY="";
+const liveBusy=()=>!!LIVE_BUSY && Date.now()-LIVE_BUSY<LIVE_BUSY_MS;
 function liveRefresh(){
   if(liveBusy()) return;
-  LIVE_BUSY=Date.now(); LIVE_WHY=""; extPost({type:"cardcomp-scout-refresh", req:"lr"+(++LIVE_SEQ)}); paintLiveBox();
-  const t0=LIVE_BUSY, tick=()=>{ if(LIVE_BUSY!==t0) return;
-    if(liveBusy()){ extPost({type:"cardcomp-scout-live-get", req:"lv"+(++LIVE_SEQ)}); setTimeout(tick, 2500); } else { LIVE_BUSY=0; paintLiveBox(); } };
+  LIVE_BUSY=Date.now(); LIVE_ACK=0; LIVE_WHY=""; extPost({type:"cardcomp-scout-refresh", req:"lr"+(++LIVE_SEQ)}); paintLiveBox();
+  const t0=LIVE_BUSY, tick=()=>{ if(LIVE_BUSY!==t0){ if(!LIVE_BUSY) paintLiveBox(); return; }
+    if(liveBusy()){ extPost({type:"cardcomp-scout-live-get", req:"lv"+(++LIVE_SEQ)}); setTimeout(tick, 2500); } else { LIVE_BUSY=LIVE_ACK=0; LIVE_WHY="fail"; paintLiveBox(); } };
   setTimeout(tick, 2500);
 }
 window.addEventListener("message", e=>{
   const d=e.data; if(!d || d.type!=="cardcomp-scout-refresh-ack") return;
   if(!((e.source===window && e.origin===location.origin) || (window.parent!==window && e.source===window.parent))) return;
+  if(d.ok){ if(LIVE_BUSY) LIVE_ACK=Date.now(); return; }
   if(!d.ok){ LIVE_BUSY=0; LIVE_WHY=d.need==="page"?"page":"fail"; paintLiveBox(); } });
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) liveAsk(); });
 // Whatnot's category on the tile ("Pokémon Cards", "Makeup", "Retro Games"): followed hosts sell all sorts, so only the
@@ -3697,7 +3702,7 @@ function paintLiveBox(){
   const chip=(attr,val,on,t,tip)=>`<button class="lvchip${on?" on":""}" ${attr}="${val}" aria-pressed="${on}" title="${escH(tip)}">${t}</button>`;
   const fa=document.activeElement, fSel=fa&&el.contains(fa)&&fa.tagName==="BUTTON"?["data-kind","data-sort","data-small","data-unseen","data-away"].map(a=>fa.hasAttribute(a)?`[${a}="${fa.getAttribute(a)}"]`:"").find(Boolean):"";
   const keep=el.querySelector(".lvlist"), top=keep?keep.scrollTop:0, qi=el.querySelector(".lvq"), qFocus=qi&&document.activeElement===qi, qPos=qFocus?qi.selectionStart:0;
-  el.innerHTML=`<div class="lvhead"><b>Live now</b> <span class="lvcount">${allN} live${seenN?` · <b>${allN-seenN}</b> not seen yet`:""}</span><span class="lvage${stale?" old":""}">${age==null?"nothing read yet":"read "+agoTxt(LIVE_NOW.checkedAt)}</span>${can?`<button class="lvchip lvref${!busy&&(stale||part)?" on":""}" data-refresh="1"${busy?" disabled":""} title="Loads every room: your Whatnot list tab comes forward for about 15 seconds, scrolls down, then your stream comes back. Tap it between lots: the stream is out of sight meanwhile.">${busy?"reading…":"⟳ Refresh"}</button>`:""}<button class="lsclose" title="close (Esc)" aria-label="close">✕</button></div>`+
+  el.innerHTML=`<div class="lvhead"><b>Live now</b> <span class="lvcount">${allN} live${seenN?` · <b>${allN-seenN}</b> not seen yet`:""}</span><span class="lvage${stale?" old":""}">${age==null?"nothing read yet":"read "+agoTxt(LIVE_NOW.checkedAt)}</span>${can?`<button class="lvchip lvref${!busy&&(stale||part)?" on":""}" data-refresh="1"${busy?" disabled":""} title="Loads every room: your Whatnot list tab comes forward for up to a minute (usually about 15 seconds), scrolls down, then your stream comes back. Tap it between lots: the stream is out of sight meanwhile.">${busy?"reading…":"⟳ Refresh"}</button>`:""}<button class="lsclose" title="close (Esc)" aria-label="close">✕</button></div>`+
     `<div class="lvbar"><div class="lvseg" role="group" aria-label="cards">${chip("data-kind","all",K==="all","All cards","every show")}${Object.entries(SCOUT_KINDS).map(([k,o])=>chip("data-kind",k,K===k,o.t,`Sellers whose lots you read were ${Math.round(o.min*100)}%+ ${o.t.toLowerCase()} (${o.tip}), from your log. Then shows whose title says so, then ones nothing can tell.`)).join("")}</div>`+
       chip("data-small","1",LIVE_SMALL,"5-40 viewers","only rooms with 5 to 40 watching (your sweet spot). A room whose size was not read stays in.")+
       chip("data-unseen","1",LIVE_UNSEEN,"Not seen","hide streams you already looked at in the last 12 hours")+

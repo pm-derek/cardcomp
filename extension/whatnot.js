@@ -9,11 +9,23 @@
 
 let pending = null;      // {amt, name, at}
 const ARM_MS = 120000;
+// A bid belongs to the stream it was tapped for. On a Whatnot page that is not a stream (the list, while Live now refreshes) there is
+// no lot to bid on: refuse, never arm. And a waiting amount dies when the tab moves to another page: Whatnot changes streams without a
+// reload, so an amount armed for one stream could be filled in the next one's Custom box (QA, 2027-01-01).
+const offStream = () => /(^|\.)whatnot\.com$/.test(location.hostname) && !/\/live\//.test(location.pathname);
+const streamId = () => (/\/live\/([^/?#]+)/.exec(location.pathname) || [, location.pathname])[1];   // the stream, not the whole address
+const samePage = (p) => p.page === streamId();
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "cardcomp-bid") return;
   const amt = String(Math.max(0, Math.floor(Number(msg.amount) || 0)));
   if (amt === "0") { reply({ ok: false, why: "no amount" }); return; }
+  if (offStream()) {
+    pending = null;
+    toast(`No stream here. $${amt}${msg.name ? " for " + msg.name : ""} was not entered.`, "wait");
+    reply({ ok: false, why: "nostream" });
+    return;
+  }
   // Lot already sold / "Awaiting next item": a late tap is for the card that sold. Never fill or arm anything,
   // or the next lot's Custom box would get the old card's bid.
   let now0 = null; try { now0 = readLot(); } catch (_) {}   // read the page now, not the last tick: a late tap lands right after "Sold"
@@ -23,7 +35,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reply({ ok: false, why: "sold" });
     return;
   }
-  pending = { amt, name: msg.name || "", at: Date.now(), e: econ(msg) };
+  pending = { amt, name: msg.name || "", at: Date.now(), e: econ(msg), page: streamId() };
   // Already priced out (the live lot's next bid is above this max): don't open Custom bid at all
   const min0 = minBid();
   if (min0 != null && +amt < min0) {
@@ -33,6 +45,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return;
   }
   take(pending).then((how) => {
+    if (how === "moved") { reply({ ok: false, why: "nostream" }); return; }
     // Under the minimum (Custom bid shows "$2 $3 $4 $5" and "Enter an amount of $2 or more"): the box is
     // filled so Derek sees it, but Whatnot will refuse it, so say pass instead of "place the bid".
     setTimeout(() => {
@@ -61,6 +74,7 @@ async function take(p) {
   if (btn) {
     btn.click();
     inp = await waitFor(findBidInput, 2500);
+    if (!samePage(p)) { if (pending === p) pending = null; return "moved"; }
     if (inp) { fill(inp, p); return "opened+filled"; }
   }
   toast(`$${p.amt} ready${p.name ? " for " + p.name : ""}. Tap Whatnot's Custom bid box.`, "wait");
@@ -70,6 +84,7 @@ async function take(p) {
 // Armed fallback: the next input the user focuses gets the amount.
 document.addEventListener("focusin", (e) => {
   if (!pending || Date.now() - pending.at > ARM_MS) return;
+  if (!samePage(pending)) { pending = null; return; }
   const el = e.target;
   if (!(el instanceof HTMLInputElement) || isChat(el) || pbInput(el)) return;
   if (el.dataset.cardcompFilled === pending.amt) return;
@@ -502,6 +517,7 @@ function lotTick() {
   lotLastState = st;
   if (window.__recogTick) try { window.__recogTick(st, lot); } catch (_) {}   // RECOG auto-recognition experiment, removed by scripts/strip-recog.js
   const key = JSON.stringify(st);
+  if (!lot && offStream()) return;   // a list page never had a lot: its blank read must not clear the strip of the stream next to it
   if (key !== lotLast) { lotLast = key; sendApp(Object.assign({ type: "cardcomp-lot" }, st)); }
 }
 let lotLastState = null;

@@ -127,7 +127,10 @@ measure did not hold up.
   "⟳ Refresh" -> `cardcomp-scout-refresh` -> `scoutRefresh`: his Pokémon list tab (the one with most Pokémon shows, else the last
   list address, `scoutFeed`) comes forward and loads, scout.js asks `cardcomp-scout-mine`, scrolls to the end, sends the list with
   `fullAt`, says `cardcomp-scout-done`, and the tab he was on comes back. He scrolls or clicks there = it stops and he stays. While it
-  runs (~15 s) the stream tab is out of sight, and a bid tapped then finds no lot and is refused. `scoutMerge`: a part read adds to a
+  runs (~15 s, a minute at most) the stream tab is out of sight. A bid tapped then is refused ("no stream in front, not sent"): QA found it
+  was armed instead, and would have filled the next stream's box. An armed amount now also dies when the tab changes page
+  (`offStream` / `samePage` in whatnot.js). A page that never loads is given up after 25 s (`scoutState`) and the stream comes back.
+  Only a list that is mostly Pokémon counts as the Pokémon list or as whole (`scoutPoke`). `scoutMerge`: a part read adds to a
   whole one, only a new whole read replaces it. Shows carry their own age: dimmed with "9m old" after 7 min, gone after 20. A gold
   line says "only part of the list" or "N minutes old". `liveRank` compares badges first (top, good / try, ok, weak). Not confirmed
   live yet: Whatnot's page was only mocked.

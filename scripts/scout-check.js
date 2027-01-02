@@ -135,13 +135,16 @@ async function appChecks(browser, base) {
     put({}); r.whole = nag(); r.old = [...document.querySelectorAll("#livebox .lvold b")].map((b) => b.textContent).join(); r.tag = /9m old/.test(txt()); r.btn = !!$("#livebox [data-refresh]");
     put({ fullAt: 0 }); r.part = nag(); put({ checkedAt: now - 12 * 60000 }); r.stale = nag(); put({ checkedAt: 0, fullAt: 0, shows: [] }); r.none = nag(); put({ can: false }); r.noext = !$("#livebox [data-refresh]");
     put({}); $("#livebox [data-refresh]").click(); $("#livebox [data-refresh]").click(); liveRefresh(); r.posts = window.__posts.filter((m) => m.type === "cardcomp-scout-refresh").length; r.busy = $("#livebox [data-refresh]").disabled && $("#livebox [data-refresh]").textContent;
-    LIVE_NOW.fullAt = Date.now() + 5; paintLiveBox(); r.after = $("#livebox [data-refresh]").textContent;
+    const say = (o) => { window.postMessage(o, location.origin); return new Promise((f) => setTimeout(f, 60)); }, got = (o) => say(Object.assign({ type: "cardcomp-scout-live-get-ack", ok: true, canRefresh: true, checkedAt: Date.now(), shows: [sh("rrrrrrrr-0001", "fresh", 1)] }, o));
+    await got({ busy: false }); r.early = liveBusy(); await say({ type: "cardcomp-scout-refresh-ack", ok: true }); LIVE_ACK -= 1000; await got({ busy: true }); r.still = liveBusy(); await got({ busy: false, last: { at: Date.now(), how: "full" } }); r.after = $("#livebox [data-refresh]").textContent; r.why = LIVE_WHY;
+    LIVE_BUSY = Date.now(); LIVE_ACK = LIVE_BUSY - 1000; await got({ busy: false, last: { at: Date.now() + 1, how: "fail" } }); r.fail = nag();
     LIVE_NOW.fullAt = 0; LIVE_BUSY = Date.now(); window.postMessage({ type: "cardcomp-scout-refresh-ack", ok: false, need: "page" }, location.origin); await new Promise((f) => setTimeout(f, 100)); r.page = nag();
     LIVE_BUSY = 0; LIVE_WHY = ""; LIVE_NOW = keep; LIVE_OPEN = true; paintLiveBox(); return r; });
   ok(!rfr.whole && rfr.btn && rfr.old === "aging" && rfr.tag, `a whole fresh list says nothing; a room last seen 9 min ago is dimmed with its age (${rfr.old})`);
   ok(/Only part of the list/.test(rfr.part) && /12 minutes old/.test(rfr.stale) && /Nothing read/.test(rfr.none), `a part, old or empty list says so and points at Refresh (${rfr.part} / ${rfr.stale} / ${rfr.none})`);
   ok(rfr.noext, "an older extension without Refresh shows no button");
   ok(rfr.posts === 1 && rfr.busy === "reading…" && /Refresh/.test(rfr.after), `one tap asks once, then waits for the new read (${rfr.posts}, ${rfr.busy}, ${rfr.after})`);
+  ok(rfr.early && rfr.still && !rfr.why && /Refresh did not work/.test(rfr.fail), `it waits until the extension says it is over, and says so when it failed (${JSON.stringify([rfr.early, rfr.still, rfr.why, rfr.fail])})`);
   ok(/Open Whatnot's Pokémon Cards page/.test(rfr.page), "no list page known: it says which page to open");
   ok(cols.best.join(",") === "bigwin", `the strong room stands out (${cols.best.join(",")})`);
   const srt = await page.evaluate(() => {
@@ -343,6 +346,9 @@ function bgChecks() {
   ok(see().shows.length === 43, `he walked from the list into a stream in the same tab: the list stays (${see().shows.length})`);
   put("/", L(30, now), now);
   ok(see().shows.length === 30, `a new whole read replaces the old one, ended rooms gone (${see().shows.length})`);
+  put("/", L(30, now).map((s, i) => Object.assign(s, { id: "follow00-" + String(i).padStart(4, "0"), cat: i < 3 ? "Pokémon Cards" : "Makeup" })), now, { id: 6, url: "https://www.whatnot.com/?feedId=FOLLOWING" });
+  ok(store.scoutFeed === "https://www.whatnot.com/?feedId=POKE" && !store.scoutLive.pages["6 /"].fullAt, "Following with a few Pokémon shows is not his Pokémon list, and never counts as the whole list");
+  delete store.scoutLive.pages["6 /"];
   put("/", L(5, now), now + 9e6);
   ok(see().shows.length === 30, "a made-up future time does not count as a whole read");
   ok(store.scoutFeed === "https://www.whatnot.com/?feedId=POKE", "the Pokémon list's address is remembered for Refresh");
@@ -365,24 +371,54 @@ async function refreshChecks() {
   let b = mk([stream(), list(2, "FOLLOWING"), list(3, "POKE")], { scoutLive: { pages } });
   let r = await b.say({ type: "cardcomp-scout-refresh", win: 7 }, { tab: { id: 1, url: "https://www.whatnot.com/live/aaaaaaaa-1111" } });
   ok(!r.ok && !b.log.length, "a Whatnot page cannot start a refresh");
-  ok(!(await b.say({ type: "cardcomp-scout-mine" }, { tab: list(3, "POKE") })).scroll, "a list page that loads by itself is not scrolled");
+  const mine = (x, t, born) => x.say({ type: "cardcomp-scout-mine", born: born || Date.now() }, { tab: t });
+  ok(!(await mine(b, list(3, "POKE"))).scroll, "a list page that loads by itself is not scrolled");
   r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
   ok(r.ok && b.log.join() === "show 3,reload 3", `his Pokémon list, not Following, comes forward and loads (${b.log})`);
   r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
   ok(r.busy && b.log.length === 2, "a second tap while it runs does nothing");
-  ok(!(await b.say({ type: "cardcomp-scout-mine" }, { tab: list(2, "FOLLOWING") })).scroll && (await b.say({ type: "cardcomp-scout-mine" }, { tab: list(3, "POKE") })).scroll && !(await b.say({ type: "cardcomp-scout-mine" }, { tab: list(3, "POKE") })).scroll, "only that tab is told to scroll, once");
+  ok(!(await mine(b, list(3, "POKE"), Date.now() - 5000)).scroll && !(await mine(b, list(2, "FOLLOWING"))).scroll && (await mine(b, list(3, "POKE"))).scroll && !(await mine(b, list(3, "POKE"))).scroll, "only that tab is told to scroll, once, and not the page that is unloading");
+  ok((await b.say({ type: "cardcomp-scout-live-get" })).busy === true, "while it runs CardComp is told so");
   await b.say({ type: "cardcomp-scout-done" }, { tab: list(3, "POKE") });
   ok(b.log.join() === "show 3,reload 3,show 1" && !b.S.scoutPend, `then his stream is back in front (${b.log})`);
   b = mk([stream(), list(3, "POKE")]); await b.say({ type: "cardcomp-scout-refresh", win: 7 }); await b.say({ type: "cardcomp-scout-done", byHand: true }, { tab: list(3, "POKE") });
   ok(b.log.join() === "show 3,reload 3", "he scrolled it himself: he stays on the list");
   b = mk([stream(), list(3, "POKE", 8)]); b.tabs[1].active = true; await b.say({ type: "cardcomp-scout-refresh", win: 7 }); await b.say({ type: "cardcomp-scout-done" }, { tab: list(3, "POKE", 8) });
   ok(b.log.join() === "show 3,focus 8,reload 3,focus 7", `a list in another window: that window, then his own again (${b.log})`);
+  b = mk([stream(), list(3, "POKE")]); await b.say({ type: "cardcomp-scout-refresh", win: 7 }); b.S.scoutPend.at -= 26000; r = await b.say({ type: "cardcomp-scout-live-get" });
+  ok(!r.busy && r.last.how === "fail" && b.log.join() === "show 3,reload 3,show 1", `the list page never loaded (login, error): his stream is back after 25 s, and it says it failed (${b.log})`);
+  b = mk([stream(), list(2, "FOLLOWING")], { scoutFeed: "https://www.whatnot.com/?feedId=POKE" }); await b.say({ type: "cardcomp-scout-refresh", win: 7 });
+  ok(b.log.join() === "open https://www.whatnot.com/?feedId=POKE", `only Following is open: the Pokémon list he used is opened (${b.log})`);
   b = mk([stream()]); r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
   ok(!r.ok && r.need === "page" && !b.log.length, "no list tab and none known: says so, opens nothing");
   b = mk([stream()], { scoutFeed: "https://www.whatnot.com/?feedId=POKE" }); r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
   ok(r.ok && b.log.join() === "open https://www.whatnot.com/?feedId=POKE", `no list tab: opens the last list he used (${b.log})`);
+  b = mk([stream()], { scoutFeed: "https://www.whatnot.com/?feedId=POKE" }); await b.say({ type: "cardcomp-scout-refresh", win: 9 });
+  ok(b.tabs[1].windowId === 7 && b.log[1] === "focus 7", `CardComp in a window of its own: the list opens beside the stream, never in CardComp's window (${b.log})`);
   b = mk([stream()], { scoutFeed: "https://evil.example/?feedId=x" }); r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
   ok(!r.ok && !b.log.length, "an address that is not a Whatnot list is never opened");
+}
+
+// A bid tapped while the list is in front is refused, and one armed in a stream dies when the tab moves to another (QA, 2027-01-01)
+async function bidPage(browser) {
+  const pg = await browser.newPage();
+  await pg.addInitScript(() => { window.__l = []; window.__sent = []; window.chrome = { runtime: { id: "x", lastError: null, onMessage: { addListener: (f) => window.__l.push(f) }, sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); } },
+    storage: { local: { get: (k, cb) => cb({}), set() {} }, onChanged: { addListener() {} } } }; });
+  await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><body><div>x</div></body>" }));
+  const src = fs.readFileSync(path.join(ROOT, "extension", "whatnot.js"), "utf8");
+  const bid = () => pg.evaluate(() => new Promise((f) => window.__l.forEach((h) => h({ type: "cardcomp-bid", amount: 21, name: "Card" }, {}, f))));
+  const box = () => pg.evaluate(async () => { const i = document.createElement("input"); i.placeholder = "Bid amount"; i.style.cssText = "width:200px;height:30px"; document.body.appendChild(i); i.focus(); await new Promise((f) => setTimeout(f, 200)); const v = i.value; i.remove(); return v; });
+  await pg.goto("https://www.whatnot.com/?feedId=POKE"); await pg.addScriptTag({ content: src }); await pg.waitForTimeout(700);
+  let r = await bid(); await pg.evaluate(() => history.pushState({}, "", "/live/aaaaaaaa-1111")); const v1 = await box();
+  ok(!r.ok && r.why === "nostream" && v1 === "", `a bid tapped with the list in front is refused, and nothing waits for the next stream (${JSON.stringify(r)}, "${v1}")`);
+  ok(!(await pg.evaluate(() => window.__sent.some((m) => m.type === "cardcomp-lot" && /feedId/.test(m.url || "feedId")))), "the list page sends no blank lot over the stream's");
+  await pg.goto("https://www.whatnot.com/live/aaaaaaaa-1111"); await pg.addScriptTag({ content: src }); await pg.waitForTimeout(300);
+  r = await bid(); const v2 = await box();
+  ok(r.ok && r.how === "armed" && v2 === "21", `in a stream it still waits for his tap on the Custom box (${JSON.stringify(r)}, "${v2}")`);
+  await bid(); await pg.evaluate(() => history.pushState({}, "", "/live/aaaaaaaa-1111/bid?x=1")); ok((await box()) === "21", "the same stream under a longer address keeps the amount");
+  r = await bid(); await pg.evaluate(() => history.pushState({}, "", "/live/bbbbbbbb-2222")); const v3 = await box();
+  ok(r.ok && v3 === "", `the tab moved to another stream: the amount is dropped (${r.how}, "${v3}")`);
+  await pg.close();
 }
 
 async function pageChecks(browser, base) {
@@ -443,7 +479,7 @@ async function pageChecks(browser, base) {
     const pg = await browser.newPage({ viewport: { width: 1000, height: 800 } });
     if (asked) await pg.addInitScript(() => { window.name = "asked"; });   // scout-bg.js says: this is the refresh he tapped
     await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: FEEDHTML }));
-    await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(m.type === "cardcomp-scout-mine" ? { scroll: !!window.name } : undefined); }, lastError: null },
+    await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); if (m.type === "cardcomp-scout-live") setTimeout(() => { window.__sent.push({ type: "stored" }); cb && cb(); }, 50); else cb && cb(m.type === "cardcomp-scout-mine" ? { scroll: !!window.name } : undefined); }, lastError: null },
       storage: { local: { get: (k, cb) => cb({}) }, onChanged: { addListener() {} } } }; });
     await pg.goto(url); await pg.evaluate((s) => { const t = document.createElement("script"); t.textContent = s; document.head.appendChild(t); }, src);
     return pg;
@@ -458,10 +494,14 @@ async function pageChecks(browser, base) {
   const f1 = await feed("https://www.whatnot.com/?feedId=TABBED_CATEGORY_FEED_V2:abc&filters=x", true);
   await f1.waitForFunction(() => window.__sent.some((m) => m.type === "cardcomp-scout-done"), null, { timeout: 90000 }).catch(() => {});
   const r1 = await f1.evaluate(() => { const s = window.__sent, i = s.findIndex((m) => m.type === "cardcomp-scout-done"), l = s.slice(0, i).filter((m) => m.type === "cardcomp-scout-live").pop() || { shows: [] };
-    return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, full: l.fullAt > 0, done: s[i], y: scrollY, busy: window.__ccScoutAuto.busy() }; });
+    return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, full: l.fullAt > 0 && s[i - 1].type === "stored", done: s[i], y: scrollY, busy: window.__ccScoutAuto.busy() }; });
   ok(r1.tiles === 60 && r1.read === 60 && r1.full && !r1.busy, `his refresh: tiles drawn late, more only when the grey placeholders show: scrolled to the end and sent whole before the tab goes back (${r1.tiles} tiles, ${r1.read} read)`);
   ok(r1.done && !r1.done.byHand && r1.done.full && r1.y === 0, `then says it is done and is back at the top (${JSON.stringify(r1.done)})`);
+  await f1.evaluate(() => { window.__sent = []; document.querySelectorAll("#feed section").forEach((x, i) => { if (i > 9) x.remove(); else x.lastChild.nodeValue = " Live · 7"; }); }); await f1.waitForTimeout(2600);
+  const r1b = await f1.evaluate(() => window.__sent.filter((m) => m.type === "cardcomp-scout-live").pop());
+  ok(r1b && r1b.shows.length === 10 && !r1b.fullAt, "pressing Back redraws the first screen only: that read is not called whole");
   await f1.close();
+  await bidPage(browser);
   const f2 = await feed("https://www.whatnot.com/?feedId=FOLLOWING_FEED", true);
   await f2.waitForFunction(() => window.__ccScoutAuto && window.__ccScoutAuto.busy(), null, { timeout: 12000 }).catch(() => {});
   await f2.waitForTimeout(1200);
