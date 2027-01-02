@@ -176,19 +176,21 @@
   const save = () => S.batch ? put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, price: S.price, print: S.print, made: S.made, at: Date.now() } }) : Promise.resolve();
 
   // ---- the review ----
-  function picShow(row) {
-    picHide();
+  function picShow(row, owner) {
+    picHide(); HOVALT = owner || null;   // the large view owns the permission: only the possible match it is showing can be clicked through it (review, 2027-01-02)
+    document.querySelectorAll(".alts.up").forEach((e) => e.classList.remove("up")); if (owner && owner.parentNode) owner.parentNode.classList.add("up");   // its row's other possibilities stay in sight, so he can move along them
     const ov = el("div", "picov"); ov.id = "picov";
     const cap = el("div", "picc"); cap.append(el("b", "", row.name), el("span", "", row.sub));
     const r = el("div", "picr");
     for (const [src, label] of row.pics) { if (!src) continue; const fg = el("figure", ""), im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = label; fg.append(im, el("figcaption", "", label)); r.append(fg); if (/^https:\/\/ql-api\./.test(src)) ccScanInto(im, src); else { const m = /\/product\/(\d+)_in_/.exec(src); if (m) catPic(im, Number(m[1])); else im.src = src; } }
     ov.append(cap, r); ov.classList.add("hov"); document.body.append(ov);   // shown while the mouse is on the pair (Derek, 2026-12-31: clicking was annoying); it never takes the mouse
   }
-  function picHide() { const o = $("picov"); if (o) o.remove(); }
+  function picHide() { const o = $("picov"); if (o) o.remove(); HOVALT = null; document.querySelectorAll(".alts.up").forEach((e) => e.classList.remove("up")); }
+  let HOVALT = null;   // the possible match whose large picture is up: a click on it (and only on it) still chooses it
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") picHide(); });
   // The large pictures cover the page and let the mouse through, so while they are up a click anywhere but the pair only
   // puts them away: it can never reach a button he cannot see (review, 2026-12-31). Scrolling puts them away too.
-  document.addEventListener("click", (e) => { if ($("picov") && !(e.target.closest && e.target.closest(".lp"))) { picHide(); e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener("click", (e) => { if ($("picov") && !(e.target.closest && (e.target.closest(".lp") || (HOVALT && e.target.closest(".alt") === HOVALT)))) { picHide(); e.preventDefault(); e.stopPropagation(); } }, true);
   document.addEventListener("scroll", picHide, true);
   // a catalog picture: TCGplayer's large one, and when that address has none (2026-12-31: a choice showed a broken picture), its other size once
   function catPic(im, pid) { const a = lgProductPic(pid); im.onerror = () => { im.onerror = null; if (a) im.src = "https://product-images.tcgplayer.com/fit-in/437x437/" + Number(pid) + ".jpg"; }; im.src = a; }
@@ -295,7 +297,12 @@
       const alts = el("div", "alts");
       for (const c of r.also) {
         const a = el("button", "alt"); a.type = "button"; a.disabled = S.busy; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; catPic(im, c.pid);
-        a.append(im, el("span", "", c.name), el("span", "", c.set)); if (c.likely) a.append(el("span", "agree", "Sifter agrees")); a.append(el("span", "use", "This one")); a.onclick = () => choose(r, c); alts.append(a);
+        a.append(im, el("span", "", c.name), el("span", "", c.set)); if (c.likely) a.append(el("span", "agree", "Sifter agrees")); a.append(el("span", "use", "This one")); a.onclick = () => choose(r, c);
+        // Derek, 2027-01-02: "if I mouse over the possibilities, they should show up in the large format side by side with the scan"
+        const big2 = () => { if (HOVALT === a && $("picov")) return; picShow({ name: c.name, sub: [c.set, c.num].filter(Boolean).join(" · "), pics: [[scan, "Your scan"], [lgProductPic(c.pid), "Possible match (TCGplayer's picture)"]] }, a); };
+        const off2 = () => { if (HOVALT === a) picHide(); };
+        a.onmouseenter = big2; a.onfocus = big2; a.onmouseleave = off2; a.onblur = off2;
+        alts.append(a);
       }
       row.append(alts);
     }
