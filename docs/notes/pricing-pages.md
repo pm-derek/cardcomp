@@ -102,7 +102,7 @@ Open card: "📦 listed 3: NM Holo 2 at $28.31 · LP 1 at $21.00 · won 2 on Wha
 "sold 2×" (2026-12-28, from the roadmap; `soldTag`): near mint copies of this printing he has sold since Oct 18, green, on the tile's
 tag line, beside the margin on the open card, and as a strip on the phone's picture (gone with the picture when the panel is shrunk). It counts and shows near mint only, on cards worth $5+
 (why: sold/build_sold.py in cardcomp-data). Matched by TCGplayer product and printing, never by name; a
-sale whose product is not known shows nothing. No bid looks at it. The list is private: `sold/sold.json` in cardcomp-data, built there
+sale whose product is not known shows nothing. Since 2027-01-02 a row may carry how far over market the card sells on Direct, and only then a bid looks at it (bids.md, "Proven Direct sellers"). The list is private: `sold/sold.json` in cardcomp-data, built there
 once a day, read by `extension/sold.js` / the bridge's `soldGet` and carried on the listed-copies message (`sold`). desk-check, phone-check
 21b, goals-check 0. Not shown while the phone warns of a Japanese card. Extension 0.9.102, bridge 0.16.46.
 

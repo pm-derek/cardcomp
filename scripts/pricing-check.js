@@ -114,7 +114,7 @@ ok(A.pricingUse(S, "test") && A.P.src === "test" && !A.pricingUse(Object.assign(
     "34|NM": mw({ lo: 50 }), "34|LP": mw({ r: 52 / 47.45, m: 52, n: 1, lo: 60, ss: [[45, now - 50 * d]], ls: { p: 45, at: now - 50 * d } }),
     "35|NM": mw({ m: 50, nm: 50, lo: 55, ss: [[55, now - 2 * d], [55, now - 4 * d], [56, now - 6 * d], [55, now - 9 * d], [54, now - 12 * d]] }),
     "36|NM": mw({ m: 20, nm: 20, lo: 24, ss: [[26, now - 1 * d], [26, now - 3 * d], [26, now - 5 * d]] }) });
-  vm.createContext(cx); vm.runInContext("const CROWD_AT=new Map();" + g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices; this.CROWD=CROWD_AT;", cx);
+  vm.createContext(cx); vm.runInContext("const CROWD_AT=new Map(), CUT_NM=new Set();" + g("const TIERS", "/* ---- Bid Math v2") + g("function liveFor", "function liveAge") + g("function staleMarket", "// The line under each") + g("const INV_SALE_DAYS", "// NM price of a card") + "this.CP=condPrices; this.CROWD=CROWD_AT;", cx);
   const p1 = cx.CP(26.38, "Holofoil", 2023, 1), p2 = cx.CP(20, "Holofoil", 2023, 2), p3 = cx.CP(20, "Holofoil", 2023, 3);
   ok(Math.abs(p1[0].atc - 27.3) < 0.01 && p1[1].atc === 24 && p1[1].cap && Math.abs(p2[1].atc - 17) < 0.01 && Math.abs(p3[1].atc - 19) < 0.01 && !p3[1].cap,
     `played market over the condition above is not used: Gholdengo LP $${p1[1].atc.toFixed(2)} (last sale, NM $${p1[0].atc.toFixed(2)}); old sale -> NM x 85% $${p2[1].atc.toFixed(2)}; an LP read under NM kept ($${p3[1].atc.toFixed(2)})`);
