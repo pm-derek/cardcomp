@@ -65,9 +65,10 @@ panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids f
   - **One rule for color**: gold = a max bid (and the one thing that is on), blue = break-even, green / red = good / bad.
     Everything else is grey with no outline. A new button is grey unless a tap on it bids.
   - **Strip** (`deskHTML`, still 72 px in every state): `.lsP` is the price (`.lsN`) over the clock (`.lsC`, red in the last 5
-    seconds, or "sold" / "you won"); `.lsA` the one status; `.lsW` a warning when one applies (tagged buyer, waiting pre-bid,
-    shipping before the first win, "won $X"), else the bar of his max used up (`.lsbar`); `.lsR` holds two `.lsL`: weak room and
-    the haul left, the card it logs, clear and "⋯" right. `data-st` (live / over / lead / won / sold) tints it. The card name
+    seconds, or "sold" / "you won"); `.lsA` the one status; `.lsW` warnings when they apply (weak room, tagged buyer, waiting
+    pre-bid, late tap, "won $X"), else the bar of his max used up (`.lsbar`; weak room sits beside it); `.lsR` holds two `.lsL`:
+    the haul (and shipping before the first win) left, the card it logs, clear and "⋯" right. `data-st` (live / over / lead /
+    won / sold) sets the tint and edge. The haul
     gives way first; the status, the one-tap bid and warnings never do (desk-check tries the longest states at 600 and 1,120 px).
   - Tiles: picture to the edge, the bids of a row on one line. Header buttons use drawn icons (`.ic`, CSS masks); the phone keeps
     the characters (`.gy`). Dashboard, Live now and the cart use the page's type instead of the code font.

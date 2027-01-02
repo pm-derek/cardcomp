@@ -327,7 +327,7 @@
      beside it the status, then a warning or the bar of his max used up, then the stream and the card. 72 px in every state. */
   body.desk #lotstrip{display:grid!important;grid-template-columns:auto minmax(0,1fr);grid-template-rows:24px 15px 21px;column-gap:16px;box-sizing:border-box;height:72px;padding:6px 12px 6px 14px!important;border-radius:12px!important;border-left-width:4px!important;font-size:13px!important;
     --tint:rgba(245,179,1,.09);background:linear-gradient(90deg,var(--tint),transparent 62%),var(--panel2)!important;transition:background .15s}
-  body.desk #lotstrip[data-st="over"]{--tint:rgba(255,107,107,.17)} body.desk #lotstrip:is([data-st="lead"],[data-st="won"]){--tint:rgba(95,214,160,.17)} body.desk #lotstrip[data-st="sold"]{--tint:transparent;border-left-color:var(--line)!important}
+  body.desk #lotstrip[data-st="live"]{border-left-color:var(--gold)!important} body.desk #lotstrip[data-st="over"]{--tint:rgba(255,107,107,.17);border-left-color:var(--red)!important} body.desk #lotstrip:is([data-st="lead"],[data-st="won"]){--tint:rgba(95,214,160,.17);border-left-color:var(--green)!important} body.desk #lotstrip[data-st="sold"]{--tint:transparent;border-left-color:var(--line)!important}
   body.desk #lotstrip[style*="display: none"],body.desk #lotstrip[style*="display:none"]{display:none!important}
   body.desk #lotstrip .lsP{grid-column:1;grid-row:1/-1;display:flex;flex-direction:column;justify-content:center;min-width:86px}
   body.desk #lotstrip .lsN{font:800 32px/36px "Bricolage Grotesque","Segoe UI",sans-serif;letter-spacing:-.8px;color:var(--ink)}
@@ -335,13 +335,13 @@
   body.desk #lotstrip .lsC{font-size:15px;line-height:19px;font-weight:600;color:var(--dim)} body.desk #lotstrip[data-st="live"] .lsC{color:var(--ink)} body.desk #lotstrip .lsC.hot{color:var(--red)!important}
   body.desk #lotstrip .lsA{grid-column:2/-1;grid-row:1;height:24px;line-height:24px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsA b{font-weight:650}
   body.desk #lotstrip .lsq{color:var(--dim);font-weight:400;font-size:14px}
-  body.desk #lotstrip .lotnudge{margin:0 6px 0 8px;height:24px;padding:0 12px;box-sizing:border-box;vertical-align:top;background:rgba(255,107,107,.16);border:1px solid var(--red);border-radius:7px;color:var(--ink);font:600 13.5px/22px inherit;font-family:inherit;cursor:pointer} body.desk #lotstrip .lotnudge:hover{background:rgba(255,107,107,.3)}
-  body.desk #lotstrip .lsW{grid-column:2/-1;grid-row:2;height:15px;line-height:15px;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  body.desk #lotstrip .lsbar{display:block;height:5px;margin-top:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden} body.desk #lotstrip .lsbar>i{display:block;height:100%;border-radius:3px;background:var(--gold);transition:width .2s}
+  body.desk #lotstrip .lotnudge{margin:0 6px 0 8px;height:24px;padding:0 12px;box-sizing:border-box;vertical-align:top;background:rgba(255,107,107,.16);border:1px solid var(--red);border-radius:7px;color:var(--ink);font-family:inherit;font-size:13.5px;font-weight:600;line-height:22px;cursor:pointer} body.desk #lotstrip .lotnudge:hover{background:rgba(255,107,107,.3)}
+  body.desk #lotstrip .lsW{grid-column:2/-1;grid-row:2;height:15px;line-height:15px;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsW:has(.lsbar){display:flex;align-items:center;gap:10px} body.desk #lotstrip .lsW .lsweak{font-weight:600} @media (max-width:659px){ body.desk #lotstrip .lsW{font-size:11.5px} }
+  body.desk #lotstrip .lsbar{display:block;flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden} body.desk #lotstrip .lsbar>i{display:block;height:100%;border-radius:3px;background:var(--gold);transition:width .2s}
   body.desk #lotstrip[data-st="over"] .lsbar>i{background:var(--red)} body.desk #lotstrip[data-st="lead"] .lsbar>i{background:var(--green)}
-  body.desk #lotstrip .lsR{grid-row:3;grid-column:2/-1;display:flex;gap:14px;min-width:0} body.desk #lotstrip .lsL{flex:0 1 auto;min-width:0;height:21px;line-height:22px;font-size:12.5px;color:var(--dim)} body.desk #lotstrip .lsL+.lsL{margin-left:auto;flex:0 1000 auto;min-width:130px;display:flex;align-items:center;justify-content:flex-end} body.desk #lotstrip .lsL+.lsL>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0} body.desk #lotstrip .lotclr,body.desk #lotstrip .lotdbg{flex:none}   /* a long name never pushes "clear" off the line */
+  body.desk #lotstrip .lsR{grid-row:3;grid-column:2/-1;display:flex;gap:14px;min-width:0} body.desk #lotstrip .lsL{flex:0 1000 auto;min-width:0;height:21px;line-height:22px;font-size:12.5px;color:var(--dim)} body.desk #lotstrip .lsL+.lsL{margin-left:auto;flex:0 1 auto;display:flex;align-items:center;justify-content:flex-end} body.desk #lotstrip .lsL+.lsL>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0} body.desk #lotstrip .lotclr,body.desk #lotstrip .lotdbg{flex:none}   /* a long name never pushes "clear" off the line */
   body.desk #lotstrip .lotclr{margin-left:8px!important;padding:0 7px!important;line-height:17px;border-color:transparent!important;background:rgba(255,255,255,.06)} body.desk #lotstrip .lotclr:hover{color:var(--ink)!important}
-  body.desk #lotstrip .lotdbg{cursor:pointer;color:var(--faint);margin-left:8px} body.desk #lotstrip .lsL+.lsL>span[style*="--green"]{color:var(--ink)!important}   /* which card the lot is logged as: a fact, not good news */
+  body.desk #lotstrip .lsL+.lsL .lotdbg{cursor:pointer;color:var(--faint);margin-left:8px} body.desk #lotstrip .lsL+.lsL>span[style*="--green"]{color:var(--ink)!important}   /* which card the lot is logged as: a fact, not good news */
   body.desk #autoline{margin-top:0;padding:0 2px}
   #toolrow{position:relative;height:35px;display:none} body.desk #toolrow{display:block}
   body.desk #toolrow #sug{position:absolute;inset:0;z-index:2;background:var(--bg);align-items:center}
@@ -459,14 +459,14 @@
   body.desk #goalchip,body.desk #srctimer{font-size:12px;line-height:17px;gap:0 7px;margin-right:0;padding-right:12px} body.desk #goalchip:not([style*="none"])+#srctimer{border-left:1px solid var(--line);padding-left:12px} body.desk #goalchip b small{font-size:11px} body.desk #goalchip .gb{background:rgba(255,255,255,.1)}
   body.desk #hdrR.tight{gap:4px} body.desk #hdrR.tight :is(#goalchip,#srctimer){font-size:11.5px;gap:0 5px;padding-right:7px} body.desk #hdrR.tight #goalchip:not([style*="none"])+#srctimer{padding-left:7px} body.desk #hdrR.tight #goalchip{grid-template-columns:auto auto 30px} body.desk #hdrR.tight .gear{padding:0 8px} @media (max-width:800px){ body.desk h1{font-size:20px} }
   body.desk #q{border-radius:12px;padding-top:0;padding-bottom:0;height:50px;background:var(--panel2);border-color:transparent;font-size:18px} body.desk #q:hover{border-color:var(--line)} body.desk #q:focus{border-color:var(--gold);background:var(--panel)} body.desk #langbtn{border-radius:12px;background:var(--panel2);border-color:transparent} body.desk #langbtn:hover{border-color:var(--line)}
-  body.desk #filterbar .fpill,body.desk #gamesel{height:33px!important;box-sizing:border-box;border-radius:9px!important;font-size:12.5px!important} body.desk #gamesel{background:var(--panel2)!important;border-color:transparent!important;padding:0 6px!important;max-width:104px!important} body.desk #filterbar .fpill{display:inline-flex;align-items:center;padding:0 11px}
+  body.desk #filterbar .fpill,body.desk #gamesel{height:33px!important;box-sizing:border-box;border-radius:9px!important;font-size:12.5px!important} body.desk #gamesel{background:var(--panel2)!important;padding:0 6px!important;max-width:104px!important} body.desk #gamesel:not([style*="gold"]){border-color:transparent!important} body.desk #filterbar .fpill{line-height:31px;padding:0 11px}
   body.desk #viewtoggle,body.desk #coltoggle{background:var(--panel2)!important;border-color:transparent!important;color:var(--dim)!important} body.desk #viewtoggle:hover,body.desk #coltoggle:hover{color:var(--ink)!important}   /* they say what a tap does, so they never look switched on */
   body.desk #read{color:var(--dim)} body.desk #read .f{color:var(--ink)}
   body.desk #autoline .modes{border-color:transparent;background:var(--panel2);border-radius:8px} body.desk #autoline .modes span{padding:4px 11px} body.desk #autoline .modes span+span{border-left:0} body.desk #autoline .modes span.on{border-radius:8px;font-weight:600}
   /* tiles: the picture fills the tile, and the bids of a row line up */
   body.desk #results.grid{align-items:stretch;gap:8px} body.desk #results.grid .card:is(:not(.open),.w){display:flex;padding:0 0 7px;border-radius:12px;overflow:hidden;border-color:transparent;background:var(--panel)} body.desk #results.grid .card:is(:not(.open),.w)>.row{flex:1;width:100%;gap:0}
   body.desk #results.grid .card:is(:not(.open),.w) .row img{border-radius:0;aspect-ratio:1/.96} body.desk #results.grid .card:is(:not(.open),.w) .meta{padding:7px 8px 6px;flex:1 0 auto;width:100%;box-sizing:border-box} body.desk #results.grid .card:is(:not(.open),.w) .bids{padding:0 7px;box-sizing:border-box}
-  body.desk #results.grid .row .nm{font-size:13px!important} body.desk #results.grid .row .tags{margin-top:3px} body.desk #results .tags b{color:var(--dim)}
+  body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids{padding:0 3px;gap:3px} body.desk #results.grid .row .nm{font-size:13px!important} body.desk #results.grid .row .tags{margin-top:3px} body.desk #results .tags b{color:var(--dim)}
   body.desk #results .bids .bm b.rounded{border-color:rgba(245,179,1,.42)!important;background:rgba(245,179,1,.13)!important} body.desk #results .bids .bm b.rounded:hover{background:rgba(245,179,1,.26)!important;border-color:var(--gold)!important}
   body.desk #results .bids .bp b{background:transparent!important} body.desk #results .bids .bp b:hover{border-color:var(--blue)!important}
   body.desk #results .card:not(.open) .tpre{border-color:transparent;color:#c6cfd8;background:rgba(11,13,16,.74)} body.desk #results.grid .card:not(.open) .tpre{top:6px;right:6px;height:18px;line-height:16px}
@@ -487,7 +487,7 @@
   body.desk .settings{border-color:transparent;border-radius:14px;padding:18px;margin-top:8px} body.desk .settings h4{font:700 16px/1.3 "Bricolage Grotesque","Segoe UI",sans-serif;letter-spacing:-.2px;text-transform:none;color:var(--ink)} body.desk .settings h4::first-letter{text-transform:uppercase} body.desk .sgrid{gap:14px 20px} body.desk .sgrid label{font-size:12.5px;justify-content:flex-end} body.desk .sgrid label:has(>input[type=checkbox]){flex-direction:row;justify-content:flex-start} body.desk .settings .muted{font-size:12.5px!important} body.desk .settings input[type=checkbox]{accent-color:var(--gold);flex:none}
   @media (min-width:1120px){ body.desk #lotstats .lshead{flex-wrap:nowrap;gap:7px} body.desk #lotstats .lshead>*{flex:none} body.desk #lotstats .lssel{flex:0 1 auto;min-width:0} body.desk #lotstats .lschips span{padding:5px 8px} }
   /* stats, dashboard, live: the same type as the page (they were all in the code font) */
-  body.desk #dash,body.desk #livebox,body.desk #cart{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums}
+  body.desk #dash,body.desk #cq,body.desk #livebox,body.desk #cart{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums}
   body.desk #dash .dt{border-color:transparent;border-radius:12px;padding:12px 14px} body.desk #dash .dl{font-size:12px;color:var(--dim)} body.desk #dash .ds{font-size:12.5px;line-height:1.45} body.desk #dash h3{font:700 16px/1.3 "Bricolage Grotesque","Segoe UI",sans-serif;letter-spacing:-.2px;text-transform:none;margin:26px 0 8px} body.desk #dash h3 span{font:400 12.5px/1.3 "Segoe UI",system-ui,sans-serif}
   body.desk #dash .dtab{font-size:13.5px} body.desk #dash .dtab th{font-size:12px} body.desk #dash .buy .m{font-size:12.5px} body.desk #dash .buy .n{font-size:14.5px;font-weight:600}
   body.wide #qrow{align-self:start} body.wide .searchrow:has(#lotstrip[style*="display: none"]) #qrow{grid-column:1/-1}   /* no lot: no hole where the strip goes */
@@ -3102,7 +3102,7 @@ function paintLot(){
     const N=[], plain=h=>String(h||"").replace(/<[^>]+>/g,"").replace(/&middot;/g,"·").replace(/\s+/g," ").trim();
     const won=d.sold==="me"||d.me, secs=/^(\d+):(\d\d)$/.exec(d.timer||""), hot=!!secs && +secs[1]*60+ +secs[2]<=5;
     // left: the price and, under it, the clock (red in the last 5 seconds) or how the lot ended
-    const big=d.cur!=null ? `$${d.cur}` : "–", under=d.ended ? (won?"you won":"sold") : d.timer ? d.timer : "now";
+    const big=d.cur!=null ? `$${d.cur}` : "", under=d.ended ? (won?"you won":"sold") : d.timer ? d.timer : big ? "now" : "no price yet";
     const netAt=(()=>{ if(!pricedOut) return ""; const mkt=tap.condMarket||tap.market||0, net=mkt>0 ? npOf(mkt, snapCtx(tap))-d.next : null; return net!=null ? ` <span class="lsq" style="color:${net>=0?"var(--green)":"var(--red)"}">nets ${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</span>` : ""; })();
     const btn=pricedOut ? ` <button class="lotnudge" data-bid="${d.next}" data-keep="1">bid $${d.next}</button>${netAt}` : "";
     // right, first line: ONE plain status against his max
@@ -3122,10 +3122,11 @@ function paintLot(){
     if(d.ended && !won && d.sold && d.sold!=="?"){ const b=buyerProfiles().get(d.sold), tg=b&&b.tags.length?b.tags[0]:""; if(tg) N.push(`<span style="color:${TAG_COL[tg]}">to ${tg} buyer ${escH(d.sold).slice(0,14)}</span>`); }
     if(!d.ended && !d.me && d.lead){ const b=buyerProfiles().get(d.lead), tg=b&&b.tags.length?b.tags[0]:"";   // only a tagged buyer leading is worth a word
       if(tg) N.push(`<span title="${escH(buyerTxt(Object.assign({u:d.lead}, b)))}" style="color:${TAG_COL[tg]}">⚠ ${tg} buyer leads: ${escH(d.lead).slice(0,14)}</span>`); }
-    if((d.prebids||[]).length) N.push(`<span style="color:var(--gold)" title="${escH(d.prebids.map(p=>`Whatnot has your $${+p.amount} pre-bid${p.name?` for ${p.name} ${p.cond}`:""}. The next lot from that listing uses it.`).join("\n"))}">pre-bid ${d.prebids.map(p=>"$"+(+p.amount)).join(", ")} waiting</span>`);
-    if(!d.ended && d.ship>0 && !(H && H.n)) N.push(`<span title="what this lot adds for shipping; shown until your first win on this stream">shipping $${d.ship.toFixed(2)}</span>`);
+    if((d.prebids||[]).length) N.push(`<span style="color:var(--gold)" title="${escH(d.prebids.map(p=>`Whatnot has your $${+p.amount} pre-bid${p.name?` for ${p.name} ${p.cond}`:""}. The next lot from that listing uses it.`).join("\n"))}">${d.prebids.length>1?`${d.prebids.length} pre-bids`:`pre-bid $${+d.prebids[0].amount}`} waiting</span>`);
+    if(late) N.push(late.replace(/ · $/,""));
+    const shipTxt=!d.ended && d.ship>0 && !(H && H.n) ? `<span title="what this lot adds for shipping; shown until your first win on this stream">shipping $${d.ship.toFixed(2)}</span>` : "";
     if(LOT_FLASH) N.push(`<span style="color:var(--green)">${LOT_FLASH}</span>`);   // after the warnings: a long card name must never push one off
-    const cap=d.placedMax!=null && !d.ended ? +d.placedMax : tap ? tap.bid : 0, used=cap>=1 && d.cur!=null && !d.ended ? Math.min(1, d.cur/cap) : null;
+    const cap=d.placedMax!=null && !d.ended ? +d.placedMax : tap ? tap.bid : 0, used=cap>=1 && d.cur!=null && !d.ended ? (over&&!d.me ? 1 : Math.min(1, d.cur/cap)) : null;
     const weakTag=VERDICT.weak && weakFresh() && !/few \$25\+ cards/.test(VERDICT.weak.txt) ? `<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>` : "";   // SCOUT (the "few $25+ cards" tag is not shown here: the log does not back it)
     el.dataset.st=d.ended ? (won?"won":"sold") : d.me ? "lead" : over||pricedOut||(nextOver&&d.placedMax==null) ? "over" : "live";
     // the hover text: what the line no longer spells out
@@ -3143,9 +3144,9 @@ function paintLot(){
     const T=escH(tip.filter(Boolean).join("\n"));
     return `<div class="lsP" title="${T}"><b class="lsN">${big}</b><span class="lsC${hot?" hot":""}">${under}</span></div>`+
       `<div class="lsA" title="${T}">${stt}</div>`+
-      `<div class="lsW">${N.length?N.join(` <span style="color:var(--faint)">·</span> `):used!=null?`<i class="lsbar"><i style="width:${Math.max(2,used*100).toFixed(0)}%"></i></i>`:""}</div>`+
-      `<div class="lsR"><div class="lsL">${[dbg, weakTag, hl, chip].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
-      `<div class="lsL">${late}${tap||view?lab:`<span style="color:var(--faint)">${pre}not labeled</span>`}${clr}${noTitle?"":` <span class="lotdbg" title="copy what CardComp reads from Whatnot right now (the lot, and any coupon on the page), to paste to Claude">${DBG_NOTE||"⋯"}</span>`}</div></div>`;
+      `<div class="lsW">${[N.length>1?weakTag.replace("⚠ weak room</span>","⚠ weak</span>"):weakTag].concat(N).filter(Boolean).join(` <span style="color:var(--faint)">·</span> `)}${!N.length&&used!=null?`<i class="lsbar"><i style="width:${Math.max(2,used*100).toFixed(0)}%"></i></i>`:""}</div>`+
+      `<div class="lsR"><div class="lsL">${[dbg, hl, shipTxt, chip].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
+      `<div class="lsL">${tap||view?lab:`<span style="color:var(--faint)">${pre}not labeled</span>`}${clr}${noTitle?"":` <span class="lotdbg" title="copy what CardComp reads from Whatnot right now (the lot, and any coupon on the page), to paste to Claude">${DBG_NOTE||"⋯"}</span>`}</div></div>`;
   };
   el.innerHTML=document.body.classList.contains("desk") && !document.body.classList.contains("phone") ? deskHTML() : phoneHTML();
   const cl=el.querySelector(".lotclr"); if(cl) cl.onclick=(e)=>{ e.stopPropagation(); const n=Date.now(); LOT_START=Math.max(LOT_START, n); LOT_VIEW_START=n; TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t.t>n); paintLot(); };
