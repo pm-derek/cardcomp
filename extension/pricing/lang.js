@@ -127,7 +127,7 @@
     try {
       if (typeof recogReadOnce !== "function" || typeof RECOG_GAMES !== "object") throw new Error("the card reader isn't part of this extension");
       const sch = JSON.parse(JSON.stringify(RECOG_GAMES.pkmn.schema));   // the stream reader's answer shape, plus the two languages he also scans (2026-12-31)
-      if (sch.properties && sch.properties.lang && Array.isArray(sch.properties.lang.enum)) sch.properties.lang.enum = ["en", "jp", "zh", "ko", "es", "de", "other"];
+      if (sch.properties && sch.properties.lang && Array.isArray(sch.properties.lang.enum)) sch.properties.lang.enum = ["en", "jp", "zh", "ko", "es", "de", "it", "pt", "fr", "other"];
       RECOG_GAMES.scan = { system: LG_SYSTEM, ask: LG_ASK, schema: sch };
       const todo = S.items.filter((it) => !isRead(it.batchItemId));
       $("stop").hidden = false; let done = 0, bad = 0, row = 0, i = 0, why = "";
