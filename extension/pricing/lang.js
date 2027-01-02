@@ -103,7 +103,7 @@
       const s = await get(["recogKey", "recogModel", "lgB" + b.id]);
       if (!s.recogKey) throw new Error("no card reader key saved. Add it on the Home page, under the card reader.");
       const saved = s["lgB" + b.id] || {}; S.reads = saved.reads || {}; S.picks = saved.picks || {}; S.fix = saved.fix || {}; S.price = saved.price || {}; S.print = saved.print || {}; S.made = saved.made || null; S.jp = null; S.again = false; S.jpBusy = false; $("jst").textContent = ""; $("jst").className = "";
-      S.items = await allItems(b.id); S.at = saved.at || 0; S.changed = {};
+      S.items = await allItems(b.id); S.at = saved.at || 0; S.changed = saved.changed || {};
       if (!S.items.length) throw new Error("this batch has no scans");
       if (recheck()) await save(); else saveLine("");
       if (S.items.length > MAX_ITEMS) throw new Error("this batch has " + S.items.length + " scans, more than this page reads at once (" + MAX_ITEMS + ")");
@@ -179,24 +179,32 @@
   }
   /** Every tap saves the whole batch's progress on this computer. The line under the list says so, with the time, and
    *  says in red when a save failed. Each confirmed card remembers what the sifter called it (`src`), see recheck(). */
-  const srcOf = (it) => [it && (it.legacyId || it.legacyCatalogId) || "", it && it.name || "", it && it.cardNumber || ""].join("|").slice(0, 200);
+  // the sifter's product id when it has one (a renamed product is the same card), else its name and number; "" = item not found, never compared
+  const srcOf = (it) => { if (!it) return ""; const id = it.legacyId || it.legacyCatalogId; return id ? "p" + String(id).slice(0, 40) : ("n" + (it.name || "") + "|" + (it.cardNumber || "")).slice(0, 200); };
+  const itemById = (id) => S.items.find((it) => Number(it.batchItemId) === Number(id));
   const saveLine = (err) => { const s = $("sst"); if (!s) return; const n = Object.values(S.picks).filter((p) => p && !p.none).length, a = Object.values(S.picks).filter((p) => p && p.none).length;
-    s.className = err ? "bad" : "dim"; s.textContent = err ? "Your last change was NOT saved (" + err + "). Keep this page open and tell Claude." : "✓ Saved on this computer " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + ": " + n + " confirmed" + (a ? ", " + a + " set aside" : "") + ". Every tap saves; reloading the extension keeps it."; };
-  const save = async () => { if (!S.batch) return; const at = Date.now(); S.at = at; const err = await put({ ["lgB" + S.batch.id]: { reads: S.reads, picks: S.picks, fix: S.fix, price: S.price, print: S.print, made: S.made, at, by: ME } }); saveLine(err); };
+    s.className = err ? "bad" : "dim"; s.textContent = err ? "Your last change was NOT saved (" + err + "). Keep this page open and tell Claude." : (S.at ? "✓ Saved on this computer " + new Date(S.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "Nothing to save yet") + ": " + n + " confirmed" + (a ? ", " + a + " set aside" : "") + ". Every tap saves; reloading the extension keeps it."; };
+  const save = async () => {
+    if (!S.batch) return; const k = "lgB" + S.batch.id, bid = S.batch.id;
+    // another tab saved since this page last looked (this page was busy reading): keep its cards for every scan this page did not touch
+    const cur = (await get(k))[k]; if (!S.batch || S.batch.id !== bid) return;
+    if (cur && cur.by && cur.by !== ME && cur.at > (S.at || 0)) for (const id in (cur.picks || {})) if (!S.keep.has(Number(id)) && !S.picks[id]) { S.picks[id] = cur.picks[id]; for (const m of ["fix", "price", "print"]) if (cur[m] && cur[m][id] != null && S[m][id] == null) S[m][id] = cur[m][id]; }
+    const at = Date.now(); S.at = at; const err = await put({ [k]: { reads: S.reads, picks: S.picks, fix: S.fix, price: S.price, print: S.print, made: S.made, changed: S.changed || {}, at, by: ME } }); saveLine(err); };
   /** A card he edited in Scan & Identify after confirming it here comes back for a fresh look; every other card stays
    *  confirmed (Derek, 2027-01-02: "account for edge cases (such as if i go and edit a card myself in scan and identify)").
    *  A card confirmed before this version has no note of what the sifter called it: it is noted now and kept. */
   function recheck() {
     let changed = false; S.changed = S.changed || {};
     for (const it of S.items) { const id = it.batchItemId, p = S.picks[id]; if (!p || p.none) continue; const now = srcOf(it);
-      if (p.src == null) { p.src = now; changed = true; }
+      if (!now) continue;
+      if (!p.src) { p.src = now; changed = true; }
       else if (p.src !== now) { delete S.picks[id]; delete S.price[id]; delete S.print[id]; S.changed[id] = true; changed = true; } }
     return changed;
   }
   // another CardComp tab saved this batch: show its state here, so this page's next save can't undo it
   chrome.storage.onChanged && chrome.storage.onChanged.addListener((ch, area) => {
     const k = S.batch && "lgB" + S.batch.id, v = k && area === "local" && ch[k] && ch[k].newValue; if (!v || v.by === ME || !(v.at > (S.at || 0)) || S.busy) return;
-    S.at = v.at; S.reads = v.reads || {}; S.picks = v.picks || {}; S.fix = v.fix || {}; S.price = v.price || {}; S.print = v.print || {}; S.made = v.made || null; S.again = false; paint(); saveLine("");
+    S.at = v.at; S.reads = v.reads || {}; S.picks = v.picks || {}; S.fix = v.fix || {}; S.price = v.price || {}; S.print = v.print || {}; S.made = v.made || null; S.changed = v.changed || {}; S.again = false; if (!$("findp")) paint(); saveLine("");
   });
 
   // ---- the review ----
@@ -391,7 +399,7 @@
     if (S.busy) return;
     delete S.price[r.id]; delete S.print[r.id]; S.again = false;   // a typed price or a chosen printing belonged to the card he had confirmed
     if (S.changed) delete S.changed[r.id];
-    const src = srcOf(S.items.find((it) => it.batchItemId === r.id));
+    const src = srcOf(itemById(r.id));
     S.keep.add(r.id);   // the row stays where it is after his tap; it moves to its tab when he changes tabs
     if (!c) delete S.picks[r.id];
     else if (c.none) S.picks[r.id] = { none: true, at: Date.now() };
@@ -451,9 +459,9 @@
     if (S.busy || !S.idx || !c || !r || r.waiting || stateOf(r) !== "todo") return;
     const kind = r.lang === "jp" ? "jp" : LG_TAGS[r.lang] ? "en" : "";
     if (!kind || c.kind !== kind || !(kind === "jp" ? S.idx.jpPid.has(String(c.pid)) : S.idx.enSet.has(String(c.pid)))) return;
-    delete S.price[r.id]; delete S.print[r.id]; S.again = false; S.keep.add(r.id);
+    delete S.price[r.id]; delete S.print[r.id]; S.again = false; S.keep.add(r.id); if (S.changed) delete S.changed[r.id];
     const card = { kind, pid: String(c.pid), name: String(c.name), set: String(c.set), num: String(c.num) };
-    S.picks[r.id] = Object.assign(card, { title: titleOf(r, card), hand: true, src: srcOf(S.items.find((it) => it.batchItemId === r.id)), at: Date.now() }, c.note ? { note: String(c.note).slice(0, 120) } : {});
+    S.picks[r.id] = Object.assign(card, { title: titleOf(r, card), hand: true, src: srcOf(itemById(r.id)), at: Date.now() }, c.note ? { note: String(c.note).slice(0, 120) } : {});
     save(); paint();
   }
   // ---- the Japanese upload file (Derek, 2026-12-31: "listing japanese cards is easy its an upload csv file since tcgp has a
