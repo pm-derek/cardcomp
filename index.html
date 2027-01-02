@@ -3146,7 +3146,7 @@ function paintLot(){
     const T=escH(tip.filter(Boolean).join("\n"));
     return `<div class="lsP" title="${T}"><b class="lsN">${big}</b><span class="lsC${hot?" hot":""}">${under}</span></div>`+
       `<div class="lsA" title="${T}">${stt}</div>`+
-      `<div class="lsW">${[N.length>1?weakTag.replace("⚠ weak room</span>","⚠ weak</span>"):weakTag].concat(N).filter(Boolean).join(` <span style="color:var(--faint)">·</span> `)}${!N.length&&used!=null?`<i class="lsbar"><i style="width:${Math.max(2,used*100).toFixed(0)}%"></i></i>`:""}</div>`+
+      `<div class="lsW">${[N.length>1?weakTag.replace(/⚠ weak [a-z ]+<\/span>/,"⚠ weak</span>"):weakTag].concat(N).filter(Boolean).join(` <span style="color:var(--faint)">·</span> `)}${!N.length&&used!=null?`<i class="lsbar"><i style="width:${Math.max(2,used*100).toFixed(0)}%"></i></i>`:""}</div>`+
       `<div class="lsR"><div class="lsL">${[dbg, hl, shipTxt, chip].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
       `<div class="lsL">${tap||view?lab:`<span style="color:var(--faint)">${pre}not labeled</span>`}${clr}${noTitle?"":` <span class="lotdbg" title="copy what CardComp reads from Whatnot right now (the lot, and any coupon on the page), to paste to Claude">${DBG_NOTE||"⋯"}</span>`}</div></div>`;
   };
@@ -3762,7 +3762,7 @@ function scoutWeakHour(rows){
   const hr=rows.length>2 && rows[0].at>0 ? scoutHour(rows) : null; if(!hr) return null;
   const h=haul(hr); if(h.n>0 && (h.n-h.priced)*4>h.n) return null;   // same silence as below: wins it cannot price
   if(h.net>=SCOUT_WEAK_HR) return null;
-  return { lvl:"red", txt:"⚠ weak hour", hour:true, rate:`${h.net<0?"−":"+"}$${Math.abs(h.net).toFixed(0)} last hour`, min:60,
+  return { lvl:"red", txt:"⚠ weak last hour", hour:true, rate:`${h.net<0?"−":"+"}$${Math.abs(h.net).toFixed(0)} last hour`, min:60,
     why:`${h.priced?`${h.net<0?"−":"+"}$${Math.abs(h.net).toFixed(0)}`:"No priced wins"} in the last hour here. In your log, rooms with under $${SCOUT_WEAK_HR} in an hour went on to pay well under half of what the others did.` };
 }
 function scoutWeak(rows, H){
