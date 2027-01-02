@@ -7101,7 +7101,9 @@ function searchCards(P, o){
     }
     // exact name (typed in full or picked from a suggestion chip): only cards carrying that whole name.
     // "mew" -> Mew, Mew ex, Ancient Mew; never Mewtwo. "meowth" keeps Alolan / Team Rocket's Meowth.
-    if(isBaseName(q)){ const qq=" "+q+" ", ex=res.filter(r=>(" "+normName(r.n)+" ").includes(qq)); if(ex.length) res=ex; }
+    // TCGplayer spells its own TAG TEAM products "and" ("Espeon and Deoxys GX SM240") where the set card has "&": the pair
+    // typed either way finds both (2027-01-02, the typed side of the scan fix of 01-01: the promo, Jumbo and deck copies were hidden).
+    if(isBaseName(q)){ const qq=" "+q+" ", noAnd=s=>s.replace(/\band\b/g," ").replace(/ +/g," "), ex=res.filter(r=>{ const n=" "+normName(r.n)+" "; return n.includes(qq) || (/ and /.test(n) && noAnd(n).includes(noAnd(qq))); }); if(ex.length) res=ex; }
   } else {
     res = CARDS.filter(r=>passFilters(r)).map(c=>({...c, score:1}));   // filter first: copying all ~37k cards cost ~30% of this path
   }
