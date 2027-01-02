@@ -61,3 +61,8 @@ MEGA filter. "tag team" alone is still the TAG TEAM filter. Why: docs/notes/reco
   a rarity word (`RAR`, rarity contains "Prime"), but TCGplayer files 27 of the English Prime cards as "Ultra Rare", so the
   filter dropped the very card. `passFilters` now also accepts the word in the card's name for Prime and Radiant (whole
   word: Primeape is not a Prime), as it already did for Shining. recog-check has the check (every Prime by its own name).
+- 2027-01-01, Mega promos missing (Derek: the Mega Charizard X ex promo "doesn't show up under the search unless you tick
+  on promos", after a scan). Not the Promos filter: "mega" becomes `f.subtype = "MEGA"`, and `stampOK` had no name fallback
+  for it, so TCGplayer standalones with no subtype (ME promos "Mega Charizard X ex 029", Prize Pack cards; 43 English cards)
+  were dropped; the Promos toggle only brought them back by relaxing. `NAME_STAMPED.mega` now accepts a name starting
+  "Mega " or "M ". recog-check: every English Mega card is found by its own name.

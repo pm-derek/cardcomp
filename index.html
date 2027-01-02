@@ -6651,7 +6651,10 @@ const NAME_STAMPED = { gx:/\bgx\b/i, break:/\bbreak\b/i, vmax:/\bvmax\b/i, vstar
   // carry the subtype, TCGplayer standalones only the name ("Diancie Prism Star 2018 ...", JP "Volcanion Prism Star",
   // "Latias Star 2006 ...", JP "Celebi Star"). "Team Star Grunt", "Black Star Promos", "Star Piece" are not stars.
   star:{test:n=>/★/.test(n) || (/\bstar\b/i.test(n) && !/\bprism star\b/i.test(n) && !STAR_NOT.test(n))},
-  "prism star":/◇|\bprism star\b/i };
+  "prism star":/◇|\bprism star\b/i,
+  // Mega / M by name (Derek, 2027-01-01: the Mega Charizard X ex promo only showed with the Promos filter on): the ME promos
+  // and Prize Pack cards are TCGplayer standalones named "Mega Charizard X ex 029" with no subtype, so "mega" dropped them.
+  mega:/^(mega|m)\s/i };
 const STAR_NOT=/\b(black|team|sinnoh|shiny|shooting|rainbow|rock|karaoke)\s+star\b|\bstar\s+(piece|birth|promos?|grunt|alliance|mini)\b/i;   // v/ex: exact tag only, so "melmetal v" never pulls VMAX, ex or GX
 // true if the card carries this stage/subtype tier either in its subtypes OR (for name-stamped tiers) its name
 function stampOK(tier, r){
