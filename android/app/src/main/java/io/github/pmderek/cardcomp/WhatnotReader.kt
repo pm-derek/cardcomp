@@ -348,6 +348,114 @@ class WhatnotReader : AccessibilityService() {
         return no("too many steps: set it by hand")
     }
 
+    // ---------------------------------------------------------------- pre-bid (the phone twin of extension/prebid.js)
+    // Derek, 2027-01-01: "I want to add prebids to mobile too". Written from his two screen captures of 2027-01-02: the Shop
+    // list ("Products (1)", a row with its name, "Qty 328 • Card", "$1", "0 Bids" and a "Pre-bid" button) and the box
+    // ("Place your Bid", "You are entering a max bid for <name>. By entering…", an amount box, "Submit").
+    // A pre-bid sits on a Shop LISTING and cannot be lowered or cancelled, so every rule is about the wrong listing:
+    //   - the listing is the one whose whole name is the lot's title (with or without its "#119"), exactly once on screen,
+    //     sold by quantity (Qty 2+). One listing per card (#38, #39…) is refused here: that stays on the computer.
+    //   - not while an auction is running ("Bid $N" on screen)
+    //   - the box is opened and the amount entered, and that is all: "Submit" is never pressed, by anything in this file
+    //   - the box must name the same listing, and the amount is read back; a box that will not hold it is emptied
+    //   - an amount still waiting after 90 s is taken out again (the seller has moved on)
+    // Any screen this does not recognise is a refusal with the reason, and the screen is saved for the next fix.
+    private val PB_TITLE = "Place your Bid"
+    private val PB_FOR = Regex("""^You are entering a max bid for (.+?)\. By entering""")
+    private val PB_ROWTEXT = Regex("""^(Qty\b.*|\$.*|[0-9,]+ Bids?|Pre-bid|Reminder.*)$""", RegexOption.IGNORE_CASE)
+    private val PB_AMOUNT = Regex("""^\$?\s*([0-9][0-9,]*)(\.0{1,2})?$""")
+    private fun pbNorm(s: String) = s.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)
+    private fun pbBase(s: String) = pbNorm(s).replace(Regex("\\s*#\\s*\\d+$"), "")
+    fun fillPrebid(title: String, amount: Int, done: (org.json.JSONObject) -> Unit) {
+        fillBg.removeCallbacksAndMessages(null)
+        fillBg.post {
+            val res = try { prebid(title, amount) } catch (e: Exception) { org.json.JSONObject().put("ok", false).put("why", "error: ${e.message}") }
+            done(res)
+            if (!res.optBoolean("ok")) try { upload("pre-bid: ${res.optString("why")}\n" + dump()) } catch (_: Exception) {}
+        }
+    }
+    private fun prebid(title: String, amount: Int): org.json.JSONObject {
+        fun no(why: String) = org.json.JSONObject().put("ok", false).put("why", why)
+        val want = setOf(pbNorm(title), pbBase(title)).filter { it.isNotEmpty() }
+        if (want.isEmpty()) return no("the lot's title was not read")
+        fun wn() = nodes().filter { it.pkg == WHATNOT }
+        fun boxOpen(l: List<N>) = l.any { it.text == PB_TITLE }
+        fun shopOpen(l: List<N>) = l.any { it.text.startsWith("Products (") }
+        var all = wn()
+        if (all.isEmpty()) return no("Whatnot not on screen")
+        var qty = 0
+        if (!boxOpen(all)) {
+            if (all.any { SUBMIT.matches(it.text) }) return no("the Custom box is open")
+            if (all.any { Regex("""^Bid \$[0-9,]+""").containsMatchIn(it.text) }) return no("an auction is running")
+            if (!shopOpen(all)) {
+                val shop = all.firstOrNull { (it.node.viewIdResourceName ?: "").endsWith("storeButton") } ?: return no("no Shop button on screen")
+                val t = clickable(shop.node) ?: return no("Shop is not tappable")
+                if (!t.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return no("Whatnot refused the tap on Shop")
+                var i = 0
+                while (i < 25) { Thread.sleep(100); all = wn(); if (shopOpen(all)) break; i++ }
+                if (!shopOpen(all)) return no("the Shop did not open")
+                Thread.sleep(350); all = wn()   // its rows are still drawing
+            }
+            // every row with a Pre-bid button: the button's own tappable box, the row's tappable box around it, the row's name
+            class Row(val name: String, val qty: Int?, val btn: AccessibilityNodeInfo)
+            val marks = all.filter { it.text.equals("Pre-bid", true) }
+            val rows = marks.mapNotNull { m ->
+                val btn = clickable(m.node) ?: return@mapNotNull null
+                var row: AccessibilityNodeInfo? = btn.parent; var k = 0
+                while (row != null && k < 6 && !row.isClickable) { row = row.parent; k++ }
+                if (row == null || !row.isClickable) return@mapNotNull null
+                val rr = Rect(); row.getBoundsInScreen(rr)
+                if (marks.count { rr.contains(it.r) } != 1) return@mapNotNull null   // not one row: a box around several
+                val inside = all.filter { it.text.isNotEmpty() && it.r.height() > 0 && rr.contains(it.r) }.sortedBy { it.r.top }
+                val q = inside.firstNotNullOfOrNull { Regex("""^Qty\.? ?([0-9,]+)""").find(it.text)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() }
+                val name = inside.firstOrNull { !PB_ROWTEXT.matches(it.text) }?.text ?: return@mapNotNull null
+                Row(name, q, btn)
+            }
+            val hits = rows.filter { pbNorm(it.name) in want }
+            if (hits.isEmpty()) return no("this lot's listing is not in the Shop list on screen")
+            if (hits.size > 1 || all.count { pbNorm(it.text) in want } != 1) return no("more than one listing with this name")
+            val hit = hits[0]
+            if ((hit.qty ?: 0) < 2) return no("one listing per card: pre-bid from the computer")
+            qty = hit.qty ?: 0
+            if (!hit.btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return no("Whatnot refused the tap on Pre-bid")
+            var i = 0
+            while (i < 25) { Thread.sleep(100); all = wn(); if (boxOpen(all)) break; i++ }
+            if (!boxOpen(all)) return no("the pre-bid box did not open")
+            Thread.sleep(200); all = wn()
+        }
+        val name = all.firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) } ?: return no("the pre-bid box does not say which listing")
+        if (pbNorm(name) !in want) return no("the open box is for another listing")
+        val head = all.first { it.text == PB_TITLE }
+        val submit = all.filter { it.text.equals("Submit", true) && it.r.top >= head.r.bottom }.minByOrNull { it.r.top } ?: return no("no Submit in the pre-bid box")
+        val edit = all.filter { it.node.isEditable && it.r.top >= head.r.bottom && it.r.bottom <= submit.r.top + 4 }.maxByOrNull { it.r.top } ?: return no("no amount box in the pre-bid box")
+        val box = edit.node
+        fun setBox(v: String) = box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
+            android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, v) })
+        // the grey hint never counts as an amount (2026-11-08: the Custom box's hint is the minimum bid)
+        fun boxAmount(): Int? {
+            if (!box.refresh() || box.isShowingHintText) return null
+            return PB_AMOUNT.find((box.text ?: "").toString().trim())?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        }
+        for (attempt in 0 until 2) {
+            if (attempt == 1) { box.performAction(AccessibilityNodeInfo.ACTION_FOCUS); Thread.sleep(120) }
+            setBox(""); Thread.sleep(80); setBox(amount.toString()); Thread.sleep(200)
+            if (boxAmount() == amount) {
+                // still the same listing's box after the amount went in
+                val now = wn().firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) }
+                if (now == null || pbNorm(now) !in want) { setBox(""); return no("the box changed while the amount went in") }
+                fillBg.postDelayed({
+                    try {
+                        val l = wn(); val n2 = l.firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) }
+                        if (l.any { it.text == PB_TITLE } && n2 != null && pbNorm(n2) in want && boxAmount() == amount) setBox("")
+                    } catch (_: Exception) {}
+                }, 90000L)
+                return org.json.JSONObject().put("ok", true).put("name", name).put("amount", amount).put("qty", qty)
+            }
+        }
+        setBox("")
+        return no("the pre-bid box would not hold the amount: enter it by hand")
+    }
+
     /** to the private log repo, so Derek never has to share anything (needs Contents write on cardcomp-data) */
     private fun upload(txt: String) {
         val tok = Prefs(this).ghToken

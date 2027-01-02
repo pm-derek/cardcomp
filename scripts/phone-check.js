@@ -66,6 +66,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       toast(t) { rec("toast", [t]); },
       log(s) { rec("log", [s]); },
       dump() { rec("dump", []); },
+      prebid(t, a) { rec("prebid", [t, a]); return JSON.stringify({ pending: true }); },
       copy(t) { rec("copy", [t]); },
       img(url, req) {   // a different solid color per photo, so the matcher has distinct templates
         rec("img", [url]);
@@ -1918,6 +1919,42 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   }
 
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+  console.log("25. pre-bid on the phone (Derek, 2027-01-01): a bid tapped after the lot is over is offered as a pre-bid, one more tap fills Whatnot's box");
+  {
+    const stat = () => page.evaluate(() => { const st = document.querySelector("#phonestat"), a = st.querySelector("a.pbgo"); return { t: st.textContent, link: a ? a.textContent : "", ok: !!st.querySelector(".okn"), bad: !!st.querySelector(".bad") }; });
+    const nPre = async () => (await calls()).filter((x) => x.n === "prebid");
+    const tapBid = (amt, why) => page.evaluate(([a, w]) => { window.postMessage({ type: "cardcomp-bid", amount: a, name: "Made Up Card" }, location.origin); return new Promise((res) => setTimeout(() => { window.__phone.bidAck({ ok: false, why: w }); res(); }, 150)); }, [amt, why]);
+    await page.evaluate(() => window.__phone.setMode("card"));
+    await feed(live(300, 2, "00:08", "someone_else", 3)); await page.waitForTimeout(200);
+    await tapBid("12", "under"); await page.waitForTimeout(200);
+    ok(!(await stat()).link, "while the lot runs, a bid tap never offers a pre-bid");
+    await feed(sold(300, 9, "someone_else")); await page.waitForTimeout(400);
+    await tapBid("12", "sold"); await page.waitForTimeout(250);
+    const o1 = await stat();
+    ok(/pre-bid \$12/.test(o1.link) && (await nPre()).length === 0, "after the lot is over, the bid tap offers \"tap to pre-bid $12\" and nothing is sent yet: " + JSON.stringify(o1));
+    await page.evaluate(() => document.querySelector("#phonestat a.pbgo").click()); await page.waitForTimeout(200);
+    const c1 = await nPre();
+    ok(c1.length === 1 && c1[0].a[0] === "Card on screen #300" && c1[0].a[1] === "12", "a tap on the offer asks the app once, with the lot's own title and the amount: " + JSON.stringify(c1));
+    await page.evaluate(() => window.__phone.prebidAck({ ok: true, name: "Card on screen", amount: 12, qty: 328 })); await page.waitForTimeout(200);
+    const o2 = await stat();
+    ok(o2.ok && /\$12/.test(o2.t) && /Submit/.test(o2.t) && !o2.link, "the answer says the amount is in the box and Submit is his: " + JSON.stringify(o2));
+    await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "more than one listing with this name" })); await page.waitForTimeout(200);
+    const o3 = await stat();
+    ok(o3.bad && /more than one listing/.test(o3.t) && /Nothing entered/.test(o3.t), "a refusal shows its reason and that nothing was entered: " + JSON.stringify(o3));
+    // the offer is for the lot that ended: once the next lot starts, a tap on it enters nothing
+    await tapBid("15", "sold"); await page.waitForTimeout(250);
+    ok(/pre-bid \$15/.test((await stat()).link), "a new offer shows");
+    await feed(live(301, 1, "00:15", "", 2)); await page.waitForTimeout(300);
+    await page.evaluate(() => { const a = document.querySelector("#phonestat a.pbgo"); if (a) a.click(); }); await page.waitForTimeout(200);
+    ok((await nPre()).length === 1, "the next lot has started: the old offer sends nothing");
+    // an app without the pre-bid call (older APK): no offer at all
+    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
+    await page.evaluate(() => { window.__pb = window.Android.prebid; delete window.Android.prebid; });
+    await tapBid("12", "sold"); await page.waitForTimeout(250);
+    ok(!(await stat()).link, "an older app without the pre-bid call: nothing is offered");
+    await page.evaluate(() => { window.Android.prebid = window.__pb; });
+  }
+
   await browser.close(); srv.close();
   console.log(fails ? `\n${fails} FAILED` : "\nall ok");
   process.exit(fails ? 1 : 0);

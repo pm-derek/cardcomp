@@ -210,3 +210,16 @@ moved: a steady purple "JAPANESE / JP prices" band on every Japanese Pokemon sin
 band is a label: a tap does nothing. With the picture dropped (s4) and in the list view the name starts with a "JP" / "JP?"
 chip. Pick tiles of Japanese cards carry a purple "JP" corner tag on the picture (`.pkj`), so a mixed list (recognition.md,
 same date) shows which is which. The "English?" line (`langLine`) stays. phone-check: the band at 360 / 250 / 205. Bridge 0.16.54.
+2027-01-02, pre-bid on the phone (Derek, 2027-01-01: "I want to add prebids to mobile too"; his two "copy screen" captures of
+2027-01-02). A bid tile tapped after the lot is over cannot go into Custom (the app answers "sold"), so the status line offers
+"lot over · tap to pre-bid $N on the next one" for 12 s. A tap calls `Android.prebid(title, amount)` (NATIVE_API 13,
+`WhatnotReader.prebid`): open the Shop (#storeButton) if needed, find the row whose whole name is the lot's title (with or
+without "#119"), exactly once on screen, Qty 2+, tap its Pre-bid, check that "Place your Bid" names the same listing, set the
+amount, read it back. It never presses Submit; nothing in the file does. Refusals, each with its reason and a saved screen: an
+auction running ("Bid $N" on screen), the Custom box open, no such listing, the name twice, one listing per card (Qty 1:
+that case stays on the computer), a box for another listing, an amount that does not read back (the box is emptied). An amount
+still in the box after 90 s is taken out. The offer belongs to the lot that ended: once the next lot starts its tap enters
+nothing. An app without the call (before this APK) is never offered it. The Shop rows carry no ids: they are found by text and
+position. Not known, so not covered: what the Shop row of a listing that already has a pre-bid looks like; whether an auction
+starting closes the box (with the Shop or the box open the live screen's texts are not in the tree). Not logged: the phone log
+has no `prebid` field yet. The status line is hidden at the smallest sizes, so there is no offer there.

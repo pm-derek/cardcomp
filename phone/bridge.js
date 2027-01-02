@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.54";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.55";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -886,6 +886,7 @@
       case "cardcomp-auto-config": A.setCfg(JSON.stringify({ mode: d.mode, model: d.model })); state(); break;
       case "cardcomp-auto-read": P.readNow("app"); break;
       case "cardcomp-bid": {   // copied always; with the screen reader on, the app also opens Whatnot's Custom sheet and enters it
+        LASTBID = { amount: Math.floor(+d.amount) || 0, at: Date.now() };
         let r = {}; try { r = JSON.parse(A.bid(String(d.amount), String(d.name || "")) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
         if (r.pending) { FLASH = { txt: "…", cond: (typeof LAST_TAP !== "undefined" && LAST_TAP && LAST_TAP.cond) || "NM", until: Date.now() + 4000 }; paintBar(); }
         else P.bidAck(r);
@@ -1437,6 +1438,7 @@
     }, true);
     wrapEl.addEventListener("contextmenu", (e) => { if (e.target.closest(".pimg, .pkim")) e.preventDefault(); });
     wrapEl.querySelector("#phonestat").onclick = (e) => {
+      if (e.target.closest("a.pbgo")) { e.preventDefault(); prebidGo(); return; }
       if (e.target.closest("a.fr")) { e.preventDefault(); if (P.lastFrame && typeof zoom === "function") { setMode("list"); zoom(P.lastFrame); } return; }
       setMode("list");
     };
@@ -2154,14 +2156,37 @@
     const b0 = am && am.querySelector(".bad"), bad = b0 && b0.textContent.trim() === am.textContent.trim();   // red only when the whole line is an error
     let html = t ? (bad ? `<span class="bad">${esc(t)}</span>` : esc(t)) + (P.lastFrame ? ' · <a class="fr" href="#">frame</a>' : "") : "";
     pmPaint();
-    if (NOTE && NOTE.until > Date.now()) html = NOTE.ok ? `<span class="okn">${esc(NOTE.txt)}</span>` : `<span class="bad">${esc(NOTE.txt)}</span>`;
+    if (NOTE && NOTE.until > Date.now()) html = NOTE.act === "prebid" ? `<a class="pbgo" href="#">${esc(NOTE.txt)}</a>` : NOTE.ok ? `<span class="okn">${esc(NOTE.txt)}</span>` : `<span class="bad">${esc(NOTE.txt)}</span>`;
     if (st.innerHTML !== html) st.innerHTML = html;   // only on change: this runs from a body observer
   }
   // the Custom sheet result from the app: {ok} entered (Derek presses Submit), {why:"under", min}, {why:"sold"}, or why it could not
   let NOTE = null;
   let WARN = null;   // {txt, until}: a big red warning on the small card (Max Bid off: nothing entered)   // {txt, until}: a short message on the small card (why the Custom fill did not happen)
+  // Pre-bid on the phone (Derek, 2027-01-01: "I want to add prebids to mobile too"). A bid tapped after the lot is over cannot
+  // go into Custom, so the status line offers it as a pre-bid on the listing that lot came from: one more tap opens Whatnot's
+  // "Place your Bid" box and enters the amount (WhatnotReader.prebid). Submit is always his own tap in Whatnot. Nothing is
+  // offered without the app's prebid call (an older app), a lot that is over, and its title.
+  let LASTBID = null;
+  const note = (n, ms) => { NOTE = Object.assign(n, { until: Date.now() + ms }); paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, ms + 100); };
+  function prebidOffer() {
+    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)") return;
+    if (!LASTBID || !(LASTBID.amount >= 1) || Date.now() - LASTBID.at > 5000) return;
+    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount + " on the next one", amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt }, 12000);
+  }
+  function prebidGo() {
+    const n = NOTE; if (!n || n.act !== "prebid" || n.until < Date.now()) return;
+    if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ txt: "pre-bid: the next lot has started. Nothing entered." }, 6000); return; }
+    let r = {}; try { r = JSON.parse(A.prebid(String(n.title), String(n.amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
+    if (r.pending) note({ ok: true, txt: "opening the pre-bid box…" }, 8000); else P.prebidAck(r);
+  }
+  P.prebidAck = function (r) {
+    r = r || {};
+    if (r.ok) note({ ok: true, txt: "pre-bid $" + (+r.amount || "") + " is in the box · check the card, then Submit" }, 15000);
+    else { log("pre-bid: " + (r.why || "?")); note({ txt: "pre-bid: " + String(r.why || "not done").slice(0, 80) + ". Nothing entered." }, 9000); }
+  };
   P.bidAck = function (r) {
     r = r || {}; toApp(Object.assign({ type: "cardcomp-bid-ack" }, r)); flashBid(r);
+    if (!r.ok && r.why === "sold") prebidOffer();
     // Max bids only (Derek, 2026-10-29): the app switches Whatnot's Max Bid on; when it could not, it entered nothing and
     // the small card says so loudly, so an exact bid is never placed by accident
     if (!r.ok && r.why === "exact") { WARN = { txt: "⚠ Max Bid is OFF in Whatnot. Nothing entered: turn Max Bid on, then tap the bid again.", until: Date.now() + 20000 }; paintAlerts(); sizeSoon(); setTimeout(() => { paintAlerts(); sizeSoon(); }, 20100); }
