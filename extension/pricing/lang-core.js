@@ -191,7 +191,17 @@
       set: String(item && (item.setName || item.setAbbreviation) || ""), num: String(item && item.cardNumber || ""),
       matched: !!(item && item.matched !== false), sure: !!(item && item.matched !== false && /^(good|great|excellent)$/i.test(String(item.confidence || ""))) };
     const out = { seq: Number(item && item.sequenceId) || 0, id: Number(item && item.batchItemId) || 0, cond: String(item && item.condition || ""), roca, lang: "", pick: null, also: [], flags: [] };
-    if (!read || read.error || read.blank || read.card_visible === false || !read.name) { out.flags.push(read && read.error ? "Couldn't read this scan: " + read.error : "The scan couldn't be read."); return out; }
+    if (!read || read.error || read.blank || read.card_visible === false || !read.name) {
+      out.flags.push(read && read.error ? "Couldn't read this scan: " + read.error : "The scan couldn't be read.");
+      // A scan the reader could not read can still be finished by hand (Derek, 2027-01-02: "redeem this batch and not set
+      // anything aside"): once HE has chosen its language (never the reader's own guess on a failed reading), the row carries
+      // that language and the number he types, so he can search for the card himself. Nothing is proposed.
+      if (read && read.langByHand && Object.prototype.hasOwnProperty.call(LG_LANGS, read.language)) {
+        out.lang = read.language; out.unread = true; out.read = { name: "", number: String(read.numByHand ? read.number || "" : ""), total: String(read.numByHand ? read.total || "" : ""), set: "", finish: "" };
+        if (out.lang !== "en") out.flags.push("Find the card yourself: press Find it myself." + (LG_TAGS[out.lang] ? " Type the number printed on the card in the box above for the listing title." : ""));
+      }
+      return out;
+    }
     const lang = Object.prototype.hasOwnProperty.call(LG_LANGS, read.language) ? read.language : "";
     out.lang = lang; out.read = { name: String(read.name || ""), number: String(read.number || ""), total: String(read.total || ""), set: String(read.set || ""), finish: String(read.finish || "") };
     if (!lang) { out.flags.push("Language not clear on the scan. Choose it on the tag above the name."); return out; }
@@ -247,11 +257,11 @@
 
   /** The reading with his own corrections on top (language, number, total typed on the row). Only those three can be changed. */
   function lgFixed(read, fix) {
-    if (!read || !fix) return read;
+    if (!fix || (!read && !Object.prototype.hasOwnProperty.call(LG_LANGS, fix.lang))) return read;
     const o = Object.assign({}, read), t = (v, n) => String(v == null ? "" : v).replace(/[^0-9A-Za-z]/g, "").slice(0, n);
-    if (Object.prototype.hasOwnProperty.call(LG_LANGS, fix.lang)) o.language = fix.lang;
-    if (fix.number != null) o.number = t(fix.number, 12);
-    if (fix.total != null) o.total = t(fix.total, 6);
+    if (Object.prototype.hasOwnProperty.call(LG_LANGS, fix.lang)) { o.language = fix.lang; o.langByHand = true; }
+    if (fix.number != null) { o.number = t(fix.number, 12); o.numByHand = true; }
+    if (fix.total != null) { o.total = t(fix.total, 6); o.numByHand = true; }
     return o;
   }
 
