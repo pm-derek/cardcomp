@@ -203,6 +203,17 @@ async function appPage(browser, base, blockRecog) {
     });
     ok(pr.n >= 25 && !pr.lost.length && pr.first === pr.want, "search: every Prime card is found by its own name, Umbreon Prime first for 'umbreon prime' (" + JSON.stringify(pr).slice(0, 200) + ")");
     ok(pr.ape === 0 && pr.rad > 0, "search: 'prime' alone never lists Primeape, and Radiant cards still come up");
+    // Mega cards TCGplayer lists by themselves (promos, Prize Pack) have no "MEGA" subtype: the name counts (Derek, 2027-01-01)
+    const mg = await app.evaluate(() => {
+      const find = (q) => { const P = parse(q); return searchCards({ q: P.q, qFull: P.qFull, f: P.f }, { all: true }).res.map((x) => x.id || (x.r && x.r.id)); };
+      const megas = CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && /^Mega\s/.test(c.n) && !/&/.test(c.n));
+      const base = (n) => n.replace(/\s+\d{3}(\s+\d{3})?$/, "").replace(/-/g, " ").toLowerCase();
+      const lost = megas.filter((c) => !find(base(c.n)).includes(c.id)).map((c) => c.n + " | " + c.s);
+      const got = find("mega charizard x ex").map((id) => CARDS.find((c) => c.id === id)).filter(Boolean);
+      return { n: megas.length, lost, promo: got.some((c) => c.id === "tc:680639"), other: got.filter((c) => !/^(Mega|M) Charizard/.test(c.n)).length, plain: find("charizard ex").length };
+    });
+    ok(mg.n >= 100 && !mg.lost.length && mg.promo, "search: every English Mega card is found by its own name, the Mega Charizard X ex promo included (" + JSON.stringify(mg).slice(0, 260) + ")");
+    ok(mg.other === 0 && mg.plain > 0, "search: 'mega charizard x ex' lists only Mega Charizard cards");
   }
   {
     const r = await app.evaluate(() => {
