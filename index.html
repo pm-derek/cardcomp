@@ -3777,6 +3777,60 @@ function scoutWeak(rows, H){
   if(lab.length>=8 && hi/lab.length<0.1) return { lvl:"gold", txt:"⚠ few $25+ cards", why:`${hi} of ${lab.length} cards you read were $25+. Rooms under 10% paid ~$11/hr in your log, 30%+ ~$36/hr.` };
   return null;
 }
+// Next room on the phone (Derek, 2027-01-01: "a more curated list of streams"; "a way to make my way from one curated stream to
+// another"; "with the ones that don't fit, I don't accidentally return to them"; "if I log in at bedtime ... not waste time
+// finding the right stream"). The app reads Whatnot's own list while he scrolls it (WhatnotReader.listShows, read only);
+// phone/bridge.js hands the tiles to nextAdd, the top bar's ▸ asks nextRooms for the best one left and opens it on his tap.
+// A room read off the list counts for an hour. Left out: breaks / packs / slabs, other categories, a title not read yet,
+// over 100 watching, the stream he is in, and for the night (12 h) any room he left without a bid or already opened with
+// ▸ (the log, Dec 12 to Jan 1: 62 of 82 returns to a quickly left room were quick looks again). Rooms he bid
+// in earlier come after the new ones. Kept on this phone; nothing goes to the log.
+const NEXT_KEY="cardcomp_next_rooms", NEXT_MS=60*60e3, NEXT_GONE_MS=12*3600e3, NEXT_BIG=100, NEXT_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let NEXT_STATS_AT=0;
+function nextStore(now){ now=now||Date.now(); let m; try{ m=JSON.parse(localStorage.getItem(NEXT_KEY)||"{}"); }catch(_){ m={}; }
+  const o={ shows:m&&m.shows||{}, opened:m&&m.opened||{} };
+  for(const k in o.shows) if(!(now-o.shows[k].at<NEXT_MS)) delete o.shows[k];
+  for(const k in o.opened) if(!(now-o.opened[k]<NEXT_GONE_MS)) delete o.opened[k];
+  return o; }
+function nextSave(o){ try{ localStorage.setItem(NEXT_KEY, JSON.stringify(o)); }catch(_){ } }
+// One tile as the app sends it: {id, host, v:[texts on the picture], x:[texts under it]}. Under it: title, category, "•", tags;
+// a tile cut off by the screen edge has only some of them. "Today 5:45 PM" on the picture = not live yet.
+const NEXT_CATLINE=/^[\p{L}&' ]{3,30} (cards|games)$/iu, NEXT_LATER=/\b(today|tomorrow|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b.*\d|\b\d{1,2}:\d{2}\s?[ap]m\b/i;
+function nextTile(t){
+  if(!t || !NEXT_ID.test(t.id||"")) return null;
+  const s=String(t.host||"").trim(), tx=a=>(Array.isArray(a)?a:[]).map(x=>String(x||"").trim()).filter(Boolean), v=tx(t.v), x=tx(t.x);
+  const n=v.map(q=>/^(\d[\d,]*(?:\.\d+)?)(k?)$/i.exec(q)).find(Boolean), viewers=n?Math.round(parseFloat(n[1].replace(/,/g,""))*(n[2]?1000:1)):null;
+  const i=x.indexOf("•"); let title="", cat="", tags="";
+  if(i>=0){ cat=x[i-1]||""; title=i>1?x[i-2]:""; tags=x[i+1]||""; }
+  else if(x.length>1){ title=x[0]; cat=x[1]; }
+  else if(x.length) NEXT_CATLINE.test(x[0]) ? cat=x[0] : title=x[0];
+  return { id:t.id.toLowerCase(), s:/^[A-Za-z0-9_.-]{2,40}$/.test(s)?s:"", viewers, later:v.some(q=>NEXT_LATER.test(q)), lone:x.length===1, title:title.slice(0,160), cat:cat.slice(0,40), tags:tags.slice(0,160) };
+}
+function nextAdd(tiles, now){
+  now=now||Date.now(); const o=nextStore(now); let n=0;
+  (Array.isArray(tiles)?tiles:[]).slice(0,40).forEach(t=>{ const x=nextTile(t); if(!x) return; n++;
+    const p=o.shows[x.id]||{}; for(const k of ["s","title","cat","tags"]) if(!x[k] && p[k]) x[k]=p[k];   // a cut-off tile never loses what was read before
+    if(x.viewers==null){ if(p.viewers!=null) x.viewers=p.viewers; if(p.later) x.later=true; }   // the picture is off screen: what it said still counts
+    if(x.lone && p.title) x.title=p.title;   // one line left of a tile: it could be the tags
+    delete x.lone;
+    x.at=now; o.shows[x.id]=x; });
+  if(n){ const ks=Object.keys(o.shows).sort((a,b)=>o.shows[b].at-o.shows[a].at); ks.slice(400).forEach(k=>delete o.shows[k]); nextSave(o); }
+  return n;
+}
+function nextRooms(now){
+  now=now||Date.now(); const o=nextStore(now), seen=scoutSeen(), cur=(LOT&&LOT.seller||"").toLowerCase();
+  if(now-NEXT_STATS_AT>10*60e3){ SCOUT_STATS=null; NEXT_STATS_AT=now; }   // the log may not have been loaded the first time
+  const stats=scoutStats(), base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, by={};
+  Object.values(o.shows).forEach(sh=>{ const k=(sh.s||"").toLowerCase(), r=k&&seen[k];
+    if(!k || !sh.title || !sh.cat || sh.later || sh.viewers==null || sh.viewers>NEXT_BIG || !scoutCatOK(sh) || k===cur) return;
+    const v=VISITS.get(k); if(v && now-v.last<=SCOUT_GONE_MS) return;   // in it, or left it a moment ago
+    if(o.opened[sh.id] || (r && !r.acted)) return;   // ▸ opened it before, or he was there and did not bid
+    const x=Object.assign({}, sh, scoreShow(sh, stats, base, SCOUT_BASE_MG), { back:!!r }); if(x.skip) return;
+    if(!by[k] || by[k].at<x.at) by[k]=x; });   // one show a seller: the newest read
+  return Object.values(by).sort((a,b)=>a.back-b.back || liveRank(b)-liveRank(a) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));
+}
+function nextOpened(id, now){ const o=nextStore(now); o.opened[id]=now||Date.now(); nextSave(o); }
+function nextAny(now){ return Object.keys(nextStore(now).shows).length>0; }
 //SCOUT-END
 const med=a=>{ if(!a.length) return null; const s=a.slice().sort((x,y)=>x-y), h=s.length>>1; return s.length%2?s[h]:(s[h-1]+s[h])/2; };
 function lotStats(seller, scope){

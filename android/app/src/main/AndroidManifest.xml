@@ -11,6 +11,9 @@
     <!-- brings the invisible start screen back when Android holds the capture dialog's answer (ConsentActivity.nudge) -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
 
+    <!-- ▸ next room opens a stream in the Whatnot app -->
+    <queries><package android:name="com.whatnot_mobile" /></queries>
+
     <application
         android:label="@string/app_name"
         android:icon="@drawable/ic_launcher"

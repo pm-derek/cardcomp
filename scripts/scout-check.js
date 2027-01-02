@@ -251,6 +251,34 @@ async function appChecks(browser, base) {
   ok(/seen \d+ min ago/.test(qv.seenTag) && qv.shown.split(",").indexOf("fresh1") < qv.shown.split(",").indexOf("stayer"), `streams you have seen say so and sort after the ones you have not (${qv.shown})`);
   ok(/showing 5 of 5/.test(qv.shownLine), `"showing N of M" counts the same shows on both sides, not the ones folded into back soon (${qv.shownLine})`);
   ok(qv.bgLots === 6 && qv.bgQuick === false, `a tab in the background that keeps reporting is one long visit, not a quick look (${qv.bgLots} lots)`);
+  // Next room (phone, Derek 2027-01-01): tiles in the shape of his two list copies of 2027-01-02, made-up sellers
+  const nx = await page.evaluate(() => {
+    const keep = [localStorage.getItem(SCOUT_SEEN_KEY), LOT]; localStorage.removeItem(SCOUT_SEEN_KEY); localStorage.removeItem(NEXT_KEY); VISITS.clear(); LAST_TAP = null; LOT = null;
+    const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0"), P = "Pokémon Cards";
+    const T = (n, host, v, title, tags, cat) => ({ id: id(n), host, v: [].concat(v), x: [title, cat || P, "•", tags || "$1 Starts"].filter(Boolean) });
+    const names = () => nextRooms().map((x) => x.s).join(",");
+    nextAdd([T(1, "smallroom", ["22", "Reduced Shipping"], "$1 SINGLES tonight"), T(2, "tinyshow", "4", "$1 SINGLES"), T(3, "breakguy", "20", "Box breaks all night"), T(4, "hugeroom", "1.2K", "$1 SINGLES"),
+      T(5, "makeup1", "15", "$1 SINGLES", "x", "Makeup"), T(6, "laterguy", ["Today 5:45 PM", "47"], "$1 SINGLES"), T(7, "quicklook", "20", "$1 SINGLES"), T(8, "satlong", "20", "$1 SINGLES"), T(9, "bidthere", "20", "$1 SINGLES"),
+      { id: id(10), host: "cutoff", v: ["19"], x: [] }, { id: "nope", host: "badid", v: ["9"], x: ["$1 SINGLES"] }]);
+    const t0 = Date.now() - 60 * 60e3; for (const [s, n] of [["quicklook", 2], ["satlong", 20], ["bidthere", 3]]) { for (let i = 0; i < n; i++) scoutVisit({ seller: s, url: "", lotStart: i }, t0 + i * 60e3); if (s === "bidthere") scoutVisitAct(s); }
+    const first = names();
+    nextAdd([{ id: id(10), host: "", v: [], x: ["Singles and friends - $6 max shipping", P, "•", "$1 Starts, Vintage"] }, { id: id(1), host: "smallroom", v: ["30"], x: [] }]);   // scrolled: the cut-off tile's title, and a known one cut off
+    const merged = names(), one = nextStore().shows[id(1)], cutT = nextStore().shows[id(10)];
+    LOT = { seller: "SmallRoom" }; const inIt = names(); LOT = null;
+    const bid = nextRooms().find((x) => x.s === "bidthere"); nextOpened(bid.id); const bidAgain = names();
+    nextAdd([{ id: id(6), host: "laterguy", v: [], x: ["$1 SINGLES", P, "•", "$1 Starts"] }, { id: id(3), host: "breakguy", v: ["20"], x: ["$1 Starts, Singles"] }, { id: id(12), host: "nocat", v: ["20"], x: ["$1 SINGLES"] }]);
+    const edge = names();
+    const top = nextRooms()[0]; nextOpened(top.id); const after = names();
+    const later = nextRooms(Date.now() + 61 * 60e3).length, any = [nextAny(), nextAny(Date.now() + 61 * 60e3)];
+    const cat1 = nextTile({ id: id(11), host: "a1", v: [], x: [P] }), junk = [nextTile(null), nextTile({ id: id(1) + "x" }), nextAdd("x")];
+    localStorage.removeItem(NEXT_KEY); VISITS.clear(); if (keep[0]) localStorage.setItem(SCOUT_SEEN_KEY, keep[0]); LOT = keep[1];
+    return { bidAgain, edge, first, merged, v: one.viewers, t: one.title, cut: cutT.s + "|" + cutT.viewers + "|" + cutT.title, inIt, top: top.s, after, later, any, cat1: cat1.cat + "/" + cat1.title, junk };
+  });
+  ok(nx.first === "smallroom,tinyshow,bidthere", `next room: best new room first, one you bid in last; breaks, 100+ rooms, other categories, not live yet, no title yet and rooms you left without a bid stay out (${nx.first})`);
+  ok(nx.merged.split(",").includes("cutoff") && nx.cut === "cutoff|19|Singles and friends - $6 max shipping" && nx.v === 30 && nx.t === "$1 SINGLES tonight", `a tile cut off by the screen edge is completed by the next read and never loses its title (${nx.cut})`);
+  ok(!nx.inIt.includes("smallroom") && !nx.after.split(",").includes(nx.top) && nx.later === 0 && nx.any[0] && !nx.any[1], `not the stream you are in, never the same one twice, and a list over an hour old is dropped (${nx.inIt} / ${nx.after})`);
+  ok(!/bidthere/.test(nx.bidAgain) && !/laterguy|breakguy|nocat/.test(nx.edge), `a room you bid in is offered once; a half-seen tile never makes a later show live, a break room singles, or a room with no category read good (${nx.edge})`);
+  ok(nx.cat1 === "Pokémon Cards/" && nx.junk[0] === null && nx.junk[1] === null && nx.junk[2] === 0, `a lone category is not a title; bad ids and bad data are ignored`);
   await page.evaluate(() => { LIVE_SORT = "fit"; localStorage.removeItem("cardcomp_livesort"); });
   await page.keyboard.press("Escape");
   ok(await page.evaluate(() => getComputedStyle($("#livebox")).display === "none"), "Esc closes it");

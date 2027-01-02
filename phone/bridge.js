@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.51";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.52";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -669,6 +669,40 @@
   P.mirrorTxt = mirrorTxt;   // tests
   P.screen = function (items, W, H) { try { lotTick(readLotPhone(items || [], W || 1080, H || 2340)); } catch (e) { log("lot reader: " + e.message); } };
   P.readLotPhone = readLotPhone;
+
+  // ---------------------------------------------------------------- NEXT: ▸ on the top bar, from one good room to the next
+  // (Derek, 2027-01-01; the picking is in index.html, nextRooms). The app sends Whatnot's list tiles while he scrolls it; ▸ shows
+  // how many good rooms are left and opens the best one, only on his tap. App API 12; an older app never shows it.
+  // Left alone while a bid of his is going in, and asks for a second tap while he leads or has a max on a running lot.
+  let NEXT_SIG = "", NEXT_ARM = 0, NEXT_AT = 0, NEXT_LEFT = 0;   // NEXT_LEFT: the lot he chose to leave, never asked about twice
+  const nextOn = () => napi() >= 12 && typeof nextRooms === "function";
+  const lotRunning = () => !!(lot && !lot.ended && Date.now() - (lot.seenAt || 0) < 15000);
+  function nextPaint() {
+    if (!nextOn()) return;
+    let n = 0, on = false; try { on = nextAny(); n = on ? nextRooms().length : 0; } catch (e) { log("next room: " + e.message); }
+    if (!NEXT_SIG && lotRunning()) return;   // after a reload: ▸ never appears during a lot (once shown, the app keeps it: an old list is a grey 0)
+    const sig = on ? String(n) : "off"; if (sig === NEXT_SIG) return;
+    NEXT_SIG = sig; try { A.nextBtn(on ? n : -1); } catch (_) {}
+  }
+  P.list = function (tiles) { try { if (nextOn() && nextAdd(tiles)) nextPaint(); } catch (e) { log("list reader: " + e.message); } };
+  P.next = function () {
+    if (!nextOn()) return "";
+    const now = Date.now(), say = (t) => { try { A.toast(t); } catch (_) {} };
+    if (now - NEXT_AT < 1500 || now - NEXT_ARM < 800) return "";   // a double tap opens one room, and never answers the question below
+    if (typeof LAST_TAP !== "undefined" && LAST_TAP && now - LAST_TAP.at < 6000) { say("your bid is going in: one moment"); return ""; }
+    const st = lotLastState;
+    if (lotRunning() && ((st && st.me) || lot.placedMax != null) && lot.startedAt !== NEXT_LEFT && now - NEXT_ARM > 5000) { NEXT_ARM = now; say("you have a bid on this lot: tap ▸ again to leave"); return ""; }
+    NEXT_ARM = 0; if (lot) NEXT_LEFT = lot.startedAt;
+    let R = []; try { R = nextRooms(now); } catch (e) { log("next room: " + e.message); }
+    const x = R[0]; if (!x) { say("no rooms left: scroll Whatnot's Pokémon list for more"); nextPaint(); return ""; }
+    NEXT_AT = now; nextOpened(x.id, now);
+    const why = [x.start ? "$" + x.start + " starts" : "", x.singles ? "singles" : "", x.back ? "you bid there earlier" : x.known ? "you know this seller" : "new to you"].filter(Boolean).join(", ");
+    say(x.s + " · " + x.viewers + " watching · " + why + " · " + (R.length - 1) + " left");
+    try { A.openShow(x.id); } catch (_) {}
+    nextPaint(); return x.id;
+  };
+  setInterval(nextPaint, 15000);
+  setTimeout(nextPaint, 4000);   // a list read before the page reloaded
   P.lotNow = () => (lot ? { title: lot.title, cond: lot.cond, ended: lot.ended } : null);   // tests
 
   // ---------------------------------------------------------------- picture match (extension/recog/imgmatch.js, same as desktop)
