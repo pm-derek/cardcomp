@@ -3,11 +3,12 @@
 //   node scripts/scout-check.js
 // 1. The app (headless Chromium): scoutList keeps every seller with 5+ lots and your numbers there (a rate only with 30+ min
 //    and 5+ priced wins); scoutPush posts it once the extension is there; scoreShow ranks a tile ($1 starts, singles,
-//    viewers, your history, $25+ share) and skips breaks / spins / packs; the Live now box lists the shows from the
+//    viewers, your history, $25+ share), new and known sellers in one list, and skips breaks / spins / packs; the Live now box lists the shows from the
 //    extension's reply best first with a link straight into each stream, leaves out the stream you are in and groups the
 //    skipped ones; scoutWeak flags a stream under $10/hr after 15 active min, or one with few $25+ cards; the strip shows the tag.
-// 2. scout-bg.js: the seller list and every show are checked field by field; shows only from a Whatnot tab; a tab's newest
-//    page replaces its older one; stale pages and closed tabs drop out; the link is rebuilt from the id.
+// 2. scout-bg.js: the seller list and every show are checked field by field; shows only from a Whatnot tab; a short read never
+//    replaces a whole one; old shows and closed tabs drop out; the link is rebuilt from the id. Refresh: only from CardComp, his
+//    list tab forward, then his stream back.
 // 3. scout.js on a mock Whatnot browse page: reads each show (id, seller by /user/ link or by a known name, title,
 //    viewers), skips the stream you are in, changes nothing on the page.
 const fs = require("fs"), path = require("path"), http = require("http"), vm = require("vm");
@@ -121,15 +122,27 @@ async function appChecks(browser, base) {
     best: [...document.querySelectorAll("#livebox .lvrow.lvbest b")].map((b) => b.textContent), nums: [...document.querySelectorAll("#livebox .lvrow")][0].querySelectorAll(".lvnum").length }));
   ok(cols.head.join("|") === "fit|viewers|margin|$/hr|$25+" && cols.on === "fit ▾" && cols.nums === 4, `sortable column heads and four number columns (${cols.head.join(", ")})`);
   ok(cols.kinds === "All cards|Modern|Vintage|Japanese", `card filter chips (${cols.kinds})`);
-  const grp = await page.evaluate(() => { const el = $("#livebox .lvlist"), kids = [...el.children];
-    const sec = kids.filter((k) => k.classList.contains("lvsec")).map((k) => k.firstChild.textContent);
-    const i = (t) => kids.findIndex((k) => k.classList.contains("lvsec") && k.textContent.startsWith(t));
-    const after = (t) => { const a = i(t); const r = []; for (let j = a + 1; j < kids.length && kids[j].classList.contains("lvrow"); j++) r.push(kids[j].querySelector("b").textContent); return r; };
-    const nr = kids.find((k) => k.classList.contains("lvrow") && k.querySelector("b").textContent === "someone");
-    return { sec, k: after("Revisit"), n: after("Try"), newCell: nr && nr.querySelector(".lvnew") && nr.querySelector(".lvnew").textContent, newFit: nr && nr.querySelector(".lvfit").textContent }; });
-  ok(grp.sec.length === 2 && /^Revisit: sellers you know \(1\)/.test(grp.sec[0]) && /^Try: new to you \(1\)/.test(grp.sec[1]) && grp.k.join() === "bigwin" && grp.n.join() === "someone",
-    `two groups: sellers you know, then new to you (${JSON.stringify(grp)})`);
+  const grp = await page.evaluate(() => { const nr = [...document.querySelectorAll("#livebox .lvrow")].find((r) => r.querySelector("b").textContent === "someone");
+    return { sec: [...document.querySelectorAll("#livebox .lvsec")].map((k) => k.textContent), newCell: nr && nr.querySelector(".lvnew") && nr.querySelector(".lvnew").textContent, newFit: nr && nr.querySelector(".lvfit").textContent }; });
+  ok(!grp.sec.length, `one list, no Revisit / Try groups (${JSON.stringify(grp)})`);
   ok(grp.newCell === "new to you" && /try|ok|weak/.test(grp.newFit), `a new room spans the history columns with "new to you" (${grp.newCell}, ${grp.newFit})`);
+  const mixd = await page.evaluate(() => { LIVE_SORT = "fit"; return liveSorted([{ s: "knownweak", known: true, sc: 1, viewers: 20 }, { s: "knownok", known: true, sc: 3, viewers: 20 }, { s: "newtry", known: false, sc: 4, viewers: 20 },
+    { s: "knowntop", known: true, sc: 7, viewers: 20 }, { s: "newweak", known: false, sc: 0, viewers: 20 }]).map((x) => x.s).join(","); });
+  ok(mixd === "knowntop,newtry,knownok,knownweak,newweak", `new and known sellers ranked together by badge (${mixd})`);
+  const rfr = await page.evaluate(async () => { const keep = LIVE_NOW, now = Date.now(), sh = (id, s, min) => ({ id, s, title: "$1 SINGLES", viewers: 20, seen: now - min * 60000 }), txt = () => $("#livebox").textContent, r = {};
+    const put = (o) => { LIVE_NOW = Object.assign({ at: now, can: true, fullAt: now - 60000, checkedAt: now - 60000, shows: [sh("rrrrrrrr-0001", "fresh", 1), sh("rrrrrrrr-0002", "aging", 9)] }, o); LIVE_BUSY = 0; LIVE_WHY = ""; LIVE_OPEN = true; paintLiveBox(); };
+    const nag = () => ($("#livebox .lvwarn") || { textContent: "" }).textContent;
+    put({}); r.whole = nag(); r.old = [...document.querySelectorAll("#livebox .lvold b")].map((b) => b.textContent).join(); r.tag = /9m old/.test(txt()); r.btn = !!$("#livebox [data-refresh]");
+    put({ fullAt: 0 }); r.part = nag(); put({ checkedAt: now - 12 * 60000 }); r.stale = nag(); put({ checkedAt: 0, fullAt: 0, shows: [] }); r.none = nag(); put({ can: false }); r.noext = !$("#livebox [data-refresh]");
+    put({}); $("#livebox [data-refresh]").click(); $("#livebox [data-refresh]").click(); liveRefresh(); r.posts = window.__posts.filter((m) => m.type === "cardcomp-scout-refresh").length; r.busy = $("#livebox [data-refresh]").disabled && $("#livebox [data-refresh]").textContent;
+    LIVE_NOW.fullAt = Date.now() + 5; paintLiveBox(); r.after = $("#livebox [data-refresh]").textContent;
+    LIVE_NOW.fullAt = 0; LIVE_BUSY = Date.now(); window.postMessage({ type: "cardcomp-scout-refresh-ack", ok: false, need: "page" }, location.origin); await new Promise((f) => setTimeout(f, 100)); r.page = nag();
+    LIVE_BUSY = 0; LIVE_WHY = ""; LIVE_NOW = keep; LIVE_OPEN = true; paintLiveBox(); return r; });
+  ok(!rfr.whole && rfr.btn && rfr.old === "aging" && rfr.tag, `a whole fresh list says nothing; a room last seen 9 min ago is dimmed with its age (${rfr.old})`);
+  ok(/Only part of the list/.test(rfr.part) && /12 minutes old/.test(rfr.stale) && /Nothing read/.test(rfr.none), `a part, old or empty list says so and points at Refresh (${rfr.part} / ${rfr.stale} / ${rfr.none})`);
+  ok(rfr.noext, "an older extension without Refresh shows no button");
+  ok(rfr.posts === 1 && rfr.busy === "reading…" && /Refresh/.test(rfr.after), `one tap asks once, then waits for the new read (${rfr.posts}, ${rfr.busy}, ${rfr.after})`);
+  ok(/Open Whatnot's Pokémon Cards page/.test(rfr.page), "no list page known: it says which page to open");
   ok(cols.best.join(",") === "bigwin", `the strong room stands out (${cols.best.join(",")})`);
   const srt = await page.evaluate(() => {
     const R = [{ s: "a", sc: 1, viewers: 300, hiP: 0.05, hr: null }, { s: "b", sc: 6, viewers: 40, hiP: 0.4, hr: 12 }, { s: "c", sc: 3, viewers: null, hiP: null, hr: 50 },
@@ -255,6 +268,16 @@ async function appChecks(browser, base) {
   ok(wk.slow && wk.slow.lvl === "red" && wk.none && wk.none.lvl === "red", "a poor rate (or no priced win): red weak room");
   ok(!wk.early && wk.at15 && wk.at15.lvl === "red" && !wk.ok15, "nothing before 15 active min; under $10/hr at 15 min is red, over it says nothing (few $25+ cards still waits for 30 min)");
   ok(wk.loss && wk.loss.rate === "−$6/hr" && wk.slow.rate === "+$2/hr" && wk.none.rate === "no priced wins", "the hover names the rate, a loss with its minus: " + wk.loss.why);
+  const hw = await page.evaluate(() => {   // a room that starts well and dies late; lots 3 min apart, a win every 5th
+    const T = Date.now() - 6 * 3600e3, room = (n, netAt, gap) => Array.from({ length: n }, (_, i) => { const at = T + i * (gap || 3) * 60e3, me = i % 5 === 0, k = netAt(i);
+      return { s: "late", at, st: at - 60e3, ac: at - 5000, f: me ? 5 : 3, me, w: me ? "me" : "x", n: "Card", c: "NM", lab: "tap", m: 20, np: k == null ? null : 5 + k, id: "z" + i, k: "late|" + i, noM: 0 }; });
+    const good = room(40, (i) => i < 20 ? 15 : 0.5), dead = good.slice(0, 41), early = good.slice(0, 20), fine = room(40, () => 15), W = (r) => scoutWeak(r, haul(r));
+    const un = room(40, (i) => i < 20 ? 15 : 0.5).map((r, i) => i >= 20 && r.me ? Object.assign(r, { m: 0, np: null, lab: "", n: "" }) : r);
+    const gap = room(12, () => 0.5, 3).concat([]); gap[11].at += 5 * 3600e3;
+    return { dead: W(dead), whole: haul(dead).hr, early: W(early), fine: W(fine), un: scoutWeakHour(un), gap: scoutWeakHour(gap), short: scoutHour(early) }; });
+  ok(hw.dead && hw.dead.hour && hw.dead.lvl === "red" && hw.whole > 10 && /in the last hour here/.test(hw.dead.why), `a room that made $${Math.round(hw.whole)}/hr overall but $2 in the last hour is flagged: ${hw.dead && hw.dead.why}`);
+  ok(!(hw.fine && hw.fine.lvl === "red") && !(hw.early && hw.early.lvl === "red") && hw.short === null, "a room still paying is not, nor is one under an hour old");
+  ok(!hw.un && !hw.gap, "silent when the last hour's wins have no price; a 5 h gap counts as 15 min, not as a dead hour");
   const wn = await page.evaluate(() => { const L = LOT, V = VERDICT, red = { lvl: "red", txt: "x" }, r = {};
     const at = Date.now(); LOT = { seller: "thin" }; VERDICT = { seller: "thin", weak: red, at: at - 50 * 60000 }; r.over = weakNow(); VERDICT = { seller: "thin", weak: red, at }; r.on = !!weakNow(); VERDICT = { seller: "thin", weak: { lvl: "gold" }, at }; r.gold = weakNow();
     VERDICT = { seller: "old", weak: red, at }; r.old = weakNow(); LOT = null; r.none = weakNow(); LOT = L; VERDICT = V; return r; });
@@ -276,7 +299,7 @@ function bgChecks() {
   console.log("2. scout-bg.js");
   const store = {}, removed = [];
   const local = { set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); }, get: (k, cb) => { const ks = Array.isArray(k) ? k : [k]; cb(Object.fromEntries(ks.map((x) => [x, store[x] && JSON.parse(JSON.stringify(store[x]))]))); } };
-  const ctx = { Math, Date, Array, isFinite, Object, JSON, String, Map, chrome: { storage: { local }, tabs: { onRemoved: { addListener: (f) => removed.push(f) } } } };
+  const ctx = { Math, Date, Array, isFinite, Object, JSON, String, Map, Set, URL, chrome: { storage: { local }, tabs: { onRemoved: { addListener: (f) => removed.push(f) } } } };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "extension", "scout", "scout-bg.js"), "utf8") + "\nthis.scoutHandle = scoutHandle; this.scoutClean = scoutClean; this.scoutShows = scoutShows;", ctx);
   let got = null;
@@ -298,15 +321,68 @@ function bgChecks() {
   ctx.scoutHandle({ type: "cardcomp-scout-live", page: "/search", shows: [{ id: "dddddddd-4", s: "four", at: Date.now() }, { id: "gggggggg-7", s: "ended", at: Date.now() - 8 * 60000 }, { id: "hhhhhhhh-8", s: "old" }] }, wn(2, "https://www.whatnot.com/search"), () => {});
   ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
   const ids = r.shows.map((x) => x.id).sort().join(",");
-  ok(ids === "aaaaaaaa-1,bbbbbbbb-2,dddddddd-4", `tab 2's newest page replaced its older one; one row per show (${ids})`);
-  ok(!r.shows.some((x) => /gggg|hhhh/.test(x.id)), "a show whose tile was not drawn or changed in 7 min is left out (may have ended), so is one with no draw time");
+  ok(ids === "aaaaaaaa-1,bbbbbbbb-2,dddddddd-4,gggggggg-7", `tab 2's newest page replaced its older one; one row per show (${ids})`);
+  ok(r.shows.find((x) => x.id === "gggggggg-7").seen < Date.now() - 7 * 60000 && !r.shows.some((x) => /hhhh/.test(x.id)), "a show last drawn 8 min ago stays with its own age (CardComp dims it); one with no draw time is left out");
   ok(r.shows.every((x) => x.url === "https://www.whatnot.com/live/" + x.id) && r.checkedAt > 0, "each link rebuilt from the id, with when it was read");
   removed.forEach((f) => f(1));
   ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
-  ok(r.shows.map((x) => x.id).join(",") === "dddddddd-4", "a closed tab's shows drop out");
-  store.scoutLive.pages[Object.keys(store.scoutLive.pages)[0]].at = Date.now() - 21 * 60000;
+  ok(r.shows.map((x) => x.id).join(",") === "dddddddd-4,gggggggg-7", "a closed tab's shows drop out");
+  Object.values(store.scoutLive.pages)[0].shows.forEach((x) => { x.at = Date.now() - 21 * 60000; });
   ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { r = x; });
-  ok(r.shows.length === 0 && r.checkedAt === null, "a page not read for 20 min drops out");
+  ok(r.shows.length === 0 && r.checkedAt === null, "a show not seen for 20 min drops out, however often its page says hello");
+
+  // A whole list survives the short reads that used to replace it (2027-01-01: the list shrank to the first screen)
+  const now = Date.now(), L = (n, at, from) => Array.from({ length: n }, (_, i) => ({ id: "room0000-" + String(i + (from || 0)).padStart(4, "0"), s: "s" + i, cat: "Pokémon Cards", at }));
+  const put = (page, shows, fullAt, tab) => ctx.scoutHandle({ type: "cardcomp-scout-live", page, shows, fullAt }, { tab: tab || { id: 5, url: "https://www.whatnot.com/?feedId=POKE" } }, () => {});
+  const see = () => { let o; ctx.scoutHandle({ type: "cardcomp-scout-live-get" }, {}, (x) => { o = x; }); return o; };
+  store.scoutLive = { pages: {} }; put("/", L(40, now - 60000), now - 60000);
+  ok(see().shows.length === 40 && see().fullAt > 0 && see().canRefresh, "a whole read: 40 rooms, marked whole");
+  put("/", L(12, now), 0);
+  ok(see().shows.length === 40 && see().shows[0].seen >= now - 1000, `the page reloaded and drew 12 tiles: still 40 rooms (${see().shows.length})`);
+  put("/live/room0000-0003", L(3, now, 100), 0, { id: 5, url: "https://www.whatnot.com/live/room0000-0003" });
+  ok(see().shows.length === 43, `he walked from the list into a stream in the same tab: the list stays (${see().shows.length})`);
+  put("/", L(30, now), now);
+  ok(see().shows.length === 30, `a new whole read replaces the old one, ended rooms gone (${see().shows.length})`);
+  put("/", L(5, now), now + 9e6);
+  ok(see().shows.length === 30, "a made-up future time does not count as a whole read");
+  ok(store.scoutFeed === "https://www.whatnot.com/?feedId=POKE", "the Pokémon list's address is remembered for Refresh");
+}
+
+// Refresh: tabs are touched only on his tap, and his stream comes back
+async function refreshChecks() {
+  console.log("2b. Refresh");
+  const mk = (tabs, localInit) => { const S = {}, LC = Object.assign({}, localInit), log = []; let next = 90;
+    const area = (o) => ({ get: (k, cb) => { const v = Object.fromEntries([].concat(k).map((x) => [x, o[x]])); if (cb) { cb(v); return; } return Promise.resolve(v); }, set: (x, cb) => { Object.assign(o, x); if (cb) { cb(); return; } return Promise.resolve(); }, remove: async (k) => { delete o[k]; } });
+    const T = { onRemoved: { addListener() {} }, query: async (q) => tabs.filter((t) => (!q.active || t.active) && (q.windowId == null || t.windowId === q.windowId) && (!q.url || /whatnot\.com/.test(t.url))),
+      update: async (id, o) => { log.push("show " + id); const t = tabs.find((x) => x.id === id); tabs.forEach((x) => { if (x.windowId === t.windowId) x.active = false; }); Object.assign(t, o); }, reload: async (id) => { log.push("reload " + id); }, get: async (id) => tabs.find((t) => t.id === id),
+      create: async (o) => { log.push("open " + o.url); tabs.forEach((x) => { if (x.windowId === o.windowId) x.active = false; }); const t = Object.assign({ id: next++ }, o); tabs.push(t); return t; } };
+    const ctx = { Math, Date, Array, isFinite, Object, JSON, String, Map, Set, URL, Promise, chrome: { storage: { local: area(LC), session: area(S) }, tabs: T, windows: { update: async (id) => { log.push("focus " + id); } } } };
+    vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, "extension", "scout", "scout-bg.js"), "utf8") + "\nthis.scoutHandle = scoutHandle;", ctx);
+    const say = (m, sender) => new Promise((f) => ctx.scoutHandle(m, sender || {}, f));
+    return { say, log, tabs, S }; };
+  const stream = () => ({ id: 1, windowId: 7, active: true, url: "https://www.whatnot.com/live/aaaaaaaa-1111" }), list = (id, f, w) => ({ id, windowId: w || 7, active: false, url: "https://www.whatnot.com/?feedId=" + f });
+  const pages = { "3 /": { at: Date.now(), shows: [{ id: "x", cat: "Pokémon Cards" }, { id: "y", cat: "Pokémon Cards" }] }, "2 /": { at: Date.now(), shows: [{ id: "z", cat: "Makeup" }] } };
+  let b = mk([stream(), list(2, "FOLLOWING"), list(3, "POKE")], { scoutLive: { pages } });
+  let r = await b.say({ type: "cardcomp-scout-refresh", win: 7 }, { tab: { id: 1, url: "https://www.whatnot.com/live/aaaaaaaa-1111" } });
+  ok(!r.ok && !b.log.length, "a Whatnot page cannot start a refresh");
+  ok(!(await b.say({ type: "cardcomp-scout-mine" }, { tab: list(3, "POKE") })).scroll, "a list page that loads by itself is not scrolled");
+  r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
+  ok(r.ok && b.log.join() === "show 3,reload 3", `his Pokémon list, not Following, comes forward and loads (${b.log})`);
+  r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
+  ok(r.busy && b.log.length === 2, "a second tap while it runs does nothing");
+  ok(!(await b.say({ type: "cardcomp-scout-mine" }, { tab: list(2, "FOLLOWING") })).scroll && (await b.say({ type: "cardcomp-scout-mine" }, { tab: list(3, "POKE") })).scroll && !(await b.say({ type: "cardcomp-scout-mine" }, { tab: list(3, "POKE") })).scroll, "only that tab is told to scroll, once");
+  await b.say({ type: "cardcomp-scout-done" }, { tab: list(3, "POKE") });
+  ok(b.log.join() === "show 3,reload 3,show 1" && !b.S.scoutPend, `then his stream is back in front (${b.log})`);
+  b = mk([stream(), list(3, "POKE")]); await b.say({ type: "cardcomp-scout-refresh", win: 7 }); await b.say({ type: "cardcomp-scout-done", byHand: true }, { tab: list(3, "POKE") });
+  ok(b.log.join() === "show 3,reload 3", "he scrolled it himself: he stays on the list");
+  b = mk([stream(), list(3, "POKE", 8)]); b.tabs[1].active = true; await b.say({ type: "cardcomp-scout-refresh", win: 7 }); await b.say({ type: "cardcomp-scout-done" }, { tab: list(3, "POKE", 8) });
+  ok(b.log.join() === "show 3,focus 8,reload 3,focus 7", `a list in another window: that window, then his own again (${b.log})`);
+  b = mk([stream()]); r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
+  ok(!r.ok && r.need === "page" && !b.log.length, "no list tab and none known: says so, opens nothing");
+  b = mk([stream()], { scoutFeed: "https://www.whatnot.com/?feedId=POKE" }); r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
+  ok(r.ok && b.log.join() === "open https://www.whatnot.com/?feedId=POKE", `no list tab: opens the last list he used (${b.log})`);
+  b = mk([stream()], { scoutFeed: "https://evil.example/?feedId=x" }); r = await b.say({ type: "cardcomp-scout-refresh", win: 7 });
+  ok(!r.ok && !b.log.length, "an address that is not a Whatnot list is never opened");
 }
 
 async function pageChecks(browser, base) {
@@ -363,48 +439,47 @@ async function pageChecks(browser, base) {
     window.__draw=()=>setTimeout(()=>{ add(); add(); },3500);
     if(/feedId=/.test(location.search)) __draw();
   <\/script></body>`;
-  const feed = async (url) => {
+  const feed = async (url, asked) => {
     const pg = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    if (asked) await pg.addInitScript(() => { window.name = "asked"; });   // scout-bg.js says: this is the refresh he tapped
     await pg.route("https://www.whatnot.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: FEEDHTML }));
-    await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(); }, lastError: null },
+    await pg.addInitScript(() => { window.__sent = []; window.chrome = { runtime: { sendMessage: (m, cb) => { window.__sent.push(m); cb && cb(m.type === "cardcomp-scout-mine" ? { scroll: !!window.name } : undefined); }, lastError: null },
       storage: { local: { get: (k, cb) => cb({}) }, onChanged: { addListener() {} } } }; });
     await pg.goto(url); await pg.evaluate((s) => { const t = document.createElement("script"); t.textContent = s; document.head.appendChild(t); }, src);
     return pg;
   };
-  const f1 = await feed("https://www.whatnot.com/");   // the home page; then Browse > Pokémon Cards changes the address in place
-  await f1.waitForTimeout(2000);
-  await f1.evaluate(() => { history.pushState({}, "", "/?feedId=TABBED_CATEGORY_FEED_V2:abc&filters=x"); __draw(); });
-  await f1.waitForFunction(() => document.querySelectorAll('a[href*="/live/"]').length >= 20, null, { timeout: 10000 });
-  await f1.evaluate(() => window.scrollTo(0, 400));
-  await f1.waitForFunction(() => window.__ccScoutAuto.busy(), null, { timeout: 8000 }).catch(() => {});
-  await f1.waitForFunction(() => !window.__ccScoutAuto.busy(), null, { timeout: 90000 }).catch(() => {});
-  await f1.waitForTimeout(2500);
-  const r1 = await f1.evaluate(() => { const s = window.__sent, l = s[s.length - 1] || { shows: [] }; return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, y: scrollY, busy: window.__ccScoutAuto.busy() }; });
-  ok(r1.tiles === 60 && r1.read === 60 && !r1.busy, `feed reached in place, tiles drawn late, more only when the grey placeholders show: scrolled until every show loaded and read them all (${r1.tiles} tiles, ${r1.read} read)`);
-  ok(r1.y === 400, `then went back to where the page was (scrollY ${r1.y})`);
-  const rf = await f1.evaluate(() => { const t = Date.now() + 6 * 60000, vis = window.__ccScoutRefreshDue(t), soon = window.__ccScoutRefreshDue(Date.now() + 60000);
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-    return { vis, hidden: window.__ccScoutRefreshDue(t), soon: window.__ccScoutRefreshDue(Date.now() + 60000) }; });
-  ok(!rf.vis && rf.hidden && !rf.soon, `a feed tab reloads itself only in the background and once its tiles are 5+ min old (${JSON.stringify(rf)})`);
+  const f0 = await feed("https://www.whatnot.com/?feedId=TABBED_CATEGORY_FEED_V2:abc");   // he opened the list himself
+  await f0.waitForFunction(() => document.querySelectorAll('a[href*="/live/"]').length >= 20, null, { timeout: 10000 });
+  await f0.waitForTimeout(3500);
+  const r0 = await f0.evaluate(() => ({ tiles: document.querySelectorAll('a[href*="/live/"]').length, y: scrollY, full: window.__sent.filter((m) => m.type === "cardcomp-scout-live").some((m) => m.fullAt), asks: window.__sent.filter((m) => m.type === "cardcomp-scout-mine").length }));
+  ok(r0.tiles === 20 && r0.y === 0 && !r0.full && r0.asks === 3, `a list page he opens himself never scrolls by itself and is sent as a part (${JSON.stringify(r0)})`);
+  ok(!/location\.reload|setInterval\([^)]*scroll/i.test(src), "no reload in the page script: only his tap loads the list again");
+  await f0.close();
+  const f1 = await feed("https://www.whatnot.com/?feedId=TABBED_CATEGORY_FEED_V2:abc&filters=x", true);
+  await f1.waitForFunction(() => window.__sent.some((m) => m.type === "cardcomp-scout-done"), null, { timeout: 90000 }).catch(() => {});
+  const r1 = await f1.evaluate(() => { const s = window.__sent, i = s.findIndex((m) => m.type === "cardcomp-scout-done"), l = s.slice(0, i).filter((m) => m.type === "cardcomp-scout-live").pop() || { shows: [] };
+    return { tiles: document.querySelectorAll('a[href*="/live/"]').length, read: l.shows.length, full: l.fullAt > 0, done: s[i], y: scrollY, busy: window.__ccScoutAuto.busy() }; });
+  ok(r1.tiles === 60 && r1.read === 60 && r1.full && !r1.busy, `his refresh: tiles drawn late, more only when the grey placeholders show: scrolled to the end and sent whole before the tab goes back (${r1.tiles} tiles, ${r1.read} read)`);
+  ok(r1.done && !r1.done.byHand && r1.done.full && r1.y === 0, `then says it is done and is back at the top (${JSON.stringify(r1.done)})`);
   await f1.close();
-  const f2 = await feed("https://www.whatnot.com/?feedId=FOLLOWING_FEED");
+  const f2 = await feed("https://www.whatnot.com/?feedId=FOLLOWING_FEED", true);
   await f2.waitForFunction(() => window.__ccScoutAuto && window.__ccScoutAuto.busy(), null, { timeout: 12000 }).catch(() => {});
   await f2.waitForTimeout(1200);
   await f2.mouse.move(500, 400); await f2.mouse.wheel(0, -100);
   await f2.waitForTimeout(1500);
-  const r2 = await f2.evaluate(() => ({ tiles: document.querySelectorAll('a[href*="/live/"]').length, busy: window.__ccScoutAuto.busy() }));
-  ok(!r2.busy && r2.tiles < 60, `stops the moment you scroll yourself (${r2.tiles} tiles loaded)`);
+  const r2 = await f2.evaluate(() => ({ tiles: document.querySelectorAll('a[href*="/live/"]').length, busy: window.__ccScoutAuto.busy(), done: window.__sent.find((m) => m.type === "cardcomp-scout-done"), full: window.__sent.some((m) => m.fullAt) }));
+  ok(!r2.busy && r2.tiles < 60 && r2.done && r2.done.byHand && !r2.full, `stops the moment you scroll yourself, and is not called whole (${r2.tiles} tiles loaded)`);
   await f2.close();
-  const f3 = await feed("https://www.whatnot.com/live/feed0000-0001");
+  const f3 = await feed("https://www.whatnot.com/live/feed0000-0001", true);
   await f3.evaluate(() => { __draw(); });
   await f3.waitForTimeout(7000);
-  ok(await f3.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); return !window.__ccScoutRefreshDue(Date.now() + 6 * 60000); }), "a stream page never reloads itself");
   ok(await f3.evaluate(() => scrollY === 0 && document.querySelectorAll('a[href*="/live/"]').length === 20), "never scrolls a stream page (or any page that is not a feed)");
   await f3.close();
 }
 
 (async () => {
   bgChecks();
+  await refreshChecks();
   const { srv, base } = await serve();
   const browser = await chromium.launch();
   try { await appChecks(browser, base); await pageChecks(browser, base); }

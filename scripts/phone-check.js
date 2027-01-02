@@ -1551,7 +1551,9 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
         window.weakNow = () => W; window.streamBuyNow = () => ({ pct: 0.66, n: 9, net: 0.03, netD: 2.4 }); window.__phone.sizeNow(); window.__phone.goalPaint();
         await new Promise((f) => setTimeout(f, 250)); window.__phone.goalPaint();
         r.t = g.querySelector(".gs").textContent; r.col = getComputedStyle(g.querySelector(".gs b")).color; r.h = g.getBoundingClientRect().height; r.cut = cut(); r.idle = window.__idle.slice(-1)[0];
-        window.streamBuyNow = () => null; window.__phone.goalPaint(); r.t0 = g.querySelector(".gs").textContent; r.cut0 = cut(); r.idle0 = window.__idle.slice(-1)[0]; return r; });
+        window.streamBuyNow = () => null; window.__phone.goalPaint(); r.t0 = g.querySelector(".gs").textContent; r.cut0 = cut(); r.idle0 = window.__idle.slice(-1)[0];
+        window.streamBuyNow = () => ({ pct: 0.66, n: 9, net: 0.03, netD: 2.4 }); window.weakNow = () => ({ lvl: "red", min: 60, hour: true, why: "x" }); window.__phone.goalPaint(); r.idleH = window.__idle.slice(-1)[0]; window.streamBuyNow = () => null; window.weakNow = () => W; window.__phone.goalPaint(); return r; });
+      ok(wk.idleH.s === "⚠ WEAK ROOM · LAST HOUR", "a room that died late says last hour: " + wk.idleH.s);
       if (process.env.SHOTS) await page.screenshot({ path: `/tmp/weak-${w}.png`, clip: { x: 0, y: 0, width: w, height: 260 } });
       ok(wk.t === "⚠ weak · buy 66%" && wk.col === "rgb(255, 107, 107)" && wk.h <= 12 && !wk.cut && wk.t0 === "⚠ weak room" && !wk.cut0, `${w} px: a weak room shows in red on the goal line, no added height, nothing cut: ${wk.t} / ${wk.t0} (cut ${wk.cut}, ${wk.cut0})`);
       ok(wk.idle.t === "+$2.40" && wk.idle.s === "⚠ WEAK ROOM · 18 MIN" && wk.idle0.t === "WEAK ROOM" && wk.idle0.s === "18 MIN · NO PRICED WINS", "READ at rest says weak room: " + JSON.stringify([wk.idle, wk.idle0]));

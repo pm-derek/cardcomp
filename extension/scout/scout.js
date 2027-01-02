@@ -59,8 +59,7 @@
   // (or an explicit "N watching"). (2) A feed page left open keeps
   // the tiles it drew when it loaded, ended shows included, and the old resend once a minute kept them "fresh" for as
   // long as the tab stayed open. Each show now carries when this page last drew or changed its tile (`at`: first seen
-  // in this load, or its text changed since), the extension drops shows not confirmed in the last 7 min, and a feed tab
-  // in the background reloads itself every 5 min (below), so its tiles are Whatnot's current list.
+  // in this load, or its text changed since); CardComp dims a show not confirmed in 7 min and drops it after 20.
   const DRAWN = new Map();   // id -> [tile text, time first drawn like this]
   function read() {
     const cur = here(), seen = new Set(), shows = [], now = Date.now();
@@ -82,8 +81,9 @@
     if (sig === LAST_SIG && Date.now() - LAST_AT < 60000) return;
     if (!shows.length && !LAST_SIG) return;   // a page that never showed a show says nothing
     LAST_SIG = sig; LAST_AT = Date.now();
-    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-live", page: location.pathname.slice(0, 80), shows }, () => chrome.runtime.lastError); } catch (_) {}   // extension reloaded: orphaned copy
+    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-live", page: location.pathname.slice(0, 80), shows, fullAt: FULL_URL === location.href ? FULL_AT : 0 }, () => chrome.runtime.lastError); } catch (_) {}   // extension reloaded: orphaned copy
   }
+  let FULL_AT = 0, FULL_URL = "";   // when a refresh last reached the end of this feed (the list is whole), and which feed
   // at most every 2 s: a stream page changes all the time (chat, timer), so a debounce would never settle
   const soon = () => { if (!T) T = setTimeout(() => { T = 0; send(); }, 2000); };
   function load() {
@@ -99,35 +99,37 @@
   new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
   setInterval(soon, 30000);   // the once-a-minute resend while nothing changes
   load();
-  // Load every show (Derek, 2026-12-15: "I have to scroll down manually a lot for all of them to render"). Whatnot's feed
-  // pages add tiles as you scroll, so this does the scrolling he did by hand, nothing more: only on a Whatnot feed page
-  // (whatnot.com/?feedId=..., the Pokémon Cards and Following pages), only while the tab is on screen (a hidden tab does not
-  // load more tiles), a screen at a time, stops at the bottom when no new show comes, or the moment Derek
-  // scrolls, clicks or types himself, then goes back to where the page was. It only scrolls: the requests are the ones
-  // Whatnot's own page makes when you scroll.
+  // Load every show, on Derek's tap only ("Refresh" in Live now; 2027-01-01). Whatnot's feed pages add tiles as you scroll,
+  // so this does the scrolling he did by hand: only on a feed page (whatnot.com/?feedId=..., the Pokémon Cards and Following
+  // pages), only when scout-bg.js says this tab is the one he asked to refresh, only while the tab is on screen (a hidden tab
+  // loads no more tiles), a screen at a time, and it stops at the bottom or the moment he scrolls, clicks or types himself.
+  // Until then the page scrolled and reloaded itself (Dec 15). That is gone: Whatnot's terms bar automated use, and the
+  // background reload was the bug too: a hidden tab draws only the first screen, and that short read replaced the whole list.
   // First version did nothing live (Derek, same night: "don't think the scroll is working"), three reasons, from the saved page:
   // - Whatnot is one app: Browse > Pokémon Cards changes the address without loading a page, so a check made once when the
-  //   script started (on the home page) never saw the feed. The address is now checked every 1.5 s.
+  //   script started (on the home page) never saw the feed. A refresh now loads the page anew.
   // - The tiles draw a few seconds after the page; a pass that found none at 2.5 s gave up for good. Now it waits for them.
   // - Below the last tile Whatnot draws grey placeholder tiles (`cursor-wait`) and loads more when those come into view.
   //   Jumping the last real tile to the bottom edge left them just off screen. Now it scrolls like a person: 90% of a screen
   //   every 0.7 s, so every placeholder passes through view; it stops after 4 steps at the bottom with no new show, or 80 steps.
   const FEED = () => location.hostname.replace(/^www\./, "") === "whatnot.com" && /[?&]feedId=/.test(location.search) && !here();
-  let SC = null, SC_AT = 0, SC_URL = "", SC_HID = 0;   // SC_AT: last pass (tests)
+  let SC = null;
   function scrollers(el) { const out = []; for (let p = el && el.parentElement; p && p !== document.body; p = p.parentElement) { const cs = getComputedStyle(p); if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 4) out.push(p); } return out; }
   function stopScroll(e) { if (SC && (!e || e.isTrusted)) SC.stop = true; }
   const links = () => document.querySelectorAll('a[href*="/live/"]');
-  function autoScroll(why) {
+  function autoScroll(why, then) {
     if (SC || !FEED() || document.hidden || !links().length) return false;
-    SC_AT = Date.now(); SC_URL = location.href;
     const L0 = links(), boxes = scrollers(L0[L0.length - 1]), saved = [[null, window.scrollY], ...boxes.map((b) => [b, b.scrollTop])];
     SC = { stop: false, steps: 0, still: 0, n: read().length, why };
     const ev = ["wheel", "touchstart", "keydown", "mousedown"];
     ev.forEach((t) => window.addEventListener(t, stopScroll, { capture: true, passive: true }));
     const done = () => {
       ev.forEach((t) => window.removeEventListener(t, stopScroll, { capture: true }));
-      const byHand = SC.stop; SC = null; soon();
+      const byHand = SC.stop, end = !byHand && SC.still >= 4; SC = null;
+      if (end) { FULL_AT = Date.now(); FULL_URL = location.href; }
+      LAST_SIG = ""; LAST_AT = 0; send();   // now, before the tab goes back behind the stream
       if (!byHand) saved.forEach(([b, y]) => { if (b) b.scrollTop = y; else window.scrollTo(0, y); });   // back where it was; left alone if he took over
+      if (then) then(byHand, end);
     };
     const atEnd = () => boxes.length ? boxes.every((b) => b.scrollTop + b.clientHeight >= b.scrollHeight - 2) : window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
     const step = () => {
@@ -146,28 +148,18 @@
     step();
     return true;
   }
-  // Runs once per feed page (address), and again when he comes back to the tab after 5+ min away.
-  let BACK = false;
-  setInterval(() => {
-    if (SC || !FEED() || document.hidden) return;
-    const fresh = location.href !== SC_URL;
-    if ((fresh || BACK) && autoScroll(fresh ? "page" : "back")) BACK = false;
-  }, 1500);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { SC_HID = SC_HID || Date.now(); return; }
-    if (SC_HID && Date.now() - SC_HID > 5 * 60000) BACK = true;
-    SC_HID = 0;
-  });
-  // Background refresh: a feed tab that is not on screen reloads itself once its tiles are 5+ min old, so ended shows go
-  // and new ones come. Only feed pages (Pokémon Cards, Following), never a stream; never while it is on screen (you may
-  // be reading it) or within 2 min of your own input there. A hidden tab draws only the first screen of tiles: the rest
-  // load when you look at the tab (auto-scroll above). It is the same page load as pressing refresh.
-  const LOADED = Date.now(); let INPUT_AT = 0;
-  ["wheel", "touchstart", "keydown", "mousedown"].forEach((t) => window.addEventListener(t, (e) => { if (e.isTrusted) INPUT_AT = Date.now(); }, { capture: true, passive: true }));
-  const REFRESH_MS = 5 * 60000;
-  function refreshDue(now) { return FEED() && document.hidden && !SC && now - LOADED >= REFRESH_MS && now - INPUT_AT >= 2 * 60000; }
-  setInterval(() => { if (refreshDue(Date.now())) location.reload(); }, 20000);
-  window.__ccScoutRefreshDue = refreshDue;   // tests
+  // A feed page that just loaded asks once whether this is the refresh he tapped; any other load does nothing.
+  function done(byHand, end) { try { chrome.runtime.sendMessage({ type: "cardcomp-scout-done", byHand: !!byHand, full: !!end }, () => chrome.runtime.lastError); } catch (_) {} }
+  function asked() {
+    let n = 0;   // the tiles draw a few seconds after the page: wait up to 20 s for them
+    const wait = () => { if (links().length) { if (!autoScroll("refresh", done)) done(false, false); } else if (++n < 40) setTimeout(wait, 500); else done(false, false); };
+    wait();
+  }
+  function ask(left) {
+    if (!FEED()) return;
+    try { chrome.runtime.sendMessage({ type: "cardcomp-scout-mine" }, (r) => { if (chrome.runtime.lastError) return; if (r && r.scroll) asked(); else if (left) setTimeout(() => ask(left - 1), 1000); }); } catch (_) {}
+  }
+  ask(2);   // again 1 and 2 s later: a tab the refresh just opened can be here before the extension noted it
   window.__ccScoutRead = read;   // tests
-  window.__ccScoutAuto = { run: (w) => autoScroll(w || "test"), busy: () => !!SC };
+  window.__ccScoutAuto = { run: (w) => autoScroll(w || "test", done), busy: () => !!SC };
 })();

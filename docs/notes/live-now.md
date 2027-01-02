@@ -119,4 +119,20 @@ measure did not hold up.
   alone, as a hint ("title says modern"). With a filter on: sellers the log says fit, then "Can't tell yet" (new or under 10
   cards, title hint first), and a count of the hidden ones with "show all". Each row tags its seller's mix ("modern 80%").
   App only (no extension change).
-- `node scripts/scout-check.js`. Extension 0.9.91 (rebuilt 2026-12-28 from PR 171, first written as 0.9.37).
+- Refresh on his tap, a whole list, one ranking (Derek, 2027-01-01: "it was hard to find good channels to stream and good streamers"; he
+  picked "Live now mixes new and known sellers, says when it is incomplete, and refreshes only on your tap"). What was wrong: the
+  background reload (Dec 15) drew only the first screen in a hidden tab, and that short read replaced the whole list; the header said
+  "read 1 min ago" because the page resends each minute; new sellers sat under every known one, though long stays with new sellers pay
+  about the same. Now nothing scrolls or reloads by itself (Whatnot's US terms, read that day, bar "any automated use of the App").
+  "⟳ Refresh" -> `cardcomp-scout-refresh` -> `scoutRefresh`: his Pokémon list tab (the one with most Pokémon shows, else the last
+  list address, `scoutFeed`) comes forward and loads, scout.js asks `cardcomp-scout-mine`, scrolls to the end, sends the list with
+  `fullAt`, says `cardcomp-scout-done`, and the tab he was on comes back. He scrolls or clicks there = it stops and he stays. While it
+  runs (~15 s) the stream tab is out of sight, and a bid tapped then finds no lot and is refused. `scoutMerge`: a part read adds to a
+  whole one, only a new whole read replaces it. Shows carry their own age: dimmed with "9m old" after 7 min, gone after 20. A gold
+  line says "only part of the list" or "N minutes old". `liveRank` compares badges first (top, good / try, ok, weak). Not confirmed
+  live yet: Whatnot's page was only mocked.
+- Weak last hour (same day, same pick): `scoutWeakHour`, red "⚠ weak last hour" when the last 60 clock minutes here (a gap between lots
+  counts 15 min at most) made under $10. The whole-stay rule stays. Replay with this page's own net: in ACTIVE time the rule almost
+  never fires, because watching a dead room is not active; in clock time it fired in 16 stays since Oct 16, in 11 of them before the
+  old rule, and the rest of those stays paid well under half of what the others did (small sample, near one a week).
+- `node scripts/scout-check.js`. Extension 0.9.137; first 0.9.91 (rebuilt 2026-12-28 from PR 171, first written as 0.9.37).
