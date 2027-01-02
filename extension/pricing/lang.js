@@ -207,7 +207,7 @@
   const titleOf = (r, p) => p && !p.none && p.kind === "en" ? lgTitle(r.lang, r.cond, p.name, r.read) : "";
   function paint() {
     if (!S.batch) return;
-    picHide();
+    picHide(); findClose();   // the search panel never outlives the rows it was opened from
     S.rows = S.items.map((it) => lgPropose(itemOf(it), lgFixed(S.reads[it.batchItemId] || null, S.fix[it.batchItemId]), S.idx)).map((r, i) => Object.assign(r, { waiting: !S.reads[S.items[i].batchItemId] }));
     const n = { todo: 0, ok: 0, none: 0 }; S.rows.forEach((r) => { n[stateOf(r)]++; });
     // Nothing read yet: the three steps and the one button, not 27 empty rows (Derek, 2026-12-31, on first opening it: "what am i supposed to do here?")
@@ -280,7 +280,7 @@
       k.onclick = (e) => tickRow(r.id, e.shiftKey); hl.append(k); if (S.sel[r.id]) row.classList.add("sel"); }
     hl.append(head); info.append(hl, el("b", "", name));
     if (sub) info.append(el("span", "lsub", sub));
-    if (chosen && chosen.hand) info.append(el("span", "lsub hand", "You found this card yourself."));
+    if (chosen && chosen.hand) info.append(el("span", "lsub hand", "You found this card yourself" + (chosen.note ? ": " + chosen.note : "") + "."));
     if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
     if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
     if (r.read && !r.waiting) info.append(checkEl(r, scan));
@@ -384,7 +384,7 @@
   function findOpen(r) {
     if (S.busy || !S.idx) return;
     findClose(); picHide();
-    const kind = r.lang === "jp" ? "jp" : LG_TAGS[r.lang] ? "en" : "";
+    const bid = S.batch.id, kind = r.lang === "jp" ? "jp" : LG_TAGS[r.lang] ? "en" : "";
     const ov = el("div", "findp"); ov.id = "findp"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Find the card for scan " + r.seq);
     const box = el("div", "findb"), left = el("div", "findl"), right = el("div", "findr");
     left.append(fig(lgScanUrl(S.batch.id, r.id), "Your scan · #" + r.seq));
@@ -392,17 +392,17 @@
     const x = el("button", "sm", "Close"); x.onclick = findClose;
     const head = el("div", "findh"); head.append(el("b", "", "Find the card for scan #" + r.seq), x);
     right.append(head);
-    if (!kind) { right.append(el("p", "warn", r.lang === "en" ? "This scan reads as an English card: it belongs in a normal intake batch, not here." : "Choose the scan's language on its row first. It decides which cards are searched.")); }
+    if (!kind) { right.append(el("p", "warn", r.lang === "en" ? "This scan reads as an English card: it belongs in a normal intake batch, not here." : r.read ? "Choose the scan's language on its row first. It decides which cards are searched." : "This scan couldn't be read, so the page doesn't know its language and can't search for it yet. Set it aside for now.")); }
     else {
       const q = el("input", "findq"); q.type = "search"; q.placeholder = "Name, set or number"; q.autocomplete = "off"; q.spellcheck = false; q.setAttribute("aria-label", "Search CardComp's cards"); q.value = r.read ? lgCleanName(r.read.name || "") : "";
       const note = el("p", "dim findn"), res = el("div", "findres");
       const run = () => {
-        const list = lgFind(S.idx, kind, q.value, 40); res.replaceChildren();
-        note.textContent = (kind === "jp" ? "Searching CardComp's Japanese cards." : "Searching English cards: a " + LANG[r.lang] + " copy is listed on the English card's page.") + (q.value.trim().length < 2 ? " Type at least two letters." : !list.length ? " No card has all those words. Try fewer words, or only the number and the set." : list.length === 40 ? " Showing the first 40: add a word to narrow it." : "");
+        const found = lgFind(S.idx, kind, q.value, 40), list = found.list; res.replaceChildren();
+        note.textContent = (kind === "jp" ? "Searching CardComp's Japanese cards." : "Searching English cards: a " + LANG[r.lang] + " copy is listed on the English card's page.") + (q.value.trim().length < 2 ? " Type at least two letters." : !list.length ? " No card has all those words. Try fewer words, or only the number and the set." : found.near ? " No card has all those words. These have all but one: check the name and set." : list.length === 40 ? " Showing the first 40: add a word to narrow it." : "");
         for (const c of list) {
           const a = el("button", "alt"); a.type = "button"; a.dataset.pid = c.pid; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; catPic(im, c.pid);
           a.append(im, el("span", "", c.name), el("span", "", [c.set, c.num].filter(Boolean).join(" · "))); if (c.note) a.append(el("span", "", c.note)); a.append(el("span", "use", "This one"));
-          a.onclick = () => { findClose(); chooseFound(r, c); }; res.append(a);
+          a.onclick = () => { findClose(); chooseFound(r.id, bid, c); }; res.append(a);
         }
       };
       q.oninput = run; right.append(q, note, res); run(); setTimeout(() => { q.focus(); q.select(); }, 0);
@@ -412,13 +412,14 @@
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") findClose(); });
   /** His own find becomes the row's card. Only a card of CardComp's list, of the kind the row's language allows. */
-  function chooseFound(r, c) {
-    if (S.busy || !S.idx || !c) return;
+  function chooseFound(id, bid, c) {
+    const r = S.batch && S.batch.id === bid ? S.rows.find((x) => x.id === id) : null;   // the row as it reads now, never the one the panel was opened with
+    if (S.busy || !S.idx || !c || !r || r.waiting || stateOf(r) !== "todo") return;
     const kind = r.lang === "jp" ? "jp" : LG_TAGS[r.lang] ? "en" : "";
     if (!kind || c.kind !== kind || !(kind === "jp" ? S.idx.jpPid.has(String(c.pid)) : S.idx.enSet.has(String(c.pid)))) return;
     delete S.price[r.id]; delete S.print[r.id]; S.again = false; S.keep.add(r.id);
     const card = { kind, pid: String(c.pid), name: String(c.name), set: String(c.set), num: String(c.num) };
-    S.picks[r.id] = Object.assign(card, { title: titleOf(r, card), hand: true, at: Date.now() });
+    S.picks[r.id] = Object.assign(card, { title: titleOf(r, card), hand: true, at: Date.now() }, c.note ? { note: String(c.note).slice(0, 120) } : {});
     save(); paint();
   }
   // ---- the Japanese upload file (Derek, 2026-12-31: "listing japanese cards is easy its an upload csv file since tcgp has a

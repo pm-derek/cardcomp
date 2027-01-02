@@ -338,6 +338,10 @@ conditions on my behalf in a way that's really easy".
   The box starts with the name read on the scan as a search only; a card is set only by his click (`chooseFound`, pick
   marked `hand: true`, the row says "You found this card yourself"). It widens the old rule "only a card this page proposed
   can be chosen" to "or a card of the catalog he searched for and clicked", at his ask. A card missing from data.json cannot
-  be found this way.
+  be found this way. Review fixes the same day: when no card has every word (three or more typed) the cards with all but
+  one are shown and the panel says so (his example reads "Team Rocket's Sneak Attack", the catalog says "Rockets Sneak
+  Attack"); "4/102" searches the number 4 only; Pokemon cards only; a folded printing with its own product keeps its
+  printing name on the row; the panel closes on any repaint and the click re-reads the row. Not solved: a scan the reader
+  could not read has no language, so it cannot be searched and can only be set aside.
 - Progress on the scans page is saved after every tap in the extension's storage (`lgB<batch id>`: readings, picks, set
   asides, fixes, prices, printings), so a reload of the extension keeps it; removing the extension does not.

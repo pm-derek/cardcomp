@@ -161,21 +161,30 @@
    *  is guessed: under two letters, or no card with all the words, gives []. Newest first after exact-number and name-start
    *  hits. A printing with its own TCGplayer product is its own line. */
   const plain = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’`.]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const unzero = (w) => /^\d+$/.test(w) ? w.replace(/^0+(?=.)/, "") : w;
+  /** { list, near }. near: no card had every word, so these have all but one (three words or more typed); the page says so.
+   *  "4/102" searches the number 4: the catalog carries no totals, so the total would only find look-alikes (review). */
   function lgFind(idx, kind, query, limit) {
-    const ws = plain(query).split(" ").filter(Boolean), out = [];
-    if (!idx || !Array.isArray(idx.all) || (kind !== "jp" && kind !== "en") || !ws.length || ws.join("").length < 2) return out;
+    const ws = plain(String(query == null ? "" : query).slice(0, 200).replace(/([0-9a-z]+)\s*\/\s*[0-9a-z]+/gi, "$1 ")).split(" ").filter(Boolean).map(unzero), res = { list: [], near: false };
+    if (!idx || !Array.isArray(idx.all) || (kind !== "jp" && kind !== "en") || !ws.length || ws.join("").length < 2) return res;
+    const full = [], part = [], need = ws.length >= 3 ? ws.length - 1 : ws.length, names = ws.filter((w) => !/^\d+$/.test(w));
     for (const c of idx.all) {
-      if ((c.lang || "en") !== kind) continue;
-      const name = plain(c.n), num = plain(c.num).replace(/^0+(?=.)/, ""), hay = " " + name + " " + plain(c.s) + " " + num + " " + plain(c.num) + " ";
-      if (!ws.every((w) => hay.indexOf(/^\d+$/.test(w) ? " " + w.replace(/^0+(?=.)/, "") + " " : w) >= 0 || hay.indexOf(" " + w) >= 0 && !/^\d+$/.test(w))) continue;
-      const score = (ws.some((w) => /\d/.test(w) && w.replace(/^0+(?=.)/, "") === num) ? 4 : 0) + (name.indexOf(ws[0]) === 0 ? 2 : 0) + (name === ws.filter((w) => !/^\d+$/.test(w)).join(" ") ? 1 : 0);
+      if ((c.lang || "en") !== kind || c.game) continue;   // Pokemon cards only: other games carry a game
+      const name = plain(c.n), num = unzero(plain(c.num)), toks = (name + " " + plain(c.s) + " " + plain(c.num)).split(" ").filter(Boolean).map(unzero);
+      // a number is a whole word of the card, letters are the start of one ("ex" is not Exeggutor)
+      const hit = (w) => /^\d+$/.test(w) ? toks.indexOf(w) >= 0 : toks.some((t) => t.indexOf(w) === 0);
+      const n = ws.filter(hit).length; if (n < need || (names.length && !names.some(hit))) continue;
+      const score = (ws.some((w) => /\d/.test(w) && w === num) ? 4 : 0) + (names.length && name.indexOf(names[0]) === 0 ? 2 : 0) + (name === names.join(" ") ? 1 : 0);
       const base = { kind, name: String(c.n), set: String(c.s || ""), num: String(c.num || ""), year: Number(c.y) || 0, score };
-      out.push(Object.assign({ pid: String(c.pid), note: "" }, base));
+      const into = n === ws.length ? full : part;
+      into.push(Object.assign({ pid: String(c.pid), note: "" }, base));
       const own = {}; for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q) && String(q) !== String(c.pid)) (own[q] = own[q] || []).push(k); }
-      for (const q of Object.keys(own)) out.push(Object.assign({ pid: String(q), note: own[q].join(", ") }, base));
+      for (const q of Object.keys(own)) into.push(Object.assign({ pid: String(q), note: own[q].join(", ") }, base));
     }
-    out.sort((a, b) => b.score - a.score || b.year - a.year || a.name.localeCompare(b.name) || a.set.localeCompare(b.set));
-    return out.slice(0, Math.max(1, Math.min(Number(limit) || 40, 80)));
+    const out = full.length ? full : part; res.near = !full.length && part.length > 0;
+    out.sort((x, y) => y.score - x.score || y.year - x.year || x.name.localeCompare(y.name) || x.set.localeCompare(y.set));
+    res.list = out.slice(0, Math.max(1, Math.min(Number(limit) || 40, 80)));
+    return res;
   }
   function lgPropose(item, read, idx) {
     const roca = { name: String(item && item.name || ""), pid: pidOk(item && (item.legacyId || item.legacyCatalogId)) ? String(item.legacyId || item.legacyCatalogId) : "",
