@@ -14,10 +14,10 @@
   const stars = (n) => `<span class="stars ${n >= 4 ? "good" : "bad"}" title="${n} of 5">${"★".repeat(Math.max(0, Math.min(5, n)))}${"☆".repeat(Math.max(0, 5 - Math.min(5, n)))}</span>`;
   const DAY = 864e5;
   let DATA = null, SORT = { k: "spent", d: -1 }, SHOWALL = false;
-  // Theme: follows the system unless Derek picked one (localStorage ccCustomersTheme); the chart reads its colors from
+  // Theme: dark unless Derek picked light (localStorage ccCustomersTheme); the chart reads its colors from
   // the CSS tokens so both modes use a validated pair (light #1849a9 / #d97706, dark #3987e5 / #bf8418).
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const isDark = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const isDark = () => document.documentElement.dataset.theme !== "light";   // dark like every other CardComp page, unless he picked light
   function applyTheme(t) { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; $("theme").textContent = isDark() ? "☀ light" : "☾ dark"; if (DATA) paint(); }
   try { applyTheme(localStorage.getItem("ccCustomersTheme") || ""); } catch (_) { applyTheme(""); }
   $("theme").onclick = () => { const t = isDark() ? "light" : "dark"; try { localStorage.setItem("ccCustomersTheme", t); } catch (_) {} applyTheme(t); };
@@ -87,7 +87,7 @@
     if (have.length) for (let m = have[0]; m <= have[have.length - 1]; m++) ms.push(m);
     const rows = ms.slice(-18).map((m) => byM.get(m) || { m, n: 0, r: 0, rev: 0 });
     const c = $("chart");
-    if (!rows.length) { c.innerHTML = '<div class="empty">No dated orders yet. Import the Order List CSV on the Options page.</div>'; return; }
+    if (!rows.length) { c.innerHTML = '<div class="empty">No dated orders yet. Import the Order List CSV on the Home page.</div>'; return; }
     const W = 1000, H = 200, L = 36, Bt = 8, Bb = 24, max = Math.max(1, ...rows.map((r) => r.n + r.r)), cw = (W - L) / rows.length, bw = Math.min(40, cw * 0.7);
     const y = (v) => Bt + (H - Bt - Bb) * (1 - v / max);
     const lbl = (m) => mon(new Date(Math.floor(m / 12), m % 12, 1));

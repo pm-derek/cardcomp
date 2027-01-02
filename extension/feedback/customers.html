@@ -5,44 +5,43 @@
 <title>Customers</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{--ink:#1f2a37;--dim:#5f6b7a;--line:#e3e7ee;--blue:#1849a9;--bg:#fff;--alt:#f6f8fb;--tile:#fff;--gold:#8a5a00;--goldbg:#fff1cc;--good:#067647;--bad:#b42318;--badbg:#fee4e2;--warnbg:#fff1cc;--chipbg:#e0ecff;--chipfg:#1849a9;--btnbg:#fff;--btnline:#c9d1dc;--grid:#eef1f5;--c-ret:#1849a9;--c-new:#d97706;--heat0:#eaf1fd;--heat1:#1849a9;--bar:#dbe7fb;--shadow:0 6px 24px rgba(0,0,0,.14)}
-:root[data-theme=dark]{--ink:#e6e9ee;--dim:#9aa5b5;--line:#2a313a;--blue:#6ea8f5;--bg:#14181d;--alt:#1b2027;--tile:#1a1f26;--gold:#e8c06a;--goldbg:#3a2e12;--good:#4fc38a;--bad:#ff8a80;--badbg:#3a1d1b;--warnbg:#3a2e12;--chipbg:#1f2f4d;--chipfg:#8fbaf7;--btnbg:#1f252d;--btnline:#3a434f;--grid:#232a33;--c-ret:#3987e5;--c-new:#bf8418;--heat0:#1c2634;--heat1:#3987e5;--bar:#223a5e;--shadow:0 8px 28px rgba(0,0,0,.5)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ink:#e6e9ee;--dim:#9aa5b5;--line:#2a313a;--blue:#6ea8f5;--bg:#14181d;--alt:#1b2027;--tile:#1a1f26;--gold:#e8c06a;--goldbg:#3a2e12;--good:#4fc38a;--bad:#ff8a80;--badbg:#3a1d1b;--warnbg:#3a2e12;--chipbg:#1f2f4d;--chipfg:#8fbaf7;--btnbg:#1f252d;--btnline:#3a434f;--grid:#232a33;--c-ret:#3987e5;--c-new:#bf8418;--heat0:#1c2634;--heat1:#3987e5;--bar:#223a5e;--shadow:0 8px 28px rgba(0,0,0,.5)}}
+:root{color-scheme:dark;--ink:#e8edf2;--dim:#a6b2bf;--line:#27303a;--blue:#6db5ff;--bg:#0b0d10;--alt:#1a2027;--tile:#13171c;--gold:#f5b301;--goldbg:rgba(245,179,1,.13);--good:#5fd6a0;--bad:#ff7a7a;--badbg:#3a1d1b;--warnbg:rgba(255,159,67,.13);--warn:#ff9f43;--chipbg:#1a2027;--chipfg:#a6b2bf;--btnbg:#1a2027;--btnline:#3a4552;--grid:#222a33;--c-ret:#3987e5;--c-new:#bf8418;--heat0:#1c2634;--heat1:#3987e5;--bar:#1d3352;--shadow:0 8px 28px rgba(0,0,0,.5)}
+:root[data-theme=light]{color-scheme:light;--ink:#1f2a37;--dim:#5f6b7a;--line:#e3e7ee;--blue:#1849a9;--bg:#fff;--alt:#f6f8fb;--tile:#fff;--gold:#8a5a00;--goldbg:#fff1cc;--good:#067647;--bad:#b42318;--badbg:#fee4e2;--warnbg:#fff1cc;--chipbg:#e0ecff;--chipfg:#1849a9;--btnbg:#fff;--btnline:#c9d1dc;--grid:#eef1f5;--c-ret:#1849a9;--c-new:#d97706;--heat0:#eaf1fd;--heat1:#1849a9;--bar:#dbe7fb;--shadow:0 6px 24px rgba(0,0,0,.14);--warn:#8a5a00}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif}
-.wrap{max-width:1180px;margin:0 auto;padding:24px 20px 60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding:32px 24px 96px}
 .top{display:flex;align-items:baseline;gap:14px}
-h1{font-size:22px;margin:0 0 2px}h2{font-size:15px;margin:28px 0 8px}
+h1{font:800 32px/1.1 "Bricolage Grotesque","Segoe UI",system-ui,sans-serif;letter-spacing:-.8px;margin:0 0 8px}h2{font:700 19px/1.25 "Bricolage Grotesque","Segoe UI",system-ui,sans-serif;letter-spacing:-.3px;margin:40px 0 14px}
 .sub{color:var(--dim);margin:0 0 18px}
 a{color:var(--blue)}
 .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
-button{font:inherit;padding:6px 12px;border:1px solid var(--btnline);border-radius:8px;background:var(--btnbg);color:var(--ink);cursor:pointer}
+button{font:600 14px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;height:36px;padding:0 16px;border:1px solid var(--btnline);border-radius:10px;background:var(--btnbg);color:var(--ink);cursor:pointer}
 button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
 button:disabled{opacity:.5;cursor:default}
-#theme{margin-left:auto;padding:4px 10px;font-size:13px}
-input[type=search]{font:inherit;padding:6px 10px;border:1px solid var(--btnline);border-radius:8px;min-width:240px;background:var(--btnbg);color:var(--ink)}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:10px}
-.tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--tile)}
-.tile .v{font-size:22px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
-.tile .l{color:var(--dim);font-size:12px}
-.tile .s{color:var(--dim);font-size:12px;margin-top:2px}
-.chart{border:1px solid var(--line);border-radius:10px;padding:12px;position:relative;background:var(--tile)}
+#theme{margin-left:auto;height:30px;padding:0 12px;font-size:13px;font-weight:500;color:var(--dim);background:none;align-self:center}#loadfb::first-letter,#loadnew::first-letter,.tile .l::first-letter,.tile .s::first-letter{text-transform:uppercase}button:hover:not(:disabled){border-color:var(--dim)}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input[type=search]{font:inherit;height:36px;padding:0 12px;border:1px solid var(--btnline);border-radius:10px;min-width:260px;background:var(--btnbg);color:var(--ink)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--tile);border:1px solid var(--line);border-radius:14px;overflow:hidden}.tiles:empty{display:none}@media(max-width:800px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile{padding:14px 18px 13px;min-width:0;box-shadow:1px 1px 0 var(--line)}
+.tile .v{font:600 26px/1.25 "JetBrains Mono",ui-monospace,Consolas,monospace;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.tile .l{font-size:14px;font-weight:600}
+.tile .s{color:var(--dim);font-size:13px;margin-top:1px}
+.chart{border:1px solid var(--line);border-radius:14px;padding:16px;position:relative;background:var(--tile)}
 .chart svg{display:block;width:100%;height:220px}
-.leg{display:flex;gap:16px;font-size:12px;color:var(--dim);margin:0 0 6px}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.leg{display:flex;gap:16px;font-size:13px;color:var(--dim);margin:0 0 6px}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .tip{position:absolute;pointer-events:none;background:var(--tile);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:6px 10px;font-size:12px;display:none;white-space:nowrap}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
-th{font-size:12px;color:var(--dim);font-weight:600;cursor:pointer;user-select:none}th.on{color:var(--blue)}
+th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12.5px;color:var(--dim);font-weight:500;cursor:pointer;user-select:none}.cohort th,.rt th{cursor:default}th.on{color:var(--gold)}#lb,.cohort{overflow-x:auto}#lb td:last-child:not(:first-child){white-space:normal;min-width:190px}h2 .dim,h2 a{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;letter-spacing:0;font-size:13px!important}#lb tr>:first-child,.cohort tr>:first-child{padding-left:2px}
 td.n,th.n{text-align:right}
 tr.x{cursor:pointer}tr.x:hover{background:var(--alt)}
 tr.det td{background:var(--alt);white-space:normal;font-size:12.5px;color:var(--ink)}
 td.money{position:relative}td.money i{position:absolute;left:0;top:4px;bottom:4px;background:var(--bar);border-radius:3px;z-index:0}td.money span{position:relative;z-index:1;padding-left:4px}
-td.quiet{color:var(--gold);background:var(--warnbg)}td.low{color:var(--bad)}
-.chip{display:inline-block;font:600 11px/1.5 inherit;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:middle;background:var(--chipbg);color:var(--chipfg)}
+td.quiet{color:var(--warn);background:var(--warnbg)}td.low{color:var(--bad)}
+.chip{display:inline-block;font-size:12px;line-height:1.5;border-radius:999px;padding:0 9px;margin-left:8px;vertical-align:middle;background:var(--chipbg);color:var(--chipfg)}
 .chip.reg{background:var(--goldbg);color:var(--gold)}
 .stars{letter-spacing:-1px}.good{color:var(--good)}.bad{color:var(--bad)}
 .dim{color:var(--dim)}
-.quiet li{margin:2px 0}
+ul.quiet{list-style:none;margin:0;padding:0}.quiet li{padding:9px 2px;border-bottom:1px solid var(--line)}.quiet li:last-child{border:0}.quiet li .dim{display:block;font-size:13px}
 .st{color:var(--dim);font-size:12.5px;min-height:1.4em}
 .empty{border:1px dashed var(--btnline);border-radius:10px;padding:20px;color:var(--dim);text-align:center}
 .bars{display:grid;grid-template-columns:34px 1fr 60px;gap:4px 8px;align-items:center;font-size:12.5px;max-width:420px}
@@ -50,7 +49,7 @@ td.quiet{color:var(--gold);background:var(--warnbg)}td.low{color:var(--bad)}
 .bars .b.lo{background:var(--c-new)}
 .rt{display:none;margin-top:8px;font-size:12.5px}
 .rt.on{display:block}
-.twocol{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:40px}
 @media(max-width:800px){.twocol{grid-template-columns:1fr}}
 blockquote{margin:2px 0 6px;padding-left:10px;border-left:3px solid var(--line);color:var(--ink)}
 .cohort td.c{text-align:center;min-width:64px}.cohort td.c span{display:inline-block;min-width:44px;padding:1px 6px;border-radius:5px}
@@ -60,14 +59,13 @@ blockquote{margin:2px 0 6px;padding-left:10px;border-left:3px solid var(--line);
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><h1>Customers</h1><button id="theme" title="switch light / dark">☾ dark</button></div>
+  <div class="top"><h1>Customers</h1><button id="theme" title="switch light / dark">☀ light</button></div>
   <p class="sub" id="sub">loading…</p>
   <div class="tools">
-    <input type="search" id="q" placeholder="find a buyer">
+    <input type="search" id="q" placeholder="Find a buyer">
     <button id="loadfb" title="read every page of the Feedback tab with your login">load feedback history</button>
     <button id="loadnew" title="read Feedback tab pages until a page is already known">new feedback only</button>
     <span class="st" id="fbst"></span>
-    <span class="dim" style="margin-left:auto">orders come from the <a id="optlink" href="#">Options page import</a> and every Orders page you open</span>
   </div>
   <div class="tiles" id="tiles"></div>
   <h2>Orders per month, new vs returning buyers <a href="#" id="rtog" class="dim" style="font-weight:400;font-size:12px">table</a></h2>
@@ -86,6 +84,7 @@ blockquote{margin:2px 0 6px;padding-left:10px;border-left:3px solid var(--line);
   </div>
   <h2>Leaderboard <span class="dim" id="lbn" style="font-weight:400;font-size:12px"></span></h2>
   <div id="lb"></div>
+  <p class="st">Orders come from the <a id="optlink" href="#">Home page import</a> and every Orders page you open.</p>
 </div>
 <script src="../ui/ui.js"></script>
 <script src="customers.js"></script>
