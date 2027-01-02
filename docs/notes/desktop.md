@@ -59,3 +59,17 @@ panel shows whole printing chips (`KNOWN_CHIP_GAPS` is false). Full view: bids f
   extension/whatnot.js), because Whatnot's coupon tag and rewards list are known from a screenshot only and the coupon reader
   (built, not shipped) must be anchored to the real page. Extension 0.9.130. The paste can hold other people's usernames:
   it goes to Claude in the private thread, never into this repo or project files.
+- Look pass on the whole desktop page, 2027-01-01 (Derek: "The strip feels like it needs a UI and UIX polish ... so does the
+  whole page ... a lot more readable and practical. Strong aesthetic and beauty"). Display only, desktop only; the phone is
+  untouched and no bid, price or log changed. What holds from now on:
+  - **One rule for color**: gold = a max bid (and the one thing that is on), blue = break-even, green / red = good / bad.
+    Everything else is grey with no outline. A new button is grey unless a tap on it bids.
+  - **Strip** (`deskHTML`, still 72 px in every state): `.lsP` is the price (`.lsN`) over the clock (`.lsC`, red in the last 5
+    seconds, or "sold" / "you won"); `.lsA` the one status; `.lsW` warnings when they apply (weak room, tagged buyer, waiting
+    pre-bid, late tap, "won $X"), else the bar of his max used up (`.lsbar`; weak room sits beside it); `.lsR` holds two `.lsL`:
+    the haul (and shipping before the first win) left, the card it logs, clear and "⋯" right. `data-st` (live / over / lead /
+    won / sold) sets the tint and edge. The haul
+    gives way first; the status, the one-tap bid and warnings never do (desk-check tries the longest states at 600 and 1,120 px).
+  - Tiles: picture to the edge, the bids of a row on one line. Header buttons use drawn icons (`.ic`, CSS masks); the phone keeps
+    the characters (`.gy`). Dashboard, Live now and the cart use the page's type instead of the code font.
+  - Fixed on the way: the "Tap a card" box lay over the open settings; the stats panel's ✕ wrapped to its own line.

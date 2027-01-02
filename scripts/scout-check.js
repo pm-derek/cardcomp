@@ -266,7 +266,7 @@ async function appChecks(browser, base) {
   const strip = await page.evaluate(() => { LOT = { seller: "thin", title: "$1 singles", cur: 3 }; VERDICT = { seller: "thin", txt: "", col: "", haul: { n: 3, priced: 3, spent: 30, net: 1, ms: 1200000 }, at: Date.now(), weak: { lvl: "red", txt: "⚠ weak room", why: "test" } };
     paintLot(); const w = document.querySelector("#lotstrip .lsweak"); const h0 = $("#lotstrip").offsetHeight; if (w) w.click();
     return { tag: w && w.textContent, first: !!w && !!(w.compareDocumentPosition([...$("#lotstrip").querySelectorAll("span")].find((x) => /^won 3/.test(x.textContent))) & 4), open: getComputedStyle($("#livebox")).display !== "none", h0, lines: $("#lotstrip").children.length }; });
-  ok(strip.tag === "⚠ weak room" && strip.lines === 3, "the strip shows the tag on its live line (no extra line)");
+  ok(strip.tag === "⚠ weak room" && strip.h0 === 72, "the strip shows the tag and stays 72 px");
   ok(strip.first, "the tag sits before the haul, so a full line does not clip it");
   ok(strip.open, "tapping the tag opens Live now");
   await page.close();

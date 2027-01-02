@@ -323,10 +323,25 @@
   .ohd,.cdet .cs,.condgrid .be,.tnum{display:none} .ohead,.obody{display:contents}
   /* search block: strip, scan line, search box, one tool row (type-ahead chips cover it while you type) */
   body.desk .searchrow{gap:6px!important;padding:6px 0!important}
-  body.desk #lotstrip{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:14px;font-size:13px!important}
+  /* lot strip (Derek, 2027-01-01: "feels like it needs a UI and UX polish"): the price and clock are one block on the left, big;
+     beside it the status, then a warning or the bar of his max used up, then the stream and the card. 72 px in every state. */
+  body.desk #lotstrip{display:grid!important;grid-template-columns:auto minmax(0,1fr);grid-template-rows:24px 15px 21px;column-gap:16px;box-sizing:border-box;height:72px;padding:6px 12px 6px 14px!important;border-radius:12px!important;border-left-width:4px!important;font-size:13px!important;
+    --tint:rgba(245,179,1,.09);background:linear-gradient(90deg,var(--tint),transparent 62%),var(--panel2)!important;transition:background .15s}
+  body.desk #lotstrip[data-st="live"]{border-left-color:var(--gold)!important} body.desk #lotstrip[data-st="over"]{--tint:rgba(255,107,107,.17);border-left-color:var(--red)!important} body.desk #lotstrip:is([data-st="lead"],[data-st="won"]){--tint:rgba(95,214,160,.17);border-left-color:var(--green)!important} body.desk #lotstrip[data-st="sold"]{--tint:transparent;border-left-color:var(--line)!important}
   body.desk #lotstrip[style*="display: none"],body.desk #lotstrip[style*="display:none"]{display:none!important}
-  body.desk #lotstrip .lsA{grid-column:1/-1}
-  body.desk #lotstrip .lsL+.lsL{text-align:right;position:relative;padding-right:68px} body.desk #lotstrip .lotclr{position:absolute;right:0;top:0;line-height:16px}   /* a long name never pushes "clear" off the line */
+  body.desk #lotstrip .lsP{grid-column:1;grid-row:1/-1;display:flex;flex-direction:column;justify-content:center;min-width:86px}
+  body.desk #lotstrip .lsN{font:800 32px/36px "Bricolage Grotesque","Segoe UI",sans-serif;letter-spacing:-.8px;color:var(--ink)}
+  body.desk #lotstrip[data-st="over"] .lsN{color:var(--red)} body.desk #lotstrip:is([data-st="lead"],[data-st="won"]) .lsN{color:var(--green)} body.desk #lotstrip[data-st="sold"] .lsN{color:var(--dim)}
+  body.desk #lotstrip .lsC{font-size:15px;line-height:19px;font-weight:600;color:var(--dim)} body.desk #lotstrip[data-st="live"] .lsC{color:var(--ink)} body.desk #lotstrip .lsC.hot{color:var(--red)!important}
+  body.desk #lotstrip .lsA{grid-column:2/-1;grid-row:1;height:24px;line-height:24px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsA b{font-weight:650}
+  body.desk #lotstrip .lsq{color:var(--dim);font-weight:400;font-size:14px}
+  body.desk #lotstrip .lotnudge{margin:0 6px 0 8px;height:24px;padding:0 12px;box-sizing:border-box;vertical-align:top;background:rgba(255,107,107,.16);border:1px solid var(--red);border-radius:7px;color:var(--ink);font-family:inherit;font-size:13.5px;font-weight:600;line-height:22px;cursor:pointer} body.desk #lotstrip .lotnudge:hover{background:rgba(255,107,107,.3)}
+  body.desk #lotstrip .lsW{grid-column:2/-1;grid-row:2;height:15px;line-height:15px;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsW:has(.lsbar){display:flex;align-items:center;gap:10px} body.desk #lotstrip .lsW .lsweak{font-weight:600} @media (max-width:659px){ body.desk #lotstrip .lsA{font-size:15px} body.desk #lotstrip .lsW{font-size:11.5px} }
+  body.desk #lotstrip .lsbar{display:block;flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden} body.desk #lotstrip .lsbar>i{display:block;height:100%;border-radius:3px;background:var(--gold);transition:width .2s}
+  body.desk #lotstrip[data-st="over"] .lsbar>i{background:var(--red)} body.desk #lotstrip[data-st="lead"] .lsbar>i{background:var(--green)}
+  body.desk #lotstrip .lsR{grid-row:3;grid-column:2/-1;display:flex;gap:14px;min-width:0} body.desk #lotstrip .lsL{flex:0 1000 auto;min-width:0;height:21px;line-height:22px;font-size:12.5px;color:var(--dim)} body.desk #lotstrip .lsL+.lsL{margin-left:auto;flex:0 1 auto;display:flex;align-items:center;justify-content:flex-end} body.desk #lotstrip .lsL+.lsL>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0} body.desk #lotstrip .lotclr,body.desk #lotstrip .lotdbg{flex:none}   /* a long name never pushes "clear" off the line */
+  body.desk #lotstrip .lotclr{margin-left:8px!important;padding:0 7px!important;line-height:17px;border-color:transparent!important;background:rgba(255,255,255,.06)} body.desk #lotstrip .lotclr:hover{color:var(--ink)!important}
+  body.desk #lotstrip .lsL+.lsL .lotdbg{cursor:pointer;color:var(--faint);margin-left:8px} body.desk #lotstrip .lsL+.lsL>span[style*="--green"]{color:var(--ink)!important}   /* which card the lot is logged as: a fact, not good news */
   body.desk #autoline{margin-top:0;padding:0 2px}
   #toolrow{position:relative;height:35px;display:none} body.desk #toolrow{display:block}
   body.desk #toolrow #sug{position:absolute;inset:0;z-index:2;background:var(--bg);align-items:center}
@@ -434,6 +449,50 @@
   @media (max-width:1199px){ body.wide #results.grid[data-cols="4"]{grid-template-columns:repeat(3,minmax(0,1fr))} }   /* four tiles there are too narrow for two prices */
   body.wide .card.open.w{background:rgba(245,179,1,.1)} body.wide .card.open.w:not(.autosug){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}   /* a scan's pick keeps its gold / blue / green edge */
   body.wide .card.open .detail{position:fixed;box-sizing:border-box;width:608px;right:max(16px,calc((100vw - 1240px)/2 + 16px));top:var(--pane,220px);max-height:calc(100vh - var(--pane,220px) - var(--cart,0px) - 12px);overflow:auto;padding:14px;background:var(--panel);border:1px solid var(--gold);border-radius:var(--radius);z-index:10}
+  /* ---- Look (Derek, 2027-01-01: "a lot more readable and practical .. strong aesthetic and beauty"). One rule for color: gold is
+     a max bid (and the one thing that is on), blue is break-even, green / red are good / bad. Everything else is grey. ---- */
+  .ic{display:none} body.desk .gy{display:none} body.desk .ic{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+  .i-stats{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V11M12 20V4M19 20v-6'/%3E%3C/svg%3E")} .i-live{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3Cpath d='M7 17a7 7 0 0 1 0-10M17 7a7 7 0 0 1 0 10M4 20a11 11 0 0 1 0-16M20 4a11 11 0 0 1 0 16'/%3E%3C/svg%3E")} .i-dash{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='8' height='10' rx='1.5'/%3E%3Crect x='13' y='3' width='8' height='6' rx='1.5'/%3E%3Crect x='3' y='16' width='8' height='5' rx='1.5'/%3E%3Crect x='13' y='12' width='8' height='9' rx='1.5'/%3E%3C/svg%3E")} .i-gear{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M17 7h3M4 17h3M11 17h9'/%3E%3Ccircle cx='15' cy='7' r='2.2'/%3E%3Ccircle cx='9' cy='17' r='2.2'/%3E%3C/svg%3E")}
+  body.desk{--panel:#13171c;--panel2:#1a2027;--line:#27303a}
+  body.desk h1{font-size:23px;line-height:32px;margin-bottom:2px} body.desk #hdrR{top:7px}
+  body.desk .gear{display:inline-flex;align-items:center;gap:6px;height:34px;box-sizing:border-box;padding:0 11px;border-color:transparent;background:var(--panel2);font-size:13px} body.desk .gear:hover{border-color:var(--line);background:#222a33} body.desk .gear .gl{margin-left:-1px} body.desk .gear.on{border-color:var(--gold)}
+  body.desk #goalchip,body.desk #srctimer{font-size:12px;line-height:17px;gap:0 7px;margin-right:0;padding-right:12px} body.desk #goalchip:not([style*="none"])+#srctimer{border-left:1px solid var(--line);padding-left:12px} body.desk #goalchip b small{font-size:11px} body.desk #goalchip .gb{background:rgba(255,255,255,.1)}
+  body.desk #hdrR.tight{gap:4px} body.desk #hdrR.tight :is(#goalchip,#srctimer){font-size:11.5px;gap:0 5px;padding-right:7px} body.desk #hdrR.tight #goalchip:not([style*="none"])+#srctimer{padding-left:7px} body.desk #hdrR.tight #goalchip{grid-template-columns:auto auto 30px} body.desk #hdrR.tight .gear{padding:0 8px} @media (max-width:800px){ body.desk h1{font-size:20px} }
+  body.desk #q{border-radius:12px;padding-top:0;padding-bottom:0;height:50px;background:var(--panel2);border-color:transparent;font-size:18px} body.desk #q:hover{border-color:var(--line)} body.desk #q:focus{border-color:var(--gold);background:var(--panel)} body.desk #langbtn{border-radius:12px;background:var(--panel2);border-color:transparent} body.desk #langbtn:hover{border-color:var(--line)}
+  body.desk #filterbar .fpill,body.desk #gamesel{height:33px!important;box-sizing:border-box;border-radius:9px!important;font-size:12.5px!important} body.desk #gamesel{background:var(--panel2)!important;padding:0 6px!important;max-width:104px!important} body.desk #gamesel:not([style*="gold"]){border-color:transparent!important} body.desk #filterbar .fpill{line-height:31px;padding:0 11px}
+  body.desk #viewtoggle,body.desk #coltoggle{background:var(--panel2)!important;border-color:transparent!important;color:var(--dim)!important} body.desk #viewtoggle:hover,body.desk #coltoggle:hover{color:var(--ink)!important}   /* they say what a tap does, so they never look switched on */
+  body.desk #read{color:var(--dim)} body.desk #read .f{color:var(--ink)}
+  body.desk #autoline .modes{border-color:transparent;background:var(--panel2);border-radius:8px} body.desk #autoline .modes span{padding:4px 11px} body.desk #autoline .modes span+span{border-left:0} body.desk #autoline .modes span.on{border-radius:8px;font-weight:600}
+  /* tiles: the picture fills the tile, and the bids of a row line up */
+  body.desk #results.grid{align-items:stretch;gap:8px} body.desk #results.grid .card:is(:not(.open),.w){display:flex;padding:0 0 7px;border-radius:12px;overflow:hidden;border-color:transparent;background:var(--panel)} body.desk #results.grid .card:is(:not(.open),.w)>.row{flex:1;width:100%;gap:0}
+  body.desk #results.grid .card:is(:not(.open),.w) .row img{border-radius:0;aspect-ratio:1/.96} body.desk #results.grid .card:is(:not(.open),.w) .meta{padding:7px 8px 6px;flex:1 0 auto;width:100%;box-sizing:border-box} body.desk #results.grid .card:is(:not(.open),.w) .bids{padding:0 7px;box-sizing:border-box}
+  body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids{padding:0 3px;gap:3px} body.desk #results.grid .row .nm{font-size:13px!important} body.desk #results.grid .row .tags{margin-top:3px} body.desk #results .tags b{color:var(--dim)}
+  body.desk #results .bids .bm b.rounded{border-color:rgba(245,179,1,.42)!important;background:rgba(245,179,1,.13)!important} body.desk #results .bids .bm b.rounded:hover{background:rgba(245,179,1,.26)!important;border-color:var(--gold)!important}
+  body.desk #results .bids .bp b{background:transparent!important} body.desk #results .bids .bp b:hover{border-color:var(--blue)!important}
+  body.desk #results .card:not(.open) .tpre{border-color:transparent;color:#c6cfd8;background:rgba(11,13,16,.74)} body.desk #results.grid .card:not(.open) .tpre{top:6px;right:6px;height:18px;line-height:16px}
+  body.desk #results:not(.grid) .card:is(:not(.open),.w){border-color:transparent;border-radius:12px}
+  body.desk #results .card.autosug,body.wide #results .card.open.w{border-color:var(--gold)!important} body.desk #results .card.autosug.bypic{border-color:var(--blue)!important} body.desk #results .card.autosug.byboth{border-color:var(--green)!important}
+  body.desk .card:not(.open):not(.autosug):hover{border-color:#46515e!important}
+  /* the open card: gold only on the bids */
+  body.desk .card.open:not(.w){border-color:var(--line);border-radius:14px} body.wide .card.open .detail{border-color:var(--line);border-radius:14px}
+  body.desk #results .card.open .ohd .onm{font-family:"Bricolage Grotesque","Segoe UI",sans-serif;font-size:22px;letter-spacing:-.3px} body.desk #results .otg b{color:var(--ink)}
+  body.desk #results .ohd .ocl{border-color:transparent;background:var(--panel2)}
+  body.desk .pchip{border-color:transparent;background:var(--panel2)} body.desk .pchip.on{border-color:var(--gold);background:rgba(245,179,1,.1)}
+  body.desk .condgrid .mk.h{font-weight:400} body.desk .condgrid .mk sup.vf{color:var(--dim)!important} body.desk .condgrid .bd.cpy{border-radius:10px} body.desk .condgrid .bd.cpy:not([data-fl]):not(.lot){border-color:rgba(245,179,1,.34)}
+  body.desk .condgrid .be.cpy{background:transparent}
+  body.desk .condgrid .cadd{border-color:transparent;color:var(--dim)} body.desk .condgrid .cadd:not(.ok)::before{content:"";display:block;width:18px;height:18px;margin:0 auto;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.3'/%3E%3Ccircle cx='18' cy='20' r='1.3'/%3E%3Cpath d='M2 3h3l2.6 12h10.8L21 7H6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.3'/%3E%3Ccircle cx='18' cy='20' r='1.3'/%3E%3Cpath d='M2 3h3l2.6 12h10.8L21 7H6'/%3E%3C/svg%3E") center/contain no-repeat} body.desk .condgrid .cadd:hover{border-color:var(--line);background:var(--panel2);color:var(--ink)}
+  body.desk .condgrid .cdet .cpre:not(.ask){border:1px solid var(--line);background:transparent}
+  body.desk .ovr button{background:var(--panel2)!important;border-color:transparent!important;min-width:44px} body.desk .ovr button:hover{border-color:var(--gold)!important} body.desk .ovr .ovrsend{background:rgba(245,179,1,.13)!important;border-color:rgba(245,179,1,.42)!important;color:var(--gold)!important;font-weight:700}
+  body.desk #results .card :is(.bd,.be,.cpy,.pchip,button):focus-visible,body.desk .gear:focus-visible,body.desk .fpill:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  body.desk .settings{border-color:transparent;border-radius:14px;padding:18px;margin-top:8px} body.desk .settings h4{font:700 16px/1.3 "Bricolage Grotesque","Segoe UI",sans-serif;letter-spacing:-.2px;text-transform:none;color:var(--ink)} body.desk .settings h4::first-letter{text-transform:uppercase} body.desk .sgrid{gap:14px 20px} body.desk .sgrid label{font-size:12.5px;justify-content:flex-end} body.desk .sgrid label:has(>input[type=checkbox]){flex-direction:row;justify-content:flex-start} body.desk .settings .muted{font-size:12.5px!important} body.desk .settings input[type=checkbox]{accent-color:var(--gold);flex:none}
+  @media (min-width:1120px){ body.desk #lotstats .lshead{flex-wrap:nowrap;gap:7px} body.desk #lotstats .lshead>*{flex:none} body.desk #lotstats .lssel{flex:0 1 auto;min-width:0} body.desk #lotstats .lschips span{padding:5px 8px} }
+  /* stats, dashboard, live: the same type as the page (they were all in the code font) */
+  body.desk #dash,body.desk #cq,body.desk #livebox,body.desk #cart{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums}
+  body.desk #dash .dt{border-color:transparent;border-radius:12px;padding:12px 14px} body.desk #dash .dl{font-size:12px;color:var(--dim)} body.desk #dash .ds{font-size:12.5px;line-height:1.45} body.desk #dash h3{font:700 16px/1.3 "Bricolage Grotesque","Segoe UI",sans-serif;letter-spacing:-.2px;text-transform:none;margin:26px 0 8px} body.desk #dash h3 span{font:400 12.5px/1.3 "Segoe UI",system-ui,sans-serif}
+  body.desk #dash .dtab{font-size:13.5px} body.desk #dash .dtab th{font-size:12px} body.desk #dash .buy .m{font-size:12.5px} body.desk #dash .buy .n{font-size:14.5px;font-weight:600}
+  body.wide #qrow{align-self:start} body.wide .searchrow:has(#lotstrip[style*="display: none"]) #qrow{grid-column:1/-1}   /* no lot: no hole where the strip goes */
+  @media (max-width:1239px){ body.wide #lotstrip{column-gap:12px;padding-right:8px!important} body.wide #lotstrip .lsA{font-size:14.5px} body.wide #lotstrip .lsq{font-size:13px} body.wide #lotstrip .lotnudge{margin:0 4px 0 6px;padding:0 9px} body.wide #lotstrip .lsN{font-size:27px} body.wide #lotstrip .lsP{min-width:66px} }
+  body.wide:not(.nolot) #q{height:60px} body.wide:not(.nolot) #toolrow{align-self:end;height:33px}
   #pane0{display:none} body.wide #pane0{display:flex;position:fixed;box-sizing:border-box;width:608px;height:180px;right:max(16px,calc((100vw - 1240px)/2 + 16px));top:var(--pane,220px);align-items:center;justify-content:center;border:1px dashed var(--line);border-radius:var(--radius);color:var(--faint);font-size:14px}
   body.wide #cart{max-width:1240px!important}
 </style></head><body>
@@ -444,10 +503,10 @@
   <div id="hdrR">
   <span id="goalchip" style="display:none"></span>
   <span id="srctimer" title="time sourcing: a lot on screen and a scan, bid tap, card opened, lead or win within 2 min (phone lots count once synced). Green = active now. Week from Monday. Per hour = net if your wins are listed at market (after fees, coupons and shipping) over that time. Tap for the dashboard."></span>
-  <button class="gear" id="statsbtn" title="stream stats: how this room sells, your wins, buyers">▥<span class="gl"> stats</span></button>
-  <button class="gear" id="livebtn" style="display:none" title="live shows read off your Whatnot tabs">◉<span class="gl"> live</span></button>
-  <button class="gear" id="dashbtn" title="your wins, spend and net by day and streamer (also cardcomp/#dash)">▤<span class="gl"> dashboard</span></button>
-  <button class="gear" id="gear" title="settings">⚙<span class="gl"> settings</span></button>
+  <button class="gear" id="statsbtn" title="stream stats: how this room sells, your wins, buyers"><i class="ic i-stats"></i><span class="gy">▥</span><span class="gl"> stats</span></button>
+  <button class="gear" id="livebtn" style="display:none" title="live shows read off your Whatnot tabs"><i class="ic i-live"></i><span class="gy">◉</span><span class="gl"> live</span></button>
+  <button class="gear" id="dashbtn" title="your wins, spend and net by day and streamer (also cardcomp/#dash)"><i class="ic i-dash"></i><span class="gy">▤</span><span class="gl"> dashboard</span></button>
+  <button class="gear" id="gear" title="settings"><i class="ic i-gear"></i><span class="gy">⚙</span><span class="gl"> settings</span></button>
   </div>
   <div class="settings" id="settings">
     <h4>bid &amp; margin</h4>
@@ -467,7 +526,7 @@
     </div>
     <div class="muted" style="font-size:11px;color:var(--faint);margin-top:6px">Every bid starts from TCGplayer market, the same on the phone and the desktop. Taken off: TCGplayer fees, postage (with the buyer's $1.49 under $5, tracking near $50) or Direct fees for NM / LP English singles at $2.50+, and refunds. A card just over $5 or $50 is priced as if it sells at $4.99 or $49.98 when that nets more.</div>
     <h4 style="margin-top:13px">condition multipliers</h4>
-    <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-bottom:8px"><input type="checkbox" id="cfg-autotier" checked style="width:auto"> Auto by era + price (recommended) — overrides the manual values below</label>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-bottom:8px"><input type="checkbox" id="cfg-autotier" checked style="width:auto"> Auto by era + price (recommended): overrides the manual values below</label>
     <div class="multrow">
       <label>NM<input data-c="NM" type="number" value="1"></label>
       <label>LP<input data-c="LP" type="number" value="0.85"></label>
@@ -3040,30 +3099,36 @@ function paintLot(){
   // the stream's haul small underneath. Everything else (next bid, bid count, shipping, who leads, % of market, net %, who is
   // in the room, the lot's title) is in the hover text. Same box, same height. The phone keeps its own line (the overlay reads it).
   const deskHTML=()=>{
-    const A=[], plain=h=>String(h||"").replace(/<[^>]+>/g,"").replace(/&middot;/g,"·").replace(/\s+/g," ").trim();
-    const won=d.sold==="me"||d.me;
-    if(d.cur!=null) A.push(d.ended ? `<b style="color:${won?"var(--green)":"var(--dim)"};font-size:17px">${won?"you won":"sold"} at $${d.cur}</b>` : `<b style="color:${color};font-size:17px">now $${d.cur}</b>`);
-    if(d.timer && !d.ended) A.push(`<b style="font-size:14px">${d.timer}</b>`);
-    const netAt=(()=>{ if(!pricedOut) return ""; const mkt=tap.condMarket||tap.market||0, net=mkt>0 ? npOf(mkt, snapCtx(tap))-d.next : null; return net!=null ? ` <span style="color:${net>=0?"var(--green)":"var(--red)"}">nets ${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</span>` : ""; })();
-    const btn=pricedOut ? ` <button class="lotnudge" data-bid="${d.next}" data-keep="1" style="background:rgba(255,107,107,.12);border:1px solid var(--red);border-radius:6px;color:var(--ink);font:inherit;font-size:12px;line-height:16px;padding:1px 10px;cursor:pointer;vertical-align:1px">bid $${d.next}</button>${netAt}` : "";
-    let stt="";
+    const N=[], plain=h=>String(h||"").replace(/<[^>]+>/g,"").replace(/&middot;/g,"·").replace(/\s+/g," ").trim();
+    const won=d.sold==="me"||d.me, secs=/^(\d+):(\d\d)$/.exec(d.timer||""), hot=!!secs && +secs[1]*60+ +secs[2]<=5;
+    // left: the price and, under it, the clock (red in the last 5 seconds) or how the lot ended
+    const big=d.cur!=null ? `$${d.cur}` : "", under=d.ended ? (won?"you won":"sold") : d.timer ? d.timer : big ? "now" : "no price yet";
+    const netAt=(()=>{ if(!pricedOut) return ""; const mkt=tap.condMarket||tap.market||0, net=mkt>0 ? npOf(mkt, snapCtx(tap))-d.next : null; return net!=null ? ` <span class="lsq" style="color:${net>=0?"var(--green)":"var(--red)"}">nets ${net>=0?"+":"−"}$${Math.abs(net).toFixed(2)}</span>` : ""; })();
+    const btn=pricedOut ? ` <button class="lotnudge" data-bid="${d.next}" data-keep="1">bid $${d.next}</button>${netAt}` : "";
+    // right, first line: ONE plain status against his max
     const nextOver=tap && tap.bid>=1 && d.next!=null && d.next>tap.bid;   // the price is under his max but the next bid is not
-    if(d.ended) stt=d.cur!=null ? "" : won ? `<b style="color:var(--green)">you won</b>` : `<span style="color:var(--dim)">sold</span>`;
-    else if(d.me) stt=`<b style="color:var(--green)">you lead</b>${d.placedMax!=null?` <span style="color:var(--dim)">· max set $${d.placedMax}</span>`:""}`;
-    else if(tap && tap.bid<1) stt=`<span style="color:var(--dim)">your max is under $1</span>`;
-    else if(pricedOut) stt=`<b style="color:var(--red)">${over?`over your $${tap.bid}`:`bid not taken, next is $${d.next}`}</b>${btn}`;
-    else if(over) stt=`<b style="color:var(--red)">over your $${tap.bid}</b>`;
-    else if(d.placedMax!=null) stt=`<span style="color:var(--green)">max set $${d.placedMax}</span>`;
-    else if(nextOver) stt=`<b style="color:var(--red)">next bid $${d.next} is over your $${tap.bid}</b>`;
-    else if(tap) stt=`<span style="color:var(--ink)">you can bid up to $${tap.bid}</span>`;
-    if(stt) A.push(stt);
-    if(d.ended && !won && d.sold && d.sold!=="?"){ const b=buyerProfiles().get(d.sold), tg=b&&b.tags.length?b.tags[0]:""; if(tg) A.push(`<span style="color:${TAG_COL[tg]}">to ${tg} buyer ${escH(d.sold).slice(0,14)}</span>`); }
-    if(!d.ended && d.ship>0 && !(H && H.n)) A.push(`<span style="color:var(--dim)" title="what this lot adds for shipping; shown until your first win on this stream">shipping $${d.ship.toFixed(2)}</span>`);
+    const quiet=t=>`<span class="lsq">${t}</span>`, good=t=>`<b style="color:var(--green)">${t}</b>`, bad=t=>`<b style="color:var(--red)">${t}</b>`;
+    let stt="";
+    if(d.ended) stt=won ? good("Yours") : quiet("Waiting for the next lot");
+    else if(d.me) stt=good("You lead")+(d.placedMax!=null?quiet(` · max set $${d.placedMax}`):"");
+    else if(tap && tap.bid<1) stt=quiet("Your max is under $1");
+    else if(pricedOut) stt=bad(over?`Over your $${tap.bid}`:`Not taken, next is $${d.next}`)+btn;
+    else if(over) stt=bad(`Over your $${tap.bid}`);
+    else if(d.placedMax!=null) stt=good(`Max set $${d.placedMax}`);
+    else if(nextOver) stt=bad(`Next bid $${d.next} is over your $${tap.bid}`);
+    else if(tap) stt=`<b>You can bid up to <span style="color:var(--gold)">$${tap.bid}</span></b>`;
+    else stt=quiet(view ? "Tap a bid to set your max" : "Open a card to see your max");
+    // second line: a warning when one applies, else how much of his max is used up
+    if(d.ended && !won && d.sold && d.sold!=="?"){ const b=buyerProfiles().get(d.sold), tg=b&&b.tags.length?b.tags[0]:""; if(tg) N.push(`<span style="color:${TAG_COL[tg]}">to ${tg} buyer ${escH(d.sold).slice(0,14)}</span>`); }
     if(!d.ended && !d.me && d.lead){ const b=buyerProfiles().get(d.lead), tg=b&&b.tags.length?b.tags[0]:"";   // only a tagged buyer leading is worth a word
-      if(tg) A.push(`<span title="${escH(buyerTxt(Object.assign({u:d.lead}, b)))}" style="color:${TAG_COL[tg]}">⚠ ${tg} buyer leads: ${escH(d.lead).slice(0,14)}</span>`); }
-    if((d.prebids||[]).length) A.push(`<span style="color:var(--gold)" title="${escH(d.prebids.map(p=>`Whatnot has your $${+p.amount} pre-bid${p.name?` for ${p.name} ${p.cond}`:""}. The next lot from that listing uses it.`).join("\n"))}">pre-bid ${d.prebids.map(p=>"$"+(+p.amount)).join(", ")} waiting</span>`);
-    if(VERDICT.weak && weakFresh() && !/few \$25\+ cards/.test(VERDICT.weak.txt)) A.push(`<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>`);   // SCOUT (the "few $25+ cards" tag is not shown here: the log does not back it)
-    if(LOT_FLASH) A.push(`<span style="color:var(--green)">${LOT_FLASH}</span>`);   // after the warnings: a long card name must never push one off
+      if(tg) N.push(`<span title="${escH(buyerTxt(Object.assign({u:d.lead}, b)))}" style="color:${TAG_COL[tg]}">⚠ ${tg} buyer leads: ${escH(d.lead).slice(0,14)}</span>`); }
+    if((d.prebids||[]).length) N.push(`<span style="color:var(--gold)" title="${escH(d.prebids.map(p=>`Whatnot has your $${+p.amount} pre-bid${p.name?` for ${p.name} ${p.cond}`:""}. The next lot from that listing uses it.`).join("\n"))}">${d.prebids.length>1?`${d.prebids.length} pre-bids`:`pre-bid $${+d.prebids[0].amount}`} waiting</span>`);
+    if(late) N.push(late.replace(/ · $/,""));
+    const shipTxt=!d.ended && d.ship>0 && !(H && H.n) ? `<span title="what this lot adds for shipping; shown until your first win on this stream">shipping $${d.ship.toFixed(2)}</span>` : "";
+    if(LOT_FLASH) N.push(`<span style="color:var(--green)">${LOT_FLASH}</span>`);   // after the warnings: a long card name must never push one off
+    const cap=d.placedMax!=null && !d.ended ? +d.placedMax : tap ? tap.bid : 0, used=cap>=1 && d.cur!=null && !d.ended ? (over&&!d.me ? 1 : Math.min(1, d.cur/cap)) : null;
+    const weakTag=VERDICT.weak && weakFresh() && !/few \$25\+ cards/.test(VERDICT.weak.txt) ? `<span class="lsweak" style="cursor:pointer;color:var(--${VERDICT.weak.lvl})" title="${escH(VERDICT.weak.why)} Tap for live shows.">${VERDICT.weak.txt}</span>` : "";   // SCOUT (the "few $25+ cards" tag is not shown here: the log does not back it)
+    el.dataset.st=d.ended ? (won?"won":"sold") : d.me ? "lead" : over||pricedOut||(nextOver&&d.placedMax==null) ? "over" : "live";
     // the hover text: what the line no longer spells out
     const here=taggedHere(), tip=[];
     if(d.title && !noTitle) tip.push(d.title+(d.sub?" · "+d.sub:""));
@@ -3076,9 +3141,12 @@ function paintLot(){
     const hl=H && H.n ? `<span style="color:var(--ink)" title="${escH(`spent on wins + this stream's shipping${H.coupons>0?`, after $${H.coupons.toFixed(2)} coupons`:""}${H.ship>0?`, shipping $${H.ship.toFixed(2)}`:""}${H.priced?`; net ${H.net>=0?"+":"−"}$${Math.abs(H.net).toFixed(2)}`:""}${H.ms>=60000?`; ${durTxt(H.ms)} sourcing`:""}${H.off?`; ${H.off} win${H.off===1?"":"s"} left out of net: under 40% of market, likely another printing`:""}${H.unl?`; ${H.unl} without a card`:""}`)}">won ${H.n} · $${Math.round(H.spent)}${H.ms>=60000&&H.hr!=null?` · <span style="color:${H.hr>=0?"var(--green)":"var(--red)"}">${H.hr>=0?"":"−"}$${Math.abs(H.hr).toFixed(0)}/hr</span>`:""}</span>`
       : LOT_N ? `<span style="color:var(--faint)">no wins yet</span>` : "";
     const chip=nm ? `<span class="lotchip" style="cursor:pointer;color:var(--blue)" title="search this lot's title">search ${escH(nm)}</span>` : "";
-    return `<div class="lsA" title="${escH(tip.filter(Boolean).join("\n"))}">${A.join(` <span style="color:var(--faint)">·</span> `)||"&nbsp;"}</div>`+
-      `<div class="lsL" style="font-size:11.5px;color:var(--dim)">${[dbg, hl, chip].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
-      `<div class="lsL" style="font-size:11.5px">${late}${lab}${clr}${noTitle?"":` <span class="lotdbg" title="copy what CardComp reads from Whatnot right now (the lot, and any coupon on the page), to paste to Claude" style="cursor:pointer;color:var(--faint);margin-left:6px">${DBG_NOTE||"⋯"}</span>`}</div>`;
+    const T=escH(tip.filter(Boolean).join("\n"));
+    return `<div class="lsP" title="${T}"><b class="lsN">${big}</b><span class="lsC${hot?" hot":""}">${under}</span></div>`+
+      `<div class="lsA" title="${T}">${stt}</div>`+
+      `<div class="lsW">${[N.length>1?weakTag.replace("⚠ weak room</span>","⚠ weak</span>"):weakTag].concat(N).filter(Boolean).join(` <span style="color:var(--faint)">·</span> `)}${!N.length&&used!=null?`<i class="lsbar"><i style="width:${Math.max(2,used*100).toFixed(0)}%"></i></i>`:""}</div>`+
+      `<div class="lsR"><div class="lsL">${[dbg, hl, shipTxt, chip].filter(Boolean).join(" · ")||"&nbsp;"}</div>`+
+      `<div class="lsL">${tap||view?lab:`<span style="color:var(--faint)">${pre}not labeled</span>`}${clr}${noTitle?"":` <span class="lotdbg" title="copy what CardComp reads from Whatnot right now (the lot, and any coupon on the page), to paste to Claude">${DBG_NOTE||"⋯"}</span>`}</div></div>`;
   };
   el.innerHTML=document.body.classList.contains("desk") && !document.body.classList.contains("phone") ? deskHTML() : phoneHTML();
   const cl=el.querySelector(".lotclr"); if(cl) cl.onclick=(e)=>{ e.stopPropagation(); const n=Date.now(); LOT_START=Math.max(LOT_START, n); LOT_VIEW_START=n; TAPS_THIS_LOT=TAPS_THIS_LOT.filter(t=>t.t>n); paintLot(); };
@@ -3525,7 +3593,7 @@ function paintLiveBtn(){
   if(!WN_EXT){ b.style.display="none"; return; } b.style.display="";
   const R=liveRanked().filter(x=>!x.away), good=R.filter(liveGood).length, n=R.filter(x=>!x.skip).length;
   b.classList.toggle("on", !!LIVE_OPEN);
-  b.innerHTML=`◉<span class="gl"> live</span>${n?` <span style="color:${good?"var(--green)":"var(--dim)"}">${good||n}</span>`:""}`;
+  b.innerHTML=`<i class="ic i-live"></i><span class="gy">◉</span><span class="gl"> live</span>${n?` <span style="color:${good?"var(--green)":"var(--dim)"}">${good||n}</span>`:""}`;
   b.title=n?`${n} live show${n===1?"":"s"} read off your Whatnot tabs${good?`, ${good} look good`:""}`:"live shows: open Whatnot's Following or a browse page in a tab";
   try{ fitHdr(); }catch(_){ }
 }
@@ -3846,7 +3914,7 @@ document.addEventListener("keydown", e=>{ if(e.key==="Escape" && LOTSTATS_OPEN){
 function paintStatsBtn(){
   const b=$("#statsbtn"); if(!b) return; b.classList.toggle("on", !!LOTSTATS_OPEN);
   const v=VERDICT.txt?VERDICT.txt.split(" ")[0]:"";
-  b.innerHTML=`▥<span class="gl"> stats</span>${v?` <span style="color:${VERDICT.col}">${v}</span>`:""}`;
+  b.innerHTML=`<i class="ic i-stats"></i><span class="gy">▥</span><span class="gl"> stats</span>${v?` <span style="color:${VERDICT.col}">${v}</span>`:""}`;
   b.title=`stream stats: how this room sells, your wins, buyers${VERDICT.txt?` · room ${VERDICT.txt} of market`:""}${LOTSTATS_OPEN?" · tap to hide":""}`;
 
   try{ fitHdr(); }catch(_){ }
@@ -6948,7 +7016,7 @@ function paneTop(){ if(!document.body.classList.contains("wide")) return; const 
 $("#status").addEventListener("mouseenter", e=>{ e.target.title=e.target.textContent; });   // one line on desktop: the rest on hover
 addEventListener("resize", layoutMode); addEventListener("scroll", paneTop, {passive:true});
 new MutationObserver(layoutMode).observe(document.body, {attributes:true, attributeFilter:["class"]});
-new ResizeObserver(()=>layoutMode()).observe(document.querySelector(".searchrow"));
+new ResizeObserver(()=>layoutMode()).observe(document.querySelector(".searchrow")); new ResizeObserver(()=>paneTop()).observe($("#settings"));   // settings open: the pane moves down with the page, not over them
 new ResizeObserver(()=>document.body.style.setProperty("--cart", $("#cart").offsetHeight+"px")).observe($("#cart"));   // the open pane ends above the cart bar
 layoutMode();
 // the open card's own head on desktop: picture, name, set, close (the result row above it is hidden, or stays a tile when wide)
