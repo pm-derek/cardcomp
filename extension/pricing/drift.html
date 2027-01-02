@@ -10,13 +10,15 @@
   body.cc .up { color: var(--red); } body.cc .down { color: var(--blue); } body.cc .under { color: var(--amber); } body.cc .check { color: var(--ink); font-weight: 600; }
   body.cc .tag { margin: 0 4px 0 0; }
   body.cc main { max-width: 1240px; }
+  #rows td:first-child > div:first-child { font-weight: 600; } #rows td:last-child .dim { display: block; font-size: 12.5px; white-space: nowrap; margin-top: 2px; }
+  .how ul { margin: 8px 0 0; padding-left: 18px; max-width: 78ch; } .how b { color: var(--ink); font-weight: 600; }
 </style>
 </head>
 <body class="cc">
 <main>
   <h1>Price check</h1>
-  <p class="sub">Cards in your Live inventory whose market moved since you priced them, or that now sit under market.
-    Read from your Live pricing export a few times a day. Fix them with a <a href="update.html">price update</a>.</p>
+  <p class="sub">Live cards whose market moved since you priced them, or that now sit under market. Fix them with a
+    <a href="update.html">price update</a>.</p>
   <div class="bar">
     <button id="run">Check now</button>
     <label>Flag a move of <select id="thr"><option value="0.1">10%</option><option value="0.15">15%</option><option value="0.2">20%</option><option value="0.25">25%</option><option value="0.3">30%</option></select> or more</label>
@@ -24,13 +26,18 @@
   </div>
   <div class="tiles" id="tiles"></div>
   <p class="note" id="note"></p>
-  <p class="note">The alarm for big moves lives in your Sales Tracker, on the Reprice tab. This page only shows what was read.</p>
-  <p class="note"><b>Check first</b> = a move of 30% or more, or a market far from the cheapest listing. A few odd sales, or someone pushing the
-    price, can do that, so look at the card's recent sales on TCGplayer before following it.</p>
   <div class="wrap"><table>
     <thead><tr><th>Card</th><th>Cond.</th><th class="n">Qty</th><th class="n">Your price</th><th class="n">Market then</th><th class="n">Market now</th><th class="n">Move</th><th class="n">Direct Low</th><th class="n">$ off</th><th>Why</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
+  <details class="how"><summary>What the words mean</summary>
+    <ul>
+      <li><b>Market then</b>: the market when CardComp first saw your current price.</li>
+      <li><b>$ off</b>: how far the market moved, or how far under market you are, times your copies.</li>
+      <li><b>Check first</b>: a move of 30% or more, or a market far from the cheapest listing. A few odd sales, or someone pushing the
+        price, can do that, so look at the card's recent sales on TCGplayer before following it.</li>
+      <li>The alarm for big moves lives in your Sales Tracker, on the Reprice tab. This page only shows what was read.</li>
+    </ul></details>
 </main>
 <script src="../ui/ui.js"></script>
 <script src="drift.js"></script>

@@ -263,6 +263,13 @@ a MutationObserver and calls nothing). Gold marks the next click only: a finishe
 stop message is a full-width red box. While a step is working, a click on the bar opens the other page in a new tab. Looks only:
 every id, step number and message of 0.9.60 is unchanged. Extension 0.9.61; priceupdate-check serves `/ui/`.
 
+2027-01-01 look pass (Derek: "a lot more readable and practical.. Strong aesthetic and beauty"; extension 0.9.134, looks only):
+greys match the stream page (`--dim` #a6b2bf, `--faint` #7f8c9b), no capital-letter labels, number tiles are one panel cut by
+hairlines (`.tiles`), gold still only marks the next click. Home: four cards (`.main4`), then `.rows` of one-liners, settings are
+`details.set` with the chip in the summary; the order-history line sits in its summary. Price check: the list first, the words
+folded under it. Customers: same palette and fonts, dark unless he picked light (it no longer follows the computer's setting);
+its text stays lower case in the script and is capitalised by `::first-letter`. lang.css: the number boxes read "309 / 190" whole.
+
 ## Price review facts (extension/pricing/review-bg.js)
 
 Derek, 2026-12-21: hard, low-volume cards get a review by Claude (he approves, edits or skips each price), beside the one-click

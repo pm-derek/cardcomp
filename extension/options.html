@@ -9,76 +9,60 @@
 <body class="cc">
 <main>
   <h1>Your store tools</h1>
-  <p class="sub">Everything the CardComp extension does outside a stream. Nothing here changes TCGplayer until you press
-    the button that says so.</p>
+  <p class="sub">Nothing changes on TCGplayer until you press the button that says so.</p>
 
   <a id="livebox" class="callout stop" href="pricing/intake.html" hidden></a>
   <a id="unsentbox" class="callout stop" href="pricing/intake.html" hidden></a>
-  <div class="grid">
-    <a class="card tool" href="ship/pull.html">
-      <div class="t">Pull sheet <span>→</span></div>
-      <div class="d">Every regular order that's Ready to Ship, sorted in your Pull Sheet, ready to print with its packing slips.</div>
-      <div class="w write">Fills your Pull Sheet on your click</div>
+  <div class="grid main4">
+    <a class="card tool" href="ship/pull.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>
+      <div class="t">Pull sheet</div>
+      <div class="d">Orders that are Ready to Ship, sorted and ready to print with their packing slips.</div>
+      <div class="w">Fills your Pull Sheet on your click</div>
     </a>
-    <a class="card tool" href="pricing/intake.html">
-      <div class="t">Intake <span>→</span></div>
-      <div class="d">Check a scanned batch, stage it, file it in your Pull Sheet and list it.</div>
-      <div class="w write">Lists cards on your click</div>
+    <a class="card tool" href="pricing/intake.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10m-4-4 4 4 4-4"/><path d="M4 14v6h16v-6"/></svg>
+      <div class="t">Intake</div>
+      <div class="d">Check a scanned batch, file it and list it.</div>
+      <div class="w">Lists cards on your click</div>
     </a>
+    <a class="card tool" href="pricing/console.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3h8v8l-9.5 9.5-8-8z"/><circle cx="16" cy="7" r="1.3"/></svg>
+      <div class="t">Pricing</div>
+      <div class="d">Cards priced too low or too high, and your price plan.</div>
+      <div class="w">Hands your list to Price update</div>
+    </a>
+    <a class="card tool" href="pricing/update.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2m0 5v-5h-5"/></svg>
+      <div class="t">Price update</div>
+      <div class="d">Look over your new prices, then send them.</div>
+      <div class="w">Changes prices on your click</div>
+    </a>
+  </div>
+  <div class="rows">
     <!-- RECOG-BEGIN the scans page needs the card reader -->
-    <a class="card tool" href="pricing/lang.html">
-      <div class="t">Japanese, Chinese and Korean scans <span>→</span></div>
-      <div class="d">Your scan beside the card CardComp thinks it is. You confirm each one.</div>
-      <div class="w">Only reads</div>
-    </a>
+    <a class="trow" href="pricing/lang.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 12h8"/></svg><span class="t">JP / CN / KR scans</span><span class="d">Japanese, Chinese and Korean scans beside the card CardComp thinks they are.</span><span class="w">Only reads</span></a>
     <!-- RECOG-END -->
-    <a class="card tool" href="pricing/console.html">
-      <div class="t">Pricing <span>→</span></div>
-      <div class="d">Which cards are priced too low or too high, and one price plan per language. Change a number and see which cards move.</div>
-      <div class="w write">Hands your list to Price update to send</div>
-    </a>
-    <a class="card tool" href="pricing/update.html">
-      <div class="t">Price update <span>→</span></div>
-      <div class="d">Price your Live listings with your Pull Sheet, look them over, then apply.</div>
-      <div class="w write">Changes prices on your click</div>
-    </a>
-    <a class="card tool" href="pricing/photo.html">
-      <div class="t">Chinese and Korean prices <span>→</span></div>
-      <div class="d">Suggested prices for your Chinese and Korean photo listings.</div>
-      <div class="w write">Changes prices on your click</div>
-    </a>
-    <a class="card tool" href="pricing/drift.html">
-      <div class="t">Price check <span>→</span></div>
-      <div class="d">Cards whose market moved since you priced them, or that sit under market.</div>
-      <div class="w">Read only</div>
-    </a>
-    <a class="card tool" href="feedback/customers.html">
-      <div class="t">Customers <span>→</span></div>
-      <div class="d">Top buyers, repeat rate, who went quiet, and the feedback they left you.</div>
-      <div class="w">Read only</div>
-    </a>
+    <a class="trow" href="pricing/photo.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span class="t">CN / KR prices</span><span class="d">Suggested prices for your Chinese and Korean photo listings.</span><span class="w">Changes prices on your click</span></a>
+    <a class="trow" href="pricing/drift.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span class="t">Price check</span><span class="d">Cards whose market moved since you priced them.</span><span class="w">Only reads</span></a>
+    <a class="trow" href="feedback/customers.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6"/><path d="M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3 2.7 3 5.5"/></svg><span class="t">Customers</span><span class="d">Top buyers, who went quiet, and the feedback they left.</span><span class="w">Only reads</span></a>
     <!-- RECOG-BEGIN: auto-recognition experiment, removed by scripts/strip-recog.js -->
-    <a class="card tool" href="recog/debug.html">
-      <div class="t">Scan results <span>→</span></div>
-      <div class="d">What each card scan read, the frames and what they cost.</div>
-      <div class="w">Read only</div>
-    </a>
+    <a class="trow" href="recog/debug.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h4"/></svg><span class="t">Scan results</span><span class="d">What each card scan read, and what it cost.</span><span class="w">Only reads</span></a>
     <!-- RECOG-END -->
   </div>
 
   <h2>Connections</h2>
   <div class="sets">
-    <section class="card set">
+    <details class="set">
+      <summary>Pull Sheet <span class="chip" id="c-sheet">Not set</span></summary>
+      <div class="in">
       <div>
-        <div class="t">Pull Sheet <span class="chip" id="c-sheet">Not set</span></div>
         <p class="d">Pull sheet, Intake and Price update work through your Pull Sheet's web app.</p>
       </div>
       <div class="f"><div class="stat"><a href="pricing/update.html">Connect or change it on the Price update page →</a></div></div>
-    </section>
+      </div>
+    </details>
 
-    <section class="card set">
+    <details class="set">
+      <summary>GitHub token <span class="chip" id="c-tok">Not set</span></summary>
+      <div class="in">
       <div>
-        <div class="t">GitHub token <span class="chip" id="c-tok">Not set</span></div>
         <p class="d">Saves the LP / MP / HP / DMG prices you verify on desktop, so your phone sees them too.</p>
         <details class="how"><summary>How to get one</summary>
           <ol><li>github.com &gt; Settings &gt; Developer settings &gt; Personal access tokens &gt; Fine-grained &gt; Generate</li>
@@ -90,11 +74,13 @@
         <div class="bar"><button id="save">Save</button><button id="test">Test</button></div>
         <div id="st" class="stat"></div>
       </div>
-    </section>
+      </div>
+    </details>
 
-    <section class="card set">
+    <details class="set">
+      <summary>Anthropic API key <span class="chip" id="c-key">Not set</span></summary>
+      <div class="in">
       <div>
-        <div class="t">Anthropic API key <span class="chip" id="c-key">Not set</span></div>
         <p class="d">Drafts the thank-you and issue replies in the Seller Portal. You press Send. The key stays in this
           browser and goes only to api.anthropic.com, billed to your Console credits.</p>
       </div>
@@ -103,12 +89,14 @@
         <div class="bar"><button id="rsave">Save</button><button id="rtest">Test</button><button id="rclear" class="sm">Remove</button></div>
         <div id="rst" class="stat"></div>
       </div>
-    </section>
+      </div>
+    </details>
 
     <!-- RECOG-BEGIN: auto-recognition experiment, removed by scripts/strip-recog.js -->
-    <section class="card set">
+    <details class="set">
+      <summary>CardSight key <span class="chip" id="c-cs">Not set</span></summary>
+      <div class="in">
       <div>
-        <div class="t">CardSight key <span class="chip" id="c-cs">Not set</span></div>
         <p class="d">Card scans go to CardSight first (it is faster) and Claude checks the answer; a pick is marked sure only
           when both agree. Calls are spread over the month. The key stays in this browser and goes only to api.cardsight.ai.</p>
         <details class="how"><summary>About card scans</summary>
@@ -122,16 +110,18 @@
         <div class="bar"><button id="cssave">Save</button><button id="cstest">Test</button><button id="csclear" class="sm">Remove</button></div>
         <div id="csst" class="stat"></div>
       </div>
-    </section>
+      </div>
+    </details>
     <script src="recog/options-recog.js"></script>
     <!-- RECOG-END -->
   </div>
 
   <h2>About you</h2>
   <div class="sets">
-    <section class="card set">
+    <details class="set">
+      <summary>Whatnot username <span class="chip" id="c-wn">Not set</span></summary>
+      <div class="in">
       <div>
-        <div class="t">Whatnot username <span class="chip" id="c-wn">Not set</span></div>
         <p class="d">So a lot you win is logged as yours. Exactly as it shows on stream, without the @.</p>
       </div>
       <div class="f">
@@ -139,11 +129,13 @@
         <div class="bar"><button id="savewn">Save</button></div>
         <div id="stwn" class="stat"></div>
       </div>
-    </section>
+      </div>
+    </details>
 
-    <section class="card set">
+    <details class="set">
+      <summary>Return address <span class="chip" id="c-addr">Not set</span></summary>
+      <div class="in">
       <div>
-        <div class="t">Return address <span class="chip" id="c-addr">Not set</span></div>
         <p class="d">Goes into an issue reply when a buyer returns cards. Stays in this browser only.</p>
       </div>
       <div class="f">
@@ -151,11 +143,13 @@
         <div class="bar"><button id="fbaddrsave">Save</button></div>
         <div id="fbaddrst" class="stat"></div>
       </div>
-    </section>
+      </div>
+    </details>
 
-    <section class="card set">
+    <details class="set">
+      <summary>Order history <span id="fbcsvst" class="stat"></span></summary>
+      <div class="in">
       <div>
-        <div class="t">Order history</div>
         <p class="d">Shows "3 orders" beside repeat buyers on the Orders list, order pages, message threads and the
           thank-you inbox. Orders you open later are added as you browse. Stays in this browser.</p>
         <details class="how"><summary>Where to get the file</summary>
@@ -165,9 +159,9 @@
       <div class="f">
         <label>Orders CSV<input id="fbcsv" type="file" accept=".csv,text/csv"></label>
         <div class="bar"><button id="fbcsvgo">Import</button></div>
-        <div id="fbcsvst" class="stat"></div>
       </div>
-    </section>
+      </div>
+    </details>
   </div>
 </main>
 <script src="ui/ui.js"></script>

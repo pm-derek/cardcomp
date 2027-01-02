@@ -29,7 +29,6 @@
     const bits = ["Last read " + when(last.at) + "."];
     if (last.error) bits.push("The newest try failed (" + when(last.tried) + "): " + last.error + ".");
     if (last.first) bits.push("This was the first read: it remembers today's market for every price, so moves show from the next read on. Under-market cards show now.");
-    bits.push("“Market then” = the market when CardComp first saw your current price. $ off = how far the market moved × copies, or how far under market you are × copies.");
     $("note").textContent = bits.join(" ");
     $("note").className = "note" + (last.error ? " err" : "");
     const tb = $("rows"); tb.replaceChildren();

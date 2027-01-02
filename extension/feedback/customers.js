@@ -17,7 +17,7 @@
   // Theme: follows the system unless Derek picked one (localStorage ccCustomersTheme); the chart reads its colors from
   // the CSS tokens so both modes use a validated pair (light #1849a9 / #d97706, dark #3987e5 / #bf8418).
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const isDark = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const isDark = () => document.documentElement.dataset.theme !== "light";   // dark like every other CardComp page, unless he picked light
   function applyTheme(t) { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; $("theme").textContent = isDark() ? "☀ light" : "☾ dark"; if (DATA) paint(); }
   try { applyTheme(localStorage.getItem("ccCustomersTheme") || ""); } catch (_) { applyTheme(""); }
   $("theme").onclick = () => { const t = isDark() ? "light" : "dark"; try { localStorage.setItem("ccCustomersTheme", t); } catch (_) {} applyTheme(t); };
