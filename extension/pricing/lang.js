@@ -244,7 +244,7 @@
     const ids = Object.keys(S.sel), bar = $("selbar"); bar.hidden = !ids.length;
     if (!ids.length) return;
     const seqs = S.rows.filter((r) => S.sel[r.id]).map((r) => r.seq).sort((a, b) => a - b);
-    $("seln").textContent = ids.length + " selected (#" + seqs[0] + (seqs.length > 1 ? " to #" + seqs[seqs.length - 1] : "") + "): condition";
+    $("seln").textContent = ids.length + " selected (" + (seqs.length > 1 ? "first #" + seqs[0] + ", last #" + seqs[seqs.length - 1] : "#" + seqs[0]) + "): condition";
     bar.querySelectorAll("button[data-set]").forEach((b) => { b.onclick = () => setConds(b.dataset.set); });
     $("selx").onclick = () => { S.sel = {}; S.anchor = 0; paintSel(); };
   }

@@ -239,7 +239,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
       const ids = await page.$$eval("#rows .lr", (l) => l.filter((e) => e.querySelector(".lk")).map((e) => e.dataset.seq)); assert(ids.length >= 2, ids.join());
       const a = Number(ids[0]), b = Number(ids[ids.length - 1]);
       await row(a).locator(".lk").click(); assert.strictEqual(await tk(), String(a)); assert(await page.locator("#selbar").isVisible());
-      await row(b).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), ids.join(), "Shift+click ticks every row on screen between"); assert(new RegExp("^" + ids.length + " selected \\(#" + a + " to #" + b + "\\): condition$").test(await txt("seln")), await txt("seln"));
+      await row(b).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), ids.join(), "Shift+click ticks every row on screen between"); assert(new RegExp("^" + ids.length + " selected \\(first #" + a + ", last #" + b + "\\): condition$").test(await txt("seln")), await txt("seln"));
       await page.click("#selx"); assert.strictEqual(await tk(), ""); assert(await page.locator("#selbar").isHidden());
       await row(a).locator(".lk").click(); await row(a).locator(".lk").click(); await row(b).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), String(b), "Shift+click never runs from a row that is no longer ticked"); await page.click("#selx");
       await row(1).locator(".lk").click(); await row(2).locator(".lk").click({ modifiers: ["Shift"] }); assert.strictEqual(await tk(), "1,2");
