@@ -322,3 +322,9 @@ conditions on my behalf in a way that's really easy".
   `LG_TAGS`, the reader's language list and its cue words, the tiles row is now eleven). Titles **ITALIAN** / **PORTUGUESE** /
   **FRENCH** are Claude's reading of "title it the same way" (his Dec 31 answer was about Spanish and German); told him. Any
   other language still reads as "Language not clear" and gets no title.
+- 2027-01-02 (0.9.142), scans page. Derek: "When there are multiple cards that are the possibility for the scan, if I mouse over
+  the possibilities, they should show up in the large format side by side with the scan." Each possible match (`.alt`) now
+  opens the same large view as the pair: his scan beside that card, while the mouse (or keyboard focus) is on it. While the
+  large view is up a click still reaches only the pair, and now also the one possible match being shown (`HOVALT`), which
+  chooses it as before; every other button stays out of reach. He also asked for Portuguese: it has been a language option
+  since 0.9.138, so he was on an older extension.
