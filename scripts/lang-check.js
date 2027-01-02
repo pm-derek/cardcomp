@@ -186,9 +186,9 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     const body = /start\.json/.test(u) ? START : /console\.json/.test(u) ? KK : /pricecheck\.json/.test(u) ? { v: 2, rows: [["131", 2, 70, 60], ["111", 0, 9, 20]] } : null;
     return route.fulfill({ status: body ? 200 : 404, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body || {}) }); });
   await ctx.exposeFunction("__get", (k) => Object.fromEntries((Array.isArray(k) ? k : [k]).map((x) => [x, M.store[x]])));
-  await ctx.exposeFunction("__set", (o) => { Object.assign(M.store, o); });
+  await ctx.exposeFunction("__set", (o) => { if (M.full) return "QUOTA_BYTES quota exceeded"; Object.assign(M.store, o); return ""; });
   await ctx.addInitScript(`(() => { const ls = []; let clip = ""; try { Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.__clip = t; } } }); } catch (_) {}
-    window.chrome = { runtime: { getManifest: () => ({ version: "test" }), sendMessage(m, cb) { window.__msg(m).then(cb); } }, storage: { local: { get(k, cb) { window.__get(k).then(cb); }, set(o, cb) { window.__set(o).then(() => cb && cb()); } } },
+    window.chrome = { runtime: { getManifest: () => ({ version: "test" }), sendMessage(m, cb) { window.__msg(m).then(cb); } }, storage: { local: { get(k, cb) { window.__get(k).then(cb); }, set(o, cb) { window.__set(o).then((err) => { if (err) window.chrome.runtime.lastError = { message: err }; cb && cb(); delete window.chrome.runtime.lastError; }); } } },
       tabs: { create(o, cb) { window.__openTab(o.url).then((id) => { cb({ id }); setTimeout(() => ls.slice().forEach((f) => f(id, { status: "complete" }, { id, url: o.url })), 20); }); }, get(id, cb) { cb({ id, url: "https://sellerportal.tcgplayer.com/scan-identify" }); }, remove(id, cb) { window.__closeTab(id).then(() => cb && cb()); },
         onUpdated: { addListener(f) { ls.push(f); }, removeListener(f) { ls.splice(ls.indexOf(f), 1); } } },
       scripting: { executeScript(o) { return window.__exec(o.target.tabId, o.func.toString(), o.args).then((result) => [{ result }]); } } }; })();`);
@@ -354,6 +354,17 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     { M.store.lgB77.reads[502] = { error: "API busy (529)" }; await open(); assert.strictEqual(await page.locator("#read").isVisible(), true); await row(2).locator("button.find").click(); await page.locator('#findp .findlang button[data-lang="jp"]').click(); await page.waitForSelector("#findp .findq"); await page.locator("#findp .findq").fill("pikachu 16"); await page.locator('#findp .findres .alt[data-pid="9011"]').click();
       await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="2"]').textContent)); const a3 = M.asks; await open(); assert.strictEqual(await page.locator("#read").isHidden(), true, "a scan he finished by hand is not offered for reading again"); assert.strictEqual(M.asks, a3); assert.strictEqual(M.store.lgB77.picks[502].pid, "9011"); }
     ok("a scan that couldn't be read: he picks the language, searches, and types the number; nothing is proposed for him");
+  }
+  { // Derek, 2027-01-02: "i keep reconfirming cards that i had already confirmed ... can we save states better? ... account for edge cases (such as if i go and edit a card myself in scan and identify)"
+    M.blank = false; M.fail = 0; M.store = { recogKey: "sk-test", recogModel: "haiku" }; await open(); await read();
+    await row(1).locator(".la button.main").click(); await row(3).locator(".la button.main").click(); await page.waitForFunction(() => /Saved on this computer .*2 confirmed/.test(document.getElementById("sst").textContent));
+    assert.strictEqual(M.store.lgB77.picks[503].src, "509951|Houndour - 204/197|204/197"); const asks = M.asks;
+    await open(); await tab("Confirmed"); assert(/Confirmed/.test(await row(1).textContent()) && /Confirmed/.test(await row(3).textContent()), "a reload keeps every confirmed card"); assert(/2 confirmed/.test(await page.textContent("#sst"))); assert.strictEqual(M.asks, asks);
+    const it3 = ITEMS[2], was = Object.assign({}, it3); it3.name = "Houndoom - 205/197"; it3.cardNumber = "205/197"; it3.legacyId = 509952; await open();
+    assert.strictEqual(M.store.lgB77.picks[501].pid, "9001", "the other cards stay confirmed"); assert(!/Confirmed/.test(await row(3).textContent())); assert(/changed this card in Scan & Identify/.test(await row(3).textContent())); assert.strictEqual(M.store.lgB77.picks[503], undefined);
+    Object.assign(it3, was); delete M.store.lgB77.picks[501].src; await open(); await tab("Confirmed"); assert(/Confirmed/.test(await row(1).textContent())); await tab("To do"); assert.strictEqual(M.store.lgB77.picks[501].src, "610433|Noctowl|078/131", "a card confirmed by an older version is kept and noted");
+    M.full = true; await row(2).locator("button", { hasText: /None of these|Set aside/ }).click(); await page.waitForFunction(() => /NOT saved/.test(document.getElementById("sst").textContent)); assert.strictEqual(await page.locator("#sst.bad").count(), 1); M.full = false;
+    ok("progress: every tap saves and says so; a reload keeps it; only a card edited in Scan & Identify comes back; a failed save is said in red");
   }
   await browser.close();
   console.log(n + " checks passed");

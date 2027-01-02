@@ -364,3 +364,19 @@ it. `lang-check` fills the panel with 40 results at 700x600, 1240x400 and 1500x1
 A result whose picture TCGplayer does not have says "No picture on TCGplayer" instead of a broken-picture mark. The
 reader's language cues now include the evolution line of older cards (his Italian Wigglytuff, "Evolve da Jigglypuff",
 read as "Language not clear").
+
+### 2027-01-02, afternoon (0.9.146): scans page progress, said on screen and harder to lose
+Derek: "since we're doing so many fixes, i keep reconfirming cards that i had already confirmed in the past, can we save
+states better? a save button perhaps? account for edge cases (such as if i go and edit a card myself in scan and identify)".
+The cause was NOT found from here: ids stay the same when he edits a card in Scan & Identify (his own recording shows it),
+and every tap already saved. What could lose picks without a word, now closed:
+- a save that failed was silent (`put` ignored `chrome.runtime.lastError`; the extension had the 10 MB storage limit). Now the
+  line under the list (`#sst`) says "✓ Saved on this computer 12:41 PM: 23 confirmed" after every tap, and says in red when a
+  save failed. The manifest asks for `unlimitedStorage`.
+- two open scans tabs: the older tab's next save wrote over the newer one's. Each save carries the page's id (`by`); a save
+  from another tab is taken over on screen (`storage.onChanged`).
+No save button: every tap saves, the line is the proof. Each confirmed card remembers what the sifter called it
+(`pick.src` = product id | name | number). On opening a batch, a card whose `src` changed (he edited it in Scan & Identify)
+goes back to To do with "You changed this card in Scan & Identify after confirming it here"; the others stay. A card
+confirmed by an older version has no `src`: it is kept and noted now. Still by design: correcting the language or the
+number of a confirmed Japanese card on its row takes the confirmation back (review, 2026-12-31).

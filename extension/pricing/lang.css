@@ -96,3 +96,4 @@ body.cc .findp .findl { min-height: 0; overflow: hidden; } body.cc .findp .findr
 @media (max-height: 560px) { body.cc .findp .findl img { width: 150px; height: 202px; } body.cc .findp .findb { grid-template-columns: 150px minmax(0, 1fr); } }
 @media (max-width: 760px) { body.cc .findp .findb { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); } body.cc .findp .findl { display: none; } body.cc .findp .findl img { width: 150px; height: 202px; } }
 body.cc .findp .findlang { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; } body.cc .findp .findlang button { height: 38px; padding: 0 14px; }
+body.cc #lg #sst { flex-basis: 100%; font-size: 12.5px; } body.cc #lg #sst.bad { color: var(--red, #ff6b6b); font-weight: 600; }
