@@ -354,3 +354,13 @@ not offered: that card belongs in a normal intake batch), then opens the search.
 only the number he typed counts. Nothing is proposed for such a row. A card on the English page has no listing title until
 he types the printed number in the row's number box.
 
+
+### 2027-01-02, afternoon (0.9.145): the Find it myself panel sat at the bottom of the window
+Derek: "The Find Myself module is stuck to the bottom of my screen. Can't functionally use this." The overlay was a grid
+with `place-items: center` and the box had `height: min(820px, 100%)`: with 40 results the grid row grew to the height of
+all the results and the box sat in the middle of that row, far below the window. The tests only ever had two results.
+Now the overlay is a flex box and the box's height comes from the window (`calc(100vh - 48px)`), so results scroll inside
+it. `lang-check` fills the panel with 40 results at 700x600, 1240x400 and 1500x1000 and fails on the old CSS.
+A result whose picture TCGplayer does not have says "No picture on TCGplayer" instead of a broken-picture mark. The
+reader's language cues now include the evolution line of older cards (his Italian Wigglytuff, "Evolve da Jigglypuff",
+read as "Language not clear").

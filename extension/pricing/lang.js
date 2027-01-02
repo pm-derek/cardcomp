@@ -408,6 +408,7 @@
         note.textContent = (kind === "jp" ? "Searching CardComp's Japanese cards." : "Searching English cards: a " + LANG[r.lang] + " copy is listed on the English card's page.") + (q.value.trim().length < 2 ? " Type at least two letters." : !list.length ? " No card has all those words. Try fewer words, or only the number and the set." : found.near ? " No card has all those words. These have all but one: check the name and set." : list.length === 40 ? " Showing the first 40: add a word to narrow it." : "");
         for (const c of list) {
           const a = el("button", "alt"); a.type = "button"; a.dataset.pid = c.pid; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; catPic(im, c.pid);
+          let fails = 0; im.addEventListener("error", () => { if (++fails < 2 && lgProductPic(c.pid)) return; im.classList.add("nopic"); im.after(el("span", "nop", "No picture on TCGplayer")); });   // after both picture addresses failed: say so, never a broken-picture mark
           a.append(im, el("span", "", c.name), el("span", "", [c.set, c.num].filter(Boolean).join(" · "))); if (c.note) a.append(el("span", "", c.note)); a.append(el("span", "use", "This one"));
           a.onclick = () => { findClose(); chooseFound(r.id, bid, c); }; res.append(a);
         }
