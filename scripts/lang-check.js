@@ -102,7 +102,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   p = L.lgPropose(ITEMS[2], Object.assign(long(READS[503]), { language: "es" }), idx); assert(/^\*\*SPANISH\*\* NM /.test(p.pick.title)); p = L.lgPropose(ITEMS[2], Object.assign(long(READS[503]), { language: "de" }), idx); assert(/^\*\*GERMAN\*\* NM /.test(p.pick.title));
   for (const [k, tag] of [["it", "ITALIAN"], ["pt", "PORTUGUESE"], ["fr", "FRENCH"]]) { p = L.lgPropose(ITEMS[2], Object.assign(long(READS[503]), { language: k }), idx); assert.strictEqual(p.pick.title, "**" + tag + "** NM Houndour 134/129"); assert.strictEqual(p.pick.kind, "en"); }   // Derek, 2027-01-01: "possibly German or Spanish, Portuguese, Italian"
   p = L.lgPropose(ITEMS[2], Object.assign(long(READS[503]), { language: "other" }), idx); assert(/Language not clear/.test(p.flags.join()) && !p.pick, "a language the page does not know is never titled");
-  assert.deepStrictEqual(L.lgFixed({ name: "X", language: "en", number: "11", total: "07" }, { lang: "zh", number: "1107 <b>", total: null }), { name: "X", language: "zh", number: "1107b", total: "07" }); assert.strictEqual(L.lgFixed({ language: "ko" }, { lang: "klingon" }).language, "ko");
+  assert.deepStrictEqual(L.lgFixed({ name: "X", language: "en", number: "11", total: "07" }, { lang: "zh", number: "1107 <b>", total: null }), { name: "X", language: "zh", langByHand: true, number: "1107b", numByHand: true, total: "07" }); assert.strictEqual(L.lgFixed({ language: "ko" }, { lang: "klingon" }).language, "ko");
   ok("Spanish and German are titled his way; his corrections change only language, number and total, as plain letters and digits");
   p = L.lgPropose(ITEMS.find((i) => i.batchItemId === 507), long(READS[507]), idx); assert.strictEqual(p.pick, null); assert.strictEqual(p.also[0].pid, "516654"); assert(/only its guess/.test(p.flags.join())); ok("Chinese scan the sifter did not identify: its guess is a choice, never the pick (finding 5)");
   assert.strictEqual(L.lgList([{ seq: 1, id: 1, lang: "jp", cond: "NM", read: { finish: "holo" } }], { 1: { pid: "5", kind: "jp", name: "=HYPERLINK(1)", set: "+x", num: "-1" } }).split("\n")[1], "1\tJapanese\t'=HYPERLINK(1)\t'+x\t'-1\t5\tNM\tholo\t"); ok("a cell that starts like a formula is pasted as text");
@@ -329,6 +329,28 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   M.store = { recogKey: "sk-test", recogModel: "haiku" }; M.fail = 500; const before = M.asks; await open(); await read();
   assert(/^Stopped with \d+ scans? not read/.test(await page.textContent("#rst"))); assert(M.asks - before < 7 * 5); assert.strictEqual(await page.textContent("#read") !== "", true); assert.strictEqual(Object.values(M.store.lgB77.reads).filter((r) => r.name).length, 0); ok("the reader failing 5 times in a row stops the run; nothing is kept as a reading");
   M.fail = 0; M.blank = true; await open(); await read(); const a2 = M.asks; await open(); assert.strictEqual(await page.locator("#read").isHidden(), true); assert.strictEqual(M.asks, a2); ok("a photo with nothing to read is remembered too, never paid for twice");
+  { // Derek, 2027-01-02: "redeem this batch and not set anything aside": a scan the reader could not read is finished by hand
+    assert(/couldn't be read/.test(await row(1).textContent())); assert.strictEqual(await row(1).locator(".lgsel").count(), 0);
+    await row(1).locator("button.find").click(); assert.strictEqual(await page.locator("#findp .findq").count(), 0); assert(/Which language/.test(await page.locator("#findp").textContent()));
+    assert.strictEqual(await page.locator('#findp .findlang button[data-lang="en"]').count(), 0); assert.strictEqual(Object.keys((M.store.lgB77 || {}).picks || {}).length, 0);
+    await page.locator('#findp .findlang button[data-lang="jp"]').click(); await page.waitForSelector("#findp .findq"); assert.strictEqual(await page.locator("#findp .findq").inputValue(), "");
+    await page.locator("#findp .findq").fill("pikachu 16"); await page.locator('#findp .findres .alt[data-pid="9011"]').click();
+    await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="1"]').textContent)); assert.deepStrictEqual([M.store.lgB77.picks[501].kind, M.store.lgB77.picks[501].pid, M.store.lgB77.picks[501].hand], ["jp", "9011", true]);
+    assert(!/Read on the scan/.test(await row(1).textContent()));
+    { const n1 = row(1).locator("input.num").first(); await n1.fill("16"); await n1.blur(); await page.waitForFunction(() => document.querySelector('.lr[data-seq="1"] input.num').value === "16"); assert.strictEqual(M.store.lgB77.picks[501].pid, "9011", "a typed number keeps the card he found"); }
+    await row(3).locator("button.find").click(); await page.locator('#findp .findlang button[data-lang="zh"]').click(); await page.waitForSelector("#findp .findq");
+    await page.locator("#findp .findq").fill("ditto"); await page.locator('#findp .findres .alt[data-pid="9006"]').click();
+    await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="3"]').textContent)); assert(/No listing title yet/.test(await row(3).textContent())); assert.strictEqual(M.store.lgB77.picks[503].title, "");
+    const n = row(3).locator("input.num").first(); assert.strictEqual(await n.inputValue(), ""); await n.fill("134"); await n.blur();
+    await page.waitForFunction(() => /\*\*CHINESE\*\* NM Ditto 134/.test(document.querySelector('.lr[data-seq="3"]').textContent)); assert.strictEqual(M.store.lgB77.picks[503].kind, "en");
+    const L2 = require(path.join(EXT, "pricing/lang-core.js"));
+    let q = L2.lgPropose(ITEMS[0], L2.lgFixed({ error: "x", language: "jp", name: "" }, {}), null); assert.strictEqual(q.lang, "", "the reader's own guess on a failed reading is never the language");
+    q = L2.lgPropose(ITEMS[0], L2.lgFixed({ blank: true, number: "999" }, { lang: "zh" }), null); assert.deepStrictEqual([q.lang, q.unread, q.read.number, q.pick], ["zh", true, "", null], "only the number he typed counts on an unread scan");
+    q = L2.lgPropose(ITEMS[0], L2.lgFixed(null, { number: "5" }), null); assert.strictEqual(q.lang, "");
+    { M.store.lgB77.reads[502] = { error: "API busy (529)" }; await open(); assert.strictEqual(await page.locator("#read").isVisible(), true); await row(2).locator("button.find").click(); await page.locator('#findp .findlang button[data-lang="jp"]').click(); await page.waitForSelector("#findp .findq"); await page.locator("#findp .findq").fill("pikachu 16"); await page.locator('#findp .findres .alt[data-pid="9011"]').click();
+      await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="2"]').textContent)); const a3 = M.asks; await open(); assert.strictEqual(await page.locator("#read").isHidden(), true, "a scan he finished by hand is not offered for reading again"); assert.strictEqual(M.asks, a3); assert.strictEqual(M.store.lgB77.picks[502].pid, "9011"); }
+    ok("a scan that couldn't be read: he picks the language, searches, and types the number; nothing is proposed for him");
+  }
   await browser.close();
   console.log(n + " checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

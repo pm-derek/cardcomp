@@ -89,7 +89,8 @@
     return out.sort((a, b) => (a.sequenceId || 0) - (b.sequenceId || 0));
   }
 
-  const isRead = (id) => { const r = S.reads[id]; return !!(r && (r.name || r.blank)); };
+  // a scan he finished by hand (its reading failed, he found the card himself) is done: never read, or paid for, again
+  const isRead = (id) => { const r = S.reads[id], p = S.picks && S.picks[id]; return !!((r && (r.name || r.blank)) || (p && !p.none && p.hand)); };
   /** Tap on a batch: reads its list of scans (free) and shows what is saved. Reading the photos is a second tap. */
   async function openBatch(b) {
     if (S.busy) { $("lst").className = "warn"; $("lst").textContent = "Still working on batch " + (S.batch ? S.batch.name : "") + ". Press Stop reading first."; return; }
@@ -270,7 +271,7 @@
     const scan = lgScanUrl(S.batch.id, r.id), pic = show ? lgProductPic(show.pid) : "";
     const pair = el("button", "lp"); pair.type = "button"; pair.setAttribute("aria-label", "Scan and match, large while the mouse is on them");
     pair.append(fig(scan, "Your scan"), fig(pic, show ? (show.kind === "jp" ? "CardComp: Japanese card" : "Sifter: English card") : "No match", r.waiting ? (S.busy ? "Reading…" : "Not read yet") : "No match"));
-    const name = show ? show.name : (r.read ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
+    const name = show ? show.name : (r.read && r.read.name ? r.read.name : "Scan " + r.seq), sub = show ? [show.set, show.num].filter(Boolean).join(" · ") : "";
     const big = () => picShow({ name, sub, pics: [[scan, "Your scan"], [pic, show && show.kind === "jp" ? "CardComp's pick (TCGplayer's picture)" : "The sifter's match (TCGplayer's picture)"]] });
     pair.onmouseenter = big; pair.onmouseleave = picHide; pair.onclick = () => ($("picov") ? picHide() : big());
     const info = el("div", "li");
@@ -281,7 +282,7 @@
     hl.append(head); info.append(hl, el("b", "", name));
     if (sub) info.append(el("span", "lsub", sub));
     if (chosen && chosen.hand) info.append(el("span", "lsub hand", "You found this card yourself" + (chosen.note ? ": " + chosen.note : "") + "."));
-    if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
+    if (r.read && !r.unread) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
     if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
     if (r.read && !r.waiting) info.append(checkEl(r, scan));
     const title = chosen ? titleOf(r, chosen) : r.pick ? r.pick.title : "";
@@ -344,7 +345,8 @@
     S.keep.add(r.id); save(); paint();
   }
   function fixOne(r, part) {
-    const raw = S.reads[r.id] || {}, f = Object.assign({}, S.fix[r.id], part);
+    const got = S.reads[r.id], failed = !got || got.error || got.blank || !got.name;   // a failed reading holds nothing to compare with: only what he typed counts
+    const raw = failed ? {} : got, f = Object.assign({}, S.fix[r.id], part);
     for (const k of ["number", "total"]) if (f[k] != null && String(f[k]).trim() === String(raw[k] || "").trim()) delete f[k];
     if (f.lang && f.lang === raw.language) delete f.lang;
     const it = S.items.find((x) => x.batchItemId === r.id);
@@ -357,7 +359,7 @@
     // for him to confirm again. Never a confirmed card that contradicts the row (review, 2026-12-31).
     const p = S.picks[r.id], lang = lgFixed(raw, S.fix[r.id]).language;
     const reading = "lang" in part || "number" in part || "total" in part, cond = (S.fix[r.id] || {}).cond ? LG_CONDS[S.fix[r.id].cond] : String(it && it.condition || "");
-    if (reading && p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) { delete S.picks[r.id]; delete S.price[r.id]; delete S.print[r.id]; S.again = false; }
+    if (reading && p && !p.none && (p.kind !== "en" || !LG_TAGS[lang]) && !(failed && p.hand && !("lang" in part))) { delete S.picks[r.id]; delete S.price[r.id]; delete S.print[r.id]; S.again = false; }
     else if (p && !p.none && p.kind === "en") { const rd = lgFixed(raw, S.fix[r.id]); p.title = lgTitle(lang, cond, p.name, { number: rd.number, total: rd.total }); }
   }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
@@ -388,11 +390,16 @@
     const ov = el("div", "findp"); ov.id = "findp"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Find the card for scan " + r.seq);
     const box = el("div", "findb"), left = el("div", "findl"), right = el("div", "findr");
     left.append(fig(lgScanUrl(S.batch.id, r.id), "Your scan · #" + r.seq));
-    if (r.read) left.append(el("span", "dim", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/")].filter(Boolean).join(" · ")));
+    if (r.read && !r.unread) left.append(el("span", "dim", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/")].filter(Boolean).join(" · ")));
     const x = el("button", "sm", "Close"); x.onclick = findClose;
     const head = el("div", "findh"); head.append(el("b", "", "Find the card for scan #" + r.seq), x);
     right.append(head);
-    if (!kind) { right.append(el("p", "warn", r.lang === "en" ? "This scan reads as an English card: it belongs in a normal intake batch, not here." : r.read ? "Choose the scan's language on its row first. It decides which cards are searched." : "This scan couldn't be read, so the page doesn't know its language and can't search for it yet. Set it aside for now.")); }
+    if (!kind) { right.append(el("p", "warn", r.lang === "en" ? "This scan is marked as an English card: it belongs in a normal intake batch, not here." : "Which language is this card? Look at your scan. It decides which cards are searched."));
+      if (r.lang !== "en") {   // his own choice of language, also for a scan the reader could not read; then the search opens
+        const lb = el("div", "findlang");
+        for (const k of Object.keys(LANG)) { if (k === "en") continue; const b = el("button", "sm", LANG[k]); b.dataset.lang = k; b.onclick = () => { setFix(r, { lang: k }); const r2 = S.rows.find((x) => x.id === r.id); if (r2 && r2.lang === k) findOpen(r2); }; lb.append(b); }
+        right.append(lb);
+      } }
     else {
       const q = el("input", "findq"); q.type = "search"; q.placeholder = "Name, set or number"; q.autocomplete = "off"; q.spellcheck = false; q.setAttribute("aria-label", "Search CardComp's cards"); q.value = r.read ? lgCleanName(r.read.name || "") : "";
       const note = el("p", "dim findn"), res = el("div", "findres");

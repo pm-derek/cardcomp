@@ -91,3 +91,4 @@ body.cc .findp .findres .alt { all: unset; cursor: pointer; display: grid; gap: 
 body.cc .findp .findres .alt:hover, body.cc .findp .findres .alt:focus-visible { border-color: var(--gold); color: var(--ink); } body.cc .findp .findres .alt img { width: 112px; height: 156px; object-fit: contain; border-radius: 4px; background: var(--panel2); } body.cc .findp .findres .alt .use { color: var(--gold); font-weight: 600; }
 body.cc #lg .li .hand { color: var(--blue); }
 @media (max-width: 760px) { body.cc .findp .findb { grid-template-columns: 1fr; overflow: auto; } body.cc .findp .findl img { width: 150px; height: 202px; } }
+body.cc .findp .findlang { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; } body.cc .findp .findlang button { height: 38px; padding: 0 14px; }

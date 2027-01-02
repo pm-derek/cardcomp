@@ -345,3 +345,12 @@ conditions on my behalf in a way that's really easy".
   could not read has no language, so it cannot be searched and can only be set aside.
 - Progress on the scans page is saved after every tap in the extension's storage (`lgB<batch id>`: readings, picks, set
   asides, fixes, prices, printings), so a reload of the extension keeps it; removing the extension does not.
+
+### 2027-01-02, later (0.9.144): a scan the reader could not read is finished by hand
+Derek: "I want to be able to redeem this batch and not set anything aside." A row whose scan could not be read had no
+language, so "Find it myself" had nothing to search. Now the panel asks "Which language is this card?" (his tap, English is
+not offered: that card belongs in a normal intake batch), then opens the search. `lgFixed` marks `langByHand` / `numByHand`;
+`lgPropose` gives an unread row a language only from his own choice, never from the reader's guess on a failed reading, and
+only the number he typed counts. Nothing is proposed for such a row. A card on the English page has no listing title until
+he types the printed number in the row's number box.
+
