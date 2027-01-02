@@ -1659,7 +1659,7 @@
     return !!r && !r.sealed && (r.game || "pkmn") === "pkmn" && (r.lang || "en") !== "jp";
   }
   P.readLangOff = () => { const k = READ_LANG ? [...READ_LANG.ids] : null; READ_LANG = null; return k; };   // tests
-  P.readLangOn = (ids) => { READ_LANG = ids ? { at: Date.now(), ids: new Set(ids) } : null; };   // tests
+  P.readLangOn = (ids, unsure) => { READ_LANG = ids ? { at: Date.now(), unsure: !!unsure, ids: new Set(ids) } : null; };   // tests
   P.jpRead = (ids) => { READ_JP = { at: Date.now(), soft: false, ids: new Set(ids || []) }; };   // tests: a Japanese reading that offered these cards
   P.jpMis = () => { const fc = focusCard(), r = fc && zhById(fc.dataset.id); return jpMis(r); };   // tests
   function langLine() {

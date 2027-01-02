@@ -84,6 +84,7 @@
     const lk = d.key + "|" + (d.n || 1); if (lk !== LANG_KEY) { LANG_KEY = lk; LANG_OFF = false; }
     const a = AUTO[ADOPT[d.key] || d.key], alt = a && a.best && a.best.d === d && a.altM && a.altM.r;
     if (vsLang(r) !== "jp" && !(alt && vsLang(alt) === "jp")) return "";
+    if (m.langUnsure) return '<span class="langbig">JAPANESE or ENGLISH?</span> ';   // both languages are listed: a question, never "these are English prices"
     const c = (m.suggestion && m.cards.find((x) => x.id === m.suggestion)) || m.cards[0];
     if (c && (c.lang || "en") !== "jp" && m.swapped) return '<span class="langbig">JAPANESE?</span> ';   // number and total exist only in the other language: likely a misread language
     if (c && (c.lang || "en") !== "jp") return `<span class="langbig mis">\u26a0 JAPANESE CARD \u00b7 these are ${esc((VS_LANG[c.lang || "en"] || "other").toUpperCase())} prices</span>`;

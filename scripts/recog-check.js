@@ -199,11 +199,11 @@ async function appPage(browser, base, blockRecog) {
     ok(!lu.ve.un && lu.ve.sug === "xy12-100", "with the English number read (100/108) it is the English card, as before");
     ok(!lu.pk.un && lu.pk.langs.every((l) => l === "jp"), "other names read as Japanese stay Japanese only (Venusaur ex)");
     ok(!lu.en.un && lu.en.langs.every((l) => l === "en"), "an English read is untouched");
-    ok(lu.n100.ids[0] === "xy12-100" && lu.n100.langs.every((l) => l === "en"), "number 100 with no total: only the English card has it, so English: " + lu.n100.ids.join(" "));
+    ok(lu.n100.un && !lu.n100.sug && lu.n100.langs.includes("en") && lu.n100.langs.includes("jp"), "number 100 with no total: a number alone never switches the language and picks: both listed, nothing suggested: " + lu.n100.ids.join(" "));
     ok(lu.n089.ids[0] === "jp:606167" && lu.n089.langs.every((l) => l === "jp"), "number 089 with no total: only the Japanese card has it, so Japanese");
     ok(lu.n2.un && !lu.n2.sug && lu.n2.langs.includes("en") && lu.n2.langs.includes("jp"), "number 2 with no total: both languages have a #2, so both are listed and nothing is picked: " + lu.n2.ids.join(" "));
     ok(lu.dash.un, "\"M-Venusaur EX\" is an M name too");
-    ok(!lu.ms.un && lu.ms.langs.every((l) => l === "en") && !/both are listed/.test(lu.ms.note), "a name only English cards carry never claims both are listed: " + lu.ms.note);
+    ok(lu.ms.un && !lu.ms.sug && lu.ms.k === "ambiguous" && lu.ms.langs.every((l) => l === "en") && !/both are listed/.test(lu.ms.note) && /JAPANESE or ENGLISH/.test(lu.ms.note), "a name only English cards carry: listed, nothing picked, still a question, never \"both are listed\": " + lu.ms.note);
     // Derek, 2027-01-01: the SM240 promo on stream listed the Unified Minds card alone. TCGplayer spells its own products "and".
     const tp = await app.evaluate(() => {
       const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, sug: m.suggestion || "", ids: m.cards.map((c) => c.id) }; };
