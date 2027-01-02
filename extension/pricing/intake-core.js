@@ -450,7 +450,12 @@
     const kept = cards.filter((c) => { const b = inBin(c, bins); return b === "1" || b === "2"; });
     const n = kept.reduce((t, c) => t + c.qty, 0);
     const conds = [...new Set(kept.map((c) => String(c.cond || "").trim()).filter(Boolean))].sort();
-    return n > 0 && conds.length ? { n, conds } : null;
+    // the cards too (name, number, condition, copies), so the sheet can place a mixed scan and never offers a batch that
+    // holds one of them in another condition (2027-01-01). sig changes when any of them does.
+    const list = kept.map((c) => [String(c.name || "").slice(0, 200), String(c.num || "").slice(0, 40), String(c.cond || "").trim(), c.qty]);
+    let h = 0; for (const ch of JSON.stringify(list)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    // a kept card with no condition: no list, so the sheet answers the way it did before the list existed
+    return n > 0 && conds.length ? { n, conds, cards: list.every((c) => c[0] && c[2]) ? list : undefined, sig: String(h) } : null;
   }
   /** The sheet's answer, cleaned: whole numbers and short column names only, at most 6 spots. null when it is not one. */
   function inWhereRead(r, n) {
