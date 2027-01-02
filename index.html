@@ -360,7 +360,10 @@
   body.desk #results.grid .card{padding:5px;position:relative}
   body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids{flex-wrap:nowrap;gap:4px} body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids .bp b{font-size:11.5px;padding:7px 4px} body.desk #results.grid[data-cols="4"] .card:is(:not(.open),.w) .bids .bm b.rounded{padding:8px 7px}   /* $1,000+ cards stay on one line */
   body.desk #results.grid .card:is(:not(.open),.w) .bids .bs{position:absolute;top:9px;right:9px;background:rgba(11,13,16,.86);border-radius:999px} body.desk #results.grid .bids .bs .spd{margin:0} body.desk #results.grid .bids .bs .flat{display:none}   /* on the picture: beside the bids it pushed b/e to a second line */
-  body.desk #results:not(.grid) .card:is(:not(.open),.w) .row img{width:48px;height:67px}
+  /* list pictures (Derek, 2027-01-02: "these preview images are way too small now", comparing art with the card on stream): the top
+     of the card, as in Tiles, so the art is 2.4 times as wide as the whole card was at 48x67 */
+  body.desk #results:not(.grid) .card:is(:not(.open),.w) .row img{width:116px;height:104px;object-fit:cover;object-position:50% 0}
+  body.desk #results:not(.grid) .card:is(:not(.open),.w):has(.tpre) .meta{padding-bottom:20px} body.desk #results:not(.grid) .card .nm{overflow-wrap:anywhere}   /* room for the "pre-bid NM" label, there or not: nothing moves when it shows */
   body.desk #results:not(.grid) .card .row{align-items:center}
   body.desk #results:not(.grid) .bids{display:flex;align-items:center;gap:8px}
   body.desk #results:not(.grid) .bids .exact,body.desk .bids .bm .blab,body.desk #results.grid .bids .blab{display:none}
@@ -400,7 +403,9 @@
      corner of the result, over nothing that takes a tap, so no chip, name or tile changes (in the row of chips it moved them: QA) */
   body.desk #results .card{position:relative}
   body.desk #results .card:not(.open) .tpre{display:block;position:absolute;left:6px;bottom:4px;box-sizing:border-box;width:52px;height:16px;padding:0;text-align:center;font:inherit;font-size:9px;line-height:14px;white-space:nowrap;color:var(--dim);background:var(--panel);border:1px dashed var(--line);border-radius:6px;cursor:pointer;visibility:hidden;z-index:1}
-  body.desk #results .card:not(.open) .tpre{background:rgba(13,16,20,.82);color:var(--ink);border-style:solid}   /* on the picture: its bottom edge in the list, its top right corner in Tiles */
+  body.desk #results .card:not(.open) .tpre{background:rgba(13,16,20,.82);color:var(--ink);border-style:solid}   /* on the picture: its top right corner in Tiles; in the list beside it, under the name */
+  body.desk #results:not(.grid) .card:not(.open) .tpre{left:134px;bottom:8px;width:auto;height:18px;padding:0 8px;font-size:11px;line-height:16px;border-radius:6px;background:var(--panel2);color:var(--dim)}
+  @media (max-width:1239px){ body.wide #results:not(.grid) .card:is(:not(.open),.w) .row img{width:84px;height:84px} body.wide #results:not(.grid) .card:not(.open) .tpre{left:102px} }   /* the results column is at its narrowest here: the name and the bids need the room */
   body.desk #results.grid .card:not(.open) .tpre{left:auto;bottom:auto;right:8px;top:8px;width:auto;height:17px;padding:0 6px;font-size:10px;line-height:15px}
   body.desk.wnext #results .card:not(.open) .tpre{visibility:visible} body.desk #results .tpre:hover{border-color:var(--gold);color:var(--ink)}
   body.desk.wnext .condgrid .cdet .cpre{visibility:visible} body.desk .condgrid .cdet .cpre.ask{border:1px solid var(--gold);color:var(--gold)}
