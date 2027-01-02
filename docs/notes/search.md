@@ -66,3 +66,9 @@ MEGA filter. "tag team" alone is still the TAG TEAM filter. Why: docs/notes/reco
   for it, so TCGplayer standalones with no subtype (ME promos "Mega Charizard X ex 029", Prize Pack cards; 43 English cards)
   were dropped; the Promos toggle only brought them back by relaxing. `NAME_STAMPED.mega` now accepts a name starting
   "Mega " or "M ". recog-check: every English Mega card is found by its own name.
+
+2027-01-02, typed TAG TEAM pairs (found by the "Package CardComp for my friend" thread; the typed side of the scan fix of
+2027-01-01). "espeon and deoxys gx" listed the set card alone: the exact-name filter in `searchCards` compares the typed pair
+("espeon deoxys") with `normName(r.n)`, and TCGplayer's own products spell the pair with "and" ("Espeon and Deoxys GX SM240").
+The filter now also compares with the word "and" dropped on both sides, only for names that carry it. All 31 English "and"
+products are found by their pair typed with "and" or "&"; "mew" still lists only names with the whole word Mew. recog-check.

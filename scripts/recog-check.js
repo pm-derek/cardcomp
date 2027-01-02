@@ -233,6 +233,18 @@ async function appPage(browser, base, blockRecog) {
     });
     ok(sr.n >= 3 && sr.a === 0 && sr.b === 0, "search: Pikachu & Zekrom Tag Team GX shows every Pikachu & Zekrom-GX, like the name alone (" + JSON.stringify(sr) + ")");
     ok(sr.c === 0 && sr.d === 0 && sr.solo > 0, "search: 'and' for '&' and a Mega pair find all their cards");
+    // typed TAG TEAM pairs find TCGplayer's own "and" products too (2027-01-02: "espeon and deoxys gx" listed the set card alone)
+    const tt = await app.evaluate(() => {
+      const find = (q) => { const P = parse(q); return searchCards({ q: P.q, qFull: P.qFull, f: P.f }, { all: true }).res.map((x) => x.id || (x.r && x.r.id)); };
+      const nm = (ids) => ids.map((id) => (CARDS.find((c) => c.id === id) || {}).n || id);
+      const pairs = CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && / and .*GX/.test(c.n) && !/^TAG TEAM/.test(c.n));
+      const lostAnd = pairs.filter((c) => !find(c.n.replace(/ GX.*$/, " gx").toLowerCase()).includes(c.id)).map((c) => c.n);
+      const lostAmp = pairs.filter((c) => !find(c.n.replace(/ and /, " & ").replace(/ GX.*$/, " gx").toLowerCase()).includes(c.id)).map((c) => c.n);
+      return { n: pairs.length, lostAnd, lostAmp, ed: nm(find("espeon and deoxys gx")), ed2: nm(find("espeon & deoxys gx")), mew: nm(find("mew")).filter((n) => !/\bMew\b/.test(n)).length, prime: nm(find("umbreon prime"))[0], zard: find("charizard gx").length };
+    });
+    ok(tt.n > 10 && !tt.lostAnd.length && !tt.lostAmp.length, "search: every \"and\" TAG TEAM product is found by its pair typed with \"and\" or \"&\" (" + tt.n + " products; lost: " + tt.lostAnd.concat(tt.lostAmp).slice(0, 4).join(" | ") + ")");
+    ok(tt.ed.length >= 4 && tt.ed.some((n) => /SM240/.test(n)) && tt.ed.some((n) => /&/.test(n)) && tt.ed.every((n) => /Espeon/.test(n) && /Deoxys/.test(n)) && tt.ed2.length === tt.ed.length, "\"espeon and deoxys gx\": the set card and the promo, Jumbo and deck copies, nothing else: " + tt.ed.join(" | "));
+    ok(tt.mew === 0 && tt.prime === "Umbreon Prime", "\"mew\" still never lists Mewtwo; \"umbreon prime\" still leads with Umbreon Prime: " + tt.mew + " / " + tt.prime);
     // a label TCGplayer keeps only in the name (Derek, 2027-01-01: "Umbreon undaunted search works, but not 'umbreon prime'")
     const pr = await app.evaluate(() => {
       const find = (q) => { const P = parse(q); return searchCards({ q: P.q, qFull: P.qFull, f: P.f }, { all: true }).res.map((x) => x.id || (x.r && x.r.id)); };
