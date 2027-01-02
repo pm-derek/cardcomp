@@ -12,7 +12,7 @@
   const cfg = () => { try { return JSON.parse(A.cfg() || "{}") || {}; } catch (_) { return {}; } };
   const log = (o) => { try { A.log(typeof o === "string" ? o : JSON.stringify(o)); } catch (_) {} };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const VER = "0.16.52";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
+  const VER = "0.16.53";          // bridge version (the app's loader runs the live site's copy when it is newer than its own)
   const PHONE_API = 6;          // the native Bridge this needs (OverlayService.NATIVE_API): img, copy, size, collapse
   const PROTO = "0.9.0";        // the extension version the app should treat us as (auto-ui gates the picture match on 0.7+)
 
@@ -1183,7 +1183,7 @@
     "#phonebar .pbadge{font-size:10px;font-weight:800;letter-spacing:.4px;text-align:center;padding:2px 2px 3px;color:#000;background:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}" +
     "#phonebar .pbadge.holo{background:var(--gold)}#phonebar .pbadge.rev{background:var(--blue)}#phonebar .pbadge.non{background:#c9d1da}#phonebar .pbadge.ed{background:#ff9e4a}#phonebar .pbadge.sh{background:#c39bff}#phonebar .pbadge.ball{background:var(--green)}" +
     "#phonebar .pbadge.off{box-shadow:inset 0 0 0 2px var(--red)}" +
-    "#phonebar .pimg .sbs{position:absolute;left:0;right:0;top:0;font-size:11px;font-weight:800;line-height:1.1;text-align:center;padding:2px 2px 3px;white-space:nowrap;background:rgba(13,16,20,.86)}#phonebar .pimg .sbs.two{top:15px}#phonecard.s3 #phonebar .pimg .sbs{font-size:9px;padding:1px 1px 2px}#phonecard.s3 #phonebar .pimg .sbs.two{top:11px}" +
+    "#phonebar .pimg .sbs{position:absolute;left:0;right:0;top:0;font-size:11px;font-weight:800;line-height:1.1;text-align:center;padding:2px 2px 3px;white-space:nowrap;background:rgba(13,16,20,.86)}#phonebar .pimg .sbs[data-up]{font-size:10px}#phonecard.nw #phonebar .pimg .sbs[data-up]{font-size:9px;padding-left:0;padding-right:0}#phonebar .pimg .sbs.two{top:15px}#phonecard.s3 #phonebar .pimg .sbs{font-size:9px;padding:1px 1px 2px}#phonecard.s3 #phonebar .pimg .sbs.two{top:11px}" +
     "#phonebar .pimg img,#phonebar .pkim img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}" +
     "#phonepeek{padding:2px 0 8px}#phonepeek img{display:block;width:100%;max-width:360px;margin:0 auto;aspect-ratio:63/88;object-fit:contain;border-radius:10px;background:var(--panel2)}" +
     "#phonebar .pimg img{width:100%;height:100%;object-fit:contain;display:block}" +
@@ -1888,7 +1888,7 @@
     let invQ = 0; try { invQ = typeof invListed === "function" && !r.sealed ? invListed(r).reduce((t, x) => t + x.q, 0) : 0; } catch (_) {}
     const state = [n > 1 && i >= 0 ? `${i + 1}/${n}` : "", invQ ? `<i title="${invQ} listed on TCGplayer">📦 ${invQ}</i>` : "", tag ? esc({ "best guess": "guess", "picture": "pic", "auto + picture": "pic ✓" }[tag] || tag) : "", fresh, vol].filter(Boolean).join(" · ");
     // near mint copies of this printing he has sold before (index.html soldTag): a green strip on the picture, so nothing gets taller
-    const sT = typeof soldTag === "function" ? soldTag(r, selK, true) : "", soldS = sT ? sT.replace('class="sbt"', `class="sbt sbs${nws ? " two" : ""}"`) : "";
+    const sT = typeof soldTag === "function" ? soldTag(r, selK, true, lotC || "NM") : "", soldS = sT ? sT.replace('class="sbt"', `class="sbt sbs${nws ? " two" : ""}"`) : "";
     // shrunk (s4+, no picture): the printing as a word before the name; s6: the one tile left is the lot's condition, else the first
     const pps = pp0 ? `<i class="pps ${pp0.fiC}">${esc(printShort(pp0))}</i>` : "";
     const pri = rows.some((x) => x.c === lotC) ? lotC : rows.length ? rows[0].c : "";

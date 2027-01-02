@@ -65,7 +65,12 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
       ok(!b0.t && /sold 2×/.test(hit.t) && !miss.t, `${w}: "sold 2×" on the printing he sold, not on another (${hit.t})`);
       const tile = await p.evaluate((id) => { const all = () => [...document.querySelectorAll("#results .card .bm")].map((x) => { const r = x.getBoundingClientRect(); return [r.top, r.height].map(Math.round).join(); }).join("|"); SOLD_BY = new Map(); window.run("umbreon neo discovery"); const a = all(); soldUse({ since: "2026-10-18", rows: [[...id, 2, "2026-12-20"]] }); window.run("umbreon neo discovery"); return { t: (document.querySelector("#results .card .sbt") || {}).textContent, same: a === all() }; }, id);
       ok(tile.t === "sold 2×" && tile.same, `${w}: the result tile shows it too, and its bid stays put (${JSON.stringify(tile)})`);
-      ok(hit.b === b0.b && s0.join("|") === s1.join("|"), `${w}: the sold tag changes no bid and moves no button`); }
+      ok(hit.b === b0.b && s0.join("|") === s1.join("|"), `${w}: the sold tag changes no bid and moves no button`);
+      // a proven Direct seller: the near mint bid counts on more, no other condition changes, and nothing moves (Derek, 2027-01-02)
+      await open("umbreon neo discovery"); await p.waitForTimeout(500);
+      await p.evaluate(() => { window.__iv = invListed; invListed = () => []; });
+      const dr = await put([[...id, 2, "2026-12-20", 1.3, new Date().toISOString().slice(0, 10)]]), s2 = await spots(), say = await p.evaluate(() => { invListed = window.__iv; return (document.querySelector(".card.open .nws") || {}).textContent; }), q = (x) => x.b.split(",");
+      ok(+q(dr)[0] > +q(b0)[0] && q(dr).slice(1).join() === q(b0).slice(1).join() && s2.join("|") === s0.join("|") && /^sells on Direct: counts on 115% of market$/.test(say), `${w}: sells on Direct: near mint bids more, the other conditions don't, no button moves (${q(b0)[0]} to ${q(dr)[0]}, ${say})`); await put([[...id, 2, "2026-12-20"]]); }
     // a long name never hides "clear"; a $1,000+ tile keeps both prices on one line
     await open("nidorina 30th celebration pokemon center exclusive"); await lot(); await p.waitForTimeout(300);
     ok(await p.evaluate(() => { const c = document.querySelector("#lotstrip .lotclr"), r = c && c.getBoundingClientRect(), s = document.querySelector("#lotstrip").getBoundingClientRect(); return !!r && r.right <= s.right && r.width > 30; }), `${w}: "clear" stays in sight beside a long card name`);
