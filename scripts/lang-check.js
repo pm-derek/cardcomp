@@ -12,7 +12,7 @@ const EXT = path.join(__dirname, "..", "extension"), L = require(path.join(EXT, 
 let n = 0; const ok = (name) => { n++; console.log("  ok  " + name); };
 
 const CARDS = [
-  { id: "a", lang: "jp", n: "Ditto 309 190", s: "SV4a: Shiny Treasure ex", num: "309", pid: 9001 },
+  { id: "a", lang: "jp", n: "Ditto 309 190", s: "SV4a: Shiny Treasure ex", num: "309", pid: 9001, px: { Holofoil: { m: 20 }, "Reverse Holofoil": { m: 3.5 } } },
   { id: "b", lang: "jp", n: "Snorlax 310 190", s: "SV4a: Shiny Treasure ex", num: "310", pid: 9002 },
   { id: "c", lang: "jp", n: "Snorlax 310 190", s: "SV4a: Shiny Treasure ex", num: "310", pid: 9003 },
   { id: "d", lang: "jp", n: "Mewtwo ex 134 103", s: "M6a: MEGA Expansion", num: "134", pid: 9004 },
@@ -105,7 +105,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   assert.deepStrictEqual(L.lgFixed({ name: "X", language: "en", number: "11", total: "07" }, { lang: "zh", number: "1107 <b>", total: null }), { name: "X", language: "zh", langByHand: true, number: "1107b", numByHand: true, total: "07" }); assert.strictEqual(L.lgFixed({ language: "ko" }, { lang: "klingon" }).language, "ko");
   ok("Spanish and German are titled his way; his corrections change only language, number and total, as plain letters and digits");
   p = L.lgPropose(ITEMS.find((i) => i.batchItemId === 507), long(READS[507]), idx); assert.strictEqual(p.pick, null); assert.strictEqual(p.also[0].pid, "516654"); assert(/only its guess/.test(p.flags.join())); ok("Chinese scan the sifter did not identify: its guess is a choice, never the pick (finding 5)");
-  assert.strictEqual(L.lgList([{ seq: 1, id: 1, lang: "jp", cond: "NM", read: { finish: "holo" } }], { 1: { pid: "5", kind: "jp", name: "=HYPERLINK(1)", set: "+x", num: "-1" } }).split("\n")[1], "1\tJapanese\t'=HYPERLINK(1)\t'+x\t'-1\t5\tNM\tholo\t"); ok("a cell that starts like a formula is pasted as text");
+  assert.strictEqual(L.lgList([{ seq: 1, id: 1, lang: "jp", cond: "NM", read: { finish: "holo" } }], { 1: { pid: "5", kind: "jp", name: "=HYPERLINK(1)", set: "+x", num: "-1" } }).split("\n")[1], "1\tJapanese\t'=HYPERLINK(1)\t'+x\t'-1\t5\tNM\tholo\t\t"); assert(/\tReverse Holofoil$/.test(L.lgList([{ seq: 1, id: 1, lang: "jp", cond: "NM" }], { 1: { pid: "5", kind: "jp", name: "A", set: "B", num: "1" } }, { 1: "Reverse Holofoil" }).split("\n")[1])); ok("a cell that starts like a formula is pasted as text");
   p = L.lgPropose(ITEMS[0], long(READS[501]), idx); assert.strictEqual(p.pick.kind, "jp"); assert.strictEqual(p.pick.pid, "9001"); assert.strictEqual(p.pick.title, ""); ok("Japanese: CardComp's Japanese card, not the sifter's English guess");
   p = L.lgPropose(ITEMS[5], long(READS[506]), idx); assert(/normal intake/.test(p.flags.join())); assert.strictEqual(p.pick, null); assert.strictEqual(p.also.length, 0); ok("an English card is sent back to normal intake");
   p = L.lgPropose(ITEMS[0], { error: "API busy (529)" }, idx); assert.strictEqual(p.pick, null); assert(/Couldn't read/.test(p.flags[0]));
@@ -117,7 +117,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   assert.strictEqual(L.lgProductPic("12x"), ""); assert.strictEqual(L.lgProductPic(9001), "https://tcgplayer-cdn.tcgplayer.com/product/9001_in_1000x1000.jpg"); ok("photo addresses only from plain numbers");
   const rows = ITEMS.map((it) => L.lgPropose(it, long(READS[it.batchItemId]), idx));
   const list = L.lgList(rows.slice().reverse(), { 503: rows[2].pick, 501: rows[0].pick, 504: { pid: "x" } }).split("\n");
-  assert.strictEqual(list.length, 3); assert(/^1\tJapanese\tDitto 309 190/.test(list[1])); assert(/^3\tChinese\t.*\*\*CHINESE\*\* NM Houndour 134\/129$/.test(list[2]), list[2]); ok("the list: confirmed cards only, stack order, title on Chinese / Korean");
+  assert.strictEqual(list.length, 3); assert(/^1\tJapanese\tDitto 309 190/.test(list[1])); assert(/^3\tChinese\t.*\*\*CHINESE\*\* NM Houndour 134\/129\t$/.test(list[2]), list[2]); ok("the list: confirmed cards only, stack order, title on Chinese / Korean");
 
   console.log("2. reads only");
   const src = ["lang-core.js", "lang.js"].map((f) => fs.readFileSync(path.join(EXT, "pricing", f), "utf8")).join("\n");
@@ -147,6 +147,13 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     assert(/^111,Pokemon Japan,Set,"'=Card, ""x""",,309,,Near Mint Holofoil,20,,,,,2,23\.99,$/.test(lines[1]), lines[1]); assert(/^112,.*,Lightly Played Holofoil,15,,,,,1,17\.99,$/.test(lines[2]), lines[2]);
     assert.strictEqual(f.cards, 2); assert.strictEqual(f.copies, 3); assert.deepStrictEqual(f.out.map((o) => o.seq + ":" + o.why.slice(0, 12)), ["4:no price on ", "5:no condition", "6:TCGplayer li"]); assert(/pick yours/.test(f.out[2].why)); f = L.lgJpFile(rows, picks, skus, { 6: 5 }, idx2, { 6: "Reverse Holofoil" }); assert(/^122,.*Near Mint Reverse Holofoil,,,,,,1,5\.00,$/m.test(f.csv), f.csv); f = L.lgJpFile(rows, picks, skus, { 1: 23.99, 2: 17.99, 3: 23.99, 6: 5, 7: 9 }, idx2); assert.deepStrictEqual(f.out.map((o) => o.seq), [4, 5, 6]); assert(!/999/.test(f.csv));
     f = L.lgJpFile(rows, picks, skus, { 1: 23.99, 3: 25 }, idx2); assert(!/^111,/m.test(f.csv)); assert.deepStrictEqual(f.out.filter((o) => /different price/.test(o.why)).map((o) => o.seq), [1, 3]); assert.strictEqual(L.lgPlanPrice(45.45, "NM", "X", Object.assign({}, START, { rows: [["o3J", 1.1, 1]] }), KK).price, 49.99);
+    { // Derek, 2027-01-02: printings are his to check. The printing picked on the row is the one listed, under either spelling, and never swapped
+      const ix = L.lgIndex([{ id: "p1", lang: "jp", n: "A", s: "S", num: "1", pid: 9301, px: { Normal: { m: 1 }, Holofoil: { m: 3.5 }, "1st Edition": { m: 9, p: 9302 } } }]); assert.deepStrictEqual(L.lgPrints(ix, 9301), [{ k: "Normal", m: 1 }, { k: "Holofoil", m: 3.5 }]); assert.deepStrictEqual(L.lgPrints(ix, "9302"), [{ k: "1st Edition", m: 9 }]); assert.deepStrictEqual(L.lgPrints(ix, 1), []);
+      const two = { 9001: [{ s: "701", c: "NM", p: "" }, { s: "702", c: "NM", p: "Holofoil" }] }, one = { 9001: [{ s: "702", c: "NM", p: "Holofoil" }] }, R1 = rows.filter((r) => r.id === 1);
+      let g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, idx2, { 1: "Normal" }); assert(/^701,/m.test(g.csv), g.csv); g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, idx2, { 1: "holofoil" }); assert(/^702,/m.test(g.csv));
+      g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, idx2, { 1: "Reverse Holofoil" }); assert.strictEqual(g.csv, ""); assert(/no Reverse Holofoil listing/.test(g.out[0].why));
+      g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, idx2, { 1: "Normal" }); assert.strictEqual(g.csv, ""); assert(/you picked Normal, TCGplayer lists only Holofoil/.test(g.out[0].why)); g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, idx2, { 1: "Holofoil" }); assert(/^702,/m.test(g.csv)); g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, idx2); assert(/^702,/m.test(g.csv));
+      ok("printing picked on the row: that one is listed; a printing TCGplayer doesn't have leaves the card out, never the other one"); }
     f = L.lgJpFile(rows, { 1: pk(9001) }, { 9001: [{ s: "11x", c: "NM", p: "" }] }, { 1: 5 }, idx2); assert.strictEqual(f.csv, ""); assert.strictEqual(f.cards, 0);
     ok("upload file: one line per TCGplayer id with copies added up; no condition, no id, two printings or no price = left out with the reason; a card on the English page never goes in");
   }
@@ -318,7 +325,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
   assert.strictEqual(M.store.lgB77.fix[505].number, "079"); assert.strictEqual(M.store.lgB77.reads[505].number, "154"); assert.strictEqual(await row(5).locator(".la button.main").count(), 0);
   await row(5).locator(".alt").click(); await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="5"]').textContent)); assert(/\*\*KOREAN\*\* NM Gengar ex 079\/128/.test(await row(5).textContent())); assert.strictEqual(M.store.lgB77.picks[505].title, "**KOREAN** NM Gengar ex 079/128");
   await row(5).locator(".lgsel:not(.cond)").selectOption("es"); await page.waitForFunction(() => /SPANISH/.test(document.querySelector('.lr[data-seq="5"]').textContent)); assert.strictEqual(M.store.lgB77.picks[505].title, "**SPANISH** NM Gengar ex 079/128"); assert.strictEqual(M.store.lgB77.picks[505].pid, "717610");
-  { await page.click("#copy"); const c5 = (await page.evaluate(() => window.__clip)).split("\n").find((l) => /^5\t/.test(l)); assert(/^5\tSpanish\t.*\*\*SPANISH\*\* NM Gengar ex 079\/128$/.test(c5), c5); }
+  { await page.click("#copy"); const c5 = (await page.evaluate(() => window.__clip)).split("\n").find((l) => /^5\t/.test(l)); assert(/^5\tSpanish\t.*\*\*SPANISH\*\* NM Gengar ex 079\/128\t$/.test(c5), c5); }
   await page.evaluate(() => new Promise((res) => chrome.storage.local.get("lgB77", (x) => { x.lgB77.picks[505].title = ""; chrome.storage.local.set(x, res); })));
   await page.click("#copy"); assert(/SPANISH\*\* NM Gengar ex 079\/128/.test(await page.evaluate(() => window.__clip))); ok("the copied list carries the title the row shows, also for a card confirmed before titles were kept");
   await row(5).locator("input.num").first().fill("154"); await row(5).locator("input.num").first().press("Enter"); await page.waitForFunction(() => !document.querySelector('.lr[data-seq="5"] input.num.fixed')); assert.strictEqual(M.store.lgB77.fix[505].number, undefined);
@@ -365,6 +372,17 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     Object.assign(it3, was); delete M.store.lgB77.picks[501].src; await open(); await tab("Confirmed"); assert(/Confirmed/.test(await row(1).textContent())); await tab("To do"); assert.strictEqual(M.store.lgB77.picks[501].src, "p610433", "a card confirmed by an older version is kept and noted");
     M.full = true; await row(2).locator("button", { hasText: /None of these|Set aside/ }).click(); await page.waitForFunction(() => /NOT saved/.test(document.getElementById("sst").textContent)); assert.strictEqual(await page.locator("#sst.bad").count(), 1); M.full = false;
     ok("progress: every tap saves and says so; a reload keeps it; only a card edited in Scan & Identify comes back; a failed save is said in red");
+  }
+  { // Derek, 2027-01-02: "reverse holofoil, holofoil, unlimited ... shadowless, don't we need the ability to check those?"
+    M.store = { recogKey: "sk-test", recogModel: "haiku" }; await open(); await read(); assert.strictEqual(await row(1).locator("select.print").count(), 0, "no printing before the card is confirmed");
+    await row(1).locator(".la button.main").click(); const sp = row(1).locator("select.print"); await sp.waitFor(); assert.strictEqual(await sp.inputValue(), "?", "nothing is preselected"); assert.deepStrictEqual(await sp.locator("option").allTextContents(), ["Which printing?", "Holofoil · $20.00", "Reverse Holofoil · $3.50"]);
+    assert(/Pick the printing of your card/.test(await row(1).textContent())); assert.strictEqual((M.store.lgB77.print || {})[501], undefined);
+    await row(3).locator(".la button.main").click(); await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="3"]').textContent)); assert.strictEqual(await row(3).locator("select.print").count(), 0, "a card with one printing asks nothing");
+    if (SHOT) await row(1).screenshot({ path: path.join(SHOT, "lang-printing.png") });
+    await sp.selectOption("Reverse Holofoil"); await page.waitForFunction(() => !/Pick the printing/.test(document.querySelector('.lr[data-seq="1"]').textContent)); assert.strictEqual(M.store.lgB77.print[501], "Reverse Holofoil"); assert.strictEqual(await row(1).locator("select.print").inputValue(), "Reverse Holofoil");
+    await page.click("#copy"); assert(/^1\t.*\tReverse Holofoil$/m.test(await page.evaluate(() => window.__clip)));
+    await row(1).locator("button", { hasText: "Undo" }).click(); await page.waitForFunction(() => !/Confirmed/.test(document.querySelector('.lr[data-seq="1"]').textContent)); assert.strictEqual(M.store.lgB77.print[501], undefined, "the printing belonged to the card he confirmed");
+    ok("printing: his pick on a confirmed card with more than one printing, with market prices, nothing preselected; it is saved and copied");
   }
   await browser.close();
   console.log(n + " checks passed");

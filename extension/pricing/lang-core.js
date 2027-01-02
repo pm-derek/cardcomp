@@ -67,8 +67,11 @@
 
   /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
   function lgIndex(cards) {
-    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(), jpPid = new Map(), all = []; let n = 0;
+    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(), jpPid = new Map(), all = [], prints = new Map(); let n = 0;
     for (const c of cards || []) {
+      // the printings of each TCGplayer product (Holofoil, Reverse Holofoil, 1st Edition, Shadowless ...), for his own pick on
+      // a row (lgPrints). A folded printing with its own product belongs to that product, not to the card's main one.
+      if (c && !c.sealed && c.kind !== "sealed" && pidOk(c.pid)) for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p, pid = String(pidOk(q) ? q : c.pid); if (!prints.has(pid)) prints.set(pid, []); if (!prints.get(pid).some((x) => x.k === k)) prints.get(pid).push({ k: String(k).slice(0, 60), m: Number(c.px[k] && c.px[k].m) || 0 }); }
       if (c && !c.sealed && c.kind !== "sealed" && pidOk(c.pid) && c.n) all.push(c);   // for his own search (lgFind)
       // English cards: product -> set name, so the sifter's English match can vote on which Japanese set (lgPropose)
       if (c && (c.lang || "en") === "en" && c.s) { const sk = String(c.s).toLowerCase() + "|" + nameWords(c.n).sort().join(" "); enSame.set(sk, (enSame.get(sk) || 0) + 1); if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
@@ -79,7 +82,7 @@
       by.get(k).push(c); n++;
       const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
     }
-    return { by, n, noNum, jpPid, enSet, enSame, all, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+    return { by, n, noNum, jpPid, enSet, enSame, all, prints, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
   }
 
   /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
@@ -246,11 +249,11 @@
 
   const tsv = (v) => { const t = String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "); return /^[=+\-@]/.test(t) ? "'" + t : t; };   // never a sheet formula
   /** The confirmed cards in stack order, tab-separated, for pasting into a sheet. picks: { itemId: {pid,...} }. */
-  function lgList(rows, picks) {
-    const out = [["#", "Language", "Card", "Set", "Number", "TCGplayer product", "Condition", "Finish on the scan", "Listing title"].join("\t")];
+  function lgList(rows, picks, prints) {
+    const out = [["#", "Language", "Card", "Set", "Number", "TCGplayer product", "Condition", "Finish on the scan", "Listing title", "Printing"].join("\t")];
     for (const r of rows.slice().sort((a, b) => a.seq - b.seq)) {
       const p = picks && picks[r.id]; if (!p || !pidOk(p.pid)) continue;
-      out.push([r.seq, LG_LANGS[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : ""].map(tsv).join("\t"));
+      out.push([r.seq, LG_LANGS[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : "", prints && prints[r.id] ? prints[r.id] : ""].map(tsv).join("\t"));
     }
     return out.join("\n");
   }
@@ -277,6 +280,10 @@
     "TCG Low Price With Shipping", "TCG Low Price", "Total Quantity", "Add to Quantity", "TCG Marketplace Price", "Photo URL"];
   const csvCell = (v) => { let t = String(v == null ? "" : v).replace(/[\r\n]+/g, " "); if (/^[=+\-@\t]/.test(t)) t = "'" + t; return /[",]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const printKey = (p) => String(p || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  /** One printing under any spelling: TCGplayer's "" and the catalog's "Normal" are the same printing. */
+  const lgPrintKey = (p) => printKey(p) || "normal";
+  /** The printings CardComp knows for a TCGplayer product: [{ k: "Reverse Holofoil", m: market }]. Empty when it knows none. */
+  const lgPrints = (idx, pid) => (idx && idx.prints && idx.prints.get(String(pid))) || [];
   /** The upload file for the confirmed JAPANESE cards. rows: lgPropose rows (cond = the condition he sees on the row);
    *  picks: his confirmed cards; skus: { pid: [{ s, c, p }] } as TCGplayer lists them (tcgSkus); prices: { itemId: dollars };
    *  idx: the catalog. A card goes in only with exactly ONE TCGplayer id for its condition and a price he can see on the
@@ -290,7 +297,9 @@
       if (!code) { leave(r, p, "no condition chosen"); continue; }
       let list = ((skus && skus[String(p.pid)]) || []).filter((x) => x && x.c === code && /^\d{1,12}$/.test(String(x.s)));
       // two printings on TCGplayer (1st Edition and Unlimited): never guessed, not even from the catalog. He picks it on the line.
-      if (new Set(list.map((x) => printKey(x.p))).size > 1) { const want = prints && prints[r.id]; list = want ? list.filter((x) => (x.p || "") === want) : []; if (!list.length) { leave(r, p, "TCGplayer lists more than one printing: pick yours on this line"); continue; } }
+      if (new Set(list.map((x) => printKey(x.p))).size > 1) { const want = prints && prints[r.id]; list = want != null && want !== "?" ? list.filter((x) => lgPrintKey(x.p) === lgPrintKey(want)) : []; if (!list.length) { leave(r, p, want != null && want !== "?" ? "TCGplayer has no " + String(want).slice(0, 60) + " listing for this card: pick the printing on this line" : "TCGplayer lists more than one printing: pick yours on this line"); continue; } }
+      // the printing he picked on the row is never swapped for the only one TCGplayer lists (review rule: blank beats wrong)
+      else if (list.length && prints && prints[r.id] != null && prints[r.id] !== "?" && lgPrintKey(list[0].p) !== lgPrintKey(prints[r.id])) { leave(r, p, "you picked " + String(prints[r.id]).slice(0, 60) + ", TCGplayer lists only " + (list[0].p || "Normal") + " in this condition: check the card"); continue; }
       if (list.length !== 1) { leave(r, p, list.length ? "TCGplayer lists this condition more than once: list it by hand" : "TCGplayer has no listing id for this card in " + LG_CONDS[code]); continue; }
       const price = Math.round(Number(prices && prices[r.id]) * 100) / 100;
       if (!(price >= 0.01 && price <= 100000)) { leave(r, p, "no price on the row"); continue; }
@@ -335,6 +344,6 @@
     return { price: c2(t), by: "plan", check: m > start.to };
   }
 
-  const api = { LG_CONDS, lgCondCode, lgJpFile, lgPlanPrice, LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList, lgFind };
+  const api = { LG_CONDS, lgCondCode, lgJpFile, lgPlanPrice, LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList, lgPrints, lgPrintKey, lgFind };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);

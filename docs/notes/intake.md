@@ -380,3 +380,16 @@ No save button: every tap saves, the line is the proof. Each confirmed card reme
 goes back to To do with "You changed this card in Scan & Identify after confirming it here"; the others stay. A card
 confirmed by an older version has no `src`: it is kept and noted now. Still by design: correcting the language or the
 number of a confirmed Japanese card on its row takes the confirmation back (review, 2026-12-31).
+
+### 2027-01-02, afternoon (0.9.147): the printing is his to pick on the row
+Derek: "For a lot of these cards where they have different types of printed conditions (like reverse holofoil, holofoil,
+unlimited ... shadowless), don't we need the ability to check those?" Until now the printing was asked in one place only,
+the Japanese upload file, when TCGplayer listed more than one. Now a confirmed card whose product has more than one printing
+in CardComp's card list (`lgIndex().prints`, from `px`; a folded printing with its own product belongs to that product)
+shows "Printing: Which printing?" with each printing's market price. Nothing is preselected; the reader's finish guess is
+only words in the hint. The pick is `S.print[id]` (the same place the upload file's own picker writes), saved, and copied
+as the last column of the list.
+Upload file (`lgJpFile`): printings are compared under any spelling (`lgPrintKey`: TCGplayer's "" is "Normal"). His printing
+is never swapped: when TCGplayer has no listing id for it, or lists only another printing in that condition, the card is
+left out with the reason. With no pick the file behaves as before.
+Chinese / Korean / European rows: the pick is kept for the listing step (not built yet); titles are unchanged.
