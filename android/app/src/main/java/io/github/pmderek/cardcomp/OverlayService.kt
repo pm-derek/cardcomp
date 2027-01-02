@@ -991,7 +991,8 @@ class OverlayService : Service() {
             val r = WhatnotReader.instance
             val v = amount.toIntOrNull()
             if (r == null) return JSONObject().put("ok", false).put("why", "the screen reader is off").toString()
-            if (v == null || v < 1 || !prefs.fillBid) return JSONObject().put("ok", false).put("why", "filling bids is switched off in the app").toString()
+            if (v == null || v < 1) return JSONObject().put("ok", false).put("why", "not a whole dollar amount").toString()
+            if (!prefs.fillBid) return JSONObject().put("ok", false).put("why", "filling bids is switched off in the app").toString()
             r.fillPrebid(title, seller, v) { res -> js("window.__phone&&window.__phone.prebidAck(" + res.toString() + ")") }
             return JSONObject().put("pending", true).toString()
         }

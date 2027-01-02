@@ -416,7 +416,11 @@ class WhatnotReader : AccessibilityService() {
         fun back(why: String): org.json.JSONObject {
             try {
                 val l = wn()
-                if (shopOpen(l) && !boxOpen(l)) l.filter { it.text == "Go Back" }.takeIf { it.size == 1 }?.get(0)?.let { clickable(it.node)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                if (shopOpen(l) && !boxOpen(l)) l.filter { it.text == "Go Back" }.takeIf { it.size == 1 }?.get(0)?.let { n ->
+                    // itself or its own parent only: never an unknown box further up
+                    val t = if (n.node.isClickable) n.node else n.node.parent?.takeIf { it.isClickable }
+                    t?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
             } catch (_: Exception) {}
             return no(why)
         }
@@ -452,8 +456,9 @@ class WhatnotReader : AccessibilityService() {
         while (i < 25) { Thread.sleep(100); all = wn(); if (boxOpen(all)) break; i++ }
         if (!boxOpen(all)) return back("the pre-bid box did not open")
         Thread.sleep(200); all = wn()
-        val name = all.firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) } ?: return no("the pre-bid box does not say which listing")
-        if (pbNorm(name) != base) return no("the open box is for another listing")
+        val name = all.firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) } ?: return no("the pre-bid box does not say which listing").put("open", true)
+        // a box for another listing is on screen with a live Submit: nothing went in, but he must close it, not submit it
+        if (pbNorm(name) != base) return no("the open box is for another listing").put("open", true)
         // the amount box: the one editable between the heading and Submit. Found again whenever Whatnot re-makes it.
         fun findBox(l: List<N>): AccessibilityNodeInfo? {
             val head = l.firstOrNull { it.text == PB_TITLE } ?: return null
@@ -461,7 +466,7 @@ class WhatnotReader : AccessibilityService() {
             val eds = l.filter { it.node.isEditable && it.r.top >= head.r.bottom && it.r.bottom <= submit.r.top + 4 }
             return if (eds.size == 1) eds[0].node else null
         }
-        var box = findBox(all) ?: return no("no amount box in the pre-bid box")
+        var box = findBox(all) ?: return no("no amount box in the pre-bid box").put("open", true)
         fun live(): Boolean { if (box.refresh()) return true; box = findBox(wn()) ?: return false; return true }
         fun setBox(v: String): Boolean = live() && box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
             android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, v) })

@@ -2172,22 +2172,29 @@
   function prebidOffer() {
     if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)" || !SELLER || lot.seller !== SELLER) return;
     if (!LASTBID || !(LASTBID.amount >= 1) || Date.now() - LASTBID.at > 5000) return;
-    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount, amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt, seller: lot.seller }, 12000);
+    if (!LOT_END_AT || Date.now() - LOT_END_AT > 90e3) return;   // a lot that ended long ago: the card on screen is likely another one
+    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount, amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt, seller: lot.seller, shown: Date.now() }, 12000);
     LASTBID = null;   // one offer per bid tap
   }
   function prebidGo() {
     const n = NOTE; if (!n || n.act !== "prebid" || n.until < Date.now()) return;
-    if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ txt: "Nothing entered: the next lot started" }, 6000); return; }
-    if (SELLER !== n.seller || lot.seller !== n.seller) { note({ txt: "Nothing entered: another seller's stream" }, 6000); return; }
+    if (Date.now() - n.shown < 400) return;   // a tap already on its way to the line when the offer appeared is not a yes
+    if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ act: "done", txt: "Nothing entered: the next lot started" }, 6000); return; }
+    if (SELLER !== n.seller || lot.seller !== n.seller) { note({ act: "done", txt: "Nothing entered: another seller's stream" }, 6000); return; }
     PB_AMT = +n.amt || 0;
     // the app checks the seller again on Whatnot's own screen, and that the lot is still shown as over
     let r = {}; try { r = JSON.parse(A.prebid(String(n.title), String(n.seller), String(n.amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
-    if (r.pending) note({ ok: true, act: "wait", txt: "opening the pre-bid box…" }, 8000); else P.prebidAck(r);
+    if (r.pending) note({ ok: true, act: "wait", txt: "opening the pre-bid box…" }, 15000); else P.prebidAck(r);
   }
   P.prebidAck = function (r) {
     r = r || {};
     // the result comes first: the line is one row and its end is cut on a narrow panel
-    if (r.ok) note({ ok: true, act: "done", txt: "$" + (+r.amount || "") + " in the box · check, then Submit" }, 15000);
+    // an amount that may be left in a box, or a box open for another listing, is the big red warning: the status line is
+    // hidden in the list and at the smallest sizes, and a later note could write over it
+    const loud = (txt) => { WARN = { txt, pb: true, until: Date.now() + 20000 }; paintAlerts(); sizeSoon(); setTimeout(() => { paintAlerts(); sizeSoon(); }, 20100); };
+    if (!r.ok && r.left) loud("⚠ CHECK THE PRE-BID BOX in Whatnot: " + (PB_AMT ? "$" + PB_AMT : "an amount") + " may still be in it. Clear it or close it unless you want it.");
+    else if (!r.ok && r.open) loud("⚠ CLOSE THE PRE-BID BOX in Whatnot: it is not for this lot's listing. Nothing entered.");
+    if (r.ok) note({ ok: true, act: "done", txt: "$" + (+r.amount || "") + " in the box · check, then Submit" + (r.name ? " · " + String(r.name).slice(0, 40) : "") }, 15000);
     else { log("pre-bid: " + (r.why || "?")); note({ act: "done", txt: (r.left ? "CHECK THE BOX: " + (PB_AMT ? "$" + PB_AMT : "an amount") + " may be in it · " : "Nothing entered: ") + String(r.why || "not done").slice(0, 80) }, r.left ? 20000 : 9000); }
   };
   P.bidAck = function (r) {
@@ -2197,7 +2204,7 @@
     // the small card says so loudly, so an exact bid is never placed by accident
     if (!r.ok && r.why === "exact") { WARN = { txt: "⚠ Max Bid is OFF in Whatnot. Nothing entered: turn Max Bid on, then tap the bid again.", until: Date.now() + 20000 }; paintAlerts(); sizeSoon(); setTimeout(() => { paintAlerts(); sizeSoon(); }, 20100); }
     else if (r.ok && r.maxOn) { WARN = null; paintAlerts(); NOTE = { txt: "Max Bid was off in Whatnot: switched it on. Check, then Submit.", until: Date.now() + 8000, ok: true }; paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, 8100); }
-    else if (r.ok) { WARN = null; paintAlerts(); }
+    else if (r.ok && !(WARN && WARN.pb && WARN.until > Date.now())) { WARN = null; paintAlerts(); }
     if (!r.ok && r.why && !/^(copied|under|sold|exact)$/.test(r.why)) { NOTE = { txt: "Custom box: " + r.why + " (bid copied, paste it)", until: Date.now() + 9000 }; paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, 9100); }
     // the app switches the sheet's Max Bid on (Derek: max bids only); if it could not, Submit would place an exact bid
     if (r.ok && r.exact) { NOTE = { txt: "Max Bid is still OFF in Whatnot: switch it on before Submit, or it places an exact bid of the full amount.", until: Date.now() + 12000 }; paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, 12100); }

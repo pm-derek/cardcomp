@@ -1932,8 +1932,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await tapBid("12", "sold"); await page.waitForTimeout(250);
     const o1 = await stat();
     ok(/pre-bid \$12/.test(o1.link) && (await nPre()).length === 0, "after the lot is over, the bid tap offers \"tap to pre-bid $12\" and nothing is sent yet: " + JSON.stringify(o1));
+    await page.evaluate(() => document.querySelector("#phonestat a.pbgo").click()); await page.waitForTimeout(100);
+    const c0 = await nPre();
+    await page.waitForTimeout(300);
     await page.evaluate(() => document.querySelector("#phonestat a.pbgo").click()); await page.waitForTimeout(200);
     const c1 = await nPre();
+    ok(c0.length === 0, "a tap in the first moment after the offer appears sends nothing");
     await page.evaluate(() => { const st = document.querySelector("#phonestat"); (st.firstElementChild || st).click(); }); await page.waitForTimeout(150);
     ok((await nPre()).length === 1 && /opening the pre-bid box/.test((await stat()).t), "a second tap while the box opens does nothing");
     ok(c1.length === 1 && c1[0].a[0] === "Card on screen #300" && c1[0].a[1] === "domvault_card" && c1[0].a[2] === "12", "a tap on the offer asks the app once, with the lot's own title, its seller and the amount: " + JSON.stringify(c1));
@@ -1944,6 +1948,15 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const o3 = await stat();
     await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the box changed while the amount went in", left: true })); await page.waitForTimeout(200);
     const o3b = await stat();
+    const w1 = await page.evaluate(() => (document.querySelector("#phonealert") || {}).textContent || "");
+    await page.evaluate(() => window.__phone.bidAck({ ok: true })); await page.waitForTimeout(150);
+    const w2 = await page.evaluate(() => (document.querySelector("#phonealert") || {}).textContent || "");
+    ok(/CHECK THE PRE-BID BOX/.test(w1) && /\$12/.test(w1) && /CHECK THE PRE-BID BOX/.test(w2), "an amount that may be left in the box is also the big red alert, and a later Custom answer does not clear it: " + w1);
+    await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the open box is for another listing", open: true })); await page.waitForTimeout(150);
+    const w3 = await page.evaluate(() => (document.querySelector("#phonealert") || {}).textContent || "");
+    ok(/CLOSE THE PRE-BID BOX/.test(w3) && /Nothing entered/.test(w3), "a box that opened for another listing: the alert says to close it: " + w3);
+    await page.evaluate(() => { const a = document.querySelector("#phonestat"); (a.firstElementChild || a).click(); }); await page.waitForTimeout(150);
+    ok(await page.evaluate(() => !document.body.classList.contains("ph-list")), "a tap on a finished pre-bid line does not change the view");
     ok(o3b.bad && /^CHECK THE BOX: \$\d+ may be in it/.test(o3b.t) && !/Nothing entered/.test(o3b.t), "an amount that may still be in the box is never called \"Nothing entered\": " + JSON.stringify(o3b));
     ok(o3.bad && /more than one listing/.test(o3.t) && /^Nothing entered/.test(o3.t), "a refusal leads with \"Nothing entered\", then its reason: " + JSON.stringify(o3));
     // the offer is for the lot that ended: once the next lot starts, a tap on it enters nothing
@@ -1964,6 +1977,12 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.evaluate(() => new Promise((res) => setTimeout(() => { window.__phone.bidAck({ ok: false, why: "sold" }); res(); }, 100)));
     await page.waitForTimeout(200);
     ok(!(await stat()).link, "no bid tap, no offer");
+    // a lot that ended long ago: no offer (the card on screen is likely another one by now)
+    await page.evaluate(() => { window.__now = Date.now; const t0 = Date.now(); Date.now = () => t0 + 100e3; });
+    await tapBid("12", "sold"); await page.waitForTimeout(250);
+    const stale = (await stat()).link;
+    await page.evaluate(() => { Date.now = window.__now; });
+    ok(!stale, "a bid tap 100 s after the lot ended offers no pre-bid");
     // the part that matters is never cut on a narrow panel (QA, 2027-01-02: "CHECK THE BOX" was lost at 250 and 205 px)
     for (const w of [250, 205]) {
       await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(200);

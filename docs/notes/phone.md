@@ -212,7 +212,7 @@ chip. Pick tiles of Japanese cards carry a purple "JP" corner tag on the picture
 same date) shows which is which. The "English?" line (`langLine`) stays. phone-check: the band at 360 / 250 / 205. Bridge 0.16.54.
 2027-01-02, pre-bid on the phone (Derek, 2027-01-01: "I want to add prebids to mobile too"; his two "copy screen" captures of
 2027-01-02). A bid tile tapped after the lot is over cannot go into Custom (the app answers "sold"), so the status line offers
-"lot over · tap to pre-bid $N on the next one" for 12 s, once per bid tap. A tap calls `Android.prebid(title, seller, amount)`
+"lot over · tap to pre-bid $N" for 12 s, once per bid tap. A tap calls `Android.prebid(title, seller, amount)`
 (NATIVE_API 13, `WhatnotReader.prebid`). Never presses Submit; nothing in the file does. The rules, each from the skeptic
 review of the first cut (a pre-bid cannot be lowered or cancelled, so every one is about the wrong listing or moment):
 - It starts only from the live screen: the lot's own seller in the header, "Sold" or "Awaiting Next Item" showing, no
@@ -245,3 +245,7 @@ here (no Android build in the checks beyond compiling); scripts/phone-check.js 2
   screen. The app checks the seller again in the top 15% of Whatnot's own screen (`r.top >= 0`).
 - The listing is matched by its exact name, one listing only, Qty 2+, and the open box must name it. Whatnot shows nothing
   else to match on. Not tried on a real phone yet: first try on a cheap listing, with an amount that is not the start price.
+- Third skeptic round (nothing that blocks; no path presses Submit or reaches another listing's or the Custom box): `left` and
+  a box that opened for another listing (`open`) are the big red alert (`WARN.pb`, 20 s), which a later Custom answer does not
+  clear; no offer when the lot ended over 90 s ago; a tap within 400 ms of the offer appearing is ignored; the "opening" line
+  lasts 15 s; "Go Back" is tapped only on itself or its own parent; the success line ends with the listing's name.
