@@ -1856,8 +1856,8 @@ const MULT_DEF = {NM:1,LP:0.85,MP:0.70,HP:0.55,DMG:0.40};
 function getNum(id,def){ const el=$("#cfg-"+id); const v=el?parseFloat(el.value):NaN; return isNaN(v)?def:v; }
 function getStr(id){ const el=$("#cfg-"+id); return el?String(el.value||""):""; }
 // the sale a stored row or tap snapshot is priced on (Chinese copies: regular orders, no era)
-function snapCtx(c){ return c && c.zh ? {zh:true, cond:c.cond||"NM"} : saleCtx(c, c && c.cond); }
-function rowCtx(r){ return r.zh ? {zh:true, cond:r.c||"NM"} : saleCtx((typeof BY_ID!=="undefined" && r.id && BY_ID.get(r.id)) || {lang:r.la}, r.c); }
+function snapCtx(c){ return c && c.zh ? {zh:true, cond:c.cond||"NM"} : saleCtx(c, c && c.cond, c && c.printing ? {pk:c.printing} : null); }
+function rowCtx(r){ return r.zh ? {zh:true, cond:r.c||"NM"} : saleCtx((typeof BY_ID!=="undefined" && r.id && BY_ID.get(r.id)) || {lang:r.la}, r.c, r.pr ? {pk:r.pr} : null); }
 function paintPricingSrc(){ const el=document.getElementById("pricingsrc"); if(el) el.textContent=`from ${PRICING.src}, built ${PRICING.built||"?"}`; }
 function mult(cond){ const el=document.querySelector('.multrow input[data-c="'+cond+'"]'); const v=el?parseFloat(el.value):NaN; return isNaN(v)?MULT_DEF[cond]:v; }
 // Condition multipliers (share of NM). Measured 2026-10 from a TCGplayer pricing export of 13 full sets,
@@ -2018,7 +2018,7 @@ function pSnap(p, S){
 function normCtx(ctx){ if(Array.isArray(ctx)) return {tiers:ctx, sealed:true}; return ctx||{}; }
 function saleCtx(card, cond, extra){
   card=card||{}; const sealed=!!card.sealed || cond==="sealed";
-  return Object.assign({ cond:sealed?"sealed":(cond||"NM"), y:card.y, s:card.s, lang:card.lang||"en", game:card.game||"pkmn", sealed, crowd:sealed?null:crowdOf(card, cond||"NM") }, extra||{});
+  return Object.assign({ cond:sealed?"sealed":(cond||"NM"), y:card.y, s:card.s, lang:card.lang||"en", game:card.game||"pkmn", sealed, crowd:sealed?null:crowdOf(card, cond||"NM"), up:sealed?null:directOf(card, cond||"NM") }, extra||{});
 }
 // Where 3+ sellers sit under the market (crowdCut), a copy cannot be listed over them: the usual markup on the crowd's $59.97
 // would assume a $66.99 sale. condPrices keeps, per printing and condition, the price it gave and the crowd's price; a sale
@@ -2029,6 +2029,24 @@ function crowdOf(card, cond){
   const c=card.px ? card : (typeof BY_ID!=="undefined" && card.id && BY_ID.get(card.id)) || {}, out=[];
   for(const k in c.px||{}){ const x=CROWD_AT.get((c.px[k].p||c.pid)+"|"+k+"|"+cond); if(x) out.push(x); }
   return out.length ? out : null;
+}
+// Cards Derek keeps selling on TCGplayer Direct over market (Derek, 2027-01-02: "I would want to bid based on direct pricing for those cards
+// instead of market price ... somewhere between direct and market, just to hedge our risk a tad"; he picked halfway). Which cards, and how
+// far over, comes from his own sales in the private repo (sold.json, a new number every day): none, an old one, a copy of his already
+// listed, one won since that list was made, or a market that did not hold up (CUT_NM) = plain market. English Pokemon near mint only.
+const DIRECT_DAYS=3, DIRECT_MAX=1.3, CUT_NM=new Set();   // CUT_NM: "pid|printing" whose NM price is not TCGplayer's market (condPrices)
+function directOf(card, cond){   // -> [{k: printing, m: its NM price, r: its usual Direct price / market, one}] or null
+  if(cond!=="NM" || typeof SOLD_BY==="undefined" || !SOLD_BY.size) return null;
+  const c=card.px ? card : (typeof BY_ID!=="undefined" && card.id && BY_ID.get(card.id)) || {}, ks=Object.keys(c.px||{}), out=[];
+  if((c.lang||"en")!=="en" || (c.game||"pkmn")!=="pkmn") return null;
+  let at="";
+  for(const k of ks){ const pid=c.px[k].p||c.pid, x=SOLD_BY.get(pid+"|"+tcgPrint(k));
+    if(!x || !(x.over>1) || !(Math.abs(Date.now()-Date.parse(x.at+"T12:00:00Z"))<=(DIRECT_DAYS+0.5)*864e5)) continue;
+    const m=nmPrice(c, k); if(!CUT_NM.has(pid+"|"+k)) out.push({k, m, r:Math.min(DIRECT_MAX, x.over), one:ks.length===1}); at=x.at; }
+  if(!out.length || invListed(c).some(x=>x.q>0 && (x.c==="NM" || x.c==="LP"))) return null;
+  const from=Date.parse(at+"T12:00:00Z")-864e5;   // the list knows his wins up to the night before
+  if(c.id && loadLots().some(r=>r.at>from && r.me && !r.zh && (r.id===c.id || (r.cs||[]).some(x=>x.id===c.id)))) return null;
+  return out;
 }
 function sheetList(m, ctx){   // what the Pull Sheet would list this card at (its condition's market m)
   const C=normCtx(ctx), S=PRICING, st=S.setting;
@@ -2086,15 +2104,29 @@ function newShare(C, m){
 function newSetNote(C, m){   // "new set, day 49: counts on 85% of market", "" for any other card
   const p=newShare(C, m); return p<1 ? `new set, ${setAge(C)<0?"not out yet":"day "+setAge(C)}: counts on ${Math.round(p*100)}% of market` : "";
 }
-function saleOf(m, ctx){   // -> {list, net, ch, reg, dir}: the sale a bid is built on
+// A proven Direct seller counts on a price halfway between market and what it usually brings there. From $5; never with a new set's or a
+// crowded market's own price. upAt: minsBid asks about other prices of the same card
+const DIRECT_PART=0.5, DIRECT_FROM=5;
+function directUp(C, m){
+  if(C.upAt) return C.upAt;
+  if(!C.up || C.hist || C.zh || C.tiers || C.sealed || C.crowd || (C.cond && C.cond!=="NM") || m<DIRECT_FROM || newShare(C, m)<1) return 1;
+  const x=C.up.find(x=>x.one || (C.pk ? x.k===C.pk : Math.abs(x.m-m)<0.006));   // pk: the printing a tapped bid was for, whatever the market did since
+  return x ? 1+(x.r-1)*DIRECT_PART : 1;
+}
+function directNote(C, m){   // "you sell it ~17% over market on Direct: counts on 108% of market"
+  const u=directUp(C, m); return u>1 ? `you sell it ~${Math.round((u-1)/DIRECT_PART*100)}% over market on Direct: counts on ${Math.round(u*100)}% of market` : "";
+}
+function saleOf(m, ctx){   // -> {list, net, ch, reg, dir, base}: the sale a bid is built on; base = its price without the Direct lift
   // market x the dial, never the sheet's list price: that is an ask, not what the card reliably sells for (Fossil holo
   // Raichu, 2026-11-21: mkt $31, told to bid $31). hist: a logged win keeps 100%, so moving the dial never rewrites past profit
   const C=normCtx(ctx), cr=C.crowd && C.crowd.find(x=>Math.abs(x.m-m)<0.006);
   const listAt=v=>v>0 ? Math.round(v*(C.hist?1:sellPct()*newShare(C, v))*100)/100 : 0;
   let list=listAt(m);
   if(cr){ const at=cr.top>0 ? Math.min(cr.at, listAt(cr.top)) : Math.max(cr.at, cr.mk>0 ? listAt(cr.mk) : 0); if(list>at) list=Math.round(at*100)/100; }   // crowded: nor over what the uncut price would list at (a price band's edge); rising: not over the cheapest listing, unless the plain market already was
+  const plain=list, u=directUp(C, m); if(u>1) list=Math.round(list*u*100)/100;
   let best=saleAt(list, C);
   if(!C.tiers && !C.sealed) for(const c of SALE_CLIFFS) if(list>c){ const o=saleAt(c, C); if(o.net>best.net+1e-9) best=o; }   // sealed keeps its weight-tier postage
+  best.base=Math.min(best.list, plain);   // the 75% / 80% stop stays on market
   return best;
 }
 function saleAt(list, C){   // the sale at one list price, under the "sale channel" setting
@@ -2110,7 +2142,7 @@ const npLog=(m, ctx)=>npOf(m, Object.assign({}, ctx, {hist:true}));   // what a 
 function saleLine(m, ctx){   // "sells $26.00 · nets $21.73 Direct (regular $23.94)" for the open card
   const o=saleOf(m, ctx); if(!(o.list>0)) return "";
   const alt=o.dir!=null ? (o.ch==="Direct" ? ` <span style="color:var(--faint)">(regular $${o.reg.toFixed(2)})</span>` : o.ch==="regular" ? ` <span style="color:var(--faint)">(Direct $${o.dir.toFixed(2)})</span>` : ` <span style="color:var(--faint)">(Direct $${o.dir.toFixed(2)}, regular $${o.reg.toFixed(2)})</span>`) : "";
-  const nw=newSetNote(normCtx(ctx), m);
+  const nw=newSetNote(normCtx(ctx), m) || directNote(normCtx(ctx), m);
   return `${nw?nw+" · ":""}sells $${o.list.toFixed(2)} · nets $${o.net.toFixed(2)} ${o.ch==="mix"?"2/3 Direct mix":o.ch}${alt}`;
 }
 // Min profit per card (Derek, 2026-10-30: "bid $2 for a net profit of 9 cents, not worth my time"): on cheap cards the
@@ -2138,12 +2170,13 @@ const MINS = [[0, 0, 0, 0, 0.15], [5, 0.5, 0, 0.5, 0.15], [50, 4, 0, 5, 0.15], [
 // From $150 a bid also stops at this share of the sale: TCGplayer's commission tops out at $75 a card, so bids climbed to 84% of market.
 const STOP_AT = 150, STOP_FAST = 0.80, STOP_MID = 0.75;
 const minsPct = (row, mid, floor) => mid ? Math.max(floor, row[4]) : row[2] ? Math.min(floor, row[2]) : floor;
-function minsBid(card, price, cond, mid, floor){   // the highest bid that leaves the minimum: {margin, by: what set it, usd, pct, stop}
-  const C=saleCtx(card, cond), k=newShare(C, price)*Math.min(1, sellPct()), e=price*k;   // a new set, or a dial under 100%, counts lower
+function minsBid(card, price, cond, mid, floor, xt){   // the highest bid that leaves the minimum: {margin, by: what set it, usd, pct, stop}
+  const C=saleCtx(card, cond, xt), k=newShare(C, price)*Math.min(1, sellPct()), e=price*k;   // a new set, or a dial under 100%, counts lower. The row goes by market, without the Direct lift
+  C.upAt=directUp(C, price);
   const at=(m, row)=>{
     const o=saleOf(m, C), pct=minsPct(row, mid, floor), usd=row[mid?3:1], share=o.net*pct/(1+pct), stop=row[0]>=STOP_AT ? (mid?STOP_MID:STOP_FAST) : 0;
     const x={net:o.net, bid:o.net-Math.max(usd, share), by:usd>share?"usd":"pct", usd, pct, stop};
-    if(stop && stop*o.list<x.bid){ x.bid=stop*o.list; x.by="stop"; }
+    if(stop && stop*o.base<x.bid){ x.bid=stop*o.base; x.by="stop"; }
     return x;
   };
   let i=0; while(i+1<MINS.length && e>=MINS[i+1][0]) i++;
@@ -2154,20 +2187,29 @@ function minsBid(card, price, cond, mid, floor){   // the highest bid that leave
 }
 function speedOn(){ const el=$("#cfg-speed"); return el ? !!el.checked : true; }
 // card: {y, lang, game, r, sealed, px}; price: this row's market; cond: NM/LP/MP/HP/DMG; key: printing
+// A bid lifted toward the Direct price never passes the 75% / 80% of market stop, counted from $150 up (so $120 at most on a $140 fast seller), unless
+// the plain bid already did: without this a 1.3x card at $149 bid 87% of market, and a slow one more than a fast one (review, 2027-01-02).
 function speedOf(card, price, cond, key){
+  const s=speedOf0(card, price, cond, key); if(!card || !(price>0) || card.sealed) return s;
+  const C=saleCtx(card, cond); if(!(directUp(C, price)>1)) return s;
+  const no={up:null}, C0=saleCtx(card, cond, no), cut=s.vol!=null && s.vol>=HIGH_VOL ? STOP_FAST : STOP_MID;
+  const top=Math.max(bidForMargin(price, speedOf0(card, price, cond, key, no).margin, C0), cut*Math.max(STOP_AT, price*sellPct()));
+  return bidForMargin(price, s.margin, C)>top+1e-6 ? Object.assign({}, s, {margin:npOf(price, C)/top-1+1e-9, by:"stop", stop:cut, lift:true}) : s;
+}
+function speedOf0(card, price, cond, key, xt){
   const floor = getNum("tgtmargin",10)/100;
   const flat = {tier:"", margin:floor, vol:null, why:""};
   if(!speedOn() || !card || card.sealed || (card.game||"pkmn")!=="pkmn" || !(price>0)) return flat;
   const big = price>=BIG_AT, vr = volFor(card, key, cond);
   if(vr==null){   // no sales read: the price alone decides, with the normal seller's stop
     let m = big ? Math.max(floor, MID_VOL_M) : floor;
-    const C=saleCtx(card, cond), o=price>=STOP_AT ? saleOf(price, C) : null;
-    let by=""; const top=o && o.list>0 && price*newShare(C, price)*Math.min(1, sellPct())>=STOP_AT ? o.net/(STOP_MID*o.list)-1+1e-9 : 0;
+    const C=saleCtx(card, cond, xt), o=price>=STOP_AT ? saleOf(price, C) : null;
+    let by=""; const top=o && o.list>0 && price*newShare(C, price)*Math.min(1, sellPct())>=STOP_AT ? o.net/(STOP_MID*o.base)-1+1e-9 : 0;
     if(top>m){ m=top; by="stop"; }
     return {tier:"", margin:m, by, stop:STOP_MID, vol:null, cond, why: big ? "no volume read, $100+" : "no volume read"};
   }
   if(vr<LOW_VOL) return {tier:"slow", margin:Math.max(floor, SPEED_CAP), vol:vr, cond, why:"low volume"};
-  const mid=vr<HIGH_VOL, x=minsBid(card, price, cond, mid, floor);
+  const mid=vr<HIGH_VOL, x=minsBid(card, price, cond, mid, floor, xt);
   return {tier: mid?"":"fast", margin:x.margin, by:x.by, usd:x.usd, pct:x.pct, stop:x.stop, vol:vr, cond, why: mid ? "some volume" : "high volume"};
 }
 function volFor(card, key, cond){   // this printing's TCGplayer sales a month (of that condition when given) from the last fast read, or null (not read this session)
@@ -2183,10 +2225,10 @@ function speedExplain(sp, price){
   const m=Math.round(sp.margin*100)===Math.round(floor*100) ? `margin stays at your ${pct(floor)}` : `${pct(sp.margin)} margin (your setting ${pct(floor)})`;
   const per = sp.vol==null ? "" : sp.vol<1 ? "under 1 sale a month" : `~${Math.round(sp.vol)} sales a month`;
   const lab = sp.tier==="fast" ? `<b style="color:var(--green)">Fast seller.</b> ` : sp.tier==="slow" ? `<b style="color:var(--gold)">Slow seller.</b> ` : "";
-  const stops=` It stops at ${pct(sp.stop)} of what the card should sell for.`;
+  const stops=sp.lift ? ` It stops near ${pct(sp.stop)} of market, not of the Direct price.` : ` It stops at ${pct(sp.stop)} of what the card should sell for.`;
   if(sp.vol==null) return price>=BIG_AT ? `No sales volume read yet: a $100+ card bids at ${m} until a TCGplayer read shows how often it sells.${sp.by==="stop"?stops:""}` : `No sales volume read yet: ${m}.`;
   const of=` of this printing${sp.cond?" in "+sp.cond:""}`;
-  if(sp.vol<LOW_VOL) return `${lab}Low volume, ${per}${of}: ${m}.`;
+  if(sp.vol<LOW_VOL) return `${lab}Low volume, ${per}${of}: ${m}.${sp.lift?stops:""}`;
   const usd=Math.max(sp.usd||0, minProfit()), least=`$${usd%1?usd.toFixed(2):usd} or ${pct(sp.pct)} of the bid`;
   const M=m[0].toUpperCase()+m.slice(1), head=`${lab}${per[0].toUpperCase()+per.slice(1)}${of}: `;
   if(sp.by==="hold") return `${head}just over a price step, so the bid holds at the cheaper card's level until ${least} fits. ${M}.`;
@@ -2195,7 +2237,7 @@ function speedExplain(sp, price){
 function speedReason(sp){ return `${sp.tier||"normal"}: ${sp.why}${sp.vol!=null?", ~"+Math.round(sp.vol)+"/mo":""}, ${Math.round(sp.margin*100)}% margin`; }
 function flatBidTag(sp, mkt, ctx){   // the bid at your flat settings margin, shown only when speed lowered the bid
   const floor=getNum("tgtmargin",10)/100;
-  if(!sp || !(sp.margin>floor+1e-9) || !(mkt>0) || (sp.by && sp.by!=="pct")) return "";   // never offers a way past the $ minimum or the stop
+  if(!sp || !(sp.margin>floor+1e-9) || !(mkt>0) || (sp.by && sp.by!=="pct") || directUp(normCtx(ctx), mkt)>1) return "";   // never offers a way past the $ minimum or the stop
   const fb=bidForMargin(mkt, floor, ctx), wf=wholeBid(fb, npOf(mkt, ctx), leastProfit(mkt, ctx)), w=wf>=1?String(wf):fb.toFixed(2);
   if(fb-bidForMargin(mkt, sp.margin, ctx) < 1) return "";   // under a dollar apart: not worth the space
   return `<span class="blab">flat</span><b class="cpy flat" data-bid="${w}" title="flat ${Math.round(floor*100)}% bid, ignores speed · tap to copy">$${w}</b>`;
@@ -5342,16 +5384,17 @@ function invLine0(card){   // open card: "📦 listed 3: NM Holo 2 at $28.31 · 
   return `<span class="mbsub binv" style="display:block;margin-top:4px;color:var(--dim)" title="${tip}">${[ls, ws].filter(Boolean).join(" · ")}</span>`;
 }
 // "sold 2": near mint copies of this printing he has sold since the Shipped Log starts (Derek, 2026-12-28). Near mint
-// cards worth $5+ only (why: the private notes in cardcomp-data). Matched by TCGplayer product and printing, never by name. Information only: no bid looks at it. Private data: it
+// cards worth $5+ only (why: the private notes in cardcomp-data). Matched by TCGplayer product and printing, never by name. over, at: how far over market it sells on Direct and the day that was worked out, for the cards whose bid counts on it (directOf). Private data: it
 // comes from cardcomp-data through the extension or the phone app, never from this site.
 const SOLD_KEY="cardcomp_sold", SOLD_FROM=5; let SOLD_BY=new Map(), SOLD_SINCE="";
-function soldUse(s, keep){ SOLD_BY=new Map(s.rows.map(r=>[r[0]+"|"+r[1], {n:+r[2]||0, last:r[3]}])); SOLD_SINCE=s.since||""; if(keep) try{ localStorage.setItem(SOLD_KEY, JSON.stringify(s)); }catch(_){ } }
+function soldUse(s, keep){ SOLD_BY=new Map(s.rows.map(r=>[r[0]+"|"+r[1], {n:+r[2]||0, last:r[3], over:+r[4]||0, at:String(r[5]||"")}])); SOLD_SINCE=s.since||""; if(keep) try{ localStorage.setItem(SOLD_KEY, JSON.stringify(s)); }catch(_){ } }
 try{ const x=JSON.parse(localStorage.getItem(SOLD_KEY)||"null"); if(x && Array.isArray(x.rows)) soldUse(x); }catch(_){ }
-function soldTag(r, key, bare){   // key: the printing on screen, else the one the row bids
+function soldTag(r, key, bare, cond){   // key: the printing on screen, else the one the row bids. cond: the lot's, for the small card's one tag
   try{ const c=r && !r.sealed && ((r.px && r) || BY_ID.get(r.id)); if(!c || !c.px || !SOLD_BY.size) return "";
     const k=c.px[key] ? key : selPrint(c), x=SOLD_BY.get((c.px[k].p||c.pid)+"|"+tcgPrint(k)); if(!x || !(x.n>0) || !(nmPrice(c, k)>=SOLD_FROM)) return "";
     const day=t=>new Date(t+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric"});
-    const t=`<span class="sbt" style="color:var(--green)" title="you sold ${x.n} near mint cop${x.n>1?"ies":"y"} of this printing since ${day(SOLD_SINCE)}, last ${day(x.last)}. The bid is unchanged.">sold ${x.n}×</span>`;
+    const C=saleCtx(c, "NM"), m=nmPrice(c, k), u=directUp(C, m);   // the phone's small card has room for one: the share of market the bid counts on
+    const t=`<span class="sbt"${bare && u>1 && (cond||"NM")==="NM" ? ' data-up="1"' : ""} style="color:var(--green)" title="you sold ${x.n} near mint cop${x.n>1?"ies":"y"} of this printing since ${day(SOLD_SINCE)}, last ${day(x.last)}.${u>1?" Near mint bids: "+directNote(C, m)+".":""}">${bare && u>1 && (cond||"NM")==="NM" ? `Direct +${Math.round(u*100)-100}%` : `sold ${x.n}×`}</span>`;
     return bare ? t : " · "+t; }catch(_){ return ""; }
 }
 function invTag(r){ try{ return invTag0(r); }catch(_){ return ""; } }
@@ -6098,6 +6141,7 @@ function condPrices(base, key, year, pid){
     const lv=r.lv, up=!r.over && !r.stale && !r.cap && !r.thin && lv && Math.abs(r.atc-lv.price)<0.005 ? riseSales(lv, lv.price) : null;
     if(up){ const p=above ? Math.min(up.price, above.atc) : up.price; if(p>r.atc+0.005){ r=Object.assign({}, r, {atc:p, pre:up.price, over:up}); at=up.lo; mk=up.read; } }
     const ck=pid+"|"+key+"|"+r.cond; if(crowd) CROWD_AT.set(ck, {m:r.atc, at:crowd, top}); else if(at) CROWD_AT.set(ck, {m:r.atc, at, mk}); else CROWD_AT.delete(ck);
+    if(r.cond==="NM"){ if(r.over || r.thin || r.stale || r.cap) CUT_NM.add(pid+"|"+key); else CUT_NM.delete(pid+"|"+key); }
     above=r; return r;
   });
 }
@@ -6273,7 +6317,7 @@ function renderPrices(host, data, prices, src){
     // one short line: margin + speed reason, flat bid only when it's $1+ higher, low listing, data warning
     const fl=getNum("tgtmargin",10)/100, fb=bidForMargin(nm, fl, nc);
     const spdTxt = "";   // the why now gets its own sentence below (speedExplain)
-    const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1 && (!sp.by || sp.by==="pct")) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
+    const flatTxt = (sp.margin>fl+1e-9 && fb-bid>=1 && (!sp.by || sp.by==="pct") && !(directUp(nc, nm)>1)) ? ` · flat <b class="cpy" data-bid="${fb.toFixed(2)}" style="cursor:pointer;text-decoration:underline dotted">$${fb.toFixed(2)}</b>` : "";
     // the why (speed margin) and the sale it assumes: hover on "NM 11%", no longer two sentences (Derek, 2026-12-11: "I rarely read it")
     const lset=leastSets(nm, sp.margin, nc), ltxt=lset ? `$${lset%1?lset.toFixed(2):lset}` : "";
     const why=[lset ? `A card this cheap bids to leave at least ${ltxt}, however fast it sells.` : speedExplain(sp, nm), saleLine(nm, nc) ? "NM "+saleLine(nm, nc) : ""].filter(Boolean).map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
@@ -6281,6 +6325,7 @@ function renderPrices(host, data, prices, src){
     if(!document.body.classList.contains("phone")) { sub.splice(1, 4, sub[4], sub[2].replace("low ","lowest listed "), sub[3], sub[1]); sub[0]=lset ? `leaves ${ltxt}+` : `margin ${Math.round(sp.margin*100)}%`; }   // desktop keeps it to one line: the warning right after the margin, the flat bid last
     sub[0]+=soldTag(card, sel);   // sold before: beside the margin, the first thing over the bids
     if(newShare(nc, nm)<1) sub[0]+=` · <b class="nws" title="${escH(newSetNote(nc, nm))}">new set: bids at ${Math.round(newShare(nc, nm)*100)}% of market</b>`;
+    else if(directUp(nc, nm)>1) sub[0]+=` · <b class="nws" style="color:var(--green)" title="${escH(directNote(nc, nm))}">sells on Direct: counts on ${Math.round(directUp(nc, nm)*100)}% of market</b>`;
     mbEl.innerHTML=bidTableHTML(np, bid, pbid, nm, td, leastProfit(nm, nc))+`<span class="mbsub"${why?` title="${escH(why)}" style="cursor:help"`:""}>${sub.join("")}</span>`+invLine(card);
     const vEl=host.querySelector(".volrow"); if(vEl) vEl.innerHTML=volHTML(tcgProductUrl((prices[sel]&&prices[sel].p)||pid, sel));
     // the collapsed row above shows this card's bids; keep it on the printing actually selected,

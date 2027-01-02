@@ -1308,6 +1308,24 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
           if (q.by !== "hold" && q.stop && x.b > q.stop * x.list + 0.01) mins.bad.push(at + "over the stop");
           if (x.net - x.b < 0.24) mins.bad.push(at + "no profit"); last = x.b; }
       }
+      { // proven Direct sellers count halfway to their usual Direct price (Derek, 2027-01-02): never a lower bid, never over the stop of market, never less than a cheaper card
+        const keep = [SOLD_BY, SOLD_SINCE], inv = [INV_RAW, INV_IX], pid2 = String(c.px[key].p || c.pid), day = (x) => new Date(now - x * d).toISOString().slice(0, 10), one = { px: { [key]: c.px[key] } }; INV_RAW = null; INV_IX = null;
+        const put = (over, at) => soldUse({ since: "2026-10-18", rows: [[pid2, tcgPrint(key), 2, "2026-12-20"].concat(over ? [over, at || day(0)] : [])] }), dir = mins.dir = { up: 0 };
+        for (const over of [1.05, 1.17, 1.3]) for (const n of [40, 4, 1, null]) { let last = 0;
+          for (let m = 1.5; m < 2200; m *= 1.02) { put(0); const a = minAt(n, m, "NM", one); put(over); const b = minAt(n, m, "NM", one), at = "Direct " + over + " " + n + "/mo $" + m.toFixed(2) + ": ";
+            if (b.b < a.b - 0.01) mins.bad.push(at + "bids less than without it"); if (m < 5 && b.b !== a.b) mins.bad.push(at + "changed under $5"); if (b.b > a.b + 0.01) dir.up++;
+            if (b.b > Math.max(a.b, (n === 40 ? 0.8 : 0.75) * Math.max(m, 150)) + 0.01) mins.bad.push(at + "over the stop of market"); if (b.b < last - 0.01 && !(n == null && m > 99 && m < 103)) mins.bad.push(at + "bids less than a cheaper card"); last = b.b;
+            if (b.net - b.b < 0.24) mins.bad.push(at + "no profit"); } }
+        put(1.17); dir.at = [10, 20, 40, 80, 200].map((m) => minAt(40, m, "NM", one).whole); dir.say = saleLine(20, saleCtx(Object.assign({}, c, one), "NM")); dir.hist = npLog(20, saleCtx(Object.assign({}, c, one), "NM"));
+        const same = (o, cond, pre) => { put(0); const a = minAt(40, 20, cond || "NM", Object.assign({}, one, o)).b; if (pre) pre(); else put(1.17); const b = minAt(40, 20, cond || "NM", Object.assign({}, one, o)).b; return a === b; };
+        dir.same = { lp: same({}, "LP"), jp: same({ lang: "jp" }), other: same({ game: "op" }), set: same({ s: "hvnew" }), old: same({}, "NM", () => put(1.17, day(5))), low: same({}, "NM", () => put(0.9)) };
+        put(9); dir.cap = minAt(40, 20, "NM", one).list; put(1.17);
+        const iv = invListed; invListed = () => [{ c: "LP", p: "", q: 1, lo: 9 }]; dir.same.held = same({}); invListed = iv;
+        { const fl = (o) => { put(o); setVol(1); const k = Object.assign({}, c, one), s = speedOf(k, 222, "NM", key); return flatBidTag(s, 222, saleCtx(k, "NM")); }; dir.same.flat = /data-bid/.test(fl(0)) && fl(1.3) === ""; }
+        { const ll = loadLots; loadLots = () => [{ me: true, id: c.id, at: now - 36e5 }]; dir.same.won = same({}); loadLots = ll; }
+        { put(1.17); const C = saleCtx(Object.assign({}, c, one), "NM", { pk: key }); C.up[0].one = false; C.up[0].k = key; dir.same.moved = directUp(C, 21) > 1 && directUp(Object.assign({}, C, { pk: "Other" }), 21) === 1; }
+        put(1.17); const ck = pid2 + "|" + key; nmPrice(c, key); const was = CUT_NM.has(ck), cp = condPrices; condPrices = (...a) => { const r = cp(...a); CUT_NM.add(ck); return r; }; dir.same.cut = same({}); condPrices = cp; if (!was) CUT_NM.delete(ck);
+        SOLD_BY = keep[0]; SOLD_SINCE = keep[1]; INV_RAW = inv[0]; INV_IX = inv[1]; }
       { // a crowded listing sells for less than its price, so it must not take the bid held at the step below (review, 2026-12-25)
         const dial = document.querySelector("#cfg-sellpct"), was = dial.value, ck = pid + "|" + key + "|NM", cw = CROWD_AT.get(ck);
         for (const dv of ["100", "105", "110"]) { dial.value = dv; for (const m of [151, 301.63, 310, 501.08, 520, 1010]) { CROWD_AT.set(ck, { m, at: m, top: 1.4 * m });
@@ -1344,6 +1362,7 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(r.mins.fast.join() === "14,53,90,156,237,311,800,1200" && r.mins.mid.join() === "14,51,84,149,225,299,750,1125", `the bids Derek approved at $20, 75, 120, 200, 310, 400, 1,000, 1,500: fast ${r.mins.fast.join(" ")}, normal ${r.mins.mid.join(" ")}`);
       ok(!r.mins.cheap.length, "under $5 every whole-dollar bid leaves $0.50 or more, at any sales volume, played, sealed or Chinese" + (r.mins.cheap.length ? ": " + r.mins.cheap.slice(0, 4).join("; ") : ""));
       ok(/:0\.50$/.test(r.mins.at[1]) && /:0\.50$/.test(r.mins.at[2]) && /^2:0\.[2-5]/.test(r.mins.at[3]) && r.mins.hist === 0.25, "$0.50 under $5, a logged win is not rewritten: " + r.mins.at.join(" "));
+      ok(r.mins.dir.up > 500 && Object.values(r.mins.dir.same).every(Boolean) && r.mins.dir.cap === 23 && /17% over market on Direct: counts on 10[89]% of market/.test(r.mins.dir.say), "a proven Direct seller counts on halfway to its Direct price, 15% at most; played, Japanese, other games, new sets, an old number, a listed copy and a market that did not hold up stay on market: " + JSON.stringify(r.mins.dir));
       ok(!r.mins.bad.length, "$1.50 to $2,200, English, Japanese and new sets, NM and MP: every bid leaves its minimum, stays under the stop and never drops as the price rises" + (r.mins.bad.length ? ": " + r.mins.bad.slice(0, 4).join("; ") : ""));
       ok(r.mins.slow === 0.25 && r.mins.cart === 0.25 && Math.abs(r.mins.none[0] - 0.15) < 1e-6 && Math.abs(r.mins.none[1] - 0.75) < 1e-4, "slow stays at 25%; no sales read: 15% as before, stopping at 75% of the sale");
       ok(r.mins.young === 7, "a new set counts on its lower price first: $160 at day 45 uses the $100 row");
@@ -1600,8 +1619,11 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       const id = el() && el().dataset.id, k = BY_ID.get(id), key = selPrint(k), h0 = el().getBoundingClientRect().height, b0 = [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join();
       soldUse({ since: "2026-10-18", rows: [[String(k.px[key].p || k.pid), tcgPrint(key), 2, "2026-12-20"]] }); run(c.n + " " + c.s + " " + c.num); await wait(500);
       const t = el().querySelector(".pimg .sbs"), out = { card: k.n + " " + k.num, nm: nmPrice(k, key), t: t && t.textContent, h: el().getBoundingClientRect().height - h0, same: b0 === [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join(), cheap: soldTag(Object.assign({}, k, { px: { [key]: { p: k.px[key].p || k.pid, m: 2 } } }), key) };
+      { const iv = invListed; invListed = () => []; soldUse({ since: "2026-10-18", rows: [[String(k.px[key].p || k.pid), tcgPrint(key), 2, "2026-12-20", 1.3, new Date().toISOString().slice(0, 10)]] }); run(c.n + " " + c.s + " " + c.num); await wait(500);
+        const e = el().querySelector(".pimg .sbs"); out.dir = { t: e && e.textContent, fits: (() => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().width <= 64; })(), h: el().getBoundingClientRect().height - h0, moved: b0 !== [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join() }; invListed = iv; }
       SOLD_BY = keep[0]; SOLD_SINCE = keep[1]; return out;
     });
+    ok(r.dir.t === "Direct +15%" && r.dir.fits && Math.abs(r.dir.h) < 0.5 && r.dir.moved, "a bid that counts on his Direct price says so in the same spot, no taller: " + JSON.stringify(r.dir));
     ok(r.t === "sold 2×" && Math.abs(r.h) < 0.5 && r.same && !r.cheap, "the small card shows it, same height, same bids; nothing under $5: " + JSON.stringify(r));
   }
   console.log("22. thin cards: cheapest listed and the last 3 sales with dates (Derek, 2026-12-16, Vending Cubone: \"lowest listed, last 3 sold, dates\")");

@@ -27,6 +27,14 @@ the volume margin of one card can differ.
   data.json, `{en|jp: {set name: day}}`, written by ingest.js `noteRel` for dated main sets only ("ME06: Delta Reign"): TCGplayer gives promo and
   catch-all groups today's or a running date. No date = 1; so do sealed, Chinese / Korean copies and logged wins (`hist`). Shown as "new set: bids at
   85% of market" on the open card and "new 85%" on the phone's small card. pricing-check 9, phone-check 18.
+- Proven Direct sellers (Derek, 2027-01-02: "I would want to bid based on direct pricing for those cards instead of market price ... somewhere
+  between direct and market, just to hedge our risk a tad"; he picked halfway and agreed the formula may be public): `directOf` (which cards, from `SOLD_BY`'s
+  `over` and `at`) and `directUp` (how much, `DIRECT_PART` 0.5, ratio at most `DIRECT_MAX` 1.3) lift the sale a near mint bid counts on. Which
+  cards, and the ratio, come from cardcomp-data `sold/direct.py` once a day; no number, or one older than 3 days = market. Also market: a listed NM / LP copy,
+  a win since the list was made, a new set, a crowded / rising / thin price (`CUT_NM`), logged wins, every other condition, language and game.
+  The stop and the `MINS` row stay on market (`saleOf().base`), and `speedOf` clamps a lifted bid at the larger of the plain bid and 75% / 80% of
+  max(market, $150): without it a $149 card bid 87% of market, and a slow card more than a fast one. `snapCtx` / `rowCtx` pass the printing
+  (`pk`), so a tapped bid keeps its lift when the market moves. phone-check 18 and 21b, desk-check, goals-check 0.
 - Every pricing rule (listing, bids, collections) is written down in one place: `price-curve/RULEBOOK.md` in cardcomp-data (Derek, 2026-12-25).
   Change a bid number there and here together; `rulebook_check.py` there reads this page once a day and fails when they differ.
 - Logged wins net with `npLog` (the dial left out, so moving it never rewrites past profit); stored rows were worked out again once (`netRowsOnce`).
