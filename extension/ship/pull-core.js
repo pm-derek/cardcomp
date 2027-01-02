@@ -6,6 +6,7 @@
   // else on that service changes something (status-updates, ship-no-tracking, tracking, buyer/block, documents/export).
   const PL_PATHS = { search: "search", pull: "pull-sheets/export", slips: "packing-slips/export" };
   const PL_MAX = 500;
+  const PL_DPAGE = 250, PL_DDAYS = 14, PL_DMAX = 400;   // Direct sale prices: a page of orders, how far back, most orders opened a run
   const PL_ORDER = /^[0-9A-F]{6,10}-[0-9A-F]{4,8}-[0-9A-F]{4,8}$/i;
   const PL_KEY = /^[0-9A-Za-z-]{4,40}$/;
   const squash = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^a-z]/g, "");
@@ -15,6 +16,18 @@
    *  the envelope's window above the fold line; "Default" does not). The two IMb formats mark every order shipped on
    *  TCGplayer: never those. -> { url, body } or throws. */
   function plReq(kind, a) {
+    // Direct sale prices (Derek, 2027-01-01: "cant we use the extension to grab all the prices"): two more reads, both ones
+    // the Orders page makes itself. "direct" is its All filter narrowed to Direct orders; "order" is one order's own page.
+    if (kind === "order") {
+      if (!PL_ORDER.test(String(a.order || ""))) throw new Error("no readable order number");
+      return { url: PL_API + a.order + PL_Q, method: "GET" };
+    }
+    if (kind === "direct") {
+      if (!PL_KEY.test(String(a.sellerKey || ""))) throw new Error("no seller key");
+      if (!Number.isInteger(a.from) || a.from < 0 || a.from > 5000) throw new Error("no readable page");
+      return { url: PL_API + PL_PATHS.search + PL_Q, body: { searchRange: "LastThreeMonths", filters: { sellerKey: a.sellerKey, fulfillmentTypes: ["Direct"] },
+        sortBy: [{ sortingType: "orderDate", direction: "descending" }], from: a.from, size: PL_DPAGE } };
+    }
     if (!Object.prototype.hasOwnProperty.call(PL_PATHS, kind)) throw new Error("not an allowed read");
     const url = PL_API + PL_PATHS[kind] + PL_Q;
     if (kind === "search") {
@@ -26,6 +39,43 @@
     const tz = Number.isFinite(a.tz) ? a.tz : 0;
     return { url, body: kind === "pull" ? { orderNumbers: a.orders, timezoneOffset: tz } : { sortingType: "ByRelease", format: "LeftWindowedEnvelope", timezoneOffset: tz, orderNumbers: a.orders } };
   }
+
+  /** One page of the Direct order list -> { orders: [{ id, at }], total, more } or { why }. Only orders TCGplayer itself calls
+   *  Direct, sold in the last PL_DDAYS days (an RI holds a few days of sales). more = the next page may hold some too
+   *  (TCGplayer's own total says so, never the page size). from = how many orders came before this page. */
+  function plDirectList(r, now, from) {
+    if (!r || !Array.isArray(r.orders) || !Number.isInteger(r.totalOrders)) return { why: "TCGplayer's Direct order list wasn't readable" };
+    const orders = [], since = now - PL_DDAYS * 864e5; let old = false;
+    for (const o of r.orders) {
+      const id = String((o && o.orderNumber) || "").toUpperCase(), at = Date.parse(String((o && o.orderDate) || ""));
+      if (!PL_ORDER.test(id) || !(at > 0)) return { why: "a Direct order wasn't readable" };
+      if (squash(o.orderFulfillment) !== "direct") return { why: "the Direct list held an order that isn't Direct" };
+      if (at < since) { old = true; continue; }
+      if (!orders.some((x) => x.id === id)) orders.push({ id, at });
+    }
+    const more = !old && (from || 0) + r.orders.length < r.totalOrders;
+    if (more && !r.orders.length) return { why: "TCGplayer's Direct order list stopped early" };
+    return { orders, total: r.totalOrders, more, got: r.orders.length };
+  }
+  /** One Direct order (only the fields the page took from TCGplayer's answer: no buyer) -> { rows: [[order, sold at, SKU, qty,
+   *  unit price, card, kind]] } or { why }. kind "" = a sale. An order with a refund keeps its cards as kind "refunded" (the
+   *  Pull Sheet then gives those cards no real price); one whose lines are not readable or do not add up to the order's own
+   *  product amount gives { why }, and the page reports it as "unreadable" (plDirectBad) so the sheet knows a sale is missing. */
+  function plDirectRows(id, j) {
+    if (!j || String(j.orderNumber || "").toUpperCase() !== id) return { why: "not that order" };
+    if (squash(j.orderFulfillment) !== "direct") return { why: "not a Direct order" };
+    const at = Date.parse(String(j.createdAt || "")), P = j.products;
+    if (!(at > 0) || !Array.isArray(P) || !P.length || P.length > 500) return { why: "no readable cards" };
+    const kind = j.refunds ? "refunded" : "", rows = []; let sum = 0;
+    for (const p of P) {
+      const sku = String((p && p.skuId) || ""), q = Number(p && p.quantity), u = Number(p && p.unitPrice), e = Number(p && p.extendedPrice);
+      if (!/^\d{1,12}$/.test(sku) || !Number.isInteger(q) || q < 1 || q > 999 || !(u > 0) || u > 100000 || Math.abs(u * q - e) > 0.011) return { why: "a card's price wasn't readable" };
+      sum += e; rows.push([id, new Date(at).toISOString(), sku, q, Math.round(u * 100) / 100, String(p.name || "").slice(0, 200), kind]);
+    }
+    if (!(Math.abs(sum - Number(j.productAmount)) < 0.011)) return { why: "the cards don't add up to the order" };
+    return { rows, refunded: !!kind };
+  }
+  const plDirectBad = (o) => [o.id, new Date(o.at).toISOString(), "", 0, 0, "", "unreadable"];
 
   /** TCGplayer's order list -> { orders: [number, newest first] } or { why }. Only Ready to Ship, regular orders, all of them. */
   function plOrders(r) {
@@ -179,6 +229,6 @@
     return { files: out, look: (Array.isArray(s.look) ? s.look : []).map(String), skipped: Number(s.skipped) || 0 };
   }
 
-  const api = { PL_API, PL_MAX, plReq, plOrders, plCsvWhy, plSlips, plDoneWhy, plCols, plFit, plShip };
+  const api = { PL_API, PL_MAX, PL_DMAX, PL_DDAYS, plReq, plDirectList, plDirectRows, plDirectBad, plOrders, plCsvWhy, plSlips, plDoneWhy, plCols, plFit, plShip };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(window, api);
 })();

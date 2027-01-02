@@ -60,16 +60,44 @@ console.log("1. rules (pull-core.js)");
     for (const bad of [null, {}, { why: "boom" }, { head: sh.slice(1), files: [] }, { head: sh, files: [{ kind: "x", rows: [row] }] }, { head: sh, files: [{ kind: "constructor", rows: [row] }] }, { head: sh, files: [{ kind: "std", rows: [row.slice(1)] }] }, { head: sh, files: [{ kind: "std", rows: [row.map((v, i) => (i === 6 ? "" : v))] }] }]) assert(C.plShip(bad).why); }
   ok("Pirate Ship files: zips and commas survive, a label with no full address is refused");
   const js = fs.readFileSync(path.join(EXT, "ship", "pull.js"), "utf8");
-  assert.strictEqual((js.match(/executeScript/g) || []).length, 1); assert(!/innerHTML|insertAdjacentHTML|localStorage|storage\.local\.set|onMessage|documents\/export|status-updates/.test(js));
-  assert.strictEqual((js.match(/fetch\(/g) || []).length, 2); assert(/const q = plReq\(kind, a\)/.test(js));
-  ok("the page: no message listener, nothing saved, no HTML from outside, requests only through plReq");
+  assert.strictEqual((js.match(/executeScript/g) || []).length, 3); assert(!/innerHTML|insertAdjacentHTML|localStorage|onMessage|documents\/export|status-updates/.test(js));
+  assert.deepStrictEqual(js.match(/storage\.local\.set\(\{[^}]*\}/g), ["storage.local.set({ plDirectSeen: seen }"]);
+  assert.strictEqual((js.match(/fetch\(/g) || []).length, 3); assert.strictEqual((js.match(/const q = plReq\(kind, a\)/g) || []).length, 2);
+  assert.strictEqual((js.match(/fetch\(x\.url/g) || []).length, 2);   // TCGplayer is only ever asked for an address plReq built
+  ok("the page: no message listener, only the list of Direct orders already sent is saved, no HTML from outside, requests only through plReq");
+  // Direct sale prices: the two reads and what is kept of them
+  const K = "ab12cd34", D1 = "AAAAAAAA-BBBBBB-00001", now = Date.UTC(2027, 0, 10, 12);
+  const d = C.plReq("direct", { sellerKey: K, from: 250 });
+  assert.strictEqual(d.url, "https://order-management-api.tcgplayer.com/orders/search?api-version=2.0");
+  assert.deepStrictEqual(d.body, { searchRange: "LastThreeMonths", filters: { sellerKey: K, fulfillmentTypes: ["Direct"] }, sortBy: [{ sortingType: "orderDate", direction: "descending" }], from: 250, size: 250 });
+  assert.deepStrictEqual(C.plReq("order", { order: D1 }), { url: "https://order-management-api.tcgplayer.com/orders/" + D1 + "?api-version=2.0", method: "GET" });
+  for (const bad of ["status-updates", D1 + "/status-updates", "../x", "", null, D1 + "?x=1"]) assert.throws(() => C.plReq("order", { order: bad }));
+  for (const bad of [-1, 1.5, "0", 9999]) assert.throws(() => C.plReq("direct", { sellerKey: K, from: bad }));
+  assert.throws(() => C.plReq("direct", { sellerKey: "", from: 0 }));
+  ok("Direct prices: one list read and one order read, built only from a seller key, a page number or an order number");
+  const dl = (os2) => ({ totalOrders: os2.length, orders: os2 }), di = (id, days, f) => ({ orderNumber: id, orderDate: new Date(now - days * 864e5).toISOString(), orderFulfillment: f || "Direct" });
+  assert.deepStrictEqual(C.plDirectList(dl([di(D1, 1), di("AAAAAAAA-BBBBBB-00002", 20)]), now), { orders: [{ id: D1, at: now - 864e5 }], total: 2, more: false, got: 2 });
+  assert(C.plDirectList(dl([di(D1, 1, "Normal")]), now).why); assert(C.plDirectList(dl([{ orderNumber: "x" }]), now).why); assert(C.plDirectList(null, now).why);
+  const pg100 = Array.from({ length: 100 }, (_, i) => di("AAAAAAAA-BBBBBB-" + String(10000 + i), 1));
+  assert.strictEqual(C.plDirectList({ totalOrders: 300, orders: pg100 }, now, 0).more, true); assert.strictEqual(C.plDirectList({ totalOrders: 300, orders: pg100 }, now, 200).more, false);
+  assert(C.plDirectList({ totalOrders: 300, orders: [] }, now, 100).why);   // TCGplayer's total says more, the page came back empty
+  ok("Direct prices: only orders TCGplayer calls Direct, sold in the last 14 days; a regular order in the list stops the read");
+  const prod = (sku, q, u, x) => Object.assign({ name: "Pokemon - Set: Testachu", skuId: sku, quantity: q, unitPrice: u, extendedPrice: Math.round(q * u * 100) / 100 }, x);
+  const ord = (P, x) => Object.assign({ orderNumber: D1, orderFulfillment: "Direct", createdAt: "2027-01-09T10:00:00Z", refunds: 0, products: P, productAmount: Math.round(P.reduce((t, p) => t + p.extendedPrice, 0) * 100) / 100 }, x);
+  assert.deepStrictEqual(C.plDirectRows(D1, ord([prod("111", 1, 12.34), prod("222", 2, 3.5)])).rows, [[D1, "2027-01-09T10:00:00.000Z", "111", 1, 12.34, "Pokemon - Set: Testachu", ""], [D1, "2027-01-09T10:00:00.000Z", "222", 2, 3.5, "Pokemon - Set: Testachu", ""]]);
+  { const rf = C.plDirectRows(D1, ord([prod("111", 1, 12.34)], { refunds: 1 })); assert(rf.refunded && rf.rows[0][6] === "refunded"); }
+  assert.deepStrictEqual(C.plDirectBad({ id: D1, at: Date.UTC(2027, 0, 9, 10) }), [D1, "2027-01-09T10:00:00.000Z", "", 0, 0, "", "unreadable"]);
+  for (const bad of [ord([prod("111", 1, 12.34)], { productAmount: 20 }), ord([prod("111", 1, 12.34)], { orderFulfillment: "Normal" }), ord([prod("111", 1, 12.34)], { orderNumber: "AAAAAAAA-BBBBBB-00009" }),
+    ord([prod("=1", 1, 5)]), ord([prod("111", 0, 5)]), ord([prod("111", 1, 0)]), ord([prod("111", 2, 5, { extendedPrice: 5 })]), ord([]), ord([prod("111", 1, 5)], { createdAt: "soon" }), null])
+    assert(C.plDirectRows(D1, bad).why && !C.plDirectRows(D1, bad).rows);
+  ok("Direct prices: a sale is kept only when every card is readable and the cards add up to the order; a refunded order is marked refunded, an unreadable one is reported as such");
 }
 
 (async () => {
   console.log("2. the extension in Chromium, made-up Seller Portal and Pull Sheet");
   const { chromium } = require("playwright");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ccps-"));
-  let M; const reset = (o) => { M = Object.assign({ list: list(O), csv: csvOf(O), pdf: PDF, calls: [], sheet: [], signin: false, key: "ab12cd34", answer: null }, o); };
+  let M; const reset = (o) => { M = Object.assign({ list: list(O), csv: csvOf(O), pdf: PDF, calls: [], sheet: [], signin: false, key: "ab12cd34", answer: null, dcalls: [], dsheet: [], dlist: { orders: [], totalOrders: 0 }, dorders: {} }, o); };
   let PDF, DONE;
   const crt = path.join(dir, "c.pem"), pem = path.join(dir, "k.pem");
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=mock", "-keyout", pem, "-out", crt], { stdio: "ignore" });
@@ -82,14 +110,23 @@ console.log("1. rules (pull-core.js)");
       if (host === "order-management-api.tcgplayer.com") {
         const h = { "access-control-allow-origin": "https://sellerportal.tcgplayer.com", "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type" };
         if (q.method === "OPTIONS") return send(200, "text/plain", "", h);
-        M.calls.push([q.method, p, JSON.parse(body)]);
+        const jb = body ? JSON.parse(body) : null, dm = /^\/orders\/([0-9A-F]{8}-[0-9A-F]{6}-[0-9A-F]{5})$/.exec(p);
+        if (dm || (p === "/orders/search" && jb.filters.fulfillmentTypes[0] === "Direct")) {   // Direct sale prices: kept apart from the pull sheet's three reads
+          M.dcalls.push([q.method, p, jb]);
+          if (M.dhttp) return send(M.dhttp, "text/plain", "no", h);
+          if (!dm) return send(200, "application/json", JSON.stringify(M.dlist), h);
+          return M.dorders[dm[1]] ? send(200, "application/json", JSON.stringify(M.dorders[dm[1]]), h) : send(404, "text/plain", "", h);
+        }
+        M.calls.push([q.method, p, jb]);
         if (M.http) return send(M.http, "text/plain", "no", h);
         if (p === "/orders/search") return send(200, "application/json", JSON.stringify(M.list), h);
         if (p === "/orders/pull-sheets/export") return send(200, "text/csv", M.csv, h);
         if (p === "/orders/packing-slips/export") return send(200, "application/pdf", M.pdf, h);
         return send(500, "text/plain", "", h);
       }
-      if (host === "script.google.com") { const b = JSON.parse(body); M.sheet.push(b); return send(200, "application/json", JSON.stringify(M.answer ? M.answer(b) : DONE)); }
+      if (host === "script.google.com") { const b = JSON.parse(body);
+        if (b.op === "directsales") { M.dsheet.push(b); return send(200, "application/json", JSON.stringify(M.danswer || { ok: true, added: b.rows.length })); }
+        M.sheet.push(b); return send(200, "application/json", JSON.stringify(M.answer ? M.answer(b) : DONE)); }
       send(200, "text/html", "<title>x</title>");
     });
   });
@@ -111,7 +148,7 @@ console.log("1. rules (pull-core.js)");
     await pg.goto(URLP); await pg.waitForSelector("#setup:not([hidden])"); assert(await pg.isHidden("#flow"));
     ok("not connected: says to connect on the Price update page");
     await pg.evaluate(() => chrome.storage.local.set({ puUrl: "https://script.google.com/macros/s/AAAAAAAAAAAAAAAAAAAAAAAAAAAA/exec", puKey: "k".repeat(40) }));
-    const st = async (rx) => { await pg.waitForFunction((r) => { const t = document.getElementById("gst"), b = document.getElementById("go"); return !b.disabled && new RegExp(r).test(t.textContent); }, rx.source, { timeout: 30000 }).catch(async () => { throw new Error("wanted " + rx + ", page says: " + await pg.textContent("#gst")); }); return pg.textContent("#gst"); };
+    const st = async (rx) => { await pg.waitForFunction((r) => { const t = document.getElementById("gst"), b = document.getElementById("go"); return !b.disabled && new RegExp(r).test(t.textContent) && !/^Reading/.test(document.getElementById("dst").textContent); }, rx.source, { timeout: 30000 }).catch(async () => { throw new Error("wanted " + rx + ", page says: " + await pg.textContent("#gst") + " | " + await pg.textContent("#dst")); }); return pg.textContent("#gst"); };
     const run = async (o, rx) => { reset(o); await pg.reload(); await pg.click("#go"); return st(rx); };
     const tabs = () => ctx.pages().filter((p) => /tcgplayer\.com/.test(p.url())).length;
 
@@ -121,9 +158,49 @@ console.log("1. rules (pull-core.js)");
     assert.strictEqual((b.slips.match(/^Order Number: \S+ Page \d of \d\s*$/gm) || []).length, 4);
     assert.deepStrictEqual(M.calls.find((c) => /slips/.test(c[1]))[2].format, "LeftWindowedEnvelope");
     assert.strictEqual(tabs(), 0); ok("one click: three reads, the slip PDF read, one sort in the Pull Sheet, the Seller Portal tab closed");
+    assert.deepStrictEqual(M.dcalls.map((c) => c[0] + c[1]), ["POST/orders/search"]); assert.strictEqual(M.dsheet.length, 1); assert.deepStrictEqual(M.dsheet[0].rows, []); assert.strictEqual(M.dsheet[0].read.complete, true); assert.deepStrictEqual(M.dsheet[0].read.list, []);
+    assert(/^Direct sale prices: nothing new\.$/.test(await pg.textContent("#dst")));
+    ok("Direct prices: no Direct orders = one list read, the sheet is told the read was complete, one grey line at the foot");
+    {
+      const DA = "AAAAAAAA-BBBBBB-00001", DB = "AAAAAAAA-BBBBBB-00002", DC = "AAAAAAAA-BBBBBB-00003", iso = (d) => new Date(Date.now() - d * 864e5).toISOString();
+      const li = (id, d) => ({ orderNumber: id, orderDate: iso(d), orderFulfillment: "Direct", buyerName: "Secret Buyer", shippingZipCode: "94000" });
+      const od = (id, P, x) => Object.assign({ orderNumber: id, orderFulfillment: "Direct", createdAt: iso(1), buyerName: "Secret Buyer", shippingAddress: { recipientName: "Secret Buyer", addressOne: "1 Hidden St" },
+        transaction: { productAmount: P.reduce((t, p) => t + p.extendedPrice, 0) }, refunds: [], products: P }, x);
+      const pr = (sku, q, u) => ({ name: "Pokemon - Set: Testachu", skuId: sku, quantity: q, unitPrice: u, extendedPrice: q * u, url: "https://x" });
+      const D = { dlist: { totalOrders: 3, orders: [li(DA, 1), li(DB, 2), li(DC, 3)] }, dorders: { [DA]: od(DA, [pr("111", 1, 12.5), pr("222", 2, 3)]), [DB]: od(DB, [pr("333", 1, 40)], { refunds: [{ amount: 40 }] }), [DC]: od(DC, [pr("444", 1, 7)]) } };
+      await pg.evaluate(() => new Promise((r) => chrome.storage.local.remove("plDirectSeen", r)));
+      await run(D, /^✓ 3 orders/);
+      assert.deepStrictEqual(M.dcalls.map((c) => c[0] + c[1]), ["POST/orders/search", "GET/orders/" + DA, "GET/orders/" + DB, "GET/orders/" + DC]);
+      assert.strictEqual(M.dsheet.length, 1); const ds = M.dsheet[0];
+      assert.deepStrictEqual(ds.rows.map((r) => [r[0], r[2], r[3], r[4], r[6]]), [[DA, "111", 1, 12.5, ""], [DA, "222", 2, 3, ""], [DB, "333", 1, 40, "refunded"], [DC, "444", 1, 7, ""]]);
+      assert.strictEqual(ds.read.complete, true); assert.deepStrictEqual(ds.read.list.map((o) => o[0]), [DA, DB, DC]); assert(Math.abs(ds.read.to - ds.read.from - 14 * 864e5) < 1000);
+      assert(!/Secret|Hidden|94000/.test(JSON.stringify(M.dsheet)) && !/Secret|Hidden/.test(await pg.content()));
+      assert(/^Direct sale prices: 3 new orders saved for Direct ③ in the Pull Sheet, 1 with a refund \(those cards stay estimated\)\.$/.test(await pg.textContent("#dst"))); assert.strictEqual(tabs(), 0);
+      ok("Direct prices: each new Direct order is opened once, its cards' prices go to the Pull Sheet, a refunded one is marked, the sheet gets the full list of orders, the buyer never leaves the tab");
+      await run(D, /^✓ 3 orders/);
+      assert.deepStrictEqual(M.dcalls.map((c) => c[0] + c[1]), ["POST/orders/search"]); assert.deepStrictEqual(M.dsheet[0].rows, []); assert.strictEqual(M.dsheet[0].read.list.length, 3);
+      ok("Direct prices: an order already saved is not opened again, and the sheet still hears which orders exist");
+      await run(Object.assign({}, D, { danswer: { ok: true, added: 0, complete: false, missing: [DC] } }), /^✓ 3 orders/);
+      assert(/1 more next time/.test(await pg.textContent("#dst")));
+      await run(D, /^✓ 3 orders/); assert.deepStrictEqual(M.dcalls.map((c) => c[0] + c[1]), ["POST/orders/search", "GET/orders/" + DC]);
+      ok("Direct prices: an order the sheet says it lacks (a cleared tab) is opened and sent again");
+      await pg.evaluate(() => new Promise((r) => chrome.storage.local.remove("plDirectSeen", r)));
+      await run(Object.assign({}, D, { dorders: Object.assign({}, D.dorders, { [DC]: undefined }) }), /^✓ 3 orders/);
+      assert.deepStrictEqual(M.dsheet[0].rows.filter((r) => r[0] === DC).map((r) => r[6]), ["unreadable"]); assert(/1 not readable \(that RI stays estimated\)/.test(await pg.textContent("#dst")));
+      ok("Direct prices: an order that can't be opened is reported to the sheet as unreadable, never skipped in silence");
+      await pg.evaluate(() => new Promise((r) => chrome.storage.local.remove("plDirectSeen", r)));
+      await run(Object.assign({}, D, { danswer: { ok: false, why: "unknown request" } }), /^✓ 3 orders/);
+      assert(/weren't read this time \(the Pull Sheet's script doesn't have this step yet\)/.test(await pg.textContent("#dst")));
+      await run(D, /^✓ 3 orders/); assert.strictEqual(M.dsheet.length, 1); assert.strictEqual(M.dsheet[0].rows.length, 4);
+      ok("Direct prices: when the sheet doesn't take them, the line says so and they are sent again next time");
+      await run(Object.assign({}, D, { dhttp: 500 }), /^✓ 3 orders/);
+      assert(/weren't read this time \(HTTP 500\)\. Nothing was changed/.test(await pg.textContent("#dst"))); assert.strictEqual(tabs(), 0); assert.strictEqual(await pg.locator("#pull tbody tr").count(), 70);
+      ok("Direct prices: TCGplayer refusing the read leaves the pull sheet as it is and closes the tab");
+      await pg.evaluate(() => new Promise((r) => chrome.storage.local.remove("plDirectSeen", r)));
+    }
     assert.strictEqual(await pg.locator("#pull tbody tr").count(), 70); assert.strictEqual(await pg.locator("#pull b:not(.num)").count(), 0); assert(/Slip 2: 2 pages/.test(await pg.textContent("#msgs")));
     const kept = await pg.evaluate(async () => JSON.stringify([await chrome.storage.local.get(null), { ...localStorage }])); assert(!/AAAA000|Test Buyer/.test(kept));
-    ok("rows shown as text, the sheet's messages shown, no order or buyer saved in the browser");
+    ok("rows shown as text, the sheet's messages shown, no regular order and no buyer saved in the browser (Direct prices keep only the numbers of Direct orders already sent)");
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, "page.png") });
     assert.deepStrictEqual(await pg.locator("#pull th").allTextContents(), ["Batch", "Seq", "Qty", "Slip", "Product Name", "Cond", "Rar", "Set"]);
     assert.strictEqual(await pg.locator("#pull td b.num").count(), 70); assert.strictEqual(await pg.locator("#pull tbody tr >> nth=1").locator("td >> nth=4").textContent(), "Testachu <b>1</b> with a fairly long card name TG05/TG30");
