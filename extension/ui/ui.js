@@ -17,6 +17,7 @@
   });
   try { const v = chrome.runtime.getManifest().version; const s = document.createElement("span"); s.className = "ver"; s.textContent = "v" + v; nav.append(s); } catch (_) {}
   document.body.prepend(nav);
+  const on = nav.querySelector(".on"); if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft + on.offsetWidth - nav.clientWidth + 24;   // a narrow window: the open page's tab is in sight
 
   // a step's state, from the status line its script writes: running (ends "…"), stopped (.err), done (.ok or "✓ ...")
   const stateOf = (e) => {

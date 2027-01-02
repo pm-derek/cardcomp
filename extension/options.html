@@ -9,7 +9,7 @@
 <body class="cc">
 <main>
   <h1>Your store tools</h1>
-  <p class="sub">Nothing changes on TCGplayer until you press the button that says so.</p>
+  <p class="sub">Nothing changes on TCGplayer until you press the button that says so, unless you switched on a daily run in Price update.</p>
 
   <a id="livebox" class="callout stop" href="pricing/intake.html" hidden></a>
   <a id="unsentbox" class="callout stop" href="pricing/intake.html" hidden></a>
@@ -32,7 +32,7 @@
     <a class="card tool" href="pricing/update.html"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2m0 5v-5h-5"/></svg>
       <div class="t">Price update</div>
       <div class="d">Look over your new prices, then send them.</div>
-      <div class="w">Changes prices on your click</div>
+      <div class="w">Changes prices on your click, or daily if switched on</div>
     </a>
   </div>
   <div class="rows">
@@ -147,7 +147,7 @@
     </details>
 
     <details class="set">
-      <summary>Order history <span id="fbcsvst" class="stat"></span></summary>
+      <summary>Order history <span id="fbcsvn" class="stat"></span></summary>
       <div class="in">
       <div>
         <p class="d">Shows "3 orders" beside repeat buyers on the Orders list, order pages, message threads and the
@@ -159,6 +159,7 @@
       <div class="f">
         <label>Orders CSV<input id="fbcsv" type="file" accept=".csv,text/csv"></label>
         <div class="bar"><button id="fbcsvgo">Import</button></div>
+        <div id="fbcsvst" class="stat"></div>
       </div>
       </div>
     </details>

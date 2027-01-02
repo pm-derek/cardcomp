@@ -342,7 +342,7 @@ body.cc #b3 td { white-space: normal; } body.cc #b3 td.n, body.cc #b3 td:last-ch
 body.cc .cr .crpic { all: unset; display: flex; gap: 6px; cursor: zoom-in; flex: none; align-self: center; }
 body.cc .cr .crpic figure { margin: 0; display: grid; justify-items: center; gap: 2px; }
 body.cc .cr .crpic img { width: 46px; height: 64px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line2); background: var(--panel2); display: block; }
-body.cc .cr .crpic figcaption { font: 500 9.5px var(--body); color: var(--faint); }
+body.cc .cr .crpic figcaption { font: 500 10.5px var(--body); color: var(--faint); }
 body.cc .cr .crpic:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
 body.cc .picov { position: fixed; inset: 0; z-index: 200; background: rgba(8, 10, 13, .92); display: grid; align-content: center; justify-items: center; gap: 14px; padding: 24px; cursor: zoom-out; }
 body.cc .picov.hov { pointer-events: none; cursor: default; }
