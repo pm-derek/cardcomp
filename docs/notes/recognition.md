@@ -267,6 +267,14 @@ team" stayed as name words, so a typed or handed-over "Pikachu & Zekrom Tag Team
 are dropped, "and" reads as "&", and "Mega" in a pair is part of the name. Replay of 1,069 saved phone scans: 1 changed (nothing
 shown -> the pair listed). Checks in recog-check.
 
+2027-01-01 (Derek, two screenshots: the SM240 Espeon & Deoxys and SM241 Umbreon & Darkrai promos on stream, one pick only, the
+Unified Minds card at about half the price): third cause. TCGplayer spells its own products "and" ("Espeon and Deoxys GX SM240",
+Jumbo, World Championship deck copies; 55 English cards) and set cards "&". `byName` stopped at the set card. In a pair, "and" is
+no longer a word on either side (`pairN`). With the number read the promo is first and the set card stays listed; with none, all
+show and nothing is picked unless one is left. Found by the replay: a "full art" read picked the deck copy (filed "Ultra Rare"),
+so a World Championship Decks or Jumbo Cards card is never picked on rarity alone (22 old scans picked one; of 8 with a tap, 7
+were wrong). Replay of 7,599 phone scans: 103 changed, 81 list more versions, none lost a card; 5 gain a pick (promo number read), 23 lose the deck-copy pick.
+
 **2026-12-31, two reports that were not a wrong match.** (1) "Sylveon ex shown as Sylveon-GX": the saved frames show the 11:34 PM
 scan was a real Sylveon-GX (200 HP); the screenshot was the next lot with the old list still up. (2) Jirachi ex (30th Celebration)
 failed three times: the card was about a sixth of the frame, dark, with a chat drawing over it; the reader wrote GX, then plain,

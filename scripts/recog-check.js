@@ -176,13 +176,32 @@ async function appPage(browser, base, blockRecog) {
       const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, sug: m.suggestion || "", n: m.cards.map((c) => c.n), ids: m.cards.map((c) => c.id) }; };
       const all = (re) => CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && re.test(c.n)).map((c) => c.id).sort().join(",");
       return { tt: one({ name: "Reshiram & Charizard Tag Team GX" }), plain: one({ name: "Reshiram & Charizard GX" }), swap: one({ name: "Giratina & Garchomp GX" }), swap2: one({ name: "Giratina & Garchomp Tag Team GX" }),
-        no: one({ name: "Giratina & Darkrai GX" }), solo: one({ name: "Charizard GX" }), rc: all(/^Reshiram & Charizard-GX/), gg: all(/^Garchomp & Giratina-GX/) };
+        no: one({ name: "Giratina & Darkrai GX" }), solo: one({ name: "Charizard GX" }), rc: all(/^Reshiram (&|and) Charizard[- ]GX/), gg: all(/^Garchomp (&|and) Giratina[- ]GX/) };
     });
     const same = (x, want) => x.ids.slice().sort().join(",") === want && want.length > 0;
     ok(same(r.tt, r.rc) && same(r.plain, r.rc), "Reshiram & Charizard Tag Team GX lists every Reshiram & Charizard-GX, the same as without the words (" + r.tt.n.length + " cards, was " + r.tt.k + ")");
     ok(same(r.swap, r.gg) && same(r.swap2, r.gg), "Giratina & Garchomp GX finds Garchomp & Giratina-GX, all of them (" + r.swap.n.length + ")");
     ok(r.no.k === "none" && !r.no.n.length, "a pair that does not exist (Giratina & Darkrai GX) still shows nothing, never a near pair");
     ok(r.solo.n.length > 0 && r.solo.n.every((n) => !/&/.test(n)), "Charizard GX alone never lists a TAG TEAM pair");
+    // Derek, 2027-01-01: the SM240 promo on stream listed the Unified Minds card alone. TCGplayer spells its own products "and".
+    const tp = await app.evaluate(() => {
+      const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, sug: m.suggestion || "", ids: m.cards.map((c) => c.id) }; };
+      const set = (id) => (CARDS.find((c) => c.id === id) || {}).s || "";
+      const pairs = [...new Set(CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && / and .* GX\b/.test(c.n) && !/^TAG TEAM/.test(c.n)).map((c) => c.n.replace(/ GX\b.*$/, "")))];
+      let lost = 0, deck = 0; const ex = [];
+      for (const p of pairs) {
+        const want = CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && (c.n === p + " GX" || c.n.startsWith(p + " GX "))).map((c) => c.id);
+        const got = one({ name: p.replace(" and ", " & ") + " GX", rarity: "Tag Team GX full art" });
+        if (want.some((id) => !got.ids.includes(id))) { lost++; ex.push(p); }
+        if (/^(World Championship Decks|Jumbo Cards)$/.test(set(got.sug))) deck++;
+      }
+      const e = one({ name: "Espeon & Deoxys GX", number: "SM240", rarity: "Black Star Promo Tag Team GX" }), u = one({ name: "Umbreon & Darkrai GX" });
+      return { pairs: pairs.length, lost, deck, ex: ex.slice(0, 3), e, eSet: e.ids.map(set), u: u.ids.map(set), solo: one({ name: "Sword and Shield" }).k };
+    });
+    ok(tp.pairs > 10 && tp.lost === 0, "every TAG TEAM pair read with & lists its promo, Jumbo and deck copies too (" + tp.pairs + " pairs, " + tp.lost + " missing " + tp.ex.join(", ") + ")");
+    ok(tp.deck === 0, "a full art read with no number never picks a World Championship deck copy or a Jumbo card (" + tp.deck + ")");
+    ok(tp.eSet[0] === "SM Promos" && tp.eSet.includes("Unified Minds") && !/Jumbo|World/.test((tp.e.sug && tp.eSet[tp.e.ids.indexOf(tp.e.sug)]) || ""), "Espeon & Deoxys GX SM240: the promo is first, the Unified Minds card is still listed (" + tp.e.k + ", " + tp.eSet.join(" / ") + ")");
+    ok(tp.u.includes("SM Promos") && tp.u.includes("Unified Minds"), "Umbreon & Darkrai GX with no number lists the promo beside the set card (" + tp.u.join(" / ") + ")");
     // the same names typed (or handed to search by a scan): "tag team" beside a pair, and "and" for "&", lost cards
     const sr = await app.evaluate(() => {
       const find = (q) => { const P = parse(q); return searchCards({ q: P.q, qFull: P.qFull, f: P.f }, { all: true }).res.map((x) => x.id || (x.r && x.r.id)); };
