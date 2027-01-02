@@ -44,6 +44,9 @@
             reprint, a promo with the same art, a Ball pattern or another holo kind). Each says what to check on the card.</li>
           <li><b>To look at</b>: cards worth a second look, priciest first, with where to find them in the stack. Fix a misread in
             Scan &amp; Identify (link below), then press <b>Read again</b>.</li>
+          <li><b>Conditions</b>: set the condition of one card, or of a whole pile you scanned in one go. The gold button makes
+            the same change Scan &amp; Identify makes when you edit a condition there, only before the batch is pushed, then
+            reads the batch again. The same card in two conditions shows in red.</li>
           <li><b>Bin 3</b>: the cards the scanner set aside. Choose Bin 1 or Bin 2 to keep one (what you used to type in Batch Import),
             or leave it out (Intake batch skips it, rescan later).</li>
           <li>Scans that are not identified yet are not in the export, so the batch can't be saved until they are identified or deleted.</li>
@@ -54,6 +57,21 @@
       <div class="bar binpick" id="binpick" hidden></div>
       <div class="callout" id="block" hidden></div>
       <div class="bar"><button id="again">Read again</button><a id="fix" target="_blank" rel="noopener">Open this batch in Scan &amp; Identify ↗</a><span id="rst" class="dim"></span></div>
+      <div id="cdwrap" hidden>
+        <details class="cdd" id="cdd">
+          <summary><b>Conditions</b> <span class="dim" id="cdline"></span> <span class="lnk">change</span></summary>
+          <p class="note">Scanned a few piles in one go? Find the first card of a pile and pick its condition. A button then shows
+            at the bottom to give the cards scanned after it the same condition. If that first card already has the right
+            condition, start on the second. One stray card: just pick its condition. Cards are in the order you scanned them.
+            Nothing changes on TCGplayer until you press the gold button.</p>
+          <p class="note warn" id="cdpin" hidden>This batch was pushed to Staged, so its conditions can't change here now.</p>
+          <div id="cdl" class="crl"></div>
+        </details>
+        <div class="bar cdbar" id="cdbar" hidden><button id="cdpile" class="sm pile" hidden></button><button id="cdgo" class="main"></button><button id="cdundo" class="sm">Undo my changes</button><span id="cdst"></span></div>
+        <p class="note warn" id="cdwarn" hidden></p>
+        <div class="callout stop twins" id="cdtw" hidden></div>
+        <div class="bar cdout" id="cdout" hidden></div>
+      </div>
       <div id="b3wrap" hidden>
         <h3>Bin 3 <span class="dim" id="b3n"></span></h3>
         <div class="bar"><span class="dim">All to:</span><button class="sm" data-all="1">Bin 1</button><button class="sm" data-all="2">Bin 2</button><button class="sm" data-all="out">Leave out</button></div>
