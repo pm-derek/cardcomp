@@ -6921,7 +6921,9 @@ function searchCards(P, o){
     if(f.jpCodes && !f.jpCodes.includes((r.c||"").toLowerCase())) return false;
     if(lv<1 && f.rarity){ const rr=r.r||""; const ok = f.rarity.anyOf ? f.rarity.anyOf.includes(rr) : (f.rarity.eq ? rr===f.rarity.eq : rr.includes(f.rarity.has));
       // "shining" is also printed in the name: promo reprints (Shining Lugia SM82) carry rarity "Promo"
-      const named = f.rarity.has==="Shining" && /^shining\b/i.test(r.n||"");
+      // Prime and Radiant too (Derek, 2027-01-01: "umbreon prime" found nothing): TCGplayer files most Prime cards as
+      // "Ultra Rare" and some Radiant ones as Promo, so the label is only in the name. A whole word, so Primeape is not a Prime.
+      const named = (f.rarity.has==="Shining" && /^shining\b/i.test(r.n||"")) || ((f.rarity.has==="Prime" || f.rarity.has==="Radiant") && new RegExp("\\b"+f.rarity.has+"\\b","i").test(r.n||""));
       if(!ok && !named) return false; }
     if(f.jp){ const rr=r.r||""; const toks=rr.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean); if(!(toks.includes(f.jp.code) || rr.trim().toLowerCase()===f.jp.full.toLowerCase())) return false; }
     if(f.printing){ if(!Object.keys(r.px||{}).some(k=>k.toLowerCase().includes(f.printing))) return false; }
