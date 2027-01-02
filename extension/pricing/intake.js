@@ -567,14 +567,14 @@
     const box = $("where"), ask = blk ? null : inWhereAsk(S.cards, S.bins);
     box.hidden = false;   // always there in step 3, so the gold button under it never moves
     if (!ask) { const h = el("div", "wh"); h.append(el("b", "", "Where it goes")); box.replaceChildren(h, el("span", "dim", "Shown once the batch above can go.")); return; }
-    const key = S.batch.id + "|" + ask.n + "|" + ask.conds.join("|");
+    const key = S.batch.id + "|" + ask.n + "|" + ask.conds.join("|") + "|" + ask.sig;
     if (!S.where || S.where.key !== key || S.where.state === "wait") {
       // never asked mid-run: the pick in use stays as it is, and a batch still being read is asked about once the read is done
       if (locked()) { if (!S.where) S.where = { key, state: "wait" }; wherePaint(ask); return; }
       const me = S.where = { key, state: "load" };
       // a sheet that is slow to answer never holds the button: after 25 s the sheet's own question comes back instead
       setTimeout(() => { if (S.where !== me || me.state !== "load") return; me.state = "none"; me.note = "The Pull Sheet is slow to say where this goes, so it will ask the batch number when it files."; wherePaint(ask); SUM(); GATE(); }, WHERE_WAIT);
-      sheet({ op: "intakewhere", conds: ask.conds, n: ask.n }).then((r) => {
+      sheet({ op: "intakewhere", conds: ask.conds, n: ask.n, cards: ask.cards }).then((r) => {
         if (S.where !== me || me.state !== "load") return;   // the count or the batch changed while it ran, or it took too long
         const w = inWhereRead(r, ask.n);
         if (w) { me.state = "ok"; me.w = w; me.pick = w.options.length ? String(w.options[0].batch) : "new"; }
@@ -598,11 +598,11 @@
     w.options.slice(0, 2).forEach((o, i) => box.append(row(String(o.batch), i === 0)));
     box.append(row("new", !w.options.length));
     if (w.why && !w.options.length) box.append(el("span", "warn", w.why.charAt(0).toUpperCase() + w.why.slice(1) + "."));
-    else if (!w.options.length) box.append(el("span", "dim", "No older batch of " + ask.conds[0] + " cards has room in its column."));
+    else if (!w.options.length) box.append(el("span", "dim", "No older batch " + (ask.conds.length === 1 ? "of " + ask.conds[0] + " cards" : "these mixed cards may share") + " has room in its column."));
   }
   // only a spot found for the batch on screen, with the cards it has now, is ever used as an answer
   const whereNow = () => { const a = S.batch && S.where && S.where.state === "ok" ? inWhereAsk(S.cards, S.bins) : null;
-    return a && S.where.key === S.batch.id + "|" + a.n + "|" + a.conds.join("|") ? S.where : null; };
+    return a && S.where.key === S.batch.id + "|" + a.n + "|" + a.conds.join("|") + "|" + a.sig ? S.where : null; };
 
   // a step is running, or the one button's chain is between steps: bins and step 3 stay as they were when it started
   function locked() { return !!(S.busy || S.chain); }

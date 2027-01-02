@@ -595,9 +595,17 @@ async function main() {
     assert.deepStrictEqual(IN.inPushPlan(mc, bb, its()).ids.slice().sort(), [9001, 9004, 9005, 9006], "the left-out bin's scans are never pushed");
     const stg = (ids) => ids.map((id) => ({ id: String(id), add: 1 }));
     { // where the batch goes: what is asked, what is accepted from the sheet, and whether filing landed there
-      const cs = [{ seq: 1, bin: "1", qty: 2, cond: "Lightly Played" }, { seq: 2, bin: "2", qty: 1, cond: "Near Mint" }, { seq: 3, bin: "3", qty: 4, cond: "Damaged" }];
-      assert.deepStrictEqual(IN.inWhereAsk(cs, {}), { n: 3, conds: ["Lightly Played", "Near Mint"] });
-      assert.deepStrictEqual(IN.inWhereAsk(cs, { bin2: "out", 3: "1" }), { n: 6, conds: ["Damaged", "Lightly Played"] });
+      const cs = [{ seq: 1, bin: "1", qty: 2, cond: "Lightly Played", name: "A", num: "1/9" }, { seq: 2, bin: "2", qty: 1, cond: "Near Mint", name: "B", num: "2/9" }, { seq: 3, bin: "3", qty: 4, cond: "Damaged", name: "C", num: "3/9" }];
+      const wa = (x) => x && { n: x.n, conds: x.conds };
+      assert.deepStrictEqual(wa(IN.inWhereAsk(cs, {})), { n: 3, conds: ["Lightly Played", "Near Mint"] });
+      assert.deepStrictEqual(wa(IN.inWhereAsk(cs, { bin2: "out", 3: "1" })), { n: 6, conds: ["Damaged", "Lightly Played"] });
+      // 2027-01-01: the kept cards go along (name, number, condition, copies) so the sheet can place a mixed scan
+      { const a1 = IN.inWhereAsk(cs, {}), a2 = IN.inWhereAsk(cs, { bin2: "out", 3: "1" });
+        assert(a1.cards.length && a1.cards.every((c) => c.length === 4 && typeof c[0] === "string" && typeof c[2] === "string" && Number.isInteger(c[3])), JSON.stringify(a1.cards));
+        assert.strictEqual(a1.cards.reduce((t, c) => t + c[3], 0), a1.n); assert.strictEqual(a2.cards.reduce((t, c) => t + c[3], 0), a2.n);
+        assert.deepStrictEqual([...new Set(a1.cards.map((c) => c[2]))].sort(), a1.conds);
+        assert(a1.sig !== a2.sig && a1.sig === IN.inWhereAsk(cs, {}).sig, "sig follows the cards");
+        assert.strictEqual(IN.inWhereAsk(cs.map((c, i) => (i ? c : Object.assign({}, c, { cond: "" }))), {}).cards, undefined, "a card with no condition: no list is sent"); }
       assert.strictEqual(IN.inWhereAsk(cs, { bin1: "out", bin2: "out" }), null);
       const good = { ok: true, n: 5, options: [{ batch: 65, col: "7", start: 90, end: 94, left: 67, shift: 244 }], fresh: { batch: 82, col: "9", fits: true } };
       const w = IN.inWhereRead(good, 5); assert(w && w.options.length === 1 && w.fresh.batch === 82);
@@ -1193,7 +1201,7 @@ async function main() {
   const reread = async () => { await page.click("#again"); await page.waitForFunction(() => /✓|Read/.test(document.getElementById("rst").textContent) && !document.getElementById("go").disabled, null, { timeout: 30000 }); };
   const whereTxt = () => page.$eval("#where", (w) => [...w.querySelectorAll("label")].map((l) => (l.querySelector("input").checked ? "[x] " : "[ ] ") + l.textContent).join(" || "));
   M.where = WH; M.sheetCalls = []; await reread(); await page.waitForSelector("#where label");
-  const wq = M.sheetCalls.filter((b) => b.op === "intakewhere"); assert(wq.length === 1 && wq[0].n === 5 && Array.isArray(wq[0].conds) && wq[0].conds.length >= 1 && !("csv" in wq[0]), JSON.stringify(wq));
+  const wq = M.sheetCalls.filter((b) => b.op === "intakewhere"); assert(wq.length === 1 && wq[0].n === 5 && Array.isArray(wq[0].conds) && wq[0].conds.length >= 1 && !("csv" in wq[0]) && Array.isArray(wq[0].cards) && wq[0].cards.reduce((t, c) => t + c[3], 0) === 5, JSON.stringify(wq));
   // the box has its room from the start: the gold button sits where it sat while the spot was still loading
   M.whereHold = true; await page.click("#again"); await page.waitForFunction(() => /Finding the spot/.test(document.getElementById("where").textContent) && !document.getElementById("again").disabled, null, { timeout: 30000 });
   assert(await page.$eval("#go", (b) => b.disabled) && !(await page.$eval("#save", (b) => b.disabled)), "the gold button waits for the spot, so a pick he has not seen is never sent");

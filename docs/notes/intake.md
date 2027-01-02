@@ -295,5 +295,5 @@ conditions on my behalf in a way that's really easy".
 - Known, not fixed: a second tab can rewrite the bins without the pushed mark (`binsSave` writes the whole entry; the push mark
   and `isPushed` still stop a change); a hand push in Scan & Identify in the second between the last read and the call is
   only caught by TCGplayer's version number, if it counts a push.
-- Not done yet: the Pull Sheet still refuses a mixed scan behind an older batch, and "Where it goes" offers only a new batch for one.
+- 2027-01-02 (0.9.133, needs the Pull Sheet script of the same day): `inWhereAsk` also returns `cards` ([name, number, condition, copies] of the kept cards) and `sig`; the page sends the cards with `intakewhere` and the sig is part of the box's key, so a changed condition asks the sheet again. The sheet owns the rule (which conditions may share a batch, and never a batch that holds one of these cards in another condition, Derek: "make sure that there are no cards of the same name but different condition"); the page only shows what comes back. An older script ignores the cards and answers as before.
 
