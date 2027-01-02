@@ -1620,10 +1620,10 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       soldUse({ since: "2026-10-18", rows: [[String(k.px[key].p || k.pid), tcgPrint(key), 2, "2026-12-20"]] }); run(c.n + " " + c.s + " " + c.num); await wait(500);
       const t = el().querySelector(".pimg .sbs"), out = { card: k.n + " " + k.num, nm: nmPrice(k, key), t: t && t.textContent, h: el().getBoundingClientRect().height - h0, same: b0 === [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join(), cheap: soldTag(Object.assign({}, k, { px: { [key]: { p: k.px[key].p || k.pid, m: 2 } } }), key) };
       { const iv = invListed; invListed = () => []; soldUse({ since: "2026-10-18", rows: [[String(k.px[key].p || k.pid), tcgPrint(key), 2, "2026-12-20", 1.3, new Date().toISOString().slice(0, 10)]] }); run(c.n + " " + c.s + " " + c.num); await wait(500);
-        const e = el().querySelector(".pimg .sbs"); out.dir = { t: e && e.textContent, fits: (() => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().width <= 64; })(), h: el().getBoundingClientRect().height - h0, moved: b0 !== [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join() }; invListed = iv; }
+        const e = el().querySelector(".pimg .sbs"); out.dir = { t: e && e.textContent, fits: (() => { const g = document.createRange(); g.selectNodeContents(e); return [g.getBoundingClientRect().width, e.closest(".pimg").getBoundingClientRect().width].map(Math.round); })(), h: el().getBoundingClientRect().height - h0, moved: b0 !== [...el().querySelectorAll(".pb b")].map((x) => x.textContent).join() }; invListed = iv; }
       SOLD_BY = keep[0]; SOLD_SINCE = keep[1]; return out;
     });
-    ok(r.dir.t === "Direct +15%" && r.dir.fits && Math.abs(r.dir.h) < 0.5 && r.dir.moved, "a bid that counts on his Direct price says so in the same spot, no taller: " + JSON.stringify(r.dir));
+    ok(r.dir.t === "Direct +15%" && r.dir.fits[0] <= r.dir.fits[1] && Math.abs(r.dir.h) < 0.5 && r.dir.moved, "a bid that counts on his Direct price says so in the same spot, no taller: " + JSON.stringify(r.dir));
     ok(r.t === "sold 2×" && Math.abs(r.h) < 0.5 && r.same && !r.cheap, "the small card shows it, same height, same bids; nothing under $5: " + JSON.stringify(r));
   }
   console.log("22. thin cards: cheapest listed and the last 3 sales with dates (Derek, 2026-12-16, Vending Cubone: \"lowest listed, last 3 sold, dates\")");
