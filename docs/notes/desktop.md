@@ -30,7 +30,8 @@ jumped when the sales chip loaded). Desktop only, from 600 px and never `body.ph
 - 2027-01-02, Derek: "sometimes this hover > zoom is way too small" (a card open in a narrow window: 284 px high, squeezed between
   the card reader's line and the bids). `HOV_LEVELS`: first try clear of everything in `HOV_KEEP` and the printing chips; if that is
   under 480 px, try over the chips, then over the card reader's line and the lot strip's small print, each only when it makes the
-  picture 15%+ taller. Every price button, the price on stream with its clock, the status beside it and a warning under it are never covered.
+  picture 15%+ taller. Every price button, the price on stream with its clock, the status beside it and any warning (weak
+  room, "Claude reads X") are never covered; the red "JAPANESE CARD" tag only when there is no other spot.
 Display only, no bid changed; the phone looks as before. `node scripts/desk-check.js` (660 and 1280).
 
 Phone pass (same request, 2026-12-22, bridge 0.16.35, no APK): with the panel dragged shorter than the card, a last-sold line or an
