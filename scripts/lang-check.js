@@ -337,6 +337,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     await page.locator("#findp .findq").fill("pikachu 16"); await page.locator('#findp .findres .alt[data-pid="9011"]').click();
     await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="1"]').textContent)); assert.deepStrictEqual([M.store.lgB77.picks[501].kind, M.store.lgB77.picks[501].pid, M.store.lgB77.picks[501].hand], ["jp", "9011", true]);
     assert(!/Read on the scan/.test(await row(1).textContent()));
+    { const n1 = row(1).locator("input.num").first(); await n1.fill("16"); await n1.blur(); await page.waitForFunction(() => document.querySelector('.lr[data-seq="1"] input.num').value === "16"); assert.strictEqual(M.store.lgB77.picks[501].pid, "9011", "a typed number keeps the card he found"); }
     await row(3).locator("button.find").click(); await page.locator('#findp .findlang button[data-lang="zh"]').click(); await page.waitForSelector("#findp .findq");
     await page.locator("#findp .findq").fill("ditto"); await page.locator('#findp .findres .alt[data-pid="9006"]').click();
     await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="3"]').textContent)); assert(/No listing title yet/.test(await row(3).textContent())); assert.strictEqual(M.store.lgB77.picks[503].title, "");
@@ -346,6 +347,8 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     let q = L2.lgPropose(ITEMS[0], L2.lgFixed({ error: "x", language: "jp", name: "" }, {}), null); assert.strictEqual(q.lang, "", "the reader's own guess on a failed reading is never the language");
     q = L2.lgPropose(ITEMS[0], L2.lgFixed({ blank: true, number: "999" }, { lang: "zh" }), null); assert.deepStrictEqual([q.lang, q.unread, q.read.number, q.pick], ["zh", true, "", null], "only the number he typed counts on an unread scan");
     q = L2.lgPropose(ITEMS[0], L2.lgFixed(null, { number: "5" }), null); assert.strictEqual(q.lang, "");
+    { M.store.lgB77.reads[502] = { error: "API busy (529)" }; await open(); assert.strictEqual(await page.locator("#read").isVisible(), true); await row(2).locator("button.find").click(); await page.locator('#findp .findlang button[data-lang="jp"]').click(); await page.waitForSelector("#findp .findq"); await page.locator("#findp .findq").fill("pikachu 16"); await page.locator('#findp .findres .alt[data-pid="9011"]').click();
+      await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="2"]').textContent)); const a3 = M.asks; await open(); assert.strictEqual(await page.locator("#read").isHidden(), true, "a scan he finished by hand is not offered for reading again"); assert.strictEqual(M.asks, a3); assert.strictEqual(M.store.lgB77.picks[502].pid, "9011"); }
     ok("a scan that couldn't be read: he picks the language, searches, and types the number; nothing is proposed for him");
   }
   await browser.close();
