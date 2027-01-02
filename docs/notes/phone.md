@@ -249,3 +249,22 @@ here (no Android build in the checks beyond compiling); scripts/phone-check.js 2
   a box that opened for another listing (`open`) are the big red alert (`WARN.pb`, 20 s), which a later Custom answer does not
   clear; no offer when the lot ended over 90 s ago; a tap within 400 ms of the offer appearing is ignored; the "opening" line
   lasts 15 s; "Go Back" is tapped only on itself or its own parent; the success line ends with the listing's name.
+
+2027-01-02, pre-bid buttons (Derek, 12:08 PM PT: "Right now it's just being an afterthought as some text at the bottom of the
+screen. Feels like we're missing an opportunity to have some clever design"). The "lot over · tap to pre-bid" link is gone.
+Between lots the bid buttons themselves are the pre-bid buttons: `preOK()` (app has `prebid`, the lot is over, it has a title,
+`lot.seller` is the seller in front, 0.4 s to 90 s since `LOT_END_AT`) puts `pre` on #phonecard, and a `cardcomp-bid` in that
+state goes to `prebidSend` instead of `A.bid`. One tap, as for a live bid; Submit is still his. The first 0.4 s stay a normal
+bid tap, so a finger already on its way gets "sold", never a pre-bid.
+- The ribbon is `em::after` painted OVER the condition label (`data-pb`), absolutely placed; the label's own text only turns
+  transparent. No box inside or outside a button changes (phone-check 25 compares every box with the class on and off, at 360,
+  250 and 205). Under `nw` the words are "NM PRE". The "+15%" tag and "lot" mark are covered while the ribbon shows.
+- Result on the button itself: `FLASH` "…" while the box opens, green "in box ✓", red "not entered" / "check box!" (`.fl.bad`).
+  The status line and the red alerts are as before.
+
+2027-01-02, greyed-out list during the second look (Derek: "the first result is the correct one but it's still doing some
+processing so it's grayed out and I can't tap into it"). A weak first read starts the automatic second look, which set the
+state back to "read": dimmed, taps refused, although the first read's early name had already filled the list for this very
+card. Now `READING.usable` (set in `retake` when the first read had a name and the list was filled since this scan began,
+`FILL_AT >= p.at`) keeps it at "check": lit and tappable. A list that is still the last card's stays dimmed. A card he taps
+is kept through the second look as before (`keepOn`).

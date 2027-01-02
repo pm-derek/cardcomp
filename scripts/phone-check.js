@@ -1888,6 +1888,36 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
       ok(end.reads === 2 && /blastoise/i.test(mid.shown) && !mid.dim && !/bagon/i.test(mid.alt) && /blastoise/i.test(end.shown) && /charizard/i.test(end.alt) && /use it/.test(end.alt),
         `a card he chose stays, undimmed, through the second look; its answer is offered under it${partial ? " (early name shown)" : ""} (${JSON.stringify([mid, end])})`);
     }
+    // the first read's early name filled the list; the second look must not grey it out or block a tap on it
+    // (Derek, 2027-01-02: "the first result is the correct one but it's still doing some processing so it's grayed out")
+    {
+      await page.evaluate(() => { if (window.__phone.find()) window.__phone.blur(); window.__phone.setMode("card"); });
+      await page.evaluate(() => { window.__seq = [{ name: "Blastoise", number: "", confidence: 0.4 }, { name: "Blastoise", number: "2", total: "102" }]; window.__reads = 0;
+        window.recogRead = async (img, mk, key, onP) => { window.__reads++; const full = Object.assign({ card_visible: true, name: "Pikachu", number: "58", total: "102", language: "en", rarity: "Holo Rare", finish: "", set: "Base", confidence: 0.95, box: [300, 300, 700, 600] }, window.__seq.shift() || {});
+          if (onP) { await new Promise((z) => setTimeout(z, 150)); onP({ card_visible: true, name: full.name, language: "en", number: full.number, total: "", rarity: "", stamp: "", finish: "", set: "", confidence: null, item: "card", ptype: "" }, 150); await new Promise((z) => setTimeout(z, 300)); }
+          return { read: full, ms: 900, model: "claude-sonnet-5-5", cost: 0 }; }; });
+      const fr = () => page.evaluate(() => window.__phone.frame(window.__lastReq, "data:image/jpeg;base64,", 720, 1560));
+      const st = () => page.evaluate(() => { const pc = document.querySelector("#phonecard"); return { reading: pc.classList.contains("reading"), partial: pc.classList.contains("partial"), op: getComputedStyle(document.querySelector("#phonebar")).opacity, n: document.querySelectorAll("#results .card").length, name: (document.querySelector("#results .card .nm, #results .card b") || {}).textContent || "", state: window.__phone.scanState() }; });
+      await page.evaluate(() => window.__phone.readNow("bar")); await page.waitForTimeout(100);
+      const g0 = (await calls()).filter((x) => x.n === "grab").length;
+      await fr(); await page.waitForTimeout(900);   // first read answered weak: the second look has asked for its picture
+      const mid = await st(), g1 = (await calls()).filter((x) => x.n === "grab").length;
+      const tile = await page.$("#phonebar .pki, #phonebar .pb, #phonebar .pn");
+      const before = await page.evaluate(() => document.querySelector("#phonebar").innerHTML.length);
+      if (tile) await tile.tap(); await page.waitForTimeout(200);
+      const shook = await page.evaluate(() => document.querySelector("#phonecard").classList.contains("shake") || (document.querySelector("#phonecard").parentNode.classList || { contains: () => false }).contains("shake") || !!document.querySelector(".shake"));
+      await fr(); await page.waitForTimeout(2500);
+      const end = await st();
+      ok(g1 === g0 + 1 && mid.n > 0 && mid.op === "1" && mid.state === "check" && !shook && end.state !== "read" && await page.evaluate(() => window.__reads) === 2,
+        "the second look after an early name: the list is lit (not greyed), a tap on it is not refused, and both reads ran: " + JSON.stringify([mid, shook, end]));
+      // an older card's list with no early name from this scan stays dimmed through the second look
+      await page.evaluate(() => { window.__seq = [{ card_visible: false, name: "", confidence: 0 }, { name: "Pikachu" }]; window.__reads = 0;
+        window.recogRead = async () => { window.__reads++; return { read: Object.assign({ card_visible: true, name: "Pikachu", number: "58", total: "102", language: "en", rarity: "Common", finish: "", set: "Base", confidence: 0.95, box: [300, 300, 700, 600] }, window.__seq.shift() || {}), ms: 900, model: "claude-sonnet-5-5", cost: 0 }; }; });
+      await page.evaluate(() => window.__phone.readNow("bar")); await page.waitForTimeout(100); await fr(); await page.waitForTimeout(500);
+      const old = await st();
+      await fr(); await page.waitForTimeout(2000);
+      ok(old.state === "read" && old.op !== "1", "no early name (the list is the last card's): it stays dimmed through the second look: " + JSON.stringify(old));
+    }
     await page.evaluate(() => { window.recogRead = window.__rr || window.recogRead; window.__auto = null; });
   }
 
@@ -1919,97 +1949,112 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
   }
 
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
-  console.log("25. pre-bid on the phone (Derek, 2027-01-01): a bid tapped after the lot is over is offered as a pre-bid, one more tap fills Whatnot's box");
+  console.log("25. pre-bid on the phone (Derek, 2027-01-02: not \"some text at the bottom\"): between lots the bid buttons themselves are the pre-bid buttons");
   {
-    const stat = () => page.evaluate(() => { const st = document.querySelector("#phonestat"), a = st.querySelector("a.pbgo"); return { t: st.textContent, link: a ? a.textContent : "", ok: !!st.querySelector(".okn"), bad: !!st.querySelector(".bad") }; });
-    const nPre = async () => (await calls()).filter((x) => x.n === "prebid");
-    const tapBid = (amt, why) => page.evaluate(([a, w]) => { window.postMessage({ type: "cardcomp-bid", amount: a, name: "Made Up Card" }, location.origin); return new Promise((res) => setTimeout(() => { window.__phone.bidAck({ ok: false, why: w }); res(); }, 150)); }, [amt, why]);
-    await page.evaluate(() => window.__phone.setMode("card"));
-    await feed(live(300, 2, "00:08", "someone_else", 3)); await page.waitForTimeout(200);
-    await tapBid("12", "under"); await page.waitForTimeout(200);
-    ok(!(await stat()).link, "while the lot runs, a bid tap never offers a pre-bid");
-    await feed(sold(300, 9, "someone_else")); await page.waitForTimeout(400);
-    await tapBid("12", "sold"); await page.waitForTimeout(250);
-    const o1 = await stat();
-    ok(/pre-bid \$12/.test(o1.link) && (await nPre()).length === 0, "after the lot is over, the bid tap offers \"tap to pre-bid $12\" and nothing is sent yet: " + JSON.stringify(o1));
-    await page.evaluate(() => document.querySelector("#phonestat a.pbgo").click()); await page.waitForTimeout(100);
-    const c0 = await nPre();
-    await page.waitForTimeout(300);
-    await page.evaluate(() => document.querySelector("#phonestat a.pbgo").click()); await page.waitForTimeout(200);
-    const c1 = await nPre();
-    ok(c0.length === 0, "a tap in the first moment after the offer appears sends nothing");
-    await page.evaluate(() => { const st = document.querySelector("#phonestat"); (st.firstElementChild || st).click(); }); await page.waitForTimeout(150);
-    ok((await nPre()).length === 1 && /opening the pre-bid box/.test((await stat()).t), "a second tap while the box opens does nothing");
-    ok(c1.length === 1 && c1[0].a[0] === "Card on screen #300" && c1[0].a[1] === "domvault_card" && c1[0].a[2] === "12", "a tap on the offer asks the app once, with the lot's own title, its seller and the amount: " + JSON.stringify(c1));
+    const stat = () => page.evaluate(() => { const st = document.querySelector("#phonestat"); return { t: st.textContent, ok: !!st.querySelector(".okn"), bad: !!st.querySelector(".bad") }; });
+    const nOf = async (n) => (await calls()).filter((x) => x.n === n);
+    const tap = (amt) => page.evaluate((a) => { window.postMessage({ type: "cardcomp-bid", amount: a, name: "Made Up Card" }, location.origin); return new Promise((res) => setTimeout(res, 120)); }, amt);
+    const look = () => page.evaluate(() => {
+      const pc = document.querySelector("#phonecard"), bs = [...document.querySelectorAll("#phonebar .pb")].filter((b) => b.clientWidth > 0);
+      const rib = bs.map((b) => { const e = b.querySelector("em"); if (!e) return ""; const cs = getComputedStyle(e, "::after"); if (!/PRE/.test(cs.content)) return "";
+        const g = document.createElement("canvas").getContext("2d"); g.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; const txt = (e.dataset.pb || "") + (/PRE-BID/.test(cs.content) ? " PRE-BID" : " PRE");
+        return g.measureText(txt).width + txt.length * (parseFloat(cs.letterSpacing) || 0) <= b.clientWidth - 2 ? "PRE" : "CUT " + txt; }).filter((c) => c === "PRE").length;
+      const geo = () => bs.map((b) => [b, ...b.children].map((c) => { const r = c.getBoundingClientRect(); return (c.tagName === "EM" ? [r.top, r.height] : [r.left, r.top, r.width, r.height]).map((v) => Math.round(v * 10) / 10).join(","); }).join("/")).join(" | ") + " h" + pc.getBoundingClientRect().height;
+      const g1 = geo(); let same = true, diff = ""; if (pc.classList.contains("pre")) { pc.classList.remove("pre"); const g2 = geo(); same = g2 === g1; pc.classList.add("pre"); if (!same) { const A1 = g1.split(" | "), A2 = g2.split(" | "); diff = A1.map((x, i) => x === A2[i] ? "" : i + ": " + x + " != " + A2[i]).filter(Boolean).slice(0, 2).join(" ;; "); } }
+      const over = bs.map((b) => { const e = b.querySelector("em"); return e && e.scrollWidth > e.clientWidth ? e.textContent + " " + e.scrollWidth + "/" + e.clientWidth : ""; }).filter(Boolean).join(",");
+      return { nb: bs.filter((b) => !b.classList.contains("wait")).length, same, diff, over, dbg: bs.slice(0, 2).map((b) => { const e = b.querySelector("em"); return b.className + ":" + (e ? e.scrollWidth + "/" + e.clientWidth + getComputedStyle(e, "::after").content : "no em"); }).join(" ; "), pre: pc.classList.contains("pre"), n: bs.length, rib, rects: bs.map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(","); }).join(" | "),
+        txt: bs.map((b) => [...b.children].map((c) => { const r = c.getBoundingClientRect(), br = b.getBoundingClientRect(); return r.height > 0 && (r.top < br.top - 0.5 || r.bottom > br.bottom + 0.5) ? "OUT" : ""; }).join("")).join(""),
+        h: pc.getBoundingClientRect().height, flash: (document.querySelector("#phonebar .pb.fl b") || {}).textContent || "", flbad: !!document.querySelector("#phonebar .pb.fl.bad"),
+        top: bs.map((b) => { const e = b.querySelector("em"); return e ? Math.round(e.getBoundingClientRect().top - b.getBoundingClientRect().top) : -1; })[0] };
+    });
+    await page.evaluate(() => { if (window.__phone.find()) window.__phone.blur(); window.__phone.setMode("card"); });
+    await page.evaluate(() => run("blastoise base set")); await page.waitForTimeout(600); await page.tap("#phonebar .pn"); await page.waitForTimeout(300);
+    await feed(live(300, 2, "00:08", "someone_else", 3)); await page.waitForTimeout(300);
+    const l0 = await look();
+    const b0 = (await nOf("bid")).length;
+    await tap("12");
+    ok(!l0.pre && l0.rib === 0 && l0.n >= 4 && (await nOf("bid")).length === b0 + 1 && (await nOf("prebid")).length === 0, "while the lot runs: plain bid buttons, and a tap goes to the Custom box as always");
+    await page.waitForTimeout(2700);
+    await feed(sold(300, 9, "someone_else"));
+    const l1 = await look();
+    await tap("12");
+    ok(!l1.pre && (await nOf("bid")).length === b0 + 2 && (await nOf("prebid")).length === 0, "the first moment after the lot ends is still a normal bid tap: a finger already on its way never starts a pre-bid");
+    await page.waitForTimeout(3000);
+    const l2 = await look();
+    ok(l2.pre && l2.rib === l2.nb && l2.nb >= 4 && l2.n === l0.n, "then every bid button wears the PRE-BID ribbon: " + JSON.stringify({ pre: l2.pre, rib: l2.rib, n: l2.n, dbg: l2.dbg }));
+    ok(l2.same && l2.rects === l0.rects && !l2.txt, "the ribbon is the condition label itself: no button, no line inside a button and no part of the panel moves or changes size with it: " + JSON.stringify({ same: l2.same, out: l2.txt, diff: l2.diff }));
+    await tap("12");
+    const c1 = await nOf("prebid");
+    await tap("12");
+    ok(c1.length === 1 && c1[0].a[0] === "Card on screen #300" && c1[0].a[1] === "domvault_card" && c1[0].a[2] === "12" && (await nOf("bid")).length === b0 + 2, "one tap on a bid button asks the app for a pre-bid once, with the lot's own title, its seller and the amount, and not for a Custom bid: " + JSON.stringify(c1));
+    ok((await nOf("prebid")).length === 1 && /opening the pre-bid box/.test((await stat()).t), "a second tap while the box opens sends nothing");
     await page.evaluate(() => window.__phone.prebidAck({ ok: true, name: "Card on screen", amount: 12, qty: 328 })); await page.waitForTimeout(200);
-    const o2 = await stat();
-    ok(o2.ok && /\$12/.test(o2.t) && /Submit/.test(o2.t) && !o2.link, "the answer says the amount is in the box and Submit is his: " + JSON.stringify(o2));
+    const o2 = await stat(), l3 = await look();
+    ok(o2.ok && /^\$12 in the box · check, then Submit/.test(o2.t) && /in box/.test(l3.flash) && !l3.flbad && l3.rects === l0.rects, "the button turns green \"in box ✓\" and the line says the amount is in the box and Submit is his: " + JSON.stringify([o2, l3.flash]));
     await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "more than one listing with this name" })); await page.waitForTimeout(200);
-    const o3 = await stat();
+    const o3 = await stat(), l4 = await look();
+    ok(o3.bad && /^Nothing entered: more than one listing/.test(o3.t) && /not entered/.test(l4.flash) && l4.flbad, "a refusal: the button turns red \"not entered\" and the line leads with \"Nothing entered\", then the reason: " + JSON.stringify([o3, l4.flash]));
     await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the box changed while the amount went in", left: true })); await page.waitForTimeout(200);
     const o3b = await stat();
     const w1 = await page.evaluate(() => (document.querySelector("#phonealert") || {}).textContent || "");
     await page.evaluate(() => window.__phone.bidAck({ ok: true })); await page.waitForTimeout(150);
     const w2 = await page.evaluate(() => (document.querySelector("#phonealert") || {}).textContent || "");
-    ok(/CHECK THE PRE-BID BOX/.test(w1) && /\$12/.test(w1) && /CHECK THE PRE-BID BOX/.test(w2), "an amount that may be left in the box is also the big red alert, and a later Custom answer does not clear it: " + w1);
+    ok(o3b.bad && /^CHECK THE BOX: \$12 may be in it/.test(o3b.t) && !/Nothing entered/.test(o3b.t) && /CHECK THE PRE-BID BOX/.test(w1) && /\$12/.test(w1) && /CHECK THE PRE-BID BOX/.test(w2), "an amount that may be left in the box is never called \"Nothing entered\": big red alert, which a later Custom answer does not clear: " + w1);
     await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the open box is for another listing", open: true })); await page.waitForTimeout(150);
     const w3 = await page.evaluate(() => (document.querySelector("#phonealert") || {}).textContent || "");
     ok(/CLOSE THE PRE-BID BOX/.test(w3) && /Nothing entered/.test(w3), "a box that opened for another listing: the alert says to close it: " + w3);
     await page.evaluate(() => { const a = document.querySelector("#phonestat"); (a.firstElementChild || a).click(); }); await page.waitForTimeout(150);
     ok(await page.evaluate(() => !document.body.classList.contains("ph-list")), "a tap on a finished pre-bid line does not change the view");
-    ok(o3b.bad && /^CHECK THE BOX: \$\d+ may be in it/.test(o3b.t) && !/Nothing entered/.test(o3b.t), "an amount that may still be in the box is never called \"Nothing entered\": " + JSON.stringify(o3b));
-    ok(o3.bad && /more than one listing/.test(o3.t) && /^Nothing entered/.test(o3.t), "a refusal leads with \"Nothing entered\", then its reason: " + JSON.stringify(o3));
-    // the offer is for the lot that ended: once the next lot starts, a tap on it enters nothing
-    await tapBid("15", "sold"); await page.waitForTimeout(250);
-    ok(/pre-bid \$15/.test((await stat()).link), "a new offer shows");
+    // the next lot starts: plain bid buttons again, and a tap is a Custom bid
     await feed(live(301, 1, "00:15", "", 2)); await page.waitForTimeout(300);
-    await page.evaluate(() => { const a = document.querySelector("#phonestat a.pbgo"); if (a) a.click(); }); await page.waitForTimeout(200);
-    ok((await nPre()).length === 1 && /^Nothing entered: the next lot started/.test((await stat()).t), "the next lot has started: the old offer sends nothing and says so");
-    // another seller's stream in front (he swiped): the offer made on the first seller enters nothing
-    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
-    await tapBid("15", "sold"); await page.waitForTimeout(250);
-    ok(/pre-bid \$15/.test((await stat()).link), "an offer on the first seller's ended lot");
+    const l5 = await look(), b1 = (await nOf("bid")).length;
+    await tap("15");
+    ok(!l5.pre && l5.rib === 0 && (await nOf("bid")).length === b1 + 1 && (await nOf("prebid")).length === 1, "the next lot has started: the ribbon is gone and a tap is a Custom bid again");
+    // another seller's stream in front (he swiped): no pre-bid buttons for the first seller's lot
+    await page.waitForTimeout(2700); await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(3000);
+    ok((await look()).pre, "the second lot is over: pre-bid buttons again");
     await feed(sold(301, 4, "someone_else").map((x) => x.t === "domvault_card" ? Object.assign({}, x, { t: "other_seller9" }) : x)); await page.waitForTimeout(400);
-    await page.evaluate(() => { const a = document.querySelector("#phonestat a.pbgo"); if (a) a.click(); }); await page.waitForTimeout(200);
-    ok((await nPre()).length === 1 && /another seller/.test((await stat()).t), "another seller's stream in front: nothing is sent: " + JSON.stringify(await stat()));
-    // one offer per bid tap: a "sold" answer with no fresh tap offers nothing
-    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
-    await page.evaluate(() => new Promise((res) => setTimeout(() => { window.__phone.bidAck({ ok: false, why: "sold" }); res(); }, 100)));
-    await page.waitForTimeout(200);
-    ok(!(await stat()).link, "no bid tap, no offer");
-    // a lot that ended long ago: no offer (the card on screen is likely another one by now)
-    await page.evaluate(() => { window.__now = Date.now; const t0 = Date.now(); Date.now = () => t0 + 100e3; });
-    await tapBid("12", "sold"); await page.waitForTimeout(250);
-    const stale = (await stat()).link;
-    await page.evaluate(() => { Date.now = window.__now; });
-    ok(!stale, "a bid tap 100 s after the lot ended offers no pre-bid");
-    // the part that matters is never cut on a narrow panel (QA, 2027-01-02: "CHECK THE BOX" was lost at 250 and 205 px)
+    await page.evaluate(() => window.__phone.paintNow()); const l6 = await look(), b2 = (await nOf("bid")).length;
+    await tap("15");
+    ok(!l6.pre && (await nOf("prebid")).length === 1 && (await nOf("bid")).length === b2 + 1, "another seller's stream in front: no pre-bid buttons, nothing is sent as a pre-bid");
+    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400); await page.evaluate(() => window.__phone.paintNow());
+    ok((await look()).pre, "back on the lot's own seller: pre-bid buttons");
+    // a lot that ended long ago: the card on screen is likely another one by now
+    await page.evaluate(() => { window.__now = Date.now; const t0 = Date.now(); Date.now = () => t0 + 100e3; window.__phone.paintNow(); });
+    const l7 = await look(); await tap("12");
+    const stale = (await nOf("prebid")).length;
+    await page.evaluate(() => { Date.now = window.__now; window.__phone.paintNow(); });
+    ok(!l7.pre && stale === 1, "100 s after the lot ended: plain buttons, no pre-bid");
+    // an app without the pre-bid call (older APK)
+    await page.evaluate(() => { window.__pb = window.Android.prebid; delete window.Android.prebid; window.__phone.paintNow(); });
+    const l8 = await look(); await tap("12");
+    ok(!l8.pre && (await nOf("prebid")).length === 1, "an older app without the pre-bid call: plain buttons");
+    await page.evaluate(() => { window.Android.prebid = window.__pb; window.__phone.paintNow(); });
+    // narrow panels: same buttons with and without the ribbon, and the result lines lead uncut
+    await page.waitForTimeout(2800);   // the "copied ✓" flash of the last tap is over
     for (const w of [250, 205]) {
-      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(200);
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => { window.__phone.sizeNow(); window.__phone.paintNow(); }); await page.waitForTimeout(250);
+      const on = await look();
+      await page.evaluate(() => { window.__now = Date.now; const t0 = Date.now(); Date.now = () => t0 + 100e3; window.__phone.paintNow(); });
+      const off = await look();
+      await page.evaluate(() => { Date.now = window.__now; window.__phone.paintNow(); });
       const lead = (n) => page.evaluate((n) => {
         const st = document.querySelector("#phonestat"), tw = document.createTreeWalker(st, NodeFilter.SHOW_TEXT), t = tw.nextNode();
         if (!t || t.data.length < n) return { fits: false, t: st.textContent };
         const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, n);
         return { fits: r.getBoundingClientRect().right <= st.getBoundingClientRect().right + 0.5 && st.getBoundingClientRect().height < 24, t: st.textContent };
       }, n);
-      await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
-      await tapBid("1250", "sold"); await page.waitForTimeout(250);
-      const f0 = await lead("lot over · tap to pre-bid $1250".length);
       await page.evaluate(() => window.__phone.prebidAck({ ok: true, name: "Card on screen", amount: 1250, qty: 328 })); await page.waitForTimeout(150);
-      const f1 = await lead((w === 250 ? "$1250 in the box · check, then Submit" : "$1250 in the box · check").length);
+      const f1 = await lead("$1250 in the box · check".length);
       await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "more than one listing with this name" })); await page.waitForTimeout(150);
       const f2 = await lead("Nothing entered".length);
       await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the box changed while the amount went in", left: true })); await page.waitForTimeout(150);
       const f3 = await lead("CHECK THE BOX".length);
-      ok(f0.fits && f1.fits && f2.fits && f3.fits, w + " px: the offer with its amount, \"$1250 in the box · check\", \"Nothing entered\" and \"CHECK THE BOX\" all show uncut, on one row: " + JSON.stringify([f0, f1, f2, f3]));
+      ok(on.pre && !off.pre && on.rib === on.nb && on.nb >= 4 && on.same && !on.txt, w + " px: the ribbon is on every button, uncut, and nothing is anywhere else than without it: " + JSON.stringify({ n: on.n, rib: on.rib, same: on.same, out: on.txt, diff: on.diff, over: on.over }));
+      ok(f1.fits && f2.fits && f3.fits, w + " px: \"$1250 in the box · check\", \"Nothing entered\" and \"CHECK THE BOX\" show uncut, on one row: " + JSON.stringify([f1, f2, f3]));
+      await page.waitForTimeout(6200);
     }
     await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(150);
-    // an app without the pre-bid call (older APK): no offer at all
-    await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
-    await page.evaluate(() => { window.__pb = window.Android.prebid; delete window.Android.prebid; });
-    await tapBid("12", "sold"); await page.waitForTimeout(250);
-    ok(!(await stat()).link, "an older app without the pre-bid call: nothing is offered");
-    await page.evaluate(() => { window.Android.prebid = window.__pb; });
   }
 
   await browser.close(); srv.close();

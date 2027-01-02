@@ -73,7 +73,7 @@
   const checkOff = (k) => { if (SCAN.checks.delete(k)) paintScan(); };
   P.scanState = () => SCAN.st;   // tests
   function scanNow() {
-    if (readBusy()) return READING.phase === "partial" ? "check" : "read";
+    if (readBusy()) return READING.phase === "partial" || READING.usable ? "check" : "read";
     if (!SCAN.post) return SCAN.st === "again" && Date.now() < SCAN.until ? "again" : "idle";
     for (const [k, t] of SCAN.checks) if (Date.now() > t) SCAN.checks.delete(k);
     if (SCAN.checks.size) return "check";
@@ -140,6 +140,11 @@
     READING = null;
     readState(true, "frame");
     if (READING) READING.second = true;   // his own tap during the second look is never taken for a double tap
+    // The first read's early name already filled the list for THIS card, and the second look only takes another picture of it.
+    // So the list stays lit and tappable through the second look (Derek, 2027-01-02: "the first result is the correct one but
+    // it's still doing some processing so it's grayed out and I can't tap into it"). Never when the list is an older card's
+    // (nothing filled since this scan began): that one stays dimmed, so an old card's bid is never sent.
+    if (READING && res && res.read && res.read.name && FILL_AT >= p.at && cands().length) { READING.usable = true; paintScan(); }
     return true;
   }
   // the second look found nothing (no card, an error, no picture): the first read's answer is the one that shows
@@ -562,6 +567,7 @@
   function endLot(st) {
     if (!lot || lot.ended) return;
     lot.ended = true; LOT_END_AT = Date.now(); KEEP = ALT = null; setTimeout(() => { try { paintBar(); } catch (_) {} }, 0);
+    for (const ms of [450, 90e3 + 100]) setTimeout(() => { try { paintBar(); } catch (_) {} }, ms);   // pre-bid buttons on, then off
     // a sold screen that flickers (or comes back after the app is switched away and back) can restart the same lot; with
     // no bid seen since and the same price, it is that lot again. 3 min: domvault_card 2026-10-29 logged "#200 $4" twice
     // 90 s apart, and "#205 $20" three times
@@ -886,7 +892,7 @@
       case "cardcomp-auto-config": A.setCfg(JSON.stringify({ mode: d.mode, model: d.model })); state(); break;
       case "cardcomp-auto-read": P.readNow("app"); break;
       case "cardcomp-bid": {   // copied always; with the screen reader on, the app also opens Whatnot's Custom sheet and enters it
-        LASTBID = { amount: Math.floor(+d.amount) || 0, at: Date.now() };
+        if (preOK()) { prebidSend(d.amount); if (MODE === "list") setTimeout(() => { if (MODE === "list") setMode("card"); }, 900); break; }
         let r = {}; try { r = JSON.parse(A.bid(String(d.amount), String(d.name || "")) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
         if (r.pending) { FLASH = { txt: "…", cond: (typeof LAST_TAP !== "undefined" && LAST_TAP && LAST_TAP.cond) || "NM", until: Date.now() + 4000 }; paintBar(); }
         else P.bidAck(r);
@@ -1252,7 +1258,13 @@
     "#phonebar .pb em .pnm{font-weight:700;font-size:10px}#phonebar .pb small .ppm{color:var(--ink)}#phonebar .pb small i.pof{margin:0 2px}#phonebar .pb small.pby i.pof{color:var(--gold);font-style:normal;font-weight:600}#phonecard.nof #phonebar .pb small.pby{letter-spacing:-.35px}#phonecard.nof #phonebar .pb small.pby i.pof{font-size:inherit;margin:0 1px}" +
     "#phonebar .zl.z1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}" +
     "#phonebar .prow.zp .pb em{color:var(--gold)}#phonebar .prow.zp .pb.alt{border-style:dashed;background:none}#phonebar .prow.zp .pb.alt em,#phonebar .prow.zp .pb.alt b{color:var(--dim)}" +
-    "#phonebar .prow.dim .pb{opacity:.45;border-style:dashed}#phonebar .pb.wait{opacity:.55}#phonebar .pb.fl{background:var(--green);border-color:var(--green)}#phonebar .pb.fl b{color:#000;font-size:12px}#phonebar .pb.fl em,#phonebar .pb.fl small{color:#000!important}" +
+    "#phonebar .prow.dim .pb{opacity:.45;border-style:dashed}#phonebar .pb.wait{opacity:.55}#phonecard.pre #phonebar .pb:not(.fl){border-color:#2dd4bf;background:rgba(45,212,191,.13)}" +
+    // the ribbon is painted over the condition label and takes no room: the label's own text only turns invisible, so not
+    // even a line inside a button shifts (phone-check 25 compares every box with and without it)
+    "#phonecard.pre #phonebar .pb:not(.fl):not(.wait) em{position:relative;color:transparent!important}#phonecard.pre #phonebar .pb:not(.fl):not(.wait) em *{color:transparent!important}" +
+    "#phonecard.pre #phonebar .pb:not(.fl):not(.wait) em::after{content:attr(data-pb) ' PRE-BID';position:absolute;left:50%;top:-1px;bottom:-1px;width:200px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;white-space:nowrap;background:#2dd4bf;color:#04211d;font-size:8px;font-weight:800;letter-spacing:0;pointer-events:none}" +
+    "#phonecard.pre.nw #phonebar .pb:not(.fl):not(.wait) em::after{content:attr(data-pb) ' PRE';font-size:8px}" +
+    "#phonebar .pb.fl.bad{background:var(--red);border-color:var(--red)}#phonebar .pb.fl{background:var(--green);border-color:var(--green)}#phonebar .pb.fl b{color:#000;font-size:12px}#phonebar .pb.fl em,#phonebar .pb.fl small{color:#000!important}" +
     "#phonebar .pks{flex:0 0 52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px dashed var(--line);border-radius:7px;cursor:pointer;color:var(--dim);font-size:10px}#phonebar .pks b{font-size:18px}" +
     "#phonebar .pki .pkz{color:var(--gold);font-weight:700}" +
     "#phonebar .pk{padding:3px 0 2px}#phonebar .pkh{font-size:10.5px;color:var(--dim)}#phonebar .pkh b{color:var(--gold);font-size:12px;margin-right:4px}" +
@@ -1322,7 +1334,7 @@
     "#phonecard.x7.s6 #phonebar .pc>.prow .pb.pri{height:28px}#phonecard.x7.s6 #phonebar{row-gap:1px}#phonecard.x7.s6 #phonebar .pq{height:17px}#phonecard.x7.s6 #phonebar .pp{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px}" +
     "#phonecard.shake{animation:phsh .3s 2}@keyframes phsh{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}" +
     "#phonecard.reading:not(.partial) #phonebar{opacity:.35;filter:grayscale(.6)}#phonecard.reading:not(.partial) #phonealert{opacity:.4}" +
-    "#phonestat{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0 2px;cursor:pointer}#phonestat:empty{display:none}#phonestat a{color:var(--blue)}#phonestat a.pbgo{display:block;overflow:hidden;text-overflow:ellipsis;padding:3px 0;margin:-3px 0}#phonestat .bad{color:var(--red)}";
+    "#phonestat{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0 2px;cursor:pointer}#phonestat:empty{display:none}#phonestat a{color:var(--blue)}#phonestat .bad{color:var(--red)}";
   // The full view, lean (Derek, 2026-11-30: "on mobile I just want the prices and to know they were recently updated"): one
   // line a condition (condition, price with its ✓ age, max bid, net); the reading line under each row, the NM bid table, the
   // speed and sale lines move under "details"; no "+ add" (the phone has no cart) and no % column. A row whose estimate is
@@ -1438,7 +1450,6 @@
     }, true);
     wrapEl.addEventListener("contextmenu", (e) => { if (e.target.closest(".pimg, .pkim")) e.preventDefault(); });
     wrapEl.querySelector("#phonestat").onclick = (e) => {
-      if (e.target.closest("a.pbgo")) { e.preventDefault(); prebidGo(); return; }
       if (NOTE && (NOTE.act === "wait" || NOTE.act === "done") && NOTE.until > Date.now()) return;   // a tap on a pre-bid line never changes the view
       if (e.target.closest("a.fr")) { e.preventDefault(); if (P.lastFrame && typeof zoom === "function") { setMode("list"); zoom(P.lastFrame); } return; }
       setMode("list");
@@ -1814,6 +1825,7 @@
   function paintBar() {
     try { paintGoalLines(); } catch (_) {}
     const w = wrap(); if (!w) return;
+    { const pc = w.querySelector("#phonecard") || (w.id === "phonecard" ? w : null); if (pc) pc.classList.toggle("pre", preOK()); }
     const el = w.querySelector("#phonebar");
     const jpEdge = (on) => { const pc = w.querySelector("#phonecard") || (w.id === "phonecard" ? w : null); if (pc) pc.classList.toggle("jpmis", !!on); };
     const tools = (FIND ? `<span class="st" data-t="full" title="the full view" style="font-size:12px;font-weight:700">full</span>` : `<span class="st" data-t="search" title="search">&#128269;</span>`) + (MODE !== "card" ? `<span class="st on" data-t="toggle" title="back to the small card">&#9652;</span>` : "");
@@ -1912,7 +1924,7 @@
         `<div class="pimg" title="double-tap to see it large">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}${jm ? '<span class="ptop"><span class="pjp" data-t="jpoff" title="the scan read a Japanese card: these are English prices. Tap if the card is English">JAPANESE CARD<i>EN prices \u2715</i></span>' + nws + "</span>" : eq ? '<span class="ptop"><span class="pjp jc jq" title="the scan could not tell English from Japanese: check the card">ENGLISH?<i>check card</i></span>' + nws + "</span>" : jc ? `<span class="ptop"><span class="pjp jc${jq ? " jq" : ""}" title="${jq ? "read as Japanese with no number seen: check the card is not English" : "a Japanese card: these are Japanese prices"}">${jq ? "JAPANESE?" : "JAPANESE"}<i>${jq ? "check card" : "JP prices"}</i></span>` + nws + "</span>" : nws + soldS}${badge}${wrongShown() ? `<span class="pwr${WRONG.on ? " on" : ""}${jm || jc || eq ? " lo" : ""}" data-t="wrong" title="${WRONG.on ? "marked: this scan showed the wrong cards" + (WRONG.sent ? "" : " (tap to take it back)") : "the scan shows the wrong cards? tap to mark it"}">\uD83D\uDC4E</span>` : ""}</div>` +
         `<div class="prow${miss ? " dim" : ""}">` + rows.map((x) => { const bt = String(flash(x.c) || x.bid), sz = bt.length > 7 ? " xl" : bt.length > 5 ? " l" : "";
           const cx = typeof saleCtx === "function" ? saleCtx(r, x.c) : undefined, rd = x.b ? readOf(x.bid, x.mkt, cx) : null;
-          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
+          return `<span class="pb${x.b ? "" : " wait"}${flash(x.c) ? " fl" + (FLASH.bad ? " bad" : "") : ""}${lotC === x.c ? " lot" : ""}${pri === x.c ? " pri" : ""}" data-t="bid" data-c="${x.c}"${lotC === x.c ? ' title="the condition the Whatnot lot says"' : ""}><em data-pb="${x.c}" style="color:${col(x.c)}">${x.c}${lotC === x.c ? "<sup>lot</sup>" : ""}${nmTag(rd)}</em>` +
             `<b class="${sz.trim()}">${esc(bt)}</b>` +
             mktLine(rd, x.mkt, money, x.by) + `<small><i>b/e</i>${esc(beOf(x.mkt, cx))}</small></span>`; }).join("") +
         `</div>` +
@@ -2157,7 +2169,7 @@
     const b0 = am && am.querySelector(".bad"), bad = b0 && b0.textContent.trim() === am.textContent.trim();   // red only when the whole line is an error
     let html = t ? (bad ? `<span class="bad">${esc(t)}</span>` : esc(t)) + (P.lastFrame ? ' · <a class="fr" href="#">frame</a>' : "") : "";
     pmPaint();
-    if (NOTE && NOTE.until > Date.now()) html = NOTE.act === "prebid" ? `<a class="pbgo" href="#">${esc(NOTE.txt)}</a>` : NOTE.ok ? `<span class="okn">${esc(NOTE.txt)}</span>` : `<span class="bad">${esc(NOTE.txt)}</span>`;
+    if (NOTE && NOTE.until > Date.now()) html = NOTE.ok ? `<span class="okn">${esc(NOTE.txt)}</span>` : `<span class="bad">${esc(NOTE.txt)}</span>`;
     if (st.innerHTML !== html) st.innerHTML = html;   // only on change: this runs from a body observer
   }
   // the Custom sheet result from the app: {ok} entered (Derek presses Submit), {why:"under", min}, {why:"sold"}, or why it could not
@@ -2167,27 +2179,34 @@
   // go into Custom, so the status line offers it as a pre-bid on the listing that lot came from: one more tap opens Whatnot's
   // "Place your Bid" box and enters the amount (WhatnotReader.prebid). Submit is always his own tap in Whatnot. Nothing is
   // offered without the app's prebid call (an older app), a lot that is over, and its title.
-  let LASTBID = null, PB_AMT = 0;
+  let PB_AMT = 0;
   const note = (n, ms) => { NOTE = Object.assign(n, { until: Date.now() + ms }); paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, ms + 100); };
-  function prebidOffer() {
-    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)" || !SELLER || lot.seller !== SELLER) return;
-    if (!LASTBID || !(LASTBID.amount >= 1) || Date.now() - LASTBID.at > 5000) return;
-    if (!LOT_END_AT || Date.now() - LOT_END_AT > 90e3) return;   // a lot that ended long ago: the card on screen is likely another one
-    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount, amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt, seller: lot.seller, shown: Date.now() }, 12000);
-    LASTBID = null;   // one offer per bid tap
+  // Between lots the bid buttons ARE the pre-bid buttons (Derek, 2027-01-02: the offer as a line of text at the bottom "feels
+  // like an afterthought"). For 90 s after a lot of this seller ends they wear a teal PRE-BID ribbon, and the same tap he
+  // always makes fills Whatnot's pre-bid box instead of the Custom box. Nothing moves or changes size. The first 400 ms
+  // after the lot ends stay a normal bid tap ("sold"), so a finger already on its way never starts a pre-bid.
+  const PRE_MS = 90e3, PRE_GUARD = 400;
+  function preOK() {
+    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)") return false;
+    if (!SELLER || lot.seller !== SELLER || !LOT_END_AT) return false;
+    const age = Date.now() - LOT_END_AT;
+    return age >= PRE_GUARD && age <= PRE_MS;
   }
-  function prebidGo() {
-    const n = NOTE; if (!n || n.act !== "prebid" || n.until < Date.now()) return;
-    if (Date.now() - n.shown < 400) return;   // a tap already on its way to the line when the offer appeared is not a yes
-    if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ act: "done", txt: "Nothing entered: the next lot started" }, 6000); return; }
-    if (SELLER !== n.seller || lot.seller !== n.seller) { note({ act: "done", txt: "Nothing entered: another seller's stream" }, 6000); return; }
-    PB_AMT = +n.amt || 0;
+  P.preOK = preOK;
+  function prebidSend(amount) {
+    const amt = Math.floor(+amount) || 0;
+    if (!(amt >= 1) || amt !== +amount) { note({ act: "done", txt: "Nothing entered: not a whole dollar amount" }, 6000); return; }
+    if (NOTE && NOTE.act === "wait" && NOTE.until > Date.now()) return;   // one at a time: the box is still opening
+    PB_AMT = amt;
+    const cond = (typeof LAST_TAP !== "undefined" && LAST_TAP && LAST_TAP.cond) || "NM";
     // the app checks the seller again on Whatnot's own screen, and that the lot is still shown as over
-    let r = {}; try { r = JSON.parse(A.prebid(String(n.title), String(n.seller), String(n.amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
-    if (r.pending) note({ ok: true, act: "wait", txt: "opening the pre-bid box…" }, 15000); else P.prebidAck(r);
+    let r = {}; try { r = JSON.parse(A.prebid(String(lot.title), String(lot.seller), String(amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
+    if (r.pending) { FLASH = { txt: "…", cond, until: Date.now() + 15000 }; paintBar(); note({ ok: true, act: "wait", txt: "opening the pre-bid box…" }, 15000); }
+    else P.prebidAck(r);
   }
   P.prebidAck = function (r) {
     r = r || {};
+    FLASH = { txt: r.ok ? "in box ✓" : r.left ? "check box!" : "not entered", bad: !r.ok, cond: (FLASH && FLASH.cond) || "NM", until: Date.now() + (r.ok ? 4000 : 6000) }; paintBar(); setTimeout(paintBar, 6100);
     // the result comes first: the line is one row and its end is cut on a narrow panel
     // an amount that may be left in a box, or a box open for another listing, is the big red warning: the status line is
     // hidden in the list and at the smallest sizes, and a later note could write over it
@@ -2199,7 +2218,6 @@
   };
   P.bidAck = function (r) {
     r = r || {}; toApp(Object.assign({ type: "cardcomp-bid-ack" }, r)); flashBid(r);
-    if (!r.ok && r.why === "sold") prebidOffer();
     // Max bids only (Derek, 2026-10-29): the app switches Whatnot's Max Bid on; when it could not, it entered nothing and
     // the small card says so loudly, so an exact bid is never placed by accident
     if (!r.ok && r.why === "exact") { WARN = { txt: "⚠ Max Bid is OFF in Whatnot. Nothing entered: turn Max Bid on, then tap the bid again.", until: Date.now() + 20000 }; paintAlerts(); sizeSoon(); setTimeout(() => { paintAlerts(); sizeSoon(); }, 20100); }
