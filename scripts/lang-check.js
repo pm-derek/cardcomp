@@ -12,7 +12,7 @@ const EXT = path.join(__dirname, "..", "extension"), L = require(path.join(EXT, 
 let n = 0; const ok = (name) => { n++; console.log("  ok  " + name); };
 
 const CARDS = [
-  { id: "a", lang: "jp", n: "Ditto 309 190", s: "SV4a: Shiny Treasure ex", num: "309", pid: 9001, px: { Holofoil: { m: 20 }, "Reverse Holofoil": { m: 3.5 } } },
+  { id: "a", lang: "jp", n: "Ditto 309 190", s: "SV4a: Shiny Treasure ex", num: "309", pid: 9001 },
   { id: "b", lang: "jp", n: "Snorlax 310 190", s: "SV4a: Shiny Treasure ex", num: "310", pid: 9002 },
   { id: "c", lang: "jp", n: "Snorlax 310 190", s: "SV4a: Shiny Treasure ex", num: "310", pid: 9003 },
   { id: "d", lang: "jp", n: "Mewtwo ex 134 103", s: "M6a: MEGA Expansion", num: "134", pid: 9004 },
@@ -153,6 +153,8 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
       let g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, idx2, { 1: "Normal" }); assert(/^701,/m.test(g.csv), g.csv); g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, idx2, { 1: "holofoil" }); assert(/^702,/m.test(g.csv));
       g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, idx2, { 1: "Reverse Holofoil" }); assert.strictEqual(g.csv, ""); assert(/no Reverse Holofoil listing/.test(g.out[0].why));
       g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, idx2, { 1: "Normal" }); assert.strictEqual(g.csv, ""); assert(/you picked Normal, TCGplayer lists only Holofoil/.test(g.out[0].why)); g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, idx2, { 1: "Holofoil" }); assert(/^702,/m.test(g.csv)); g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, idx2); assert(/^702,/m.test(g.csv));
+      const ix2 = L.lgIndex(CARDS.map((c) => c.pid === 9001 ? Object.assign({}, c, { px: { Normal: {}, Holofoil: {} } }) : c));
+      g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, ix2); assert.strictEqual(g.csv, ""); assert(/pick the printing on the card's row/.test(g.out[0].why), "the row asks: the file waits"); g = L.lgJpFile(R1, { 1: pk(9001) }, one, { 1: 5 }, ix2, { 1: "Holofoil" }); assert(/^702,/m.test(g.csv)); g = L.lgJpFile(R1, { 1: pk(9001) }, two, { 1: 5 }, ix2, { 1: "" }); assert(/^701,/m.test(g.csv), "an older pick of Normal is still Normal");
       ok("printing picked on the row: that one is listed; a printing TCGplayer doesn't have leaves the card out, never the other one"); }
     f = L.lgJpFile(rows, { 1: pk(9001) }, { 9001: [{ s: "11x", c: "NM", p: "" }] }, { 1: 5 }, idx2); assert.strictEqual(f.csv, ""); assert.strictEqual(f.cards, 0);
     ok("upload file: one line per TCGplayer id with copies added up; no condition, no id, two printings or no price = left out with the reason; a card on the English page never goes in");
@@ -374,6 +376,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     ok("progress: every tap saves and says so; a reload keeps it; only a card edited in Scan & Identify comes back; a failed save is said in red");
   }
   { // Derek, 2027-01-02: "reverse holofoil, holofoil, unlimited ... shadowless, don't we need the ability to check those?"
+    CARDS[0].px = { Holofoil: { m: 20 }, "Reverse Holofoil": { m: 3.5 } };
     M.store = { recogKey: "sk-test", recogModel: "haiku" }; await open(); await read(); assert.strictEqual(await row(1).locator("select.print").count(), 0, "no printing before the card is confirmed");
     await row(1).locator(".la button.main").click(); const sp = row(1).locator("select.print"); await sp.waitFor(); assert.strictEqual(await sp.inputValue(), "?", "nothing is preselected"); assert.deepStrictEqual(await sp.locator("option").allTextContents(), ["Which printing?", "Holofoil · $20.00", "Reverse Holofoil · $3.50"]);
     assert(/Pick the printing of your card/.test(await row(1).textContent())); assert.strictEqual((M.store.lgB77.print || {})[501], undefined);
@@ -382,6 +385,7 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     await sp.selectOption("Reverse Holofoil"); await page.waitForFunction(() => !/Pick the printing/.test(document.querySelector('.lr[data-seq="1"]').textContent)); assert.strictEqual(M.store.lgB77.print[501], "Reverse Holofoil"); assert.strictEqual(await row(1).locator("select.print").inputValue(), "Reverse Holofoil");
     await page.click("#copy"); assert(/^1\t.*\tReverse Holofoil$/m.test(await page.evaluate(() => window.__clip)));
     await row(1).locator("button", { hasText: "Undo" }).click(); await page.waitForFunction(() => !/Confirmed/.test(document.querySelector('.lr[data-seq="1"]').textContent)); assert.strictEqual(M.store.lgB77.print[501], undefined, "the printing belonged to the card he confirmed");
+    delete CARDS[0].px;
     ok("printing: his pick on a confirmed card with more than one printing, with market prices, nothing preselected; it is saved and copied");
   }
   await browser.close();

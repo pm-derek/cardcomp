@@ -253,7 +253,7 @@
     const out = [["#", "Language", "Card", "Set", "Number", "TCGplayer product", "Condition", "Finish on the scan", "Listing title", "Printing"].join("\t")];
     for (const r of rows.slice().sort((a, b) => a.seq - b.seq)) {
       const p = picks && picks[r.id]; if (!p || !pidOk(p.pid)) continue;
-      out.push([r.seq, LG_LANGS[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : "", prints && prints[r.id] ? prints[r.id] : ""].map(tsv).join("\t"));
+      out.push([r.seq, LG_LANGS[r.lang] || "", p.name, p.set, p.num, p.pid, r.cond, r.read ? r.read.finish : "", p.kind === "en" ? p.title || "" : "", prints && prints[r.id] != null && prints[r.id] !== "?" ? prints[r.id] || "Normal" : ""].map(tsv).join("\t"));
     }
     return out.join("\n");
   }
@@ -296,10 +296,12 @@
       const code = lgCondCode(r.cond);
       if (!code) { leave(r, p, "no condition chosen"); continue; }
       let list = ((skus && skus[String(p.pid)]) || []).filter((x) => x && x.c === code && /^\d{1,12}$/.test(String(x.s)));
+      // the row asks for the printing when CardComp knows more than one: until he picks, the card stays out (the row and the file never disagree)
+      if (lgPrints(idx, p.pid).length > 1 && !(prints && prints[r.id] != null && prints[r.id] !== "?")) { leave(r, p, "pick the printing on the card's row"); continue; }
       // two printings on TCGplayer (1st Edition and Unlimited): never guessed, not even from the catalog. He picks it on the line.
-      if (new Set(list.map((x) => printKey(x.p))).size > 1) { const want = prints && prints[r.id]; list = want != null && want !== "?" ? list.filter((x) => lgPrintKey(x.p) === lgPrintKey(want)) : []; if (!list.length) { leave(r, p, want != null && want !== "?" ? "TCGplayer has no " + String(want).slice(0, 60) + " listing for this card: pick the printing on this line" : "TCGplayer lists more than one printing: pick yours on this line"); continue; } }
+      if (new Set(list.map((x) => printKey(x.p))).size > 1) { const want = prints && prints[r.id]; list = want != null && want !== "?" ? list.filter((x) => lgPrintKey(x.p) === lgPrintKey(want)) : []; if (!list.length) { leave(r, p, want != null && want !== "?" ? "TCGplayer has no " + (String(want).slice(0, 60) || "Normal") + " listing for this card: pick the printing on this line" : "TCGplayer lists more than one printing: pick yours on this line"); continue; } }
       // the printing he picked on the row is never swapped for the only one TCGplayer lists (review rule: blank beats wrong)
-      else if (list.length && prints && prints[r.id] != null && prints[r.id] !== "?" && lgPrintKey(list[0].p) !== lgPrintKey(prints[r.id])) { leave(r, p, "you picked " + String(prints[r.id]).slice(0, 60) + ", TCGplayer lists only " + (list[0].p || "Normal") + " in this condition: check the card"); continue; }
+      else if (list.length && prints && prints[r.id] != null && prints[r.id] !== "?" && lgPrintKey(list[0].p) !== lgPrintKey(prints[r.id])) { leave(r, p, "you picked " + (String(prints[r.id]).slice(0, 60) || "Normal") + ", TCGplayer lists only " + (list[0].p || "Normal") + " in this condition: check the card"); continue; }
       if (list.length !== 1) { leave(r, p, list.length ? "TCGplayer lists this condition more than once: list it by hand" : "TCGplayer has no listing id for this card in " + LG_CONDS[code]); continue; }
       const price = Math.round(Number(prices && prices[r.id]) * 100) / 100;
       if (!(price >= 0.01 && price <= 100000)) { leave(r, p, "no price on the row"); continue; }

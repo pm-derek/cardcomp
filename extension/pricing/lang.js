@@ -326,7 +326,7 @@
       if (ps.length > 1 || (cur != null && !ps.some((x) => lgPrintKey(x.k) === lgPrintKey(cur)))) {
         const w = el("label", "prow"), sl = el("select", "lgsel print"); sl.disabled = S.busy; sl.setAttribute("aria-label", "Printing of scan " + r.seq);
         const has = cur != null && ps.some((x) => lgPrintKey(x.k) === lgPrintKey(cur)); if (cur == null) sl.append(new Option("Which printing?", "?"));
-        ps.forEach((x) => sl.append(new Option(x.k + (x.m > 0 ? " · " + usd(x.m) : ""), x.k))); if (cur != null && !has) sl.append(new Option(cur || "Normal", cur));
+        ps.forEach((x) => sl.append(new Option(x.k + (x.m > 0 && chosen.kind === "jp" ? " · " + usd(x.m) : ""), x.k)));   // the market price is the Japanese card's own; a Chinese / Korean copy on the English page has no such price if (cur != null && !has) sl.append(new Option(cur || "Normal", cur));
         sl.value = cur == null ? "?" : has ? ps.find((x) => lgPrintKey(x.k) === lgPrintKey(cur)).k : cur;
         sl.onchange = () => { if (sl.value === "?") return; S.print[r.id] = sl.value; delete S.price[r.id]; S.again = false; S.keep.add(r.id); save(); paint(); };
         w.append(el("span", "", "Printing"), sl); info.append(w);
@@ -494,6 +494,8 @@
     out.prints = [...new Set(list.map((x) => x.p || ""))];
     const want = S.print[r.id]; out.mine = out.prints.find((x) => want != null && lgPrintKey(x) === lgPrintKey(want));
     if (out.prints.length > 1) list = list.filter((x) => out.mine !== undefined && (x.p || "") === out.mine); else out.print = out.prints[0] || "";
+    if (want != null && out.mine === undefined) list = [];   // his printing is not the one TCGplayer lists: no price of another printing on this line
+    if (want == null && lgPrints(S.idx, p.pid).length > 1) list = [];   // the row still asks for the printing
     if (list.length === 1) {
       const x = list[0]; out.m = Number(x.m) || 0;
       const mine = J.pc && J.pc[x.s];
