@@ -92,8 +92,12 @@
   // 3 = every word read is in the name (Time Distortion -> Time Space Distortion), 4 = one or two letters off.
   function byName(name, lang) {
     const pool = CARDS.filter(c => (c.game || "pkmn") === "pkmn" && (c.lang || "en") === lang && !c.sealed);
+    const pair = /&|\band\b/i.test(String(name || ""));
+    // TCGplayer spells the pair "and" on its own products (promos, Jumbo, deck copies: "Espeon and Deoxys GX SM240") and "&"
+    // on set cards. Derek, 2027-01-01: an SM240 promo on stream listed the Unified Minds card alone. In a pair, "and" is no word.
+    const pairN = (c) => { const n = norm(c.n); return pair && /\band\b/.test(n) ? n.replace(/\band\b/g, " ").replace(/\s+/g, " ").trim() : n; };
     const starts = q => pool.filter(c => {
-      const n = norm(c.n);
+      const n = pairN(c);
       if (n === q) return true;
       if (!n.startsWith(q + " ")) return false;
       return !MECH.has(n.slice(q.length + 1).split(" ")[0]);   // "mew" must not take "mew ex"
@@ -101,14 +105,13 @@
     // TAG TEAM cards (Derek, 2026-12-31: "Tag team scans struggle"): the reader copies the printed "TAG TEAM" into the name
     // ("Reshiram & Charizard Tag Team GX") and sometimes names the pair the other way round ("Giratina & Garchomp GX"); both
     // found nothing. The words are dropped, and a pair read with "&" also finds the same two names in the other order.
-    const pair = /&|\band\b/i.test(String(name || ""));
-    const q = norm(name).replace(/\btag team\b/g, " ").replace(/\s+/g, " ").trim();
+    const q = norm(name).replace(/\btag team\b/g, " ").replace(pair ? /\band\b/g : /$^/, " ").replace(/\s+/g, " ").trim();
     if (!q) return { level: 0, cards: [] };
     let cards = starts(q);
     if (cards.length) return { level: 1, cards };
     if (pair) {
-      const key = (n) => n.split(" ").filter((t) => t !== "and").sort().join(" "), k = key(q);
-      cards = pool.filter(c => c.n.includes("&") && key(norm(c.n)) === k);
+      const len = q.split(" ").length, key = (n) => n.split(" ").slice(0, len).sort().join(" "), k = key(q);
+      cards = pool.filter(c => { if (!/&|\band\b/i.test(c.n)) return false; const n = pairN(c), next = n.split(" ")[len]; return key(n) === k && !(next && MECH.has(next)); });
       if (cards.length) return { level: 1, cards };
     }
     // Prism Star / Gold Star read as words (Derek, 2026-12-11: "prism star" scans found nothing): the catalog prints the
@@ -449,6 +452,12 @@
     const n = narrow(nm.cards);
     if (n.pool.length === 1) {
       const pick = n.pool[0];
+      // A deck copy or an oversized card is never picked on rarity alone: TCGplayer files World Championship deck copies as
+      // "Ultra Rare", so a "full art" read of Espeon & Deoxys-GX chose the deck copy over the set card (replay, 2027-01-01).
+      if (/^(World Championship Decks|Jumbo Cards)$/.test(pick.s) && !n.used.has("stamp") && !n.used.has("set")) {
+        why.push(n.by + " would pick a " + pick.s + " copy: no suggestion");
+        return out("ambiguous", null, null, "several printings, no number read: pick one");
+      }
       // Without a stamp backing it, a rarity or set read must not pick a printing 5x the cheapest one
       // (a premium rarity read, or any set guess).
       if (!n.used.has("stamp")) {
