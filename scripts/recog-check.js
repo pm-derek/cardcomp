@@ -193,6 +193,16 @@ async function appPage(browser, base, blockRecog) {
     });
     ok(sr.n >= 3 && sr.a === 0 && sr.b === 0, "search: Pikachu & Zekrom Tag Team GX shows every Pikachu & Zekrom-GX, like the name alone (" + JSON.stringify(sr) + ")");
     ok(sr.c === 0 && sr.d === 0 && sr.solo > 0, "search: 'and' for '&' and a Mega pair find all their cards");
+    // a label TCGplayer keeps only in the name (Derek, 2027-01-01: "Umbreon undaunted search works, but not 'umbreon prime'")
+    const pr = await app.evaluate(() => {
+      const find = (q) => { const P = parse(q); return searchCards({ q: P.q, qFull: P.qFull, f: P.f }, { all: true }).res.map((x) => x.id || (x.r && x.r.id)); };
+      const primes = CARDS.filter((c) => (c.lang || "en") === "en" && !c.sealed && /\bPrime\b/.test(c.n));
+      const lost = primes.filter((c) => !find(c.n.toLowerCase()).includes(c.id)).map((c) => c.n);
+      const all = find("prime"), ape = CARDS.filter((c) => /^Primeape/.test(c.n)).map((c) => c.id);
+      return { n: primes.length, lost, first: find("umbreon prime")[0], want: (primes.find((c) => c.n === "Umbreon Prime") || {}).id, ape: all.filter((id) => ape.includes(id)).length, rad: find("radiant greninja").length };
+    });
+    ok(pr.n >= 25 && !pr.lost.length && pr.first === pr.want, "search: every Prime card is found by its own name, Umbreon Prime first for 'umbreon prime' (" + JSON.stringify(pr).slice(0, 200) + ")");
+    ok(pr.ape === 0 && pr.rad > 0, "search: 'prime' alone never lists Primeape, and Radiant cards still come up");
   }
   {
     const r = await app.evaluate(() => {

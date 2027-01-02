@@ -57,4 +57,7 @@ The toggle relabels per game (Full Art / Enchanted+ / Chase).
 **2026-12-31, TAG TEAM pairs in search.** "tag team" beside a pair ("&") or "gx" is dropped instead of staying as name words (it
 lost cards: "gx" had taken the subtype filter); in a pair with "gx", "and" reads as "&" and "Mega" is part of the name, not the
 MEGA filter. "tag team" alone is still the TAG TEAM filter. Why: docs/notes/recognition.md, same date.
-
+- 2027-01-01, "umbreon prime" found nothing (Derek: "Umbreon undaunted search works, but not 'umbreon prime'"). "prime" is
+  a rarity word (`RAR`, rarity contains "Prime"), but TCGplayer files 27 of the English Prime cards as "Ultra Rare", so the
+  filter dropped the very card. `passFilters` now also accepts the word in the card's name for Prime and Radiant (whole
+  word: Primeape is not a Prime), as it already did for Shining. recog-check has the check (every Prime by its own name).
