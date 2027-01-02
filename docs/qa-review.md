@@ -30,6 +30,31 @@ will, without the writer's assumptions.
 6. A finding goes back to the writing thread to fix before Derek is asked. A finding the thread thinks is intended is
    named in the pull request text, so Derek decides with the picture in front of him.
 
+## Repeat rounds: only what changed (Derek's yes, 2027-01-02)
+
+Round 1 is always the full review above. One pull request had three full rounds, about 40 minutes (PR 298), so a later
+round checks the fixes, not the whole change again.
+
+1. Every round's comment ends with the commit it reviewed and the folder of its pictures, and keeps the findings numbered.
+   The writing thread sends the next round to the **same reviewer** (message the agent, do not start a new one), with the
+   new commit. If that agent is gone, a fresh one gets the earlier comments too.
+2. Read `git diff <last reviewed commit> <new commit>`. That is the scope. If main was merged in, leave out what came from
+   main, unless it touches the same screen.
+3. Take all the pictures again (15 seconds) in a new folder and let the computer find what moved:
+   `for f in /tmp/qa-r1/*.png; do cmp -s $f /tmp/qa-r2/$(basename $f) || echo $f; done`. The same code gives the same
+   pictures to the byte. Look at **every** picture that differs, expected or not. One that is the same needs no second
+   look. Keep main's pictures from round 1 unless main was merged in.
+4. Try again each finding that was fixed, at the size where it was found, and the flows that use the changed lines. The
+   pictures do not cover every screen (extension pages, pre-bid, alerts): open those by hand when the diff touches them.
+5. Do not run the area's check again when the pull request's Checks run on the new commit is green: that run has them all.
+   Read its result. Still running: say so, and the writing thread waits for it before merging. Red: that is a finding.
+6. Report the earlier findings as fixed or not fixed, then anything new.
+
+**Go back to a full round** when the fix is more than a fix: a new feature or screen, a change to layout code shared by
+several screens, anything in bids, prices, safety rules, the log's format or what is sent to TCGplayer or Whatnot, or when
+the reviewer cannot tell what the change reaches. When in doubt, full round. The separate agent that tries to prove a bid
+or price change wrong is not shortened by this.
+
 ## What the writing thread does
 
 - Before asking Derek to review or merge a UI change: start the reviewer, fix what it finds, and put a phone-size
