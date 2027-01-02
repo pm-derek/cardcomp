@@ -328,3 +328,20 @@ conditions on my behalf in a way that's really easy".
   large view is up a click still reaches only the pair, and now also the one possible match being shown (`HOVALT`), which
   chooses it as before; every other button stays out of reach. He also asked for Portuguese: it has been a language option
   since 0.9.138, so he was on an older extension.
+- 2027-01-02 (0.9.143), scans page: "Find it myself". Derek: "Maybe you let me have the ability to search for the card manually
+  using CardComp's search engine, and then we can set it that way ... I want to be able to redeem this batch and not set
+  anything aside" (his example: the Japanese Rockets Sneak Attack, which the catalog names without "Team" and without a
+  number, so nothing was offered). A button on every To do row opens a panel: his scan on the left, a search of CardComp's
+  card list on the right (`lgFind` in lang-core.js: every word must be in the name, set or number; plain word match, not the
+  main app's MiniSearch, which the extension does not carry). The row's language decides what is searched: Japanese cards
+  for a Japanese scan, English cards for the languages listed on the English page; no language or English = no search.
+  The box starts with the name read on the scan as a search only; a card is set only by his click (`chooseFound`, pick
+  marked `hand: true`, the row says "You found this card yourself"). It widens the old rule "only a card this page proposed
+  can be chosen" to "or a card of the catalog he searched for and clicked", at his ask. A card missing from data.json cannot
+  be found this way. Review fixes the same day: when no card has every word (three or more typed) the cards with all but
+  one are shown and the panel says so (his example reads "Team Rocket's Sneak Attack", the catalog says "Rockets Sneak
+  Attack"); "4/102" searches the number 4 only; Pokemon cards only; a folded printing with its own product keeps its
+  printing name on the row; the panel closes on any repaint and the click re-reads the row. Not solved: a scan the reader
+  could not read has no language, so it cannot be searched and can only be set aside.
+- Progress on the scans page is saved after every tap in the extension's storage (`lgB<batch id>`: readings, picks, set
+  asides, fixes, prices, printings), so a reload of the extension keeps it; removing the extension does not.

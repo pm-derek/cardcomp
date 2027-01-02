@@ -224,6 +224,31 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     await page.evaluate(() => document.activeElement && document.activeElement.blur()); await row(2).locator(".li b").hover();
     ok("a possible match shows large beside the scan while the mouse is on it, and goes when the mouse leaves");
   }
+  {
+    // Derek, 2027-01-02: "let me have the ability to search for the card manually using CardComp's search engine, and then we can set it that way ... not set anything aside"
+    const X = CARDS.concat([{ id: "x1", lang: "jp", n: "Rockets Sneak Attack", s: "Rocket Gang", num: "", pid: 9101 }, { id: "x2", n: "Charizard", s: "Base", num: "4", pid: 9102, px: { Holofoil: {}, "Shadowless Holofoil": { p: 9103 } } }, { id: "x3", n: "Charizard 4 102 Jumbo", s: "Promo", num: "J1", pid: 9104 }, { id: "x4", n: "Exeggutor", s: "Base", num: "35", pid: 9105 }, { id: "x5", n: "Luffy", s: "OP", num: "1", pid: 9106, game: "onepiece" }, { id: "x6", lang: "jp", n: "Pikachu V UNION 025 028", s: "S8a", num: "25", pid: 9107 }]);
+    const fr = (k, q) => L.lgFind(L.lgIndex(X), k, q, 40), f = (k, q) => fr(k, q).list.map((c) => c.pid).join(",");
+    // review, 2027-01-02: his own example finds its card; a typed total never hides the real card; other games, word middles and leading zeros
+    assert.strictEqual(f("jp", "Team Rocket's Sneak Attack"), "9101"); assert.strictEqual(fr("jp", "Team Rocket's Sneak Attack").near, true); assert.strictEqual(fr("jp", "rockets sneak").near, false);
+    assert.strictEqual(f("en", "charizard 4/102"), "9102,9103,9104"); assert.strictEqual(fr("en", "charizard 4/102").list[1].note, "Shadowless Holofoil"); assert.strictEqual(f("en", "luffy"), ""); assert.strictEqual(f("en", "ex"), "9105"); assert.strictEqual(f("en", "gg"), "");
+    assert.strictEqual(f("jp", "pikachu 025/028"), "9107"); assert.strictEqual(f("jp", "pikachu 25 28"), "9107"); assert.strictEqual(f("jp", "sneak zzz qqq"), "", "all but one word at most, and a name word must be one of them");
+    assert.strictEqual(f("jp", "pikachu"), "9008,9011,9107"); assert.strictEqual(f("jp", "pikachu 16"), "9011"); assert.strictEqual(f("jp", "PIKACHU dream"), "9011"); assert.strictEqual(f("en", "ditto"), "9006"); assert.strictEqual(f("jp", "shiny box"), "", "sealed is never a card");
+    assert.strictEqual(f("jp", "p"), ""); assert.strictEqual(f("jp", "pikachu raichu"), ""); assert.strictEqual(f("xx", "pikachu"), ""); assert.strictEqual(f("jp", "poliwrath").split(",").length, 3);
+    ok("his own search: every word must be in the name, set or number; Japanese and English cards never mix; nothing under two letters");
+    await row(4).locator("button.find").click(); await page.waitForSelector("#findp .findres .alt");
+    assert.strictEqual(await page.locator("#findp .findq").inputValue(), "Pikachu"); assert(/Japanese cards/.test(await page.locator("#findp .findn").textContent())); assert.strictEqual(await page.locator("#findp .findres .alt").count(), 2);
+    assert.strictEqual(Object.keys((M.store.lgB77 || {}).picks || {}).length, 0, "opening the search and its first results choose nothing");
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, "lang-find.png") });
+    await page.locator("#findp .findq").fill("pikachu 16"); assert.strictEqual(await page.locator("#findp .findres .alt").count(), 1);
+    await page.locator("#findp .findq").fill("zzz"); assert.strictEqual(await page.locator("#findp .findres .alt").count(), 0); assert(/No card has all those words\. Try fewer/.test(await page.locator("#findp .findn").textContent()));
+    await page.keyboard.press("Escape"); assert.strictEqual(await page.locator("#findp").count(), 0); assert.strictEqual(Object.keys((M.store.lgB77 || {}).picks || {}).length, 0);
+    await row(4).locator("button.find").click(); await page.locator("#findp .findq").fill("pikachu 16"); await page.locator('#findp .findres .alt[data-pid="9011"]').click();
+    await page.waitForFunction(() => /Confirmed/.test(document.querySelector('.lr[data-seq="4"]').textContent)); assert(/You found this card yourself/.test(await row(4).textContent()) && /Pikachu 016 049/.test(await row(4).textContent()));
+    assert.deepStrictEqual([M.store.lgB77.picks[504].kind, M.store.lgB77.picks[504].pid, M.store.lgB77.picks[504].hand], ["jp", "9011", true]); assert.strictEqual(await page.locator("#findp").count(), 0);
+    await row(6).locator("button.find").click(); assert(/English card/.test(await page.locator("#findp").textContent())); assert.strictEqual(await page.locator("#findp .findq").count(), 0); await page.locator("#findp .findh button").click();   // an English scan is not searched here
+    await row(4).locator("button", { hasText: "Undo" }).click(); await page.waitForFunction(() => !/Confirmed/.test(document.querySelector('.lr[data-seq="4"]').textContent)); assert.strictEqual(M.store.lgB77.picks[504], undefined);
+    ok("Find it myself: his scan beside his search, nothing chosen until his click, the found card is the row's card and says so; Undo takes it back");
+  }
   ok("the mouse on the pair shows scan and match large, side by side, and off it they go: no click");
   assert.strictEqual(await row(1).locator(".chk .crop img").count(), 3); assert.strictEqual(await row(1).locator("input.num").first().inputValue(), "309"); assert.strictEqual(await row(1).locator(".lgsel:not(.cond)").inputValue(), "jp");
   { await row(3).scrollIntoViewIfNeeded(); await page.waitForFunction(() => { const im = document.querySelector('.lr[data-seq="3"] .crop.bl img'); return im && im.naturalWidth > 0; }); const b = await row(3).locator(".crop2").boundingBox(), i = await row(3).locator(".crop.bl img").boundingBox(); assert(i.height > b.height * 5 && Math.abs((i.y + i.height) - (b.y + b.height)) < i.height * 0.05, "the number close-up is the bottom of the scan"); }
