@@ -138,4 +138,4 @@ measure did not hold up.
   counts 15 min at most) made under $10. The whole-stay rule stays. Replay with this page's own net: in ACTIVE time the rule almost
   never fires, because watching a dead room is not active; in clock time it fired in 16 stays since Oct 16, in 11 of them before the
   old rule, and the rest of those stays paid well under half of what the others did (small sample, near one a week).
-- `node scripts/scout-check.js`. Extension 0.9.137; first 0.9.91 (rebuilt 2026-12-28 from PR 171, first written as 0.9.37).
+- `node scripts/scout-check.js`. Extension 0.9.139; first 0.9.91 (rebuilt 2026-12-28 from PR 171, first written as 0.9.37).
