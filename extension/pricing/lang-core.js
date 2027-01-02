@@ -21,7 +21,7 @@
 - visible: false if the photo shows no single card front
 - item: "card"
 - name: the card name in English (for a Japanese, Chinese or Korean card, the English name of that Pokemon or trainer card), with prefixes and suffixes such as Mega, Team Rocket's, ex, EX, GX, V, VMAX, VSTAR, LV.X
-- lang: en, jp, zh (Chinese), ko (Korean), es (Spanish), de (German), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). For a card in Latin letters decide from the attack and rules text (Spanish: "Daño", "Energía"; German: "Schaden", "Energie", "Fähigkeit"), not from the Pokemon's name. Never decide from the art or the layout
+- lang: en, jp, zh (Chinese), ko (Korean), es (Spanish), de (German), it (Italian), pt (Portuguese), fr (French), or other. Say jp only when you can see kana (あ, ア) on the card; Chinese cards use only Chinese characters with no kana; Korean uses Hangul (한). For a card in Latin letters decide from the attack and rules text (the words printed at the bottom of every card are the surest: Spanish "Debilidad", "Retirada"; German "Schwäche", "Rückzug"; Italian "Debolezza", "Ritirata"; Portuguese "Fraqueza", "Recuo"; French "Faiblesse", "Retraite"; if you cannot read them say other), not from the Pokemon's name. Never decide from the art or the layout
 - num: the collector number at the bottom, the part before the slash, exactly as printed (e.g. 309, 001, SV049); "" if unreadable. Chinese Gem Pack cards print four digits, sometimes with a gap, before the slash ("11 07/07" is num 1107, total 07): return all four digits
 - total: the digits after the slash (e.g. 190); "" if none or unreadable
 - rarity: the rarity letters or symbol printed beside the number (e.g. S, SR, HR, AR, SAR, UR, C, U, R); "" if none
@@ -139,8 +139,8 @@
     return String(name || "").replace(/\s+-\s+[A-Za-z]{0,4}\d+[A-Za-z]?(?:\/[A-Za-z]{0,3}\d+)?\s*$/, "").replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
   }
   // His photo-listing tag per language (Derek, 2026-12-31, on Spanish and German: "yes would title it the same way")
-  const LG_TAGS = { zh: "**CHINESE**", ko: "**KOREAN**", es: "**SPANISH**", de: "**GERMAN**" };
-  const LG_LANGS = { jp: "Japanese", zh: "Chinese", ko: "Korean", es: "Spanish", de: "German", en: "English" };
+  const LG_TAGS = { zh: "**CHINESE**", ko: "**KOREAN**", es: "**SPANISH**", de: "**GERMAN**", it: "**ITALIAN**", pt: "**PORTUGUESE**", fr: "**FRENCH**" };   // the last three: Derek, 2027-01-01, "possibly German or Spanish, Portuguese, Italian"; titled like the others (Claude's reading, told him)
+  const LG_LANGS = { jp: "Japanese", zh: "Chinese", ko: "Korean", es: "Spanish", de: "German", it: "Italian", pt: "Portuguese", fr: "French", en: "English" };
   const COND = { "near mint": "NM", "lightly played": "LP", "moderately played": "MP", "heavily played": "HP", "damaged": "DMG" };
   /** His photo-listing title ("**CHINESE** NM Excadrill Secret 152/150"): language, condition, English name, the number
    *  printed on THIS card (2026-12-30 recording). "" when a part is missing: never a made-up number. */
