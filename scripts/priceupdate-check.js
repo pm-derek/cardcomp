@@ -235,7 +235,7 @@ async function main() {
     const js = (o) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(o) });
     if (u.pathname === "/search/batch/summaries") return js({ batchSummaries: [{ id: 81001, name: "PKM-TEST", createdAt: "2026-12-21T05:32:34Z", totalItemCount: 7, unidentifiedItemsCount: QL_UNID, totalPrice: 61.5 }].concat(QL_TWO ? [{ id: 81002, name: "PKM-OTHER", createdAt: "2026-12-21T06:32:34Z", totalItemCount: 6, unidentifiedItemsCount: 0, totalPrice: 61.5 }] : []) });
     if (u.pathname === "/batch/81001" || u.pathname === "/batch/81002") return js({ id: Number(u.pathname.slice(7)), unidentifiedCount: u.pathname === "/batch/81002" ? 0 : QL_UNID, identifiedCount: 6 });
-    if (u.pathname === "/search/batch/81001/matched-items/export" || u.pathname === "/search/batch/81002/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: M.mixed ? csvNow().replace(",1,3,Bin2,", ",1,3,Bin1,") : csvNow() });
+    if (u.pathname === "/search/batch/81001/matched-items/export" || u.pathname === "/search/batch/81002/matched-items/export") return route.fulfill({ status: 200, contentType: "text/csv", headers: cors, body: (M.mixed ? csvNow().replace(",1,3,Bin2,", ",1,3,Bin1,") : csvNow()).replace("Alpha,26/112,", M.ren || "Alpha,26/112,") });
     if (u.pathname === "/search/batch/81001/matched-items") { const b = JSON.parse(req.postData()), all = scanItems(), per = QLP.per || 100;
       return js({ page: b.page, results: all.slice((b.page - 1) * per, b.page * per), totalResults: all.length }); }
     if (u.pathname === "/batch/81001/update-items-with-version") {
@@ -587,7 +587,8 @@ async function main() {
     await page.click("#mxg .mxg .mxok"); assert.deepStrictEqual(await seqs(), []); assert((await grp())[0]);
     await again(); assert.deepStrictEqual(await seqs(), []); assert((await grp())[0]);
     ok("Read again with nothing changed: the cards he checked stay checked");
-    QLP.cond = { 1: "Lightly Played" }; await again();
+    QLP.cond = { 1: "Lightly Played", 4: "Lightly Played" }; await again(); assert.deepStrictEqual(await seqs(), []); assert((await grp())[0], "a condition change is not a different card: checks stay");
+    M.ren = "Alpha,27/112,"; await again();
     let g = await grp(); assert.deepStrictEqual(await seqs(), ["1"]); assert(!g[0] && g[1] === "The rest look right" && /2 cards.*1 already checked/.test(g[2]), g.join(" / "));
     ok("Read again after one scan changed: only that scan shows again, the other stays checked");
     await page.click("#mxg .mxg .mxok"); assert((await grp())[0]); await again(); assert((await grp())[0]);
@@ -595,10 +596,11 @@ async function main() {
     await page.click('#mxg .cr[data-seq="1"]'); assert(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix")));
     await page.click("#mxg .mxg .mxok"); assert.deepStrictEqual(await seqs(), ["1"]);   // the rest look right: the wrong one stays in sight
     await again(); assert(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix")));
-    QLP.cond = { 1: "Damaged" }; await again();
+    QLP.cond = null; await again(); assert(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix")), "a condition change keeps the wrong mark");
+    M.ren = ""; await again();
     g = await grp(); assert.deepStrictEqual(await seqs(), ["1"]); assert(!(await page.$eval('#mxg .cr[data-seq="1"]', (e) => e.classList.contains("fix"))) && !g[0] && /1 already checked/.test(g[2]), g.join(" / "));
     ok("a card marked wrong and then fixed in Scan & Identify: the mark is gone after Read again and it asks to be checked, the rest stay checked");
-    M.mix2 = false; QLP.cond = null; await page.evaluate(() => localStorage.removeItem("inMixOk")); await again(); assert.deepStrictEqual(await seqs(), ["4"]);
+    M.mix2 = false; M.ren = ""; QLP.cond = null; await page.evaluate(() => localStorage.removeItem("inMixOk")); await again(); assert.deepStrictEqual(await seqs(), ["4"]);
     QL.length = ql0; M.sheetCalls.length = sc0; PICS.length = pc0;   // the later counts are of the first read and the save
   }
   await page.setViewportSize({ width: 900, height: 800 });
@@ -709,11 +711,12 @@ async function main() {
     // a pile (Derek, 2027-01-01: "i need to be able to quickly select multiple cards at once. could be a shift click like on spreadsheets"):
     // click its first card, Shift+click its last, then one pick for all of them
     const tk = () => page.$$eval("#cdl .cdk", (l) => l.filter((k) => k.checked).map((k) => k.dataset.tick).join(","));
-    await page.click('#cdl .cdk[data-tick="4"]'); assert.strictEqual(await tk(), "4"); assert.strictEqual(await cd("#cdseln"), "1 selected: set to"); assert.strictEqual(await ys(), y0, "the list stays put after a tick");
-    await page.click('#cdl .cr[data-seq="6"] .crc b', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "4,5,6"); assert.strictEqual(await cd("#cdseln"), "3 selected: set to");
+    await page.click('#cdl .cdk[data-tick="4"]'); assert.strictEqual(await tk(), "4"); assert.strictEqual(await cd("#cdseln"), "1 selected (scan 4): set to"); assert.strictEqual(await ys(), y0, "the list stays put after a tick");
+    await page.click('#cdl .cr[data-seq="6"] .crc b', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "4,5,6"); assert.strictEqual(await cd("#cdseln"), "3 selected (scan 4 to 6): set to");
     assert(await page.$eval('#cdl .cr[data-seq="5"]', (r) => r.classList.contains("sel")) && await page.$eval("#cdgo", (e) => e.hidden)); assert.strictEqual((QLP.conds || []).length, 0, "ticking sends nothing");
     await page.click('#cdl .cr[data-seq="5"] .crc b'); assert.strictEqual(await tk(), "4,6", "a click on a ticked row unticks it"); await page.click('#cdl .cdk[data-tick="5"]'); assert.strictEqual(await tk(), "4,5,6");
     await page.click("#cdselx"); assert.strictEqual(await tk(), ""); assert(await page.$eval("#cdbar", (e) => e.hidden));
+    await page.click('#cdl .cdk[data-tick="4"]'); await page.click('#cdl .cdk[data-tick="4"]'); await page.click('#cdl .cr[data-seq="6"] .crc b', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "6", "Shift+click never runs from a row that is no longer ticked"); await page.click("#cdselx");
     await page.click('#cdl .cdk[data-tick="6"]'); await page.click('#cdl .cdk[data-tick="4"]', { modifiers: ["Shift"] }); assert.strictEqual(await tk(), "4,5,6", "Shift+click works upwards too");
     await page.selectOption('#cdl select[data-cond="4"]', "Moderately Played");   // a pick on a ticked row is a pick for all the ticked rows
     assert.strictEqual(await tk(), ""); assert(await page.$eval("#cdsel", (e) => e.hidden)); assert.strictEqual(await ys(), y0, "the list stays put after a pick");

@@ -299,8 +299,8 @@ conditions on my behalf in a way that's really easy".
 - 2027-01-01 evening (0.9.136), two changes Derek asked for mid batch:
   - Mix-up checks stick. Derek: "once i validate cards, they sdhoulnt show up again if i 're-read' the batch (which ahppens
     after i fix those cards on tcgp)". A tick used to belong to the whole group and held only while the group's list of scans
-    was the same, so one fix un-ticked every card in it. Now `inMixOk` keeps `seen[scan]` = that scan's card id, name, set,
-    number, condition, printing and group. After Read again a checked scan shows again only when one of those changed; a
+    was the same, so one fix un-ticked every card in it. Now `inMixOk` keeps `seen[scan]` = that scan's name, set, number,
+    printing and group (not its condition: review, the page's own condition change would un-check a whole pile). After Read again a checked scan shows again only when one of those changed; a
     "wrong" mark is dropped the same way once the scan changed. Old group ticks become per-card checks once. A group folds when
     every card in it is checked; a group whose every card is marked wrong has nothing to tick.
   - Several cards at once in Conditions. Derek: "i need to be able to quickly select multiple cards at once. could be a shift

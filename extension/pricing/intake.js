@@ -458,13 +458,14 @@
       // scanned after" button, which gave wrong piles when he marked several piles before sending. Ticking sends nothing.
       const list = $("cdl"), canPick = (c) => inCondCan(c) && inBin(c, S.bins) !== "out";
       Object.keys(S.cwSel).forEach((q) => { const c = by[q]; if (!S.cwOpen || off || !c || !canPick(c)) delete S.cwSel[q]; });
+      if (!S.cwSel[S.cwAnchor]) S.cwAnchor = 0;   // Shift+click only ever runs from a row he can see ticked
       const pick = (seq, shift) => {
         if (condOff()) return;
         const ok = C.filter(canPick).map((c) => c.seq).sort((a, b) => a - b);
         if (ok.indexOf(seq) < 0) return;
         if (shift && S.cwAnchor && ok.indexOf(S.cwAnchor) >= 0 && S.cwAnchor !== seq) { const lo = Math.min(seq, S.cwAnchor), hi = Math.max(seq, S.cwAnchor); ok.forEach((q) => { if (q >= lo && q <= hi) S.cwSel[q] = 1; }); }
         else if (S.cwSel[seq]) delete S.cwSel[seq]; else S.cwSel[seq] = 1;
-        S.cwAnchor = seq; paint();
+        S.cwAnchor = S.cwSel[seq] ? seq : 0; paint();
       };
       const setSel = (cond) => {
         if (condOff() || IN_CONDS.indexOf(cond) < 0) return;
@@ -499,7 +500,7 @@
           IN_CONDS.forEach((k) => { const o = el("option", "", k); o.value = k; o.selected = k === now; sel.append(o); });
           sel.onchange = () => {
             if (condOff()) return paint();
-            if (S.cwSel[c.seq] && Object.keys(S.cwSel).length > 1) return setSel(sel.value);   // a pick on a ticked row is a pick for all the ticked rows
+            if (S.cwSel[c.seq] && Object.keys(S.cwSel).length > 1) { setSel(sel.value); const a2 = list.querySelector('select[data-cond="' + c.seq + '"]'); if (a2) a2.focus(); return; }   // a pick on a ticked row is a pick for all the ticked rows
             S.cw = inCondFill(C, S.cw, c.seq, sel.value, false, S.bins);
             S.cwLast = c.seq; S.cwUnsure = false; $("cdst").textContent = ""; paint();
             const again = list.querySelector('select[data-cond="' + c.seq + '"]'); if (again) again.focus();
@@ -511,7 +512,9 @@
       // the ticked cards: one row of buttons in the bar at the bottom of the window, in reach wherever he is in the list
       const nsel = Object.keys(S.cwSel).length, sb = $("cdsel"); sb.hidden = !nsel;
       if (nsel) {
-        $("cdseln").textContent = nsel + " selected: set to";
+        // the scans it covers are named, so one stray tick far up the list shows before he picks
+        const qs = Object.keys(S.cwSel).map(Number).sort((a, b) => a - b);
+        $("cdseln").textContent = nsel + " selected (scan " + qs[0] + (nsel > 1 ? " to " + qs[nsel - 1] : "") + "): set to";
         sb.querySelectorAll("button[data-set]").forEach((b) => { b.disabled = off; b.onclick = () => setSel(b.dataset.set); });
         $("cdselx").onclick = () => { S.cwSel = {}; S.cwAnchor = 0; paint(); };
       }
@@ -541,7 +544,7 @@
     // new, shows again. A "wrong" mark is kept the same way, so a card he fixed is no longer marked wrong and asks to be checked.
     const mo = mixGet(), sig = (k) => groups[k].cards.map((x) => x.f.seq).sort((a, b) => a - b).join(",");
     const kOf = {}; keys.forEach((k) => groups[k].cards.forEach((x) => { kOf[x.f.seq] = k; }));
-    const cs = (seq) => { const c = by[seq] || {}; return [c.id, c.name, c.set, c.num, c.cond, c.printing, kOf[seq]].join("|"); };
+    const cs = (seq) => { const c = by[seq] || {}; return [c.name, c.set, c.num, c.printing, kOf[seq]].join("|"); };   // not the condition (or the id, which holds it): a mix-up is about which card it is, and the page's own condition change must not un-check a pile
     let moved = false;   // a tick from before this change becomes checks on its cards, once
     Object.keys(mo.ok).forEach((k) => { if (groups[k] && mo.ok[k] === sig(k)) { groups[k].cards.forEach((x) => { if (!mo.fix[x.f.seq]) mo.seen[x.f.seq] = cs(x.f.seq); }); delete mo.ok[k]; moved = true; } });
     if (moved) mixPut({ ok: mo.ok, fix: mo.fix, seen: Object.assign({}, mo.seen) });
