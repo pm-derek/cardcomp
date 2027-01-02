@@ -336,7 +336,7 @@
   body.desk #lotstrip .lsA{grid-column:2/-1;grid-row:1;height:24px;line-height:24px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsA b{font-weight:650}
   body.desk #lotstrip .lsq{color:var(--dim);font-weight:400;font-size:14px}
   body.desk #lotstrip .lotnudge{margin:0 6px 0 8px;height:24px;padding:0 12px;box-sizing:border-box;vertical-align:top;background:rgba(255,107,107,.16);border:1px solid var(--red);border-radius:7px;color:var(--ink);font-family:inherit;font-size:13.5px;font-weight:600;line-height:22px;cursor:pointer} body.desk #lotstrip .lotnudge:hover{background:rgba(255,107,107,.3)}
-  body.desk #lotstrip .lsW{grid-column:2/-1;grid-row:2;height:15px;line-height:15px;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsW:has(.lsbar){display:flex;align-items:center;gap:10px} body.desk #lotstrip .lsW .lsweak{font-weight:600} @media (max-width:659px){ body.desk #lotstrip .lsW{font-size:11.5px} }
+  body.desk #lotstrip .lsW{grid-column:2/-1;grid-row:2;height:15px;line-height:15px;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.desk #lotstrip .lsW:has(.lsbar){display:flex;align-items:center;gap:10px} body.desk #lotstrip .lsW .lsweak{font-weight:600} @media (max-width:659px){ body.desk #lotstrip .lsA{font-size:15px} body.desk #lotstrip .lsW{font-size:11.5px} }
   body.desk #lotstrip .lsbar{display:block;flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden} body.desk #lotstrip .lsbar>i{display:block;height:100%;border-radius:3px;background:var(--gold);transition:width .2s}
   body.desk #lotstrip[data-st="over"] .lsbar>i{background:var(--red)} body.desk #lotstrip[data-st="lead"] .lsbar>i{background:var(--green)}
   body.desk #lotstrip .lsR{grid-row:3;grid-column:2/-1;display:flex;gap:14px;min-width:0} body.desk #lotstrip .lsL{flex:0 1000 auto;min-width:0;height:21px;line-height:22px;font-size:12.5px;color:var(--dim)} body.desk #lotstrip .lsL+.lsL{margin-left:auto;flex:0 1 auto;display:flex;align-items:center;justify-content:flex-end} body.desk #lotstrip .lsL+.lsL>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0} body.desk #lotstrip .lotclr,body.desk #lotstrip .lotdbg{flex:none}   /* a long name never pushes "clear" off the line */
@@ -3112,7 +3112,7 @@ function paintLot(){
     if(d.ended) stt=won ? good("Yours") : quiet("Waiting for the next lot");
     else if(d.me) stt=good("You lead")+(d.placedMax!=null?quiet(` · max set $${d.placedMax}`):"");
     else if(tap && tap.bid<1) stt=quiet("Your max is under $1");
-    else if(pricedOut) stt=bad(over?`Over your $${tap.bid}`:`Bid not taken, next is $${d.next}`)+btn;
+    else if(pricedOut) stt=bad(over?`Over your $${tap.bid}`:`Not taken, next is $${d.next}`)+btn;
     else if(over) stt=bad(`Over your $${tap.bid}`);
     else if(d.placedMax!=null) stt=good(`Max set $${d.placedMax}`);
     else if(nextOver) stt=bad(`Next bid $${d.next} is over your $${tap.bid}`);
