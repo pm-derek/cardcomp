@@ -55,8 +55,9 @@ body.cc #lg input.num:focus-visible, body.cc #lg .lgsel:focus-visible { outline:
 body.cc #lg input.num.fixed, body.cc #lg .lgsel.fixed { border-color: var(--gold); }
 body.cc .picov.hov { pointer-events: none; cursor: default; }
 @media (max-width: 700px) { body.cc #lg .chkrow { grid-template-columns: minmax(0, 1fr) 208px; } }
-/* eight tiles (two counts + six languages) in one line on a desktop window, two lines of four when narrow */
-body.cc #lg .tiles { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+/* eleven tiles (two counts + nine languages) in one line on a desktop window, fewer across when narrow */
+body.cc #lg .tiles { grid-template-columns: repeat(11, minmax(0, 1fr)); } body.cc #lg .tiles .tile { min-width: 0; padding-left: 10px; padding-right: 10px; } body.cc #lg .tiles .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1150px) { body.cc #lg .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 body.cc #lg .tile { padding: 10px 10px 9px; } body.cc #lg .tile .k { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { body.cc #lg .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* the Japanese upload file: sits under the list, so nothing above it moves when it fills in */

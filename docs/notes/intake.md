@@ -317,3 +317,8 @@ conditions on my behalf in a way that's really easy".
   condition (`setConds`, the same steps as the row's picker through `fixOne`), and a pick on a ticked row's picker goes to all
   ticked rows. Ticks clear on a tab change, a batch change and while reading. As before the choice stays on this page (upload
   file and titles); Scan & Identify is not changed.
+- 2027-01-01 late (0.9.138), scans page. Derek: "I've added non-Asian cards as well ... possibly German or Spanish, Portuguese,
+  Italian. I'm not sure exactly what's in there." Italian, Portuguese and French added beside Spanish and German (`LG_LANGS`,
+  `LG_TAGS`, the reader's language list and its cue words, the tiles row is now eleven). Titles **ITALIAN** / **PORTUGUESE** /
+  **FRENCH** are Claude's reading of "title it the same way" (his Dec 31 answer was about Spanish and German); told him. Any
+  other language still reads as "Language not clear" and gets no title.
