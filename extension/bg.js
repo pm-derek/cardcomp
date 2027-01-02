@@ -32,7 +32,8 @@ if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
 // Messages from a tab carry win (its window) and primary (it is the main stream); side panels filter on them (panel.js),
 // CardComp tabs are filtered here. One window: nothing changes.
 const WN_URL = "https://*.whatnot.com/*", CC_URL = "https://pm-derek.github.io/cardcomp/*";
-const byRecent = (tabs) => tabs.slice().sort((a, b) => ((b.lastAccessed || 0) - (a.lastAccessed || 0)) || (b.active - a.active));
+const onStream = (t) => /\/live\//.test(t.url || "");   // the main stream is a stream: a list page used last (Live now's Refresh) does not take its place
+const byRecent = (tabs) => tabs.slice().sort((a, b) => (onStream(b) - onStream(a)) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)) || (b.active - a.active));
 async function toApps(msg, srcTab) {   // srcTab: the tab the message came from ({windowId} is enough); none = every copy
   if (!srcTab || srcTab.windowId == null) {
     chrome.runtime.sendMessage(msg).catch(() => {});
