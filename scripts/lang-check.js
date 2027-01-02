@@ -218,6 +218,10 @@ const long = (r) => ({ name: r.name, language: r.lang, number: r.num, total: r.t
     if (SHOT) await page.screenshot({ path: path.join(SHOT, "lang-alt-large.png") });
     await row(2).locator(".alt").nth(0).hover(); assert.strictEqual(await page.locator("#picov img").count(), 2, "moving to the next possibility shows that one");
     await row(2).locator(".li b").hover(); assert.strictEqual(await page.locator("#picov").count(), 0); assert.strictEqual(Object.keys((M.store.lgB77 || {}).picks || {}).length, 0, "looking chooses nothing");
+    // review, 2027-01-02: keyboard focus on a possible match, then the PAIR's large view under the mouse: Enter must not confirm a card that is not the one on screen
+    await row(2).locator(".alt").nth(0).focus(); assert.strictEqual(await page.locator("#picov").count(), 1); await row(2).locator(".lp").hover(); assert(!/Possible match/.test(await page.locator("#picov").textContent()));
+    await page.keyboard.press("Enter"); assert.strictEqual(Object.keys((M.store.lgB77 || {}).picks || {}).length, 0, "nothing confirmed"); assert.strictEqual(await page.locator("#picov").count(), 0);
+    await page.evaluate(() => document.activeElement && document.activeElement.blur()); await row(2).locator(".li b").hover();
     ok("a possible match shows large beside the scan while the mouse is on it, and goes when the mouse leaves");
   }
   ok("the mouse on the pair shows scan and match large, side by side, and off it they go: no click");
