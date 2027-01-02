@@ -453,13 +453,21 @@
     // first three 273 -> 277, first two 251 -> 249; the picture's first pick stays first (right 198 times vs the text's 141).
     const t0 = !v.sure && !numPick && m.cards[0];
     if (t0 && ordered[0] && ordered[0].id !== t0.id) ordered = [ordered[0], t0].concat(ordered.slice(1).filter((c) => c.id !== t0.id));
+    // Language unsure (automatch, 2027-01-02): the English and the Japanese card share one picture, so the picture can neither
+    // pick nor put one language out of the first three. No suggestion; the two languages keep taking turns, each in the
+    // picture's order, the picture's first card leading.
+    if (m.langUnsure) {
+      sug = null; pic = "unsure";
+      const lg = (c) => (c.lang || "en") === "jp", A = ordered.filter((c) => lg(c) === lg(ordered[0])), B = ordered.filter((c) => lg(c) !== lg(ordered[0]));
+      ordered = []; for (let i = 0; i < Math.max(A.length, B.length); i++) { if (A[i]) ordered.push(A[i]); if (B[i]) ordered.push(B[i]); }
+    }
     if (sug && (numPick || !ordered.slice(0, 16).some((c) => c.id === sug))) ordered = [pool.find((c) => c.id === sug)].concat(ordered.filter((c) => c.id !== sug));
     const m2 = Object.assign({}, m, { cards: ordered.slice(0, 16), suggestion: sug, pic });
     const topC = pool.find((c) => c.id === v.top);
     a.pic = { top: v.top, s: v.s, sure: v.sure, next: v.next, ns: v.ns, group: v.group.slice(0, 4), sug, pic, pics: d.pics, box: d.box, ms: d.ms };
     const tip = esc(`picture ${v.s} vs next different ${v.ns == null ? "none" : v.ns} · ${d.pics} pictures · ${d.ms} ms${d.box ? "" : " · whole frame"}`);
     const note = pic === "pick" ? `picture: <b>${cardTxt(topC)}</b>` : pic === "agree" ? "picture agrees" :
-      pic === "disagree" ? `<span class="bad">picture looks like ${cardTxt(topC)}</span>` : "picture unsure, sorted by likeness";
+      pic === "disagree" ? `<span class="bad">picture looks like ${cardTxt(topC)}</span>` : m.langUnsure ? "the picture is the same in both languages" : "picture unsure, sorted by likeness";
     const fresh = (bd.capAt || bd.key) >= LATEST, canFill = fresh && a.filledAt && TOUCH < a.filledAt && HOVER < a.filledAt;
     if (canFill) { fill(m2, r); a.filledAt = Date.now(); SHOW = null; }
     else if (fresh) SHOW = { m: m2, r };

@@ -324,3 +324,10 @@ a confirmed card: M / Mega names 22 English of 55; every other name 8 of 192. Th
 - The prompt: lettering inside the artwork never makes a card `jp`; English name, attack text or rule box means `en`. Not
   tested here (no API key in the build environment): score `jp` reads of M / Mega names from the journal after it ships.
 - The phone says JAPANESE on the picture of every Japanese card (docs/notes/phone.md, same date).
+Skeptic round, same day (replay of 7,669 phone scans: 96 change, all jp-read M / Mega names; confirmed card listed 12 -> 25 of 26,
+none lost). Three holes closed: (1) `onPic` in auto-ui.js: a `langUnsure` list never takes a suggestion from the picture (the
+English and Japanese card share one picture: fingerprints 0.91 alike) and the languages keep taking turns after the picture's
+sort; (2) the phone's autoMatch wrapper no longer sets `READ_JP` for a `langUnsure` list, so its English cards are not told
+"JAPANESE CARD / EN prices"; they ask "ENGLISH? / check card" (`eq` in paintBar), the Japanese ones "JAPANESE?"; (3) a number
+with no total: the language whose card of that name has the number wins; both or neither = the mixed list. A name only English
+cards carry returns the English answer with its own note. Known, left: a later search from the box is one language again.

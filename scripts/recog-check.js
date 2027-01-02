@@ -188,7 +188,8 @@ async function appPage(browser, base, blockRecog) {
     const lu = await app.evaluate(() => {
       const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "jp", number: "", total: "", confidence: 0.85 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, sug: m.suggestion || "", un: !!m.langUnsure, note: m.note || "", langs: m.cards.map((c) => c.lang || "en"), ids: m.cards.map((c) => c.id), names: m.cards.map((c) => c.n) }; };
       return { v: one({ name: "M Venusaur EX", rarity: "Full Art Ultra Rare" }), vj: one({ name: "M Venusaur EX", number: "089", total: "087" }), ve: one({ name: "M Venusaur EX", number: "100", total: "108" }),
-        mg: one({ name: "Mega Clefable ex" }), pk: one({ name: "Venusaur ex" }), en: one({ name: "M Venusaur EX", language: "en" }) };
+        mg: one({ name: "Mega Clefable ex" }), pk: one({ name: "Venusaur ex" }), en: one({ name: "M Venusaur EX", language: "en" }),
+        n100: one({ name: "M Venusaur EX", number: "100" }), n089: one({ name: "M Venusaur EX", number: "089" }), n2: one({ name: "M Venusaur EX", number: "2" }), dash: one({ name: "M-Venusaur EX" }), ms: one({ name: "Mega Steelix ex" }) };
     });
     ok(lu.v.un && !lu.v.sug && lu.v.k === "ambiguous" && lu.v.ids.includes("xy12-100") && lu.v.ids.includes("jp:606167") && /JAPANESE or ENGLISH/.test(lu.v.note), "M Venusaur EX read as Japanese with no number: both languages listed, nothing suggested, the note asks: " + lu.v.ids.join(" "));
     ok(lu.v.langs.slice(0, 3).includes("en") && lu.v.langs.slice(0, 3).includes("jp"), "both languages are in the first three: " + lu.v.langs.join(" "));
@@ -198,6 +199,11 @@ async function appPage(browser, base, blockRecog) {
     ok(!lu.ve.un && lu.ve.sug === "xy12-100", "with the English number read (100/108) it is the English card, as before");
     ok(!lu.pk.un && lu.pk.langs.every((l) => l === "jp"), "other names read as Japanese stay Japanese only (Venusaur ex)");
     ok(!lu.en.un && lu.en.langs.every((l) => l === "en"), "an English read is untouched");
+    ok(lu.n100.ids[0] === "xy12-100" && lu.n100.langs.every((l) => l === "en"), "number 100 with no total: only the English card has it, so English: " + lu.n100.ids.join(" "));
+    ok(lu.n089.ids[0] === "jp:606167" && lu.n089.langs.every((l) => l === "jp"), "number 089 with no total: only the Japanese card has it, so Japanese");
+    ok(lu.n2.un && !lu.n2.sug && lu.n2.langs.includes("en") && lu.n2.langs.includes("jp"), "number 2 with no total: both languages have a #2, so both are listed and nothing is picked: " + lu.n2.ids.join(" "));
+    ok(lu.dash.un, "\"M-Venusaur EX\" is an M name too");
+    ok(!lu.ms.un && lu.ms.langs.every((l) => l === "en") && !/both are listed/.test(lu.ms.note), "a name only English cards carry never claims both are listed: " + lu.ms.note);
     // Derek, 2027-01-01: the SM240 promo on stream listed the Unified Minds card alone. TCGplayer spells its own products "and".
     const tp = await app.evaluate(() => {
       const one = (o) => { const m = autoMatch(Object.assign({ card_visible: true, language: "en", confidence: 0.9 }, o), { short: 900, model: "claude-sonnet-5-5" }); return { k: m.kind, sug: m.suggestion || "", ids: m.cards.map((c) => c.id) }; };
