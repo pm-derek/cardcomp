@@ -182,3 +182,22 @@ be used. It likely certainly means it's not 1 of the first 3 cards but false neg
 his notifications. The full view's last line (under "scan fast pick") now has "copy screen": `Android.dump()` from the panel, the
 shade closed. Clipboard only, he pastes it into a thread; it also holds the status bar (clock, which apps have a notification).
 Works on any Whatnot screen, no app update. Never put a pasted dump in this repo.
+
+- ▸ next room (Derek, 2027-01-01, 11:25 PM: "a more curated list of streams"; "a way to make my way from one curated stream to
+  another curated stream"; "with the ones that don't fit, I don't accidentally return to them"; "if I log in at bedtime for my
+  phone, I want to be able to not waste time finding the right stream"). Works with the computer off. He scrolls Whatnot's
+  Pokémon list once; `WhatnotReader.listShows` sends the tiles on screen (only what is on screen is in the tree, so nothing is
+  known about rooms he did not scroll past), the page keeps them an hour (`nextAdd`, localStorage `cardcomp_next_rooms`) and ▸
+  opens the best one left (`nextRooms`, same score as Live now; `P.next` in bridge.js; `Android.openShow`, id checked in the
+  app). Read only: no scrolling, no tapping, nothing opens by itself.
+  - Tile ids, from his screen copies of 2027-01-02: `show_item_<show id>`, `show_item_host_<seller>`, `show_item_thumbnail`
+    (the viewers are the bare number in it, beside promos like "Reduced Shipping"), then title, category, "•", tags. A tile cut
+    off at an edge lacks some of them: reads are merged by id, and a room with no title yet is not offered (it could be breaks).
+  - `whatnot.com/live/<id>` opens the stream in the app; `whatnot.com/user/<name>` only the seller's page (Derek tried both).
+  - Hidden for the night (12 h): a room he left without a bid, or that ▸ opened (an ended stream leaves no visit). Not 30
+    min like the desktop list: on the log, returns to a quickly left room were nearly always another quick look.
+  - How a not-yet-live tile looks in the app was never captured: a day or a clock time on the picture leaves it out.
+  - ▸ shows up only from the list screen and then stays (a grey 0 when the list is over an hour old), so the bar does not change under
+    his thumb. Under 240 dp wide ⠿ gives it its room; holding ▸ swaps the two layouts there.
+  - Review (same day) found, all fixed with checks: a fast double tap answered its own "you have a bid here" question; a room he bid
+    in was offered again and again; a show not live yet became "live" once its picture scrolled off.

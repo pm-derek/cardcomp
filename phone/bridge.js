@@ -674,13 +674,13 @@
   // (Derek, 2027-01-01; the picking is in index.html, nextRooms). The app sends Whatnot's list tiles while he scrolls it; ▸ shows
   // how many good rooms are left and opens the best one, only on his tap. App API 12; an older app never shows it.
   // Left alone while a bid of his is going in, and asks for a second tap while he leads or has a max on a running lot.
-  let NEXT_SIG = "", NEXT_ARM = 0, NEXT_AT = 0;
+  let NEXT_SIG = "", NEXT_ARM = 0, NEXT_AT = 0, NEXT_LEFT = 0;   // NEXT_LEFT: the lot he chose to leave, never asked about twice
   const nextOn = () => napi() >= 12 && typeof nextRooms === "function";
   const lotRunning = () => !!(lot && !lot.ended && Date.now() - (lot.seenAt || 0) < 15000);
   function nextPaint() {
     if (!nextOn()) return;
     let n = 0, on = false; try { on = nextAny(); n = on ? nextRooms().length : 0; } catch (e) { log("next room: " + e.message); }
-    if (!on && NEXT_SIG && NEXT_SIG !== "off" && lotRunning()) return;   // the bar never changes its layout during a lot
+    if (!NEXT_SIG && lotRunning()) return;   // after a reload: ▸ never appears during a lot (once shown, the app keeps it: an old list is a grey 0)
     const sig = on ? String(n) : "off"; if (sig === NEXT_SIG) return;
     NEXT_SIG = sig; try { A.nextBtn(on ? n : -1); } catch (_) {}
   }
@@ -688,11 +688,11 @@
   P.next = function () {
     if (!nextOn()) return "";
     const now = Date.now(), say = (t) => { try { A.toast(t); } catch (_) {} };
-    if (now - NEXT_AT < 1500) return "";   // a double tap opens one room
+    if (now - NEXT_AT < 1500 || now - NEXT_ARM < 800) return "";   // a double tap opens one room, and never answers the question below
     if (typeof LAST_TAP !== "undefined" && LAST_TAP && now - LAST_TAP.at < 6000) { say("your bid is going in: one moment"); return ""; }
     const st = lotLastState;
-    if (lotRunning() && ((st && st.me) || lot.placedMax != null) && now - NEXT_ARM > 5000) { NEXT_ARM = now; say("you have a bid on this lot: tap ▸ again to leave"); return ""; }
-    NEXT_ARM = 0;
+    if (lotRunning() && ((st && st.me) || lot.placedMax != null) && lot.startedAt !== NEXT_LEFT && now - NEXT_ARM > 5000) { NEXT_ARM = now; say("you have a bid on this lot: tap ▸ again to leave"); return ""; }
+    NEXT_ARM = 0; if (lot) NEXT_LEFT = lot.startedAt;
     let R = []; try { R = nextRooms(now); } catch (e) { log("next room: " + e.message); }
     const x = R[0]; if (!x) { say("no rooms left: scroll Whatnot's Pokémon list for more"); nextPaint(); return ""; }
     NEXT_AT = now; nextOpened(x.id, now);

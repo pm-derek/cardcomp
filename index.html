@@ -3804,13 +3804,15 @@ function nextTile(t){
   if(i>=0){ cat=x[i-1]||""; title=i>1?x[i-2]:""; tags=x[i+1]||""; }
   else if(x.length>1){ title=x[0]; cat=x[1]; }
   else if(x.length) NEXT_CATLINE.test(x[0]) ? cat=x[0] : title=x[0];
-  return { id:t.id.toLowerCase(), s:/^[A-Za-z0-9_.-]{2,40}$/.test(s)?s:"", viewers, later:v.some(q=>NEXT_LATER.test(q)), title:title.slice(0,160), cat:cat.slice(0,40), tags:tags.slice(0,160) };
+  return { id:t.id.toLowerCase(), s:/^[A-Za-z0-9_.-]{2,40}$/.test(s)?s:"", viewers, later:v.some(q=>NEXT_LATER.test(q)), lone:x.length===1, title:title.slice(0,160), cat:cat.slice(0,40), tags:tags.slice(0,160) };
 }
 function nextAdd(tiles, now){
   now=now||Date.now(); const o=nextStore(now); let n=0;
   (Array.isArray(tiles)?tiles:[]).slice(0,40).forEach(t=>{ const x=nextTile(t); if(!x) return; n++;
     const p=o.shows[x.id]||{}; for(const k of ["s","title","cat","tags"]) if(!x[k] && p[k]) x[k]=p[k];   // a cut-off tile never loses what was read before
-    if(x.viewers==null && p.viewers!=null) x.viewers=p.viewers;
+    if(x.viewers==null){ if(p.viewers!=null) x.viewers=p.viewers; if(p.later) x.later=true; }   // the picture is off screen: what it said still counts
+    if(x.lone && p.title) x.title=p.title;   // one line left of a tile: it could be the tags
+    delete x.lone;
     x.at=now; o.shows[x.id]=x; });
   if(n){ const ks=Object.keys(o.shows).sort((a,b)=>o.shows[b].at-o.shows[a].at); ks.slice(400).forEach(k=>delete o.shows[k]); nextSave(o); }
   return n;
@@ -3820,9 +3822,9 @@ function nextRooms(now){
   if(now-NEXT_STATS_AT>10*60e3){ SCOUT_STATS=null; NEXT_STATS_AT=now; }   // the log may not have been loaded the first time
   const stats=scoutStats(), base=SCOUT_BASE!=null?SCOUT_BASE:SCOUT_FLOOR_HR, by={};
   Object.values(o.shows).forEach(sh=>{ const k=(sh.s||"").toLowerCase(), r=k&&seen[k];
-    if(!k || !sh.title || sh.later || sh.viewers==null || sh.viewers>NEXT_BIG || !scoutCatOK(sh) || k===cur) return;
+    if(!k || !sh.title || !sh.cat || sh.later || sh.viewers==null || sh.viewers>NEXT_BIG || !scoutCatOK(sh) || k===cur) return;
     const v=VISITS.get(k); if(v && now-v.last<=SCOUT_GONE_MS) return;   // in it, or left it a moment ago
-    if(r ? !r.acted : o.opened[sh.id]) return;   // he was there and did not bid, or ▸ opened it and it had ended
+    if(o.opened[sh.id] || (r && !r.acted)) return;   // ▸ opened it before, or he was there and did not bid
     const x=Object.assign({}, sh, scoreShow(sh, stats, base, SCOUT_BASE_MG), { back:!!r }); if(x.skip) return;
     if(!by[k] || by[k].at<x.at) by[k]=x; });   // one show a seller: the newest read
   return Object.values(by).sort((a,b)=>a.back-b.back || liveRank(b)-liveRank(a) || b.sc-a.sc || (b.viewers||0)-(a.viewers||0));

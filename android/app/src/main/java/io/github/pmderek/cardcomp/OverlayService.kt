@@ -696,8 +696,9 @@ class OverlayService : Service() {
     private fun nextText(): TextView = gripText("▸", 14f, "#58a6ff").apply {
         visibility = View.GONE; maxLines = 1
         setOnClickListener { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); js("window.__phone && window.__phone.next && window.__phone.next()") }
+        setOnLongClickListener { swapLayout(); true }
     }
-    /** a narrow panel (under 240 dp) has no room for both ▸ and ⠿: READ drags the panel too, so ⠿ steps aside */
+    /** a narrow panel (under 240 dp) has no room for both ▸ and ⠿: READ drags the panel too, so ⠿ steps aside; holding ▸ swaps the two layouts, as a double tap on ⠿ does */
     private fun fitBar() {
         val w = bandLp?.width ?: return
         dotsBar?.visibility = if (nextLeft >= 0 && w < dp(240)) View.GONE else View.VISIBLE
@@ -1025,8 +1026,8 @@ class OverlayService : Service() {
         @JavascriptInterface fun bundled(): String = this@OverlayService.bundled()
         @JavascriptInterface fun bundledVer(): String = Regex("const VER = \"([0-9.]+)\"").find(bundled())?.groupValues?.get(1) ?: "0"
         @JavascriptInterface fun open(url: String) { if (url.startsWith("https://")) main.post { openExternal(url) } }
-        /** ▸ next room (12): rooms left, -1 = no list read; and the stream to open */
-        @JavascriptInterface fun nextBtn(left: Int) { main.post { nextLeft = left; paintNext() } }
+        /** ▸ next room (12): rooms left, -1 = no list or an old one (▸ stays once shown, as a grey 0); and the stream to open */
+        @JavascriptInterface fun nextBtn(left: Int) { main.post { nextLeft = if (left < 0 && nextLeft >= 0) 0 else left; paintNext() } }
         @JavascriptInterface fun openShow(id: String) { main.post { this@OverlayService.openShow(id) } }
         @JavascriptInterface fun focus(want: Boolean) { main.post { setFocusable(want, want) } }
         /** the page's mode changed (card, list, typing) or a read landed: the panel shows, collapsed or not */

@@ -139,3 +139,6 @@ measure did not hold up.
   never fires, because watching a dead room is not active; in clock time it fired in 16 stays since Oct 16, in 11 of them before the
   old rule, and the rest of those stays paid well under half of what the others did (small sample, near one a week).
 - `node scripts/scout-check.js`. Extension 0.9.139; first 0.9.91 (rebuilt 2026-12-28 from PR 171, first written as 0.9.37).
+
+- 2027-01-02: the phone has its own way from room to room, ▸ next room (docs/notes/phone.md). It uses `scoreShow` / `liveRank` from here, so a
+  change to the ranking moves both.
