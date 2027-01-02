@@ -328,3 +328,16 @@ conditions on my behalf in a way that's really easy".
   large view is up a click still reaches only the pair, and now also the one possible match being shown (`HOVALT`), which
   chooses it as before; every other button stays out of reach. He also asked for Portuguese: it has been a language option
   since 0.9.138, so he was on an older extension.
+- 2027-01-02 (0.9.143), scans page: "Find it myself". Derek: "Maybe you let me have the ability to search for the card manually
+  using CardComp's search engine, and then we can set it that way ... I want to be able to redeem this batch and not set
+  anything aside" (his example: the Japanese Rockets Sneak Attack, which the catalog names without "Team" and without a
+  number, so nothing was offered). A button on every To do row opens a panel: his scan on the left, a search of CardComp's
+  card list on the right (`lgFind` in lang-core.js: every word must be in the name, set or number; plain word match, not the
+  main app's MiniSearch, which the extension does not carry). The row's language decides what is searched: Japanese cards
+  for a Japanese scan, English cards for the languages listed on the English page; no language or English = no search.
+  The box starts with the name read on the scan as a search only; a card is set only by his click (`chooseFound`, pick
+  marked `hand: true`, the row says "You found this card yourself"). It widens the old rule "only a card this page proposed
+  can be chosen" to "or a card of the catalog he searched for and clicked", at his ask. A card missing from data.json cannot
+  be found this way.
+- Progress on the scans page is saved after every tap in the extension's storage (`lgB<batch id>`: readings, picks, set
+  asides, fixes, prices, printings), so a reload of the extension keeps it; removing the extension does not.

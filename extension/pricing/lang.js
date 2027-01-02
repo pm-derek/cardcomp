@@ -280,6 +280,7 @@
       k.onclick = (e) => tickRow(r.id, e.shiftKey); hl.append(k); if (S.sel[r.id]) row.classList.add("sel"); }
     hl.append(head); info.append(hl, el("b", "", name));
     if (sub) info.append(el("span", "lsub", sub));
+    if (chosen && chosen.hand) info.append(el("span", "lsub hand", "You found this card yourself."));
     if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
     if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
     if (r.read && !r.waiting) info.append(checkEl(r, scan));
@@ -291,6 +292,7 @@
     if (st === "todo") {
       if (r.pick) { const y = el("button", "main", "Right card"); y.disabled = S.busy; y.onclick = () => choose(r, r.pick); act.append(y); }
       if (!r.waiting) { const no = el("button", "sm", r.pick || r.also.length ? "None of these" : "Set aside"); no.disabled = S.busy; no.onclick = () => choose(r, { none: true }); act.append(no); }
+      if (!r.waiting) { const f = el("button", "sm find", "Find it myself"); f.disabled = S.busy; f.onclick = () => findOpen(r); act.append(f); }
     } else { act.append(el("span", st === "ok" ? "ok" : "dim", st === "ok" ? "✓ Confirmed" : "Set aside")); const u = el("button", "sm", "Undo"); u.onclick = () => choose(r, null); act.append(u); }
     row.append(pair, info, act);
     if (st === "todo" && r.also.length) {
@@ -370,6 +372,53 @@
       if (!offered) return;
       S.picks[r.id] = { kind: offered.kind, pid: offered.pid, name: offered.name, set: offered.set, num: offered.num, title: titleOf(r, offered), at: Date.now() };
     }
+    save(); paint();
+  }
+  // ---- Find it myself (Derek, 2027-01-02: "let me have the ability to search for the card manually using CardComp's search
+  // engine, and then we can set it that way ... I want to be able to redeem this batch and not set anything aside"). A panel
+  // over the page: his scan on the left, his search of CardComp's card list on the right. Nothing is filled in as the answer:
+  // the box starts with the name read on the scan only as a search, and a card is set only by his click on it. The row's
+  // language decides which cards are searched: Japanese cards for a Japanese scan, English cards for the languages listed on
+  // the English card's page. No language, or English: no search (it says why).
+  function findClose() { const o = $("findp"); if (o) o.remove(); }
+  function findOpen(r) {
+    if (S.busy || !S.idx) return;
+    findClose(); picHide();
+    const kind = r.lang === "jp" ? "jp" : LG_TAGS[r.lang] ? "en" : "";
+    const ov = el("div", "findp"); ov.id = "findp"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Find the card for scan " + r.seq);
+    const box = el("div", "findb"), left = el("div", "findl"), right = el("div", "findr");
+    left.append(fig(lgScanUrl(S.batch.id, r.id), "Your scan · #" + r.seq));
+    if (r.read) left.append(el("span", "dim", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/")].filter(Boolean).join(" · ")));
+    const x = el("button", "sm", "Close"); x.onclick = findClose;
+    const head = el("div", "findh"); head.append(el("b", "", "Find the card for scan #" + r.seq), x);
+    right.append(head);
+    if (!kind) { right.append(el("p", "warn", r.lang === "en" ? "This scan reads as an English card: it belongs in a normal intake batch, not here." : "Choose the scan's language on its row first. It decides which cards are searched.")); }
+    else {
+      const q = el("input", "findq"); q.type = "search"; q.placeholder = "Name, set or number"; q.autocomplete = "off"; q.spellcheck = false; q.setAttribute("aria-label", "Search CardComp's cards"); q.value = r.read ? lgCleanName(r.read.name || "") : "";
+      const note = el("p", "dim findn"), res = el("div", "findres");
+      const run = () => {
+        const list = lgFind(S.idx, kind, q.value, 40); res.replaceChildren();
+        note.textContent = (kind === "jp" ? "Searching CardComp's Japanese cards." : "Searching English cards: a " + LANG[r.lang] + " copy is listed on the English card's page.") + (q.value.trim().length < 2 ? " Type at least two letters." : !list.length ? " No card has all those words. Try fewer words, or only the number and the set." : list.length === 40 ? " Showing the first 40: add a word to narrow it." : "");
+        for (const c of list) {
+          const a = el("button", "alt"); a.type = "button"; a.dataset.pid = c.pid; const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.loading = "lazy"; im.alt = ""; catPic(im, c.pid);
+          a.append(im, el("span", "", c.name), el("span", "", [c.set, c.num].filter(Boolean).join(" · "))); if (c.note) a.append(el("span", "", c.note)); a.append(el("span", "use", "This one"));
+          a.onclick = () => { findClose(); chooseFound(r, c); }; res.append(a);
+        }
+      };
+      q.oninput = run; right.append(q, note, res); run(); setTimeout(() => { q.focus(); q.select(); }, 0);
+    }
+    box.append(left, right); ov.append(box); ov.addEventListener("mousedown", (e) => { if (e.target === ov) findClose(); });
+    document.body.append(ov);
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") findClose(); });
+  /** His own find becomes the row's card. Only a card of CardComp's list, of the kind the row's language allows. */
+  function chooseFound(r, c) {
+    if (S.busy || !S.idx || !c) return;
+    const kind = r.lang === "jp" ? "jp" : LG_TAGS[r.lang] ? "en" : "";
+    if (!kind || c.kind !== kind || !(kind === "jp" ? S.idx.jpPid.has(String(c.pid)) : S.idx.enSet.has(String(c.pid)))) return;
+    delete S.price[r.id]; delete S.print[r.id]; S.again = false; S.keep.add(r.id);
+    const card = { kind, pid: String(c.pid), name: String(c.name), set: String(c.set), num: String(c.num) };
+    S.picks[r.id] = Object.assign(card, { title: titleOf(r, card), hand: true, at: Date.now() });
     save(); paint();
   }
   // ---- the Japanese upload file (Derek, 2026-12-31: "listing japanese cards is easy its an upload csv file since tcgp has a

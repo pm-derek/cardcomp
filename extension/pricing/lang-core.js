@@ -67,8 +67,9 @@
 
   /** The Japanese cards of the catalog, by bare number. cards: data.json's list. multi: set codes that name more than one set. */
   function lgIndex(cards) {
-    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(), jpPid = new Map(); let n = 0;
+    const by = new Map(), sets = {}, noNum = [], enSet = new Map(), enSame = new Map(), jpPid = new Map(), all = []; let n = 0;
     for (const c of cards || []) {
+      if (c && !c.sealed && c.kind !== "sealed" && pidOk(c.pid) && c.n) all.push(c);   // for his own search (lgFind)
       // English cards: product -> set name, so the sifter's English match can vote on which Japanese set (lgPropose)
       if (c && (c.lang || "en") === "en" && c.s) { const sk = String(c.s).toLowerCase() + "|" + nameWords(c.n).sort().join(" "); enSame.set(sk, (enSame.get(sk) || 0) + 1); if (pidOk(c.pid)) enSet.set(String(c.pid), String(c.s).toLowerCase()); for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q)) enSet.set(String(q), String(c.s).toLowerCase()); } }
       if (!c || c.lang !== "jp" || c.sealed || c.kind === "sealed" || !pidOk(c.pid)) continue;
@@ -78,7 +79,7 @@
       by.get(k).push(c); n++;
       const code = codeOf(c.s); if (code) (sets[code] = sets[code] || new Set()).add(c.s);
     }
-    return { by, n, noNum, jpPid, enSet, enSame, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
+    return { by, n, noNum, jpPid, enSet, enSame, all, twins: null, multi: new Set(Object.keys(sets).filter((k) => sets[k].size > 1)) };
   }
 
   /** A Japanese scan -> { pick, also, why }. pick is a card only when the printed number plus the printed set code (or,
@@ -154,6 +155,28 @@
 
   /** One row of the review: what CardComp proposes for a scan, from its reading and the sifter's own match.
    *  item: a matched-items / unidentified-items row. Never returns a confirmed card: he taps. */
+  /** His own search of CardComp's card list for one scan (Derek, 2027-01-02: "let me have the ability to search for the card
+   *  manually ... and then we can set it that way"). kind "jp": Japanese cards; "en": English cards (the page a Chinese,
+   *  Korean or European-language copy is listed on). Every word he types must be in the card's name, set or number. Nothing
+   *  is guessed: under two letters, or no card with all the words, gives []. Newest first after exact-number and name-start
+   *  hits. A printing with its own TCGplayer product is its own line. */
+  const plain = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’`.]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  function lgFind(idx, kind, query, limit) {
+    const ws = plain(query).split(" ").filter(Boolean), out = [];
+    if (!idx || !Array.isArray(idx.all) || (kind !== "jp" && kind !== "en") || !ws.length || ws.join("").length < 2) return out;
+    for (const c of idx.all) {
+      if ((c.lang || "en") !== kind) continue;
+      const name = plain(c.n), num = plain(c.num).replace(/^0+(?=.)/, ""), hay = " " + name + " " + plain(c.s) + " " + num + " " + plain(c.num) + " ";
+      if (!ws.every((w) => hay.indexOf(/^\d+$/.test(w) ? " " + w.replace(/^0+(?=.)/, "") + " " : w) >= 0 || hay.indexOf(" " + w) >= 0 && !/^\d+$/.test(w))) continue;
+      const score = (ws.some((w) => /\d/.test(w) && w.replace(/^0+(?=.)/, "") === num) ? 4 : 0) + (name.indexOf(ws[0]) === 0 ? 2 : 0) + (name === ws.filter((w) => !/^\d+$/.test(w)).join(" ") ? 1 : 0);
+      const base = { kind, name: String(c.n), set: String(c.s || ""), num: String(c.num || ""), year: Number(c.y) || 0, score };
+      out.push(Object.assign({ pid: String(c.pid), note: "" }, base));
+      const own = {}; for (const k in (c.px || {})) { const q = c.px[k] && c.px[k].p; if (pidOk(q) && String(q) !== String(c.pid)) (own[q] = own[q] || []).push(k); }
+      for (const q of Object.keys(own)) out.push(Object.assign({ pid: String(q), note: own[q].join(", ") }, base));
+    }
+    out.sort((a, b) => b.score - a.score || b.year - a.year || a.name.localeCompare(b.name) || a.set.localeCompare(b.set));
+    return out.slice(0, Math.max(1, Math.min(Number(limit) || 40, 80)));
+  }
   function lgPropose(item, read, idx) {
     const roca = { name: String(item && item.name || ""), pid: pidOk(item && (item.legacyId || item.legacyCatalogId)) ? String(item.legacyId || item.legacyCatalogId) : "",
       set: String(item && (item.setName || item.setAbbreviation) || ""), num: String(item && item.cardNumber || ""),
@@ -293,6 +316,6 @@
     return { price: c2(t), by: "plan", check: m > start.to };
   }
 
-  const api = { LG_CONDS, lgCondCode, lgJpFile, lgPlanPrice, LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList };
+  const api = { LG_CONDS, lgCondCode, lgJpFile, lgPlanPrice, LG_TAGS, LG_LANGS, lgFixed, LG_SYSTEM, LG_ASK, lgScanUrl, lgProductPic, lgIndex, lgParseTwins, lgTotalOf, lgMatchJp, lgCleanName, lgTitle, lgPropose, lgList, lgFind };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else Object.assign(root, api);
 })(this);
