@@ -22,6 +22,7 @@ that changes what Derek sees gets a separate reviewer agent first, following `do
 on main and on the branch (phone 250 / 205 / 48 px / docked, desktop 1280 / 660), compared against `docs/feature-map.md`
 (each feature in Derek's words, how he reaches it, what it must show). Findings are fixed before Derek is asked; he gets a
 phone-size screenshot, not a diff. A feature added or moved updates its feature-map row in the same pull request.
+Round 1 is a full review; later rounds look only at what changed since the last one ("Repeat rounds" in `docs/qa-review.md`, 2027-01-02).
 Checks added 2026-12-17: rules-check 6 (whole-log reads only on a click; the load-time read and an export window tested on a
 112 MB made-up log through a relay that refuses 64 MB+, like Chrome), rules-check 7 (no tokens, keys, Pull Sheet `.gs`,
 cardcomp-data files, business exports or personal emails in this public repo), pricing-check 8 (following another seller's
