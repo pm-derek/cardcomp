@@ -81,7 +81,7 @@ class OverlayService : Service() {
         @Volatile var running = false
         @Volatile var instance: OverlayService? = null
         /** what this APK's Bridge offers; phone/bridge.js says which it needs (PHONE_API) */
-        const val NATIVE_API = 12   // 12: list, nextBtn, openShow (▸ next room); 11: idle (READ at rest shows stream / month numbers); 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
+        const val NATIVE_API = 13   // 13: prebid (fills Whatnot's pre-bid box); 12: list, nextBtn, openShow (▸ next room); 11: idle (READ at rest shows stream / month numbers); 10: win (READ celebrates a win); 8: find (search in the small card), room, api(), panel height; 9: READ bar, pill, docked, cardBox
         /** After each page load: run the newest bridge that this APK can serve. The live site's copy (main) wins when its
          *  version is higher than the one built into the APK and it needs no newer native API; else the built-in one.
          *  So page-side fixes reach the phone with no new APK once they are merged. Indirect eval keeps the globals global. */
@@ -982,6 +982,18 @@ class OverlayService : Service() {
             val v = amount.toIntOrNull()
             if (r == null || v == null || v < 1 || !prefs.fillBid) return JSONObject().put("ok", false).put("why", "copied").toString()
             r.fillBid(v) { res -> js("window.__phone&&window.__phone.bidAck(" + res.toString() + ")") }
+            return JSONObject().put("pending", true).toString()
+        }
+
+        /** Pre-bid (13): from the live screen of the lot's own seller, between lots: opens the Shop listing that carries the lot's name, opens its "Place your Bid" box and
+         *  enters the amount. Never presses Submit. Answers through window.__phone.prebidAck({ok, name, amount} / {why}). */
+        @JavascriptInterface fun prebid(title: String, seller: String, amount: String): String {
+            val r = WhatnotReader.instance
+            val v = amount.toIntOrNull()
+            if (r == null) return JSONObject().put("ok", false).put("why", "the screen reader is off").toString()
+            if (v == null || v < 1) return JSONObject().put("ok", false).put("why", "not a whole dollar amount").toString()
+            if (!prefs.fillBid) return JSONObject().put("ok", false).put("why", "filling bids is switched off in the app").toString()
+            r.fillPrebid(title, seller, v) { res -> js("window.__phone&&window.__phone.prebidAck(" + res.toString() + ")") }
             return JSONObject().put("pending", true).toString()
         }
 

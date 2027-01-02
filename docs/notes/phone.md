@@ -210,3 +210,61 @@ moved: a steady purple "JAPANESE / JP prices" band on every Japanese Pokemon sin
 band is a label: a tap does nothing. With the picture dropped (s4) and in the list view the name starts with a "JP" / "JP?"
 chip. Pick tiles of Japanese cards carry a purple "JP" corner tag on the picture (`.pkj`), so a mixed list (recognition.md,
 same date) shows which is which. The "English?" line (`langLine`) stays. phone-check: the band at 360 / 250 / 205. Bridge 0.16.54.
+2027-01-02, pre-bid on the phone (Derek, 2027-01-01: "I want to add prebids to mobile too"; his two "copy screen" captures of
+2027-01-02). A bid tile tapped after the lot is over cannot go into Custom (the app answers "sold"), so the status line offers
+"lot over · tap to pre-bid $N" for 12 s, once per bid tap. A tap calls `Android.prebid(title, seller, amount)`
+(NATIVE_API 13, `WhatnotReader.prebid`). Never presses Submit; nothing in the file does. The rules, each from the skeptic
+review of the first cut (a pre-bid cannot be lowered or cancelled, so every one is about the wrong listing or moment):
+- It starts only from the live screen: the lot's own seller in the header, "Sold" or "Awaiting Next Item" showing, no
+  "Bid $N" / "Max bid added". A Shop or a pre-bid box that is already open is refused (whose it is cannot be proven). The
+  page refuses first when `SELLER` or the lot changed since the offer.
+- Only on-screen nodes count (`isVisibleToUser`), and exactly one `#storeButton`.
+- Every listing must be on screen: "Products (N)" must equal the "Qty …" rows drawn, else "the Shop has more listings than
+  fit on screen: pre-bid from the computer". So a same-name listing cannot hide below the fold. This refuses big Shops on
+  purpose; scrolling or "Search shop…" would be the next step, from a capture.
+- The listing carries the lot's name without its "#119", exactly once, Qty 2+. Any text that is the name WITH a number
+  means one listing per card: refused, that case stays on the computer (`pbNext` in extension/prebid.js).
+- The box must name that listing; one editable between the heading and Submit; the amount is set and read back (hint text
+  never counts; the box is found again when Whatnot re-makes it). A refusal after the box was touched says "CHECK THE BOX"
+  unless the box reads back empty. A refusal after the Shop opened closes it with its own "Go Back".
+- An amount still in the box after 90 s is taken out (`pbClear`, its own queue: a later bid tap does not cancel it).
+Not known, so not covered: what the Shop row of a listing that already has a pre-bid looks like; whether an auction starting
+closes the box (with the Shop or the box open the live texts are not in the tree, so a lot starting in those 1 to 3 seconds
+is not seen: his own look before Submit is the guard, as the box's text says which listing). Not logged: the phone log has
+no `prebid` field yet. The status line is hidden at the smallest sizes, so there is no offer there. The Kotlin has no test
+here (no Android build in the checks beyond compiling); scripts/phone-check.js 25 covers the page side. First real try: $1.
+
+2027-01-02, pre-bid on the phone, after the second skeptic and QA round:
+- The 90 s clear-out is cancelled at the start of every `prebid()` and only ever empties the very box node it filled (`mine`),
+  still showing this run's amount. A box he opened and typed in himself is never touched.
+- `pbTouched`: an exception after the amount box was written to answers `left: true`, never "Nothing entered".
+- The status line is one row and its end is cut on a narrow panel, so the result comes first: "$12 in the box · check, then
+  Submit", "Nothing entered: <reason>", "CHECK THE BOX: $12 may be in it · <reason>", "lot over · tap to pre-bid $12".
+  phone-check 25 measures these at 250 and 205 px. A tap on a finished pre-bid line does nothing (`act: "done"`).
+- The lot keeps its seller from the moment it starts (`lot.seller`); the offer and the tap both need it to equal the seller on
+  screen. The app checks the seller again in the top 15% of Whatnot's own screen (`r.top >= 0`).
+- The listing is matched by its exact name, one listing only, Qty 2+, and the open box must name it. Whatnot shows nothing
+  else to match on. Not tried on a real phone yet: first try on a cheap listing, with an amount that is not the start price.
+- Third skeptic round (nothing that blocks; no path presses Submit or reaches another listing's or the Custom box): `left` and
+  a box that opened for another listing (`open`) are the big red alert (`WARN.pb`, 20 s), which a later Custom answer does not
+  clear; no offer when the lot ended over 90 s ago; a tap within 400 ms of the offer appearing is ignored; the "opening" line
+  lasts 15 s; "Go Back" is tapped only on itself or its own parent; the success line ends with the listing's name.
+
+2027-01-02, pre-bid buttons (Derek, 12:08 PM PT: "Right now it's just being an afterthought as some text at the bottom of the
+screen. Feels like we're missing an opportunity to have some clever design"). The "lot over · tap to pre-bid" link is gone.
+Between lots the bid buttons themselves are the pre-bid buttons: `preOK()` (app has `prebid`, the lot is over, it has a title,
+`lot.seller` is the seller in front, 0.4 s to 90 s since `LOT_END_AT`) puts `pre` on #phonecard, and a `cardcomp-bid` in that
+state goes to `prebidSend` instead of `A.bid`. One tap, as for a live bid; Submit is still his. The first 0.4 s stay a normal
+bid tap, so a finger already on its way gets "sold", never a pre-bid.
+- The ribbon is `em::after` painted OVER the condition label (`data-pb`), absolutely placed; the label's own text only turns
+  transparent. No box inside or outside a button changes (phone-check 25 compares every box with the class on and off, at 360,
+  250 and 205). Under `nw` the words are "NM PRE". The "+15%" tag and "lot" mark are covered while the ribbon shows.
+- Result on the button itself: `FLASH` "…" while the box opens, green "in box ✓", red "not entered" / "check box!" (`.fl.bad`).
+  The status line and the red alerts are as before.
+
+2027-01-02, greyed-out list during the second look (Derek: "the first result is the correct one but it's still doing some
+processing so it's grayed out and I can't tap into it"). A weak first read starts the automatic second look, which set the
+state back to "read": dimmed, taps refused, although the first read's early name had already filled the list for this very
+card. Now `READING.usable` (set in `retake` when the first read had a name and the list was filled since this scan began,
+`FILL_AT >= p.at`) keeps it at "check": lit and tappable. A list that is still the last card's stays dimmed. A card he taps
+is kept through the second look as before (`keepOn`).
