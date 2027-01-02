@@ -311,3 +311,9 @@ conditions on my behalf in a way that's really easy".
     sending between, gave wrong piles (every later card already counted as chosen, so the next pile reached nothing).
     `inCondReach` and the `after` argument of `inCondFill` are no longer used by the page. Ticking sends nothing; the gold
     button, its countdown and `inCondPlan` are unchanged.
+- 2027-01-01 late (0.9.137), scans page (`pricing/lang.js`). Derek: "non-eng scans can also do conditon updates right?" Yes, per row
+  since 0.9.115; now also several at once like the Intake page: a tick beside the scan number (rows that show a condition
+  picker), Shift+click ticks every row on screen from the last ticked one, the bar stuck to the bottom gives them one
+  condition (`setConds`, the same steps as the row's picker through `fixOne`), and a pick on a ticked row's picker goes to all
+  ticked rows. Ticks clear on a tab change, a batch change and while reading. As before the choice stays on this page (upload
+  file and titles); Scan & Identify is not changed.

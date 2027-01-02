@@ -14,7 +14,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const LANG = LG_LANGS;
-  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, price: {}, print: {}, made: null, jp: null, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null };
+  let S = { tab: null, batch: null, items: [], rows: [], reads: {}, picks: {}, fix: {}, price: {}, print: {}, made: null, jp: null, idx: null, busy: false, stop: false, tab2: "todo", run: 0, keep: new Set(), go: null, sel: {}, anchor: 0 };
 
   document.querySelectorAll("button.q").forEach((b) => { b.onclick = () => { const h = $(b.getAttribute("aria-controls")), on = h.hidden; h.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
 
@@ -93,7 +93,7 @@
   /** Tap on a batch: reads its list of scans (free) and shows what is saved. Reading the photos is a second tap. */
   async function openBatch(b) {
     if (S.busy) { $("lst").className = "warn"; $("lst").textContent = "Still working on batch " + (S.batch ? S.batch.name : "") + ". Press Stop reading first."; return; }
-    S.busy = true; S.stop = false; S.batch = b; S.rows = []; S.items = []; S.keep = new Set(); S.go = null; ++S.run;
+    S.busy = true; S.stop = false; S.batch = b; S.rows = []; S.items = []; S.keep = new Set(); S.go = null; S.sel = {}; S.anchor = 0; ++S.run;
     $("work").hidden = false; $("bname").textContent = "Batch " + b.name; $("rows").replaceChildren(); $("tiles").replaceChildren(); $("tabs").replaceChildren(); $("read").hidden = true;
     const st = $("rst"); st.className = ""; st.textContent = "Reading the batch…";
     try {
@@ -215,10 +215,11 @@
     const tile = (k, v) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", String(v))); return t; };
     $("tiles").replaceChildren(tile("Confirmed", n.ok), tile("To do", n.todo), ...Object.keys(LANG).map((k) => tile(LANG[k], by[k] || 0)));   // every language from the start: a tile never appears later and pushes the rows
     $("tabs").replaceChildren(...[["todo", "To do"], ["ok", "Confirmed"], ["none", "Set aside"]].map(([k, name]) => {
-      const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; S.keep = new Set(); paint(); }; return b; }));
+      const b = el("button", "tab" + (S.tab2 === k ? " on" : ""), name + " " + n[k]); b.onclick = () => { S.tab2 = k; S.keep = new Set(); S.sel = {}; S.anchor = 0; paint(); }; return b; }));
     const box = $("rows"); box.replaceChildren();
     for (const r of S.rows) { if (stateOf(r) !== S.tab2 && !S.keep.has(r.id)) continue; box.append(rowEl(r)); }
     if (!box.children.length) box.append(el("p", "dim", S.tab2 === "todo" ? (S.busy ? "Reading…" : "Nothing left to check.") : "None yet."));
+    paintSel();
     paintJp();
     $("copy").disabled = !n.ok; $("cst").className = ""; $("cst").textContent = n.ok ? n.ok + " confirmed, in stack order." : "";
   }
@@ -228,6 +229,38 @@
     const r = Object.assign(lgPropose(itemOf(S.items[i]), lgFixed(S.reads[id] || null, S.fix[id]), S.idx), { waiting: !S.reads[id] }); S.rows[i] = r;
     picHide();
     const old = $("rows").querySelector('.lr[data-id="' + id + '"]'); if (old) old.replaceWith(rowEl(r));
+    paintSel();
+  }
+  /** Several scans at once (Derek, 2027-01-01, on the Intake page, then "non-eng scans can also do conditon updates right?"):
+   *  a tick box per row, Shift+click ticks every row on screen from the last ticked one to this one, and the bar at the bottom
+   *  gives the ticked scans one condition. Same meaning as the row's own picker: the choice stays on this page (upload file and
+   *  listing titles), Scan & Identify is not changed. Only rows on screen that show a condition picker can be ticked. */
+  const tickable = () => [...$("rows").querySelectorAll(".lr")].filter((e) => e.querySelector(".lk")).map((e) => Number(e.dataset.id));
+  function paintSel() {
+    const ok = S.busy ? [] : tickable();
+    Object.keys(S.sel).forEach((q) => { if (ok.indexOf(Number(q)) < 0) delete S.sel[q]; });
+    if (!S.sel[S.anchor]) S.anchor = 0;   // Shift+click only ever runs from a row he can see ticked
+    $("rows").querySelectorAll(".lr").forEach((e) => { const k = e.querySelector(".lk"), on = !!S.sel[e.dataset.id]; e.classList.toggle("sel", on); if (k) { k.checked = on; k.disabled = S.busy; } });
+    const ids = Object.keys(S.sel), bar = $("selbar"); bar.hidden = !ids.length;
+    if (!ids.length) return;
+    const seqs = S.rows.filter((r) => S.sel[r.id]).map((r) => r.seq).sort((a, b) => a - b);
+    $("seln").textContent = ids.length + " selected (" + (seqs.length > 1 ? "first #" + seqs[0] + ", last #" + seqs[seqs.length - 1] : "#" + seqs[0]) + "): condition";
+    bar.querySelectorAll("button[data-set]").forEach((b) => { b.onclick = () => setConds(b.dataset.set); });
+    $("selx").onclick = () => { S.sel = {}; S.anchor = 0; paintSel(); };
+  }
+  function tickRow(id, shift) {
+    if (S.busy) return;
+    const ok = tickable(); if (ok.indexOf(id) < 0) return;
+    if (shift && S.anchor && ok.indexOf(S.anchor) >= 0 && S.anchor !== id) { const a = ok.indexOf(S.anchor), b = ok.indexOf(id); ok.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((q) => { S.sel[q] = 1; }); }
+    else if (S.sel[id]) delete S.sel[id]; else S.sel[id] = 1;
+    S.anchor = S.sel[id] ? id : 0; paintSel();
+  }
+  /** One condition for every ticked scan: the same steps as the row's own picker, once per scan, then one save and one redraw. */
+  function setConds(code) {
+    if (S.busy || !LG_CONDS[code]) return;
+    const rows = S.rows.filter((r) => S.sel[r.id]); if (!rows.length) return;
+    rows.forEach((r) => { fixOne(r, { cond: code }); S.keep.add(r.id); });
+    S.sel = {}; S.anchor = 0; save(); paint();
   }
   function rowEl(r) {
     const st = stateOf(r), chosen = S.picks[r.id] && !S.picks[r.id].none ? S.picks[r.id] : null, show = chosen || r.pick;
@@ -240,7 +273,10 @@
     pair.onmouseenter = big; pair.onmouseleave = picHide; pair.onclick = () => ($("picov") ? picHide() : big());
     const info = el("div", "li");
     const head = el("span", "lang", "#" + r.seq + (r.lang && (r.waiting || !r.read) ? " · " + LANG[r.lang] : ""));
-    info.append(head, el("b", "", name));
+    const hl = el("div", "lh");   // the tick box sits beside the scan number, on rows that show a condition picker
+    if (r.read && !r.waiting) { const k = document.createElement("input"); k.type = "checkbox"; k.className = "lk"; k.setAttribute("aria-label", "Select scan " + r.seq); k.disabled = S.busy; k.checked = !!S.sel[r.id];
+      k.onclick = (e) => tickRow(r.id, e.shiftKey); hl.append(k); if (S.sel[r.id]) row.classList.add("sel"); }
+    hl.append(head); info.append(hl, el("b", "", name));
     if (sub) info.append(el("span", "lsub", sub));
     if (r.read) info.append(el("span", "lsub", "Read on the scan: " + [r.read.name, [r.read.number, r.read.total].filter(Boolean).join("/"), r.read.set, r.read.finish && r.read.finish !== "unknown" ? r.read.finish : ""].filter(Boolean).join(" · ")));
     if (r.lang === "jp" && r.roca.name) info.append(el("span", "lsub", "The sifter called it: " + r.roca.name + " (English)"));
@@ -287,7 +323,7 @@
     if (!lgCondCode(r.cond)) cs.append(new Option("Condition?", ""));
     for (const k of Object.keys(LG_CONDS)) cs.append(new Option(k, k));
     cs.value = lgCondCode(r.cond); if ((S.fix[r.id] || {}).cond) cs.classList.add("fixed");
-    cs.onchange = () => { if (cs.value) setFix(r, { cond: cs.value }); };
+    cs.onchange = () => { if (!cs.value) return; if (S.sel[r.id] && Object.keys(S.sel).length > 1) setConds(cs.value); else setFix(r, { cond: cs.value }); };   // a pick on a ticked row is a pick for all the ticked rows
     nums.append(cs);
     b.append(two, nums);
     box.append(a, b); return box;
@@ -295,6 +331,10 @@
   /** His correction of a reading (language, number, total): kept with the batch, the reader's own answer stays untouched. */
   function setFix(r, part) {
     if (S.busy) return;
+    fixOne(r, part);
+    S.keep.add(r.id); save(); paint();
+  }
+  function fixOne(r, part) {
     const raw = S.reads[r.id] || {}, f = Object.assign({}, S.fix[r.id], part);
     for (const k of ["number", "total"]) if (f[k] != null && String(f[k]).trim() === String(raw[k] || "").trim()) delete f[k];
     if (f.lang && f.lang === raw.language) delete f.lang;
@@ -310,7 +350,6 @@
     const reading = "lang" in part || "number" in part || "total" in part, cond = (S.fix[r.id] || {}).cond ? LG_CONDS[S.fix[r.id].cond] : String(it && it.condition || "");
     if (reading && p && !p.none && (p.kind !== "en" || !LG_TAGS[lang])) { delete S.picks[r.id]; delete S.price[r.id]; delete S.print[r.id]; S.again = false; }
     else if (p && !p.none && p.kind === "en") { const rd = lgFixed(raw, S.fix[r.id]); p.title = lgTitle(lang, cond, p.name, { number: rd.number, total: rd.total }); }
-    S.keep.add(r.id); save(); paint();
   }
   /** His tap on one scan: a card, "none", or undo. Only a card this page just proposed for this scan can be chosen. */
   function choose(r, c) {
