@@ -606,7 +606,7 @@
     if (lkey && lot && lkey !== lot.title && !rolled && !lot.ended && !lot.maxBids && !lot.hist.length) lot.title = lkey;
     if ((lkey && (!lot || lkey !== lot.title)) || rolled) {
       if (lot && lotLastState) endLot(lotLastState);
-      lot = { title: lkey, sub: st.sub, cond: st.cond, leaders: new Set(), hist: [], start: st.cur, viewers0: st.viewers, startedAt: Date.now(), ended: false, maxBids: 0, lastSec: null, iLed: false, lastLead: "" };
+      lot = { title: lkey, seller: st.seller || SELLER, sub: st.sub, cond: st.cond, leaders: new Set(), hist: [], start: st.cur, viewers0: st.viewers, startedAt: Date.now(), ended: false, maxBids: 0, lastSec: null, iLed: false, lastLead: "" };
       setTimeout(() => { try { paintBar(); } catch (_) {} }, 0);   // the lot's condition tile
     }
     if (lot) {
@@ -1322,7 +1322,7 @@
     "#phonecard.x7.s6 #phonebar .pc>.prow .pb.pri{height:28px}#phonecard.x7.s6 #phonebar{row-gap:1px}#phonecard.x7.s6 #phonebar .pq{height:17px}#phonecard.x7.s6 #phonebar .pp{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px}" +
     "#phonecard.shake{animation:phsh .3s 2}@keyframes phsh{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}" +
     "#phonecard.reading:not(.partial) #phonebar{opacity:.35;filter:grayscale(.6)}#phonecard.reading:not(.partial) #phonealert{opacity:.4}" +
-    "#phonestat{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0 2px;cursor:pointer}#phonestat:empty{display:none}#phonestat a{color:var(--blue)}#phonestat .bad{color:var(--red)}";
+    "#phonestat{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0 2px;cursor:pointer}#phonestat:empty{display:none}#phonestat a{color:var(--blue)}#phonestat a.pbgo{display:block;overflow:hidden;text-overflow:ellipsis;padding:3px 0;margin:-3px 0}#phonestat .bad{color:var(--red)}";
   // The full view, lean (Derek, 2026-11-30: "on mobile I just want the prices and to know they were recently updated"): one
   // line a condition (condition, price with its ✓ age, max bid, net); the reading line under each row, the NM bid table, the
   // speed and sale lines move under "details"; no "+ add" (the phone has no cart) and no % column. A row whose estimate is
@@ -1439,7 +1439,7 @@
     wrapEl.addEventListener("contextmenu", (e) => { if (e.target.closest(".pimg, .pkim")) e.preventDefault(); });
     wrapEl.querySelector("#phonestat").onclick = (e) => {
       if (e.target.closest("a.pbgo")) { e.preventDefault(); prebidGo(); return; }
-      if (NOTE && NOTE.act === "wait" && NOTE.until > Date.now()) return;
+      if (NOTE && (NOTE.act === "wait" || NOTE.act === "done") && NOTE.until > Date.now()) return;   // a tap on a pre-bid line never changes the view
       if (e.target.closest("a.fr")) { e.preventDefault(); if (P.lastFrame && typeof zoom === "function") { setMode("list"); zoom(P.lastFrame); } return; }
       setMode("list");
     };
@@ -2167,26 +2167,28 @@
   // go into Custom, so the status line offers it as a pre-bid on the listing that lot came from: one more tap opens Whatnot's
   // "Place your Bid" box and enters the amount (WhatnotReader.prebid). Submit is always his own tap in Whatnot. Nothing is
   // offered without the app's prebid call (an older app), a lot that is over, and its title.
-  let LASTBID = null;
+  let LASTBID = null, PB_AMT = 0;
   const note = (n, ms) => { NOTE = Object.assign(n, { until: Date.now() + ms }); paintStat(); sizeSoon(); setTimeout(() => { paintStat(); sizeSoon(); }, ms + 100); };
   function prebidOffer() {
-    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)" || !SELLER) return;
+    if (typeof A.prebid !== "function" || !lot || !lot.ended || !lot.title || lot.title === "(untitled lot)" || !SELLER || lot.seller !== SELLER) return;
     if (!LASTBID || !(LASTBID.amount >= 1) || Date.now() - LASTBID.at > 5000) return;
-    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount + " on the next one", amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt, seller: SELLER }, 12000);
+    note({ act: "prebid", txt: "lot over · tap to pre-bid $" + LASTBID.amount, amt: LASTBID.amount, title: lot.title, lotAt: lot.startedAt, seller: lot.seller }, 12000);
     LASTBID = null;   // one offer per bid tap
   }
   function prebidGo() {
     const n = NOTE; if (!n || n.act !== "prebid" || n.until < Date.now()) return;
-    if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ txt: "pre-bid: the next lot has started. Nothing entered." }, 6000); return; }
-    if (SELLER !== n.seller) { note({ txt: "pre-bid: this is another seller's stream. Nothing entered." }, 6000); return; }
+    if (!lot || !lot.ended || lot.startedAt !== n.lotAt || lot.title !== n.title) { note({ txt: "Nothing entered: the next lot started" }, 6000); return; }
+    if (SELLER !== n.seller || lot.seller !== n.seller) { note({ txt: "Nothing entered: another seller's stream" }, 6000); return; }
+    PB_AMT = +n.amt || 0;
     // the app checks the seller again on Whatnot's own screen, and that the lot is still shown as over
     let r = {}; try { r = JSON.parse(A.prebid(String(n.title), String(n.seller), String(n.amt)) || "{}"); } catch (e) { r = { ok: false, why: e.message }; }
     if (r.pending) note({ ok: true, act: "wait", txt: "opening the pre-bid box…" }, 8000); else P.prebidAck(r);
   }
   P.prebidAck = function (r) {
     r = r || {};
-    if (r.ok) note({ ok: true, txt: "pre-bid $" + (+r.amount || "") + " is in the box · check the card, then Submit" }, 15000);
-    else { log("pre-bid: " + (r.why || "?")); note({ txt: "pre-bid: " + String(r.why || "not done").slice(0, 80) + (r.left ? ". CHECK THE BOX: an amount may be in it." : ". Nothing entered.") }, r.left ? 20000 : 9000); }
+    // the result comes first: the line is one row and its end is cut on a narrow panel
+    if (r.ok) note({ ok: true, act: "done", txt: "$" + (+r.amount || "") + " in the box · check, then Submit" }, 15000);
+    else { log("pre-bid: " + (r.why || "?")); note({ act: "done", txt: (r.left ? "CHECK THE BOX: " + (PB_AMT ? "$" + PB_AMT : "an amount") + " may be in it · " : "Nothing entered: ") + String(r.why || "not done").slice(0, 80) }, r.left ? 20000 : 9000); }
   };
   P.bidAck = function (r) {
     r = r || {}; toApp(Object.assign({ type: "cardcomp-bid-ack" }, r)); flashBid(r);

@@ -373,16 +373,21 @@ class WhatnotReader : AccessibilityService() {
     private fun pbNorm(s: String) = s.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)
     private fun pbBase(s: String) = pbNorm(s).replace(PB_NUMBERED, "")
     private val pbClear = android.os.Handler(fillThread.looper)   // its own queue: fillBid's "a newer tap replaces" never cancels the 90 s clear-out
+    @Volatile private var pbTouched = false   // the amount box was written to in this run: a failure after that never says "nothing entered"
     fun fillPrebid(title: String, seller: String, amount: Int, done: (org.json.JSONObject) -> Unit) {
         fillBg.removeCallbacksAndMessages(null)
         fillBg.post {
-            val res = try { prebid(title, seller, amount) } catch (e: Exception) { org.json.JSONObject().put("ok", false).put("why", "error: ${e.message}") }
+            val res = try { prebid(title, seller, amount) } catch (e: Exception) {
+                org.json.JSONObject().put("ok", false).put("why", "error: ${e.message}").also { if (pbTouched) it.put("left", true) }
+            }
             done(res)
             if (!res.optBoolean("ok")) try { upload("pre-bid: ${res.optString("why")}\n" + dump()) } catch (_: Exception) {}
         }
     }
     private fun prebid(title: String, seller: String, amount: Int): org.json.JSONObject {
         fun no(why: String) = org.json.JSONObject().put("ok", false).put("why", why)
+        // an older run's 90 s clear-out never outlives it: it could empty a box he has since opened and typed in himself
+        pbClear.removeCallbacksAndMessages(null); pbTouched = false
         val base = pbBase(title)
         if (base.isEmpty()) return no("the lot's title was not read")
         if (seller.isBlank()) return no("the seller's name was not read")
@@ -398,7 +403,7 @@ class WhatnotReader : AccessibilityService() {
         if (all.any { PB_RUNNING.containsMatchIn(it.text) }) return no("an auction is running")
         if (all.none { it.text == "Sold" || it.text.equals("Awaiting Next Item", true) }) return no("the lot is not shown as over")
         val top = resources.displayMetrics.heightPixels * 0.15
-        if (all.none { it.r.top < top && it.text.equals(seller, true) }) return no("this is not the seller the lot came from")
+        if (all.none { it.r.top >= 0 && it.r.top < top && it.text.equals(seller, true) }) return no("this is not the seller the lot came from")
         val shops = all.filter { (it.node.viewIdResourceName ?: "").endsWith("storeButton") }
         if (shops.size != 1) return no("no Shop button on screen")
         if (!shops[0].node.isClickable) return no("Shop is not tappable")
@@ -462,30 +467,33 @@ class WhatnotReader : AccessibilityService() {
             android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, v) })
         // the grey hint never counts as an amount (2026-11-08: the Custom box's hint is the minimum bid).
         // -1 = the box could not be read at all, 0 = empty
-        fun boxAmount(): Int {
-            if (!live()) return -1
+        fun rawAmount(): Int {
             if (box.isShowingHintText) return 0
             val t = (box.text ?: "").toString().trim()
             if (t.isEmpty() || t == "$") return 0
             return PB_AMOUNT.find(t)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() ?: -1
         }
+        fun boxAmount(): Int = if (!live()) -1 else rawAmount()
         // a refusal after the box was touched says whether an amount may still be in it
         fun empty(why: String): org.json.JSONObject {
             setBox(""); Thread.sleep(120)
             return if (boxAmount() == 0) no(why) else no(why).put("left", true)
         }
+        pbTouched = true
         for (attempt in 0 until 2) {
-            if (attempt == 1) { if (live()) box.performAction(AccessibilityNodeInfo.ACTION_FOCUS); Thread.sleep(120) }
+            if (attempt == 1) Thread.sleep(150)
             setBox(""); Thread.sleep(80); setBox(amount.toString()); Thread.sleep(200)
             if (boxAmount() == amount) {
                 // still the same listing's box after the amount went in
                 val now = wn().firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) }
                 if (now == null || pbNorm(now) != base) return empty("the box changed while the amount went in")
                 pbClear.removeCallbacksAndMessages(null)
+                val mine = box   // only this very box, never one found again later: a box he opened himself is not touched
                 pbClear.postDelayed({
                     try {
                         val l = wn(); val n2 = l.firstNotNullOfOrNull { PB_FOR.find(it.text)?.groupValues?.get(1) }
-                        if (boxOpen(l) && n2 != null && pbNorm(n2) == base && boxAmount() == amount) setBox("")
+                        if (mine.refresh() && box === mine && boxOpen(l) && n2 != null && pbNorm(n2) == base && rawAmount() == amount)
+                            mine.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "") })
                     } catch (_: Exception) {}
                 }, 90000L)
                 return org.json.JSONObject().put("ok", true).put("name", name).put("amount", amount).put("qty", qty)

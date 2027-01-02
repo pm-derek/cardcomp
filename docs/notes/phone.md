@@ -233,3 +233,15 @@ closes the box (with the Shop or the box open the live texts are not in the tree
 is not seen: his own look before Submit is the guard, as the box's text says which listing). Not logged: the phone log has
 no `prebid` field yet. The status line is hidden at the smallest sizes, so there is no offer there. The Kotlin has no test
 here (no Android build in the checks beyond compiling); scripts/phone-check.js 25 covers the page side. First real try: $1.
+
+2027-01-02, pre-bid on the phone, after the second skeptic and QA round:
+- The 90 s clear-out is cancelled at the start of every `prebid()` and only ever empties the very box node it filled (`mine`),
+  still showing this run's amount. A box he opened and typed in himself is never touched.
+- `pbTouched`: an exception after the amount box was written to answers `left: true`, never "Nothing entered".
+- The status line is one row and its end is cut on a narrow panel, so the result comes first: "$12 in the box · check, then
+  Submit", "Nothing entered: <reason>", "CHECK THE BOX: $12 may be in it · <reason>", "lot over · tap to pre-bid $12".
+  phone-check 25 measures these at 250 and 205 px. A tap on a finished pre-bid line does nothing (`act: "done"`).
+- The lot keeps its seller from the moment it starts (`lot.seller`); the offer and the tap both need it to equal the seller on
+  screen. The app checks the seller again in the top 15% of Whatnot's own screen (`r.top >= 0`).
+- The listing is matched by its exact name, one listing only, Qty 2+, and the open box must name it. Whatnot shows nothing
+  else to match on. Not tried on a real phone yet: first try on a cheap listing, with an amount that is not the start price.

@@ -1944,14 +1944,14 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     const o3 = await stat();
     await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the box changed while the amount went in", left: true })); await page.waitForTimeout(200);
     const o3b = await stat();
-    ok(o3b.bad && /CHECK THE BOX/.test(o3b.t) && !/Nothing entered/.test(o3b.t), "an amount that may still be in the box is never called \"Nothing entered\": " + JSON.stringify(o3b));
-    ok(o3.bad && /more than one listing/.test(o3.t) && /Nothing entered/.test(o3.t), "a refusal shows its reason and that nothing was entered: " + JSON.stringify(o3));
+    ok(o3b.bad && /^CHECK THE BOX: \$\d+ may be in it/.test(o3b.t) && !/Nothing entered/.test(o3b.t), "an amount that may still be in the box is never called \"Nothing entered\": " + JSON.stringify(o3b));
+    ok(o3.bad && /more than one listing/.test(o3.t) && /^Nothing entered/.test(o3.t), "a refusal leads with \"Nothing entered\", then its reason: " + JSON.stringify(o3));
     // the offer is for the lot that ended: once the next lot starts, a tap on it enters nothing
     await tapBid("15", "sold"); await page.waitForTimeout(250);
     ok(/pre-bid \$15/.test((await stat()).link), "a new offer shows");
     await feed(live(301, 1, "00:15", "", 2)); await page.waitForTimeout(300);
     await page.evaluate(() => { const a = document.querySelector("#phonestat a.pbgo"); if (a) a.click(); }); await page.waitForTimeout(200);
-    ok((await nPre()).length === 1 && /next lot has started/.test((await stat()).t), "the next lot has started: the old offer sends nothing and says so");
+    ok((await nPre()).length === 1 && /^Nothing entered: the next lot started/.test((await stat()).t), "the next lot has started: the old offer sends nothing and says so");
     // another seller's stream in front (he swiped): the offer made on the first seller enters nothing
     await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
     await tapBid("15", "sold"); await page.waitForTimeout(250);
@@ -1964,6 +1964,27 @@ const READ = { visible: true, name: "Charizard", lang: "en", num: "4", total: "1
     await page.evaluate(() => new Promise((res) => setTimeout(() => { window.__phone.bidAck({ ok: false, why: "sold" }); res(); }, 100)));
     await page.waitForTimeout(200);
     ok(!(await stat()).link, "no bid tap, no offer");
+    // the part that matters is never cut on a narrow panel (QA, 2027-01-02: "CHECK THE BOX" was lost at 250 and 205 px)
+    for (const w of [250, 205]) {
+      await page.setViewportSize({ width: w, height: 600 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(200);
+      const lead = (n) => page.evaluate((n) => {
+        const st = document.querySelector("#phonestat"), tw = document.createTreeWalker(st, NodeFilter.SHOW_TEXT), t = tw.nextNode();
+        if (!t || t.data.length < n) return { fits: false, t: st.textContent };
+        const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, n);
+        return { fits: r.getBoundingClientRect().right <= st.getBoundingClientRect().right + 0.5 && st.getBoundingClientRect().height < 24, t: st.textContent };
+      }, n);
+      await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
+      await tapBid("1250", "sold"); await page.waitForTimeout(250);
+      const f0 = await lead("lot over · tap to pre-bid $1250".length);
+      await page.evaluate(() => window.__phone.prebidAck({ ok: true, name: "Card on screen", amount: 1250, qty: 328 })); await page.waitForTimeout(150);
+      const f1 = await lead((w === 250 ? "$1250 in the box · check, then Submit" : "$1250 in the box · check").length);
+      await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "more than one listing with this name" })); await page.waitForTimeout(150);
+      const f2 = await lead("Nothing entered".length);
+      await page.evaluate(() => window.__phone.prebidAck({ ok: false, why: "the box changed while the amount went in", left: true })); await page.waitForTimeout(150);
+      const f3 = await lead("CHECK THE BOX".length);
+      ok(f0.fits && f1.fits && f2.fits && f3.fits, w + " px: the offer with its amount, \"$1250 in the box · check\", \"Nothing entered\" and \"CHECK THE BOX\" all show uncut, on one row: " + JSON.stringify([f0, f1, f2, f3]));
+    }
+    await page.setViewportSize({ width: 360, height: 240 }); await page.evaluate(() => window.__phone.sizeNow()); await page.waitForTimeout(150);
     // an app without the pre-bid call (older APK): no offer at all
     await feed(sold(301, 4, "someone_else")); await page.waitForTimeout(400);
     await page.evaluate(() => { window.__pb = window.Android.prebid; delete window.Android.prebid; });
