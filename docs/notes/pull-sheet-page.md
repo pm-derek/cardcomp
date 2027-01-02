@@ -53,3 +53,29 @@ margin are totally fine". The sheet now keeps .3in clear on the left inside the 
 .35in page margin, so it also clears the edge when Chrome's print dialog is set to "Margins: None". `PAPER.w` is 7.5in to match.
 Seq is capped at .6in and Slip at .8in (`cap` in `plFit`): a long value wraps instead of widening the column. Not seen on his
 printer: if Batch is still cut, ask for a photo of the page and the Margins setting in the print dialog.
+
+
+## Direct sale prices (2027-01-01)
+
+Derek, on the Direct RI sale prices being guessed from Near Mint: "cant we use the extension to grab all the prices". Checked
+first: his sale e-mails give an order's total and its cards but no price per card, and the RI page lists cards with no orders
+and no prices. TCGplayer's own order page does show each card's price (`GET orders/<number>`: `products[]` with `skuId`,
+`quantity`, `unitPrice`, `extendedPrice`; seen in his recording of Jan 1).
+- After every "Make my pull sheet" the page quietly reads the Direct orders of the last 14 days (`plReq("direct")`: the Orders
+  page's All filter narrowed to Direct, last three months, newest first, paged by TCGplayer's own total) and opens each one not sent before
+  (`plReq("order")`, 400 at most a run, 120 ms apart), in its own background Seller Portal tab (`directRead`, `DTAB`).
+- Only order number, time, SKU, quantity, unit price and card name leave that tab: the buyer's name and address are dropped
+  inside it. `plDirectRows` leaves an order out unless every card is readable and the cards add up to the order's own product
+  amount. An order with a refund keeps its cards as kind "refunded"; one that can't be read is sent as "unreadable"
+  (`plDirectBad`). Neither is skipped in silence: the sheet gives those cards (or that RI) no real price.
+- A separate review (same day) showed why: one missing sale can make another sale look like the only answer. So every call
+  also carries `read: { from, to, complete, list }`, the full list of Direct orders seen in the 14 days. The sheet counts a
+  read only when the page opened them all and it holds every one, and answers `missing` (orders it lacks, say after the tab
+  was cleared), which are taken off `plDirectSeen` and sent again.
+- The rows go to the Pull Sheet (`op: "directsales"`), which keeps them in its hidden "Direct Sales" tab for Direct ③. Orders
+  the sheet took are remembered in `plDirectSeen` (number and time only, 45 days) so they are not opened twice.
+- One grey line at the foot of the page (`#dst`), below everything, so nothing above the buttons moves. A failed read says so
+  there and changes nothing: Direct ③ estimates what is missing, as before.
+- `portalTab` now also asks the tab's state once its listener is on (a page that loaded first never said "complete" again).
+- NOT seen live yet: the list request without a status filter (his recording had Processing + Ready to Ship; the page's own
+  "All" filter sends none). If TCGplayer refuses it the grey line says so.

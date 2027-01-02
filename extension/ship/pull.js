@@ -37,11 +37,11 @@
   const okTab = (u) => /^https:\/\/sellerportal\.tcgplayer\.com\//i.test(u || "");
   function closeTab() { if (TAB) { const t = TAB; TAB = null; chrome.tabs.remove(t, () => void chrome.runtime.lastError); } }
   window.addEventListener("pagehide", closeTab);
-  function portalTab() {
+  function portalTab(set) {
     return new Promise((res, rej) => {
       chrome.tabs.create({ url: PORTAL, active: false }, (tab) => {
         if (!tab) return rej(new Error("couldn't open the Seller Portal"));
-        TAB = tab.id;
+        if (set) set(tab.id); else TAB = tab.id;
         const stop = setTimeout(() => { chrome.tabs.onUpdated.removeListener(on); rej(new Error("the Seller Portal didn't load in 60 s")); }, 60000);
         function on(id, info, t) {
           if (id !== tab.id || info.status !== "complete") return;
@@ -50,6 +50,8 @@
           res(tab.id);
         }
         chrome.tabs.onUpdated.addListener(on);
+        // a page that finished loading before the listener was on would never say so again
+        chrome.tabs.get(tab.id, (t) => { if (!chrome.runtime.lastError && t && t.status === "complete" && okTab(t.url)) on(tab.id, { status: "complete" }, t); });
       });
     });
   }
@@ -83,6 +85,78 @@
     if (r.status === 401 || r.status === 403) throw new Error("TCGplayer refused (HTTP " + r.status + "): sign in to the Seller Portal in this Chrome, then try again");
     if (r.status !== 200) throw new Error("TCGplayer answered " + (r.status ? "HTTP " + r.status : "with an error (" + String(r.text).slice(0, 80) + ")"));
     return r.text;
+  }
+
+  // ---- Direct sale prices (Derek, 2027-01-01: "cant we use the extension to grab all the prices") ----
+  // After the pull sheet, quietly: the Direct orders of the last two weeks, then each one not sent before, for what every card
+  // sold for. Only order number, time, SKU, quantity, unit price and card name leave the Seller Portal tab (never the buyer),
+  // and they go to the Pull Sheet's hidden "Direct Sales" tab, where Direct ③ uses them. Two reads, both in pull-core.js;
+  // nothing on TCGplayer changes. Its own tab, so a new pull sheet never waits on it. One grey line at the foot of the page.
+  let DTAB = null, DBUSY = false;
+  const dsay = (t) => { $("dst").hidden = !t; $("dst").textContent = t || ""; };
+  function dClose() { if (DTAB) { const t = DTAB; DTAB = null; chrome.tabs.remove(t, () => void chrome.runtime.lastError); } }
+  window.addEventListener("pagehide", dClose);
+  async function dAsk(kind, a) {
+    const q = plReq(kind, a);
+    const out = await chrome.scripting.executeScript({ target: { tabId: DTAB }, world: "MAIN", args: [{ url: q.url, body: q.body ? JSON.stringify(q.body) : "", one: kind === "order" }], func: async (x) => {
+      try {
+        if (location.hostname !== "sellerportal.tcgplayer.com") return { status: 0 };
+        const r = await fetch(x.url, x.body ? { method: "POST", credentials: "include", cache: "no-store", headers: { "content-type": "application/json", accept: "application/json, text/plain, */*" }, body: x.body }
+          : { method: "GET", credentials: "include", cache: "no-store", headers: { accept: "application/json, text/plain, */*" } });
+        if (r.status !== 200) return { status: r.status };
+        const j = await r.json();
+        if (!x.one) return { status: 200, json: { totalOrders: j.totalOrders, orders: (j.orders || []).map((o) => ({ orderNumber: o.orderNumber, orderDate: o.orderDate, orderFulfillment: o.orderFulfillment })) } };
+        // one order: the cards and the product amount only. The buyer's name and address stay in this tab.
+        return { status: 200, json: { orderNumber: j.orderNumber, orderFulfillment: j.orderFulfillment, createdAt: j.createdAt, productAmount: j.transaction && j.transaction.productAmount, refunds: (j.refunds || []).length,
+          products: (j.products || []).map((p) => ({ name: p.name, unitPrice: p.unitPrice, extendedPrice: p.extendedPrice, quantity: p.quantity, skuId: p.skuId })) } };
+      } catch (e) { return { status: 0 }; }
+    } });
+    const r = out && out[0] && out[0].result;
+    if (!r || r.status !== 200) throw new Error(r && r.status ? "HTTP " + r.status : "no answer");
+    return r.json;
+  }
+  async function directRead() {
+    if (DBUSY || !CFG.puUrl || !CFG.puKey) return; DBUSY = true;
+    try {
+      dsay("Reading what your Direct orders sold for…");
+      await portalTab((id) => { DTAB = id; });
+      let key = "";
+      for (let i = 0; i < 40 && !key; i++) {
+        const o = await chrome.scripting.executeScript({ target: { tabId: DTAB }, world: "MAIN", func: () => { try { return location.hostname === "sellerportal.tcgplayer.com" ? String(window.root.user.seller.sellerKey || "") : ""; } catch (_) { return ""; } } });
+        key = (o && o[0] && o[0].result) || ""; if (!key) await new Promise((r) => setTimeout(r, 500));
+      }
+      if (!key) throw new Error("the Seller Portal didn't say which seller is signed in");
+      const seen = (await get("plDirectSeen")).plDirectSeen || {}, all = [], now = Date.now();
+      for (let from = 0; ;) {
+        const l = plDirectList(await dAsk("direct", { sellerKey: key, from }), now, from);
+        if (l.why) throw new Error(l.why);
+        l.orders.forEach((o) => { if (!all.some((x) => x.id === o.id)) all.push(o); });
+        if (!l.more) break;
+        from += l.got; if (from > 5000) throw new Error("more Direct orders than this page reads");
+      }
+      const todo = all.filter((o) => !seen[o.id]), take = todo.slice(0, PL_DMAX), rows = [], done = []; let bad = 0, refunded = 0;
+      for (let i = 0; i < take.length; i++) {
+        if (i % 20 === 0) dsay("Reading what your Direct orders sold for… " + i + " of " + take.length);
+        let x; try { x = plDirectRows(take[i].id, await dAsk("order", { order: take[i].id })); } catch (e) { if (/HTTP 40[13]/.test(e.message)) throw e; x = { why: e.message }; }
+        if (x.rows) { x.rows.forEach((r) => rows.push(r)); if (x.refunded) refunded++; } else { rows.push(plDirectBad(take[i])); bad++; }
+        done.push(take[i]);
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      dClose();
+      // the sheet is told every order seen in these 14 days: it counts the read as complete only when it holds them all,
+      // and names the ones it lacks (a cleared tab, a new sheet), which are then sent again next time
+      const r = await sheet({ op: "directsales", rows, read: { from: now - PL_DDAYS * 864e5, to: now, complete: todo.length === take.length, list: all.map((o) => [o.id, new Date(o.at).toISOString()]) } });
+      if (!r.ok) throw new Error(/^unknown request/.test(r.why || "") ? "the Pull Sheet's script doesn't have this step yet" : "the Pull Sheet: " + r.why);
+      done.forEach((o) => { seen[o.id] = o.at; });
+      (Array.isArray(r.missing) ? r.missing : []).forEach((id) => { delete seen[String(id)]; });
+      Object.keys(seen).forEach((k) => { if (seen[k] < now - 45 * 864e5) delete seen[k]; });
+      await new Promise((res) => chrome.storage.local.set({ plDirectSeen: seen }, res));
+      const more = todo.length - take.length + (Array.isArray(r.missing) ? r.missing.length : 0), good = done.length - bad;
+      dsay("Direct sale prices: " + (good ? nf(good) + " new order" + (good === 1 ? "" : "s") + " saved for Direct ③ in the Pull Sheet" : "nothing new") +
+        (refunded ? ", " + nf(refunded) + " with a refund (those cards stay estimated)" : "") + (bad ? ", " + nf(bad) + " not readable (that RI stays estimated)" : "") +
+        (more > 0 ? ", " + nf(more) + " more next time" : "") + ".");
+    } catch (e) { dsay("Direct sale prices weren't read this time (" + String(e.message || e).slice(0, 120) + "). Nothing was changed; Direct ③ estimates what is missing."); }
+    finally { dClose(); DBUSY = false; }
   }
 
   // ---- packing slip PDF -> text of each page, lines as Ctrl+A / Ctrl+C gives them ----
@@ -126,7 +200,7 @@
       JOB = { at: Date.now(), orders: o.orders, csv, slips: s.text, slipOrder: s.order };
       await sort();
     } catch (e) { say(e.message, "err"); }
-    finally { closeTab(); BUSY = false; $("go").disabled = false; }
+    finally { closeTab(); BUSY = false; $("go").disabled = false; directRead(); }
   }
 
   async function sort() {
