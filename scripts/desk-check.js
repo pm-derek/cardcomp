@@ -295,6 +295,19 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
     ok(h.label === "bid $" + h.bid && +h.bid > 1, `cart: a price that lands while "copied" shows leaves the new bid on the button ("${h.label}")`);
     ok(h.held && +h.then < +h.bid, `cart: a price that lands during a press waits for it ($${h.bid}, then $${h.then})`);
     ok(h.none === "bid …|" && h.gone, `cart: no bid before the catalog loads; a printing that is gone says "old price" (${h.none})`);
+    const multi = await p.evaluate(() => {   // every card in a cart keeps its own minimum profit (Derek, 2027-01-01: three $3 cards at "bid $6" feels high)
+      let N = 0; const card = (m) => ({ id: "made-up-" + ++N, n: "Made-up " + N, printing: "Holofoil", market: m, cond: "NM", y: 2018, lang: "en", game: "pkmn", r: "Holo Rare" });
+      const box = { id: "sl:made-up", n: "Made-up pack", sealed: true, printing: "", market: 4, wtier: "S", y: 2020, lang: "en", game: "pkmn" };
+      const cheap = [card(3.59), card(2.47), card(2.65)], big = [card(24), card(70)];
+      const carts = { cheap, mixed: [...cheap, ...big], big, sealed: [cheap[0], box, Object.assign({}, box, { id: "sl:made-up-2" })], penny: [cheap[0], card(0.25)], lossy: [card(20), box] }, o = {};
+      for (const [k, v] of Object.entries(carts)) {
+        clearCart(); v.forEach(addToCart); let rows = 0, np = 0, least = 0;
+        CART_DRAWN.forEach((d) => { const n = npOf(d.atc, d.sc); rows += d.bid + Math.min(0, n); np += n; least += leastProfit(d.atc, d.sc); });
+        const btn = +document.querySelector("#cartsend").dataset.bid;
+        o[k] = { n: CART.length, total: +document.querySelector(".carttot").dataset.bid, rows: Math.max(0, rows), btn, left: np - btn, least };
+      }
+      clearCart(); return o; });
+    for (const [k, x] of Object.entries(multi)) ok(x.n >= 2 && Math.abs(x.total - x.rows) < 0.006 && (x.btn < x.total + 0.006 || x.left >= x.least - 1e-9) && (x.btn === 0 || x.left > 0) && (k !== "cheap" || x.btn === 5) && (k !== "lossy" || (x.btn > 0 && x.btn < 13)), `cart of ${x.n} (${k}): the total is the sum of its rows, less an item that ships for more than it sells for, and every card keeps its minimum ($${x.total}, button $${x.btn}, leaves $${x.left.toFixed(2)}, minimums $${x.least.toFixed(2)})`);
     const bad = r.out.filter((x) => x[2] !== x[3]);
     ok(r.out.length === 25 && !bad.length, `cart: one card bids exactly what its own row bids, 5 prices x 5 conditions` + (bad.length ? ": " + bad.slice(0, 6).map((x) => `${x[0]} ${x[1]} row $${x[2]} cart $${x[3]}`).join("; ") : ""));
     ok(+r.after < +r.before && r.after === r.row, `cart: a live price that lands later updates it ($${r.before} -> $${r.after}, row $${r.row})`);

@@ -2116,10 +2116,10 @@ function saleLine(m, ctx){   // "sells $26.00 · nets $21.73 Direct (regular $23
 // margin alone nets cents (10% of a $2 card is $0.18), so the bid also leaves at least this many dollars.
 const minProfit=()=>Math.max(0, getNum("minprofit", 0.25));
 // Cards that count under $5 (after the dial and a new set's lower price) leave this many dollars whatever their sales: played, slow,
-// sealed and other languages too (Derek, 2026-12-30: $0.50, over $1 and the old $0.25). Several cards in one lot leave it once, not once a card (ctx.lot: the cart).
+// sealed and other languages too (Derek, 2026-12-30: $0.50, over $1 and the old $0.25). In a cart every card leaves its own (2027-01-01, after Derek said a cart of three $3 cards at "bid $6" "feels high").
 // A logged win (hist) keeps the settings box, so past wins are not judged again.
 const CHEAP_LEAST=0.5, CHEAP_UNDER=5;
-function leastProfit(market, ctx){ const C=normCtx(ctx); return Math.max(minProfit(), !C.hist && !C.lot && market*newShare(C, market)*Math.min(1, sellPct())<CHEAP_UNDER ? CHEAP_LEAST : 0); }
+function leastProfit(market, ctx){ const C=normCtx(ctx); return Math.max(minProfit(), !C.hist && market*newShare(C, market)*Math.min(1, sellPct())<CHEAP_UNDER ? CHEAP_LEAST : 0); }
 function leastSets(market, mf, ctx){ const np=npOf(market, ctx), l=leastProfit(market, ctx); return l>=CHEAP_LEAST && np-l<np/(1+mf) ? l : 0; }   // the dollars that set the bid, when they did and not the margin
 function bidForMargin(market, mf, ctx){ const np=npOf(market, ctx); return np>0 ? Math.max(0, Math.min(np/(1+mf), np-leastProfit(market, ctx))) : 0; }  // highest cost that still nets >= mf margin and >= the min profit
 /* ---- Velocity-tiered margin (see CLAUDE.md "Planned: velocity-tiered margin").
@@ -2445,7 +2445,7 @@ function sendToWhatnot(s, el, show, labelOnly){
     } else if(ds.keep && LAST_TAP){   // strip nudge ("bid $15"): same card as the max it raises
       LAST_TAP=Object.assign(cardFields(LAST_TAP), { bid:+s, at:Date.now() }); name=LAST_TAP.n||"";
     } else if(ds.cart){   // cart total: one lot holding several cards; label it with all of them
-      const cards=CART.map((it,i)=>{ const r=CARDS.find(x=>x.id===it.id), b=CART_DRAWN[i]||cartBid(it, CART.length>1);
+      const cards=CART.map((it,i)=>{ const r=CARDS.find(x=>x.id===it.id), b=CART_DRAWN[i]||cartBid(it);
         return Object.assign(cardSnap(r, b.cond, it.printing, b.atc, it.n), {bid:+b.bid.toFixed(2)}); });
       name=`${cards.length} cards`;
       LAST_TAP=Object.assign({ id:"", n:cartName(cards), multi:true, cards, cond:"" }, { bid:+s, at:Date.now() });   // named by its cards (Derek, 2026-11-16)
@@ -6358,10 +6358,10 @@ function cartPrice(it){
   const row=base>0 ? condPrices(base, it.printing, r.y, v.p||r.pid).find(x=>x.cond===cond) : null;
   return row && row.atc>0 ? row.atc : it.market*condMult(cond, it.y, it.market);
 }
-function cartBid(it, lot){
+function cartBid(it){
   const sealed=it.sealed || String(it.id||"").startsWith("sl:"), cond=sealed?"sealed":(it.cond||"NM"), card=BY_ID.get(it.id)||it;
   const atc=sealed ? it.market : cartPrice(it);   // sealed uses its picked weight postage
-  const sc=sealed ? saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M"), lot}) : saleCtx(card, cond, {lot});
+  const sc=sealed ? saleCtx(it, "sealed", {tiers:buildSealedFeeTiers(it.wtier||"M")}) : saleCtx(card, cond);
   const old=!BY_ID.has(it.id) || !!it.printing && !((card.px||{})[it.printing]);
   return { sealed, cond, atc, sc, old, bid:bidForMargin(atc, sealed ? getNum("tgtmargin",10)/100 : speedOf(card, atc, cond, it.printing).margin, sc) };
 }
@@ -6378,16 +6378,16 @@ function renderCart(){
   let totMkt=0, totLeast=0, totBid=0, totNp=0;
   // no catalog yet (or it did not load): a price saved when the card was added is not a bid
   if(!BY_ID.size){ $("#cartsum").textContent=`🛒 ${CART.length} card${CART.length>1?"s":""}`; $("#cartitems").innerHTML=""; const b=$("#cartsend"); b.textContent="bid …"; b.dataset.bid=""; b.onclick=(e)=>e.stopPropagation(); return; }
-  CART_DRAWN=CART.map(it=>cartBid(it, CART.length>1));
+  CART_DRAWN=CART.map(it=>cartBid(it));
   const rows=CART.map((it,i)=>{
-    const {cond, atc, sc, bid, old}=CART_DRAWN[i]; totMkt+=atc; totLeast=Math.max(totLeast, leastProfit(atc, Object.assign({}, sc, {lot:false}))); totBid+=bid; totNp+=npOf(atc, sc);
+    const {cond, atc, sc, bid, old}=CART_DRAWN[i]; totMkt+=atc; totLeast+=leastProfit(atc, sc); const np=npOf(atc, sc); totBid+=bid+Math.min(0, np); totNp+=np;
     const pk = (it.game||"pkmn")==="pkmn";
     const badge = pk ? ((it.lang==="jp") ? '<span style="color:var(--gold);font-weight:700">JP</span> ' : '<span style="color:var(--faint)">EN</span> ') : "";
     return `<div class="citem" data-i="${i}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;cursor:pointer">
       <span style="color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${badge}${it.n} <span style="color:var(--faint)">· ${prettyPrinting(it.printing)} · ${cond} · $${atc.toFixed(2)}</span>${old?' <b style="color:var(--red)" title="this card or printing is no longer in the price list: the price is from when you added it">⚠ old price</b>':""}</span>
       <span style="white-space:nowrap"><b style="color:var(--gold)">$${bid.toFixed(2)}</b> <span style="color:var(--dim);font-size:10px">${pctMkt(bid,atc)}</span> <button data-i="${i}" class="crm" style="background:none;border:none;color:var(--faint);cursor:pointer;font-size:13px;padding:0 2px">✕</button></span></div>`;
   }).join("");
-  if(CART.length>1){ totBid=Math.max(0, Math.min(totBid, totNp-totLeast)); }   // one lot leaves the minimum once, when a card in it counts under $5
+  totBid=Math.max(0, totBid);   // the sum of the rows (each left its own minimum), less what an item loses that costs more to ship than it sells for (its row says $0)
   // the total is tappable like any bid: copies, goes into Whatnot, and labels the lot with every card in the cart
   $("#cartitems").innerHTML = rows + `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12px;color:var(--dim)"><span>total market $${totMkt.toFixed(2)}</span><span>max bid <b class="cpy carttot" data-bid="${totBid.toFixed(2)}" data-cart="1" title="${cpTitle()}" style="color:var(--gold);font-size:15px;cursor:pointer;text-decoration:underline dotted">$${totBid.toFixed(2)}</b> <span style="font-size:11px">${pctMkt(totBid,totMkt)}</span></span></div>`;
   { const t=$("#cartitems").querySelector(".carttot"); if(t) t.onclick=(e)=>{ e.stopPropagation(); copyAmt(t.dataset.bid, t); }; }

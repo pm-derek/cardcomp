@@ -139,8 +139,9 @@ says why (`speedExplain`). phone-check 19.
 
 Cards that count under $5 leave $0.50, not $0.25 (Derek, 2026-12-30, picked over $1). `leastProfit(price, ctx)` is the one place: `CHEAP_LEAST`
 under `CHEAP_UNDER`, the settings box (`cfg-minprofit`, still $0.25) at any price. It covers slow cards, cards with no sales read,
-played copies, sealed, other games, and Chinese / Korean copies. Several cards in the cart are one lot, so they leave it once
-(`ctx.lot`), not once a card. A logged win (`hist`) keeps the settings box, so past wins are not judged again. `wholeBid` takes the
+played copies, sealed, other games, and Chinese / Korean copies. In the cart every card leaves its own
+minimum, so the cart's max bid is the sum of its rows (2027-01-01, after Derek said three $3 cards at "bid $6" "feels high"; until then the
+lot left $0.50 once). A cheap sealed item that costs more to ship than it sells for shows $0 and its loss comes off the total. A logged win (`hist`) keeps the settings box, so past wins are not judged again. `wholeBid` takes the
 minimum as its third argument, so rounding up never goes under it. The open card says "leaves $0.50+" when that set the bid (`leastSets`).
 From $5 the $0.50 row is unchanged; a pricier card never bids less. phone-check 19.
 
